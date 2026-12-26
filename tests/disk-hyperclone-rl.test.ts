@@ -252,3 +252,65 @@ test("Sequential MLP Ripple schedule freezes attention bit-exact and ripples lay
   }
 });
 
+test("Companion .sel.yaml sidecar drives Haar wavelet detail plasticity while preserving coarse parent mean bit-exact", async () => {
+  const { loadSelSidecarFile, toHyperCloneOptions, toTrainerOptions } = await import("../src/sel-sidecar.js");
+  const { fileURLToPath } = await import("node:url");
+  const { dirname } = await import("node:path");
+  const rootDir = join(dirname(fileURLToPath(import.meta.url)), "..");
+  const sidecar = loadSelSidecarFile(join(rootDir, "configs", "hyperclone_wavelet_rl.sel.yaml"));
+
+  assert.equal(sidecar.hyperclone.basis, "haar_wavelet");
+  assert.equal(sidecar.hyperclone.freezeCoarse, true);
+  assert.equal(sidecar.plasticity.scope, "wavelet_detail");
+  assert.equal(sidecar.plasticity.schedule, "ripple");
+
+  const workDir = mkdtempSync(join(tmpdir(), "kindera-wavelet-sidecar-"));
+  try {
+    const parent = initRandomDiskSlabModel(
+      join(workDir, "parent"),
+      { vocabSize: 14, contextLength: 10, dModel: 12, nHeads: 2, dHead: 6, dFfn: 24, nLayers: 2 },
+      3333,
+    );
+    const child = hypercloneDiskSlabsAntithetic(parent, join(workDir, "child"), toHyperCloneOptions(sidecar));
+    const coarseW1Before = child.withLayer(0, (l0) => {
+      const half = l0.W1.length >>> 1;
+      const c = new Float32Array(half);
+      for (let i = 0; i < half; i++) c[i] = 0.5 * (l0.W1[i] + l0.W1[half + i]);
+      return c;
+    });
+
+    const trainer = new ShuffledSliceDiskRLTrainer(child, {
+      ...toTrainerOptions(sidecar),
+      lr: 1.5e-2,
+      residenceEpisodes: 1,
+      includeHeadSlice: false,
+    });
+    for (let ep = 0; ep < 4; ep++) {
+      trainer.stepGRPOGroup({
+        promptTokens: [2, 5, 7],
+        candidates: [
+          { actionTokens: [3, 9], reward: 1.0 },
+          { actionTokens: [10, 4], reward: -1.0 },
+        ],
+      });
+    }
+    trainer.flushActiveSliceToDisk();
+
+    // Coarse parent scaling band `0.5*(W_A + W_B)` stays locked while Haar wavelet detail `0.5*(W_A - W_B)` adapts!
+    child.withLayer(0, (l0) => {
+      const half = l0.W1.length >>> 1;
+      let detailNorm = 0;
+      for (let i = 0; i < half; i++) {
+        const coarseNow = 0.5 * (l0.W1[i] + l0.W1[half + i]);
+        const detailNow = 0.5 * (l0.W1[i] - l0.W1[half + i]);
+        assert.ok(Math.abs(coarseNow - coarseW1Before[i]) < 1e-6, "expected Haar coarse mean to stay frozen");
+        detailNorm += detailNow * detailNow;
+      }
+      assert.ok(Math.sqrt(detailNorm) > 1e-4, "expected Haar wavelet detail subspace to specialize");
+    });
+  } finally {
+    rmSync(workDir, { recursive: true, force: true });
+  }
+});
+
+

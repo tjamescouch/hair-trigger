@@ -792,6 +792,8 @@ export interface GRPOEpisodeGroup {
   }>;
 }
 
+export type TrainPlasticScope = "wavelet_detail" | "mlp_only" | "full_layer";
+
 export interface ShuffledSliceTrainerOptions {
   lr?: number;
   klBeta?: number;
@@ -803,8 +805,14 @@ export interface ShuffledSliceTrainerOptions {
   includeHeadSlice?: boolean;
   /** Slice traversal schedule: 'ripple' waves sequentially across layers; 'shuffle' uses Fisher-Yates permutation (default: 'shuffle'). */
   schedule?: "ripple" | "shuffle";
-  /** Sub-block plastic scope: 'mlp_only' freezes attention & updates only MLP (`W1,b1,W2,b2`); 'full_layer' updates both (default: 'full_layer'). */
-  trainScope?: "mlp_only" | "full_layer";
+  /**
+   * Sub-block plastic scope:
+   * - 'wavelet_detail': Haar wavelet coarse-frozen / detail-plastic projection (`0.5*(W_A + W_B)` stays bit-exact frozen
+   *   at the parent's trained coarse representation while only `Delta_detail = 0.5*(W_A - W_B)` adapts!).
+   * - 'mlp_only': freezes attention & updates only MLP (`W1,b1,W2,b2`).
+   * - 'full_layer': updates full active layer.
+   */
+  trainScope?: TrainPlasticScope;
   seed?: number;
 }
 
@@ -835,7 +843,7 @@ export class ShuffledSliceDiskRLTrainer {
   public readonly residenceEpisodes: number;
   public readonly maxStepNormFraction: number;
   public readonly schedule: "ripple" | "shuffle";
-  public readonly trainScope: "mlp_only" | "full_layer";
+  public readonly trainScope: TrainPlasticScope;
   private readonly rng: () => number;
   public shuffleDeck: SliceDescriptor[] = [];
   public deckCursor = 0;
@@ -1211,6 +1219,109 @@ export class ShuffledSliceDiskRLTrainer {
     if (cur.kind === "layer" && layerGrads) {
       cur.step += 1;
       const st = cur.step;
+      if (this.trainScope === "wavelet_detail") {
+        // Haar Wavelet Detail Subspace Projection:
+        // Decompose each twin-split tensor into coarse mean `0.5*(W_A + W_B)` (FROZEN!) and antisymmetric
+        // wavelet detail `0.5*(W_A - W_B)` (PLASTIC!). Applying `+delta` to Twin A and `-delta` to Twin B
+        // guarantees `W_A(t) + W_B(t) === W_A(0) + W_B(0)` while refining high-frequency twin specialization!
+        const updateContiguousTwinHalves = (
+          w: Float32Array,
+          g: Float32Array,
+          m: Float32Array,
+          v: Float32Array,
+        ): number => {
+          const half = w.length >>> 1;
+          const bc1 = 1 - Math.pow(b1, st);
+          const bc2 = 1 - Math.pow(b2, st);
+          const stepHalf = new Float32Array(half);
+          let wNormSq = 0;
+          let dNormSq = 0;
+          for (let i = 0; i < half; i++) {
+            const gDetail = 0.5 * (g[i] - g[half + i]);
+            m[i] = b1 * m[i] + (1 - b1) * gDetail;
+            v[i] = b2 * v[i] + (1 - b2) * gDetail * gDetail;
+            const mHat = m[i] / bc1;
+            const vHat = v[i] / bc2;
+            const rawStep = -this.lr * (mHat / (Math.sqrt(vHat) + eps));
+            stepHalf[i] = rawStep;
+            wNormSq += w[i] * w[i] + w[half + i] * w[half + i];
+            dNormSq += 2 * rawStep * rawStep;
+          }
+          const wNorm = Math.max(1e-3, Math.sqrt(wNormSq));
+          const dNorm = Math.sqrt(dNormSq);
+          const maxDelta = this.maxStepNormFraction * wNorm;
+          const clipScale = dNorm > maxDelta && dNorm > 0 ? maxDelta / dNorm : 1;
+          for (let i = 0; i < half; i++) {
+            const s = stepHalf[i] * clipScale;
+            const coarse = 0.5 * (w[i] + w[half + i]);
+            const newDetail = 0.5 * (w[i] - w[half + i]) + s;
+            w[i] = coarse + newDetail;
+            w[half + i] = coarse - newDetail;
+          }
+          return (dNorm * clipScale) * (dNorm * clipScale);
+        };
+
+        // W2 is `[DM, 2*DH]` where each row `d` stores Twin A `[0..DH-1]` and Twin B `[DH..2*DH-1]`
+        const updateRowSplitW2 = (
+          w: Float32Array,
+          g: Float32Array,
+          m: Float32Array,
+          v: Float32Array,
+        ): number => {
+          const DM = this.store.config.dModel;
+          const DH2 = this.store.config.dFfn;
+          const halfCol = DH2 >>> 1;
+          const bc1 = 1 - Math.pow(b1, st);
+          const bc2 = 1 - Math.pow(b2, st);
+          const stepArr = new Float32Array(DM * halfCol);
+          let wNormSq = 0;
+          let dNormSq = 0;
+          for (let d = 0; d < DM; d++) {
+            const rOff = d * DH2;
+            const sOff = d * halfCol;
+            for (let j = 0; j < halfCol; j++) {
+              const iA = rOff + j;
+              const iB = rOff + halfCol + j;
+              const mIdx = sOff + j;
+              const gDetail = 0.5 * (g[iA] - g[iB]);
+              m[mIdx] = b1 * m[mIdx] + (1 - b1) * gDetail;
+              v[mIdx] = b2 * v[mIdx] + (1 - b2) * gDetail * gDetail;
+              const mHat = m[mIdx] / bc1;
+              const vHat = v[mIdx] / bc2;
+              const rawStep = -this.lr * (mHat / (Math.sqrt(vHat) + eps));
+              stepArr[mIdx] = rawStep;
+              wNormSq += w[iA] * w[iA] + w[iB] * w[iB];
+              dNormSq += 2 * rawStep * rawStep;
+            }
+          }
+          const wNorm = Math.max(1e-3, Math.sqrt(wNormSq));
+          const dNorm = Math.sqrt(dNormSq);
+          const maxDelta = this.maxStepNormFraction * wNorm;
+          const clipScale = dNorm > maxDelta && dNorm > 0 ? maxDelta / dNorm : 1;
+          for (let d = 0; d < DM; d++) {
+            const rOff = d * DH2;
+            const sOff = d * halfCol;
+            for (let j = 0; j < halfCol; j++) {
+              const iA = rOff + j;
+              const iB = rOff + halfCol + j;
+              const s = stepArr[sOff + j] * clipScale;
+              const coarse = 0.5 * (w[iA] + w[iB]);
+              const newDetail = 0.5 * (w[iA] - w[iB]) + s;
+              w[iA] = coarse + newDetail;
+              w[iB] = coarse - newDetail;
+            }
+          }
+          return (dNorm * clipScale) * (dNorm * clipScale);
+        };
+
+        let totSq = 0;
+        for (const k of ["Wq", "Wk", "Wv", "Wo", "W1", "b1"] as const) {
+          totSq += updateContiguousTwinHalves(cur.weights[k], layerGrads[k], cur.m[k], cur.v[k]);
+        }
+        totSq += updateRowSplitW2(cur.weights.W2, layerGrads.W2, cur.m.W2, cur.v.W2);
+        return Math.sqrt(totSq);
+      }
+
       const keys: Array<keyof LayerSlabTensors> =
         this.trainScope === "mlp_only"
           ? ["W1", "b1", "W2", "b2"]

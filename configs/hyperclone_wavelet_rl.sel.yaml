@@ -1,0 +1,33 @@
+# Sidecar solver & Haar-wavelet HyperClone configuration (`configs/hyperclone_wavelet_rl.sel.yaml`)
+# Companion sidecar to pure mathematical `.sel` models (`bpe.sel`, `grpo.sel`), keeping model equations free of scheduling glue.
+fit:
+  via: adam(0.0001, 64) batch 16 warmup 8 decay cosine measure 64
+seed: 0
+chunk: 16
+dtype: f32
+
+hyperclone:
+  basis: haar_wavelet
+  double_width: true
+  interleave_depth: true
+  detail_eps: 0.15
+  freeze_coarse: true
+
+plasticity:
+  schedule: ripple
+  scope: wavelet_detail
+  active_slices: 1
+  residence_episodes: 16
+  include_head: true
+  lr: 0.0003
+  kl_beta: 0.04
+  trust_region_ball: 0.08
+
+storage:
+  format: disk_slab
+  cow_base: true
+
+topology:
+  mode: cloud_topology_2
+  horizon_steps_H: 1000
+  stride_buffer_layers: 1
