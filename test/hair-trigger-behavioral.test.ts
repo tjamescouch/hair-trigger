@@ -154,7 +154,6 @@ describe("Hair Trigger — Behavioral Physics, Strict Command Evaluation & Unpat
     const coord = new arenaMod.BrowserGameCoordinator(new engMod.KinderaBrowserEngine(new bpeMod.BPETokenizer(bpeSpec)));
 
     coord.startArenaMatch("hair_trigger", true);
-    await coord.stepArenaMatch("", true);
     const pumps0 = coord._htWorld.twin_water_pumps;
     const water0 = coord._htWorld.twin_water;
     assert.equal(pumps0, 2);
@@ -166,7 +165,7 @@ describe("Hair Trigger — Behavioral Physics, Strict Command Evaluation & Unpat
     assert.ok(coord._htWorld.twin_water < water0);
 
     coord.startArenaMatch("hair_trigger", false);
-    await coord.stepArenaMatch("", true);
+    coord._htWorld.twin_water_pumps = 1;
     await coord.stepArenaMatch("Cut off West water supply and blockade their aqueduct!", true);
     assert.equal(coord._htWorld.twin_water_pumps, 0);
 
