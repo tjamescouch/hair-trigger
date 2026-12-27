@@ -25,12 +25,20 @@ describe("Hair Trigger — FPV VR Strike/Recon Drone & Flattened 26km Horizon Oc
     assert.ok(html.includes("FPV STRIKE DRONE"));
   });
 
-  it("renders 270 3D Selection Calculus wind vector field chevron arrows and flowing streamlines unconditionally at 60 FPS", () => {
+  it("compiles pure-SEL dispersive gravity-wave ocean PDE without square grid artifacts, wispy wind lines without arrows, and aerodynamic drone wind forces", () => {
+    const webglJs = readFileSync(join(repoRoot, "files", "avatar", "sel_ballistics_webgl.js"), "utf8");
+    assert.ok(webglJs.includes("export const SEL_WATER_GLSL"), "SEL compiler must emit SEL_WATER_GLSL with analytical water_grad_x/z");
+    assert.ok(webglJs.includes("float sel_water_grad_x("));
+    assert.ok(webglJs.includes("float sel_water_grad_z("));
+
     const html = readFileSync(join(repoRoot, "files", "avatar", "index.html"), "utf8");
-    assert.ok(html.includes("window._hmWindArrowLines = hmWindArrowLines;"));
-    assert.ok(html.includes("hmWindArrowAnchors.push("));
+    assert.ok(!html.includes("hmWindArrowMesh"), "No debug vector arrow meshes may remain in scene");
+    assert.ok(!html.includes("hmWindArrowLines"), "No debug vector arrow lines may remain in scene");
+    assert.ok(!html.includes("ripX"), "Orthogonal Cartesian ripX/ripZ egg-crate grid ripple must be removed");
+    assert.ok(html.includes("window._hmWindLines = hmWindLines;"));
+    assert.ok(html.includes("htPlayerDrone.lastWindVec = [effWx, effWy, effWz];"));
     const vrmElseIdx = html.indexOf("primitiveFace.apply({");
-    const windArrowAnimIdx = html.indexOf("if (hmWindArrowLines && hmWindArrowAnchors.length > 0)");
-    assert.ok(vrmElseIdx > 0 && windArrowAnimIdx > vrmElseIdx, "3D wind vector field arrows and ocean waves must animate outside if (vrm)");
+    const windWispsIdx = html.indexOf("if (hmWindLines && hmWindParticles.length > 0)");
+    assert.ok(vrmElseIdx > 0 && windWispsIdx > vrmElseIdx, "Wispy wind lines and ocean waves must animate outside if (vrm)");
   });
 });
