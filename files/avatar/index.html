@@ -1486,6 +1486,14 @@
       <span style="font-size:10.5px;font-weight:700;color:#e0f2fe">🌊 Opt-In SEL 2D Wave PDE</span>
       <input id="ht-pde-ocean-chk" type="checkbox" aria-label="Enable Pure-SEL 2D Shallow-Water Wave PDE Solver" style="accent-color:#38bdf8;cursor:pointer;margin:0;width:15px;height:15px" />
     </label>
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px">
+      <label for="ht-prog-mesh-select" style="font-size:10px;color:#cbd5e1;font-weight:600">🏔️ Progressive Heightmap:</label>
+      <select id="ht-prog-mesh-select" aria-label="Select Progressive Heightmap Refinement Target" style="background:rgba(15,23,36,.95);color:#e2e8f0;border:1px solid rgba(94,234,212,.36);border-radius:5px;padding:2px 6px;font:600 10px ui-monospace,Menlo,monospace;cursor:pointer">
+        <option value="385" selected>65→385 Ultra (5.4m ridges)</option>
+        <option value="257">65→257 Balanced</option>
+        <option value="129">65→129 Fast Laptop</option>
+      </select>
+    </div>
     <div style="display:flex;gap:6px;margin-bottom:6px">
       <label style="flex:1;display:flex;align-items:center;gap:5px;font-size:10px;color:#cbd5e1;cursor:pointer;user-select:none">
         <input id="ht-show-eyes-chk" type="checkbox" checked style="accent-color:#2dd4bf;cursor:pointer;margin:0" />
@@ -1599,6 +1607,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { VRMLoaderPlugin, VRMUtils } from "@pixiv/three-vrm";
 import { SelWebGLBallisticsEngine, SEL_GLSL_COMMON, SEL_WATER_GLSL, SEL_WATER_PDE_GLSL, SEL_MAX_GRAD_TANK, SEL_MAX_GRAD_HARVESTER, SEL_MAX_GRAD_TROOP, sel_terrain_seeded_js, sel_terrain_grad_x_js, sel_terrain_grad_z_js, sel_terrain_js, sel_water_js, sel_wx_js, sel_wy_js, sel_wz_js } from "/sel_ballistics_webgl.js";
+import { ProgressiveHeightmapMesher } from "/progressive_heightmap.js";
 
 // --- URL Query Routing (`?g=ht` or `?game=<mode>&s=<0..1>&v=brain`) & Tensor-First Default ---
 const _bootSearch = new URLSearchParams(window.location.search);
@@ -2847,6 +2856,8 @@ function mountLoadedMainVrm(gltf) {
 // --- HAIR TRIGGER: Colossal 260m Dystopian Mountain Range + SEL->WebGL2 3D Wind Vector Field + Slow-Burn Ballistics ---
 let hmRoomGroup = null;
 let hmTerrainMesh = null;
+let hmProgressiveMesher = null;
+let htProgMeshCap = Number(localStorage.getItem("ht_prog_mesh_cap") || 385) || 385;
 let hmOceanMesh = null;
 let hmOceanUniforms = null;
 let hmOceanPdeState = null;
@@ -2893,7 +2904,7 @@ let htCurrentTurnPlayer = "sam";
 let htCamGoalPos = new THREE.Vector3(0, 48, 152);
 let htCamGoalTarget = new THREE.Vector3(0, 15, -12);
 let htLastImpactPt = null;
-const HT_GRID_N = 352;
+const HT_GRID_N = 256;
 const HT_WORLD_SPAN = 3400.0; // Colossal 2,800m x 2,400m (2.8 km) Sub-Continent + outer archipelago shelf!
 let hmAbmState = {
   armedEast: true,
@@ -3966,36 +3977,20 @@ function applyActiveBiomeAtmosphere() {
     if (hmOceanUniforms.u_deepCol) hmOceanUniforms.u_deepCol.value.set(...bStyle.deepCol);
     if (hmOceanUniforms.u_skyReflect) hmOceanUniforms.u_skyReflect.value.set(...bStyle.skyReflect);
   }
-  if (window._htOceanHeightData && window._htOceanHeightTex) {
-    for (let iz = 0; iz < HT_GRID_N; iz++) {
-      const zm = ((iz / (HT_GRID_N - 1)) - 0.5) * HT_WORLD_SPAN;
-      for (let ix = 0; ix < HT_GRID_N; ix++) {
-        const xm = ((ix / (HT_GRID_N - 1)) - 0.5) * HT_WORLD_SPAN;
-        const enc = Math.max(0, Math.min(255, Math.round(((evalHairTriggerMeters(xm, zm) + 64.0) / 320.0) * 255.0)));
-        const idx4 = (iz * HT_GRID_N + ix) * 4;
-        window._htOceanHeightData[idx4] = enc;
-        window._htOceanHeightData[idx4 + 3] = 255;
-      }
-    }
-    window._htOceanHeightTex.needsUpdate = true;
-    if (hmOceanPdeState) hmOceanPdeState.needsSeed = true;
-  }
+  if (hmOceanPdeState) hmOceanPdeState.needsSeed = true;
   const gpuBan = document.getElementById("ht-gpu-banner");
   if (gpuBan) {
-    gpuBan.textContent = `${bStyle.label} · 2.8KM SUB-CONTINENT · SEED #${htTerrainParams.seed}`;
+    const gN = hmProgressiveMesher?.activeGridN || 65;
+    gpuBan.textContent = `${bStyle.label} · 2.8KM · SEED #${htTerrainParams.seed} · Mesh ${gN}×${gN}`;
   }
 }
 
 function rebuildSeededHairTriggerTerrain(cratersList = []) {
-  if (!hmTerrainMesh || !hmBaseHeights) return;
+  if (!hmTerrainMesh || !hmProgressiveMesher) return;
   if (!htTerrainParams.biome) {
     htTerrainParams.biome = HT_BIOME_KEYS[Math.abs(Math.floor(htTerrainParams.seed)) % HT_BIOME_KEYS.length];
   }
   const rng = htMakeSeededRng(htTerrainParams.seed);
-  const pos = hmTerrainMesh.geometry.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    hmBaseHeights[i] = evalHairTriggerMeters(pos.getX(i), pos.getZ(i));
-  }
   for (const side of ["west", "east"]) {
     const cx = side === "west" ? -580.0 : 580.0;
     const list = hmCityState[side] || [];
@@ -4057,7 +4052,8 @@ function rebuildSeededHairTriggerTerrain(cratersList = []) {
     }
   }
   applyActiveBiomeAtmosphere();
-  deformHairTriggerMeshWithCraters(cratersList);
+  // Instant <3ms Rung-0 (65x65) coarse heightmap mount + background time-sliced progressive refinement (129 -> 257 -> 385)!
+  hmProgressiveMesher.rebuildInstantAndQueueRefinement(cratersList);
 }
 
 // Compiled SEL 3D wind vector field W(x, y, z) evaluated directly from sel/hair_trigger_ballistics.sel!
@@ -4374,25 +4370,8 @@ const htAudio = {
 };
 
 function uploadCurrentHeightsToSelWebGL() {
-  if (!selGpuEngine || !hmTerrainMesh) return;
-  const texData = new Float32Array(HT_GRID_N * HT_GRID_N);
-  const craters = Array.isArray(hmPendingCraters) ? hmPendingCraters.slice(0, hmAppliedCraterCount) : [];
-  for (let iz = 0; iz < HT_GRID_N; iz++) {
-    const zm = ((iz / (HT_GRID_N - 1)) - 0.5) * HT_WORLD_SPAN;
-    for (let ix = 0; ix < HT_GRID_N; ix++) {
-      const xm = ((ix / (HT_GRID_N - 1)) - 0.5) * HT_WORLD_SPAN;
-      let h = evalHairTriggerMeters(xm, zm);
-      for (let c = 0; c < craters.length; c++) {
-        const cr = craters[c];
-        const dx = xm - (Number(cr.x) || 0), dz = zm - (Number(cr.z) || 0);
-        const r2 = Math.max(1.0, (Number(cr.radius) || 4.6) ** 2);
-        const d2 = dx * dx + dz * dz;
-        if (d2 < r2 * 4.0) h -= (Number(cr.depth) || 2.4) * Math.exp(-d2 / (0.65 * r2));
-      }
-      texData[iz * HT_GRID_N + ix] = h;
-    }
-  }
-  selGpuEngine.uploadHeightField(texData, HT_GRID_N, HT_WORLD_SPAN);
+  if (!selGpuEngine || !hmProgressiveMesher) return;
+  selGpuEngine.uploadHeightField(hmProgressiveMesher.bathymetryFloat32, hmProgressiveMesher.bathymetryN, HT_WORLD_SPAN);
 }
 
 function ensureHeightMap3DRoomMounted() {
@@ -4416,31 +4395,71 @@ function ensureHeightMap3DRoomMounted() {
   coldFill.position.set(540, 340, 560);
   hmRoomGroup.add(coldFill);
 
-  // 2. Colossal 1,800m x 1,800m Continental Volcanic Range (288 x 288 = 164,738 triangles, 128m peaks!)
-  const geo = new THREE.PlaneGeometry(HT_WORLD_SPAN, HT_WORLD_SPAN, HT_GRID_N - 1, HT_GRID_N - 1);
-  geo.rotateX(-Math.PI / 2);
-  const pos = geo.attributes.position;
-  hmBaseHeights = new Float32Array(pos.count);
-  hmLiveHeights = new Float32Array(pos.count);
-  const cols = new Float32Array(pos.count * 3);
-  for (let i = 0; i < pos.count; i++) {
-    const xm = pos.getX(i);
-    const zm = pos.getZ(i);
-    const hm = evalHairTriggerMeters(xm, zm);
-    hmBaseHeights[i] = hm;
-    hmLiveHeights[i] = hm;
-    pos.setY(i, hm);
-    const [r, g, b] = htGrimStrataColor(hm, xm, zm, 0);
-    cols[i * 3] = r; cols[i * 3 + 1] = g; cols[i * 3 + 2] = b;
-  }
-  geo.setAttribute("color", new THREE.BufferAttribute(cols, 3));
-  geo.computeVertexNormals();
+  // 2. Progressive Multi-Resolution & C^1 Island-Graded Continental Heightmap (65x65 instant Frame-0 -> 129 -> 257 -> 385x385 background refinement!)
+  const oceanHeightData = new Uint8Array(HT_GRID_N * HT_GRID_N * 4);
+  const oceanHeightTex = new THREE.DataTexture(oceanHeightData, HT_GRID_N, HT_GRID_N, THREE.RGBAFormat, THREE.UnsignedByteType);
+  oceanHeightTex.minFilter = THREE.LinearFilter;
+  oceanHeightTex.magFilter = THREE.LinearFilter;
+  window._htOceanHeightTex = oceanHeightTex;
+  window._htOceanHeightData = oceanHeightData;
+
+  const buildThreeGeoFromProgressiveBuffers = (bufs) => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(bufs.positions, 3));
+    g.setAttribute("normal", new THREE.BufferAttribute(bufs.normals, 3));
+    g.setAttribute("uv", new THREE.BufferAttribute(bufs.uvs, 2));
+    g.setAttribute("color", new THREE.BufferAttribute(bufs.colors, 3));
+    g.setIndex(new THREE.BufferAttribute(bufs.indices, 1));
+    g.computeBoundingSphere();
+    return g;
+  };
+
   hmTerrainMesh = new THREE.Mesh(
-    geo,
+    new THREE.BufferGeometry(),
     new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.90, metalness: 0.06, flatShading: false })
   );
   hmTerrainMesh.receiveShadow = true;
   hmRoomGroup.add(hmTerrainMesh);
+
+  hmProgressiveMesher = new ProgressiveHeightmapMesher({
+    worldSpan: HT_WORLD_SPAN,
+    bathymetryN: HT_GRID_N,
+    evalHeightFn: (xm, zm) => evalHairTriggerMeters(xm, zm),
+    evalGradFn: (xm, zm) => evalHairTriggerGradient(xm, zm),
+    evalColorFn: (h, xm, zm, scorch) => htGrimStrataColor(h, xm, zm, scorch),
+    onRungReady: (bufs) => {
+      hmBaseHeights = bufs.baseHeights;
+      hmLiveHeights = bufs.liveHeights;
+      const prevGeo = hmTerrainMesh.geometry;
+      hmTerrainMesh.geometry = buildThreeGeoFromProgressiveBuffers(bufs);
+      if (prevGeo && prevGeo !== hmTerrainMesh.geometry) {
+        try { prevGeo.dispose(); } catch {}
+      }
+      window._htProgressiveMeshState = {
+        activeGridN: bufs.gridN,
+        rungIdx: bufs.rungIdx,
+        totalRungs: bufs.totalRungs,
+        isFinalRung: bufs.isFinalRung,
+      };
+      const gpuBan = document.getElementById("ht-gpu-banner");
+      if (gpuBan) {
+        const bSt = HT_BIOME_STYLES[htTerrainParams.biome] || HT_BIOME_STYLES.volcanic;
+        gpuBan.textContent = `${bSt.label} · SEED #${htTerrainParams.seed} · Mesh ${bufs.gridN}×${bufs.gridN}${bufs.isFinalRung ? " ✓" : "…"}`;
+      }
+    },
+    onBathymetryReady: ({ gridN, heightsFloat32, rgba8, provisional }) => {
+      oceanHeightData.set(rgba8);
+      oceanHeightTex.needsUpdate = true;
+      if (selGpuEngine) {
+        selGpuEngine.uploadHeightField(heightsFloat32, gridN, HT_WORLD_SPAN);
+      }
+      if (!provisional && hmOceanPdeState) {
+        hmOceanPdeState.needsSeed = true;
+      }
+    },
+  });
+  hmProgressiveMesher.maxGridCap = htProgMeshCap;
+  hmProgressiveMesher.rebuildInstantAndQueueRefinement([]);
 
   // 2a-grass. 7,200 GPU-Instanced Wind-Swaying 3D Procedural Grass & Biome Flora Tufts (100% MIT procedural, 1 draw call!)
   hmGrassMesh = createProceduralGrassInstancedMesh(7200);
@@ -4462,23 +4481,6 @@ function ensureHeightMap3DRoomMounted() {
   }
   oPosAttr.needsUpdate = true;
   const initB = HT_BIOME_STYLES[htTerrainParams.biome] || HT_BIOME_STYLES.volcanic;
-  const oceanHeightData = new Uint8Array(HT_GRID_N * HT_GRID_N * 4);
-  for (let iz = 0; iz < HT_GRID_N; iz++) {
-    const zm = ((iz / (HT_GRID_N - 1)) - 0.5) * HT_WORLD_SPAN;
-    for (let ix = 0; ix < HT_GRID_N; ix++) {
-      const xm = ((ix / (HT_GRID_N - 1)) - 0.5) * HT_WORLD_SPAN;
-      const enc = Math.max(0, Math.min(255, Math.round(((evalHairTriggerMeters(xm, zm) + 64.0) / 320.0) * 255.0)));
-      const idx4 = (iz * HT_GRID_N + ix) * 4;
-      oceanHeightData[idx4] = enc;
-      oceanHeightData[idx4 + 3] = 255;
-    }
-  }
-  const oceanHeightTex = new THREE.DataTexture(oceanHeightData, HT_GRID_N, HT_GRID_N, THREE.RGBAFormat, THREE.UnsignedByteType);
-  oceanHeightTex.minFilter = THREE.LinearFilter;
-  oceanHeightTex.magFilter = THREE.LinearFilter;
-  oceanHeightTex.needsUpdate = true;
-  window._htOceanHeightTex = oceanHeightTex;
-  window._htOceanHeightData = oceanHeightData;
 
   // Opt-In Pure-SEL 2D Depth-Varying Shallow-Water Wave PDE GPU Ping-Pong FBO Solver (256x256 over 3400m coastal domain)
   const HT_PDE_N = 256;
@@ -5209,36 +5211,15 @@ function syncHairTriggerWorldVisibility(wantVisible) {
 }
 
 function deformHairTriggerMeshWithCraters(cratersList) {
-  if (!hmTerrainMesh || !hmBaseHeights) return;
-  const craters = Array.isArray(cratersList) ? cratersList : [];
-  const pos = hmTerrainMesh.geometry.attributes.position;
-  const cols = hmTerrainMesh.geometry.attributes.color;
-  for (let i = 0; i < pos.count; i++) {
-    const xm = pos.getX(i);
-    const zm = pos.getZ(i);
-    let dip = 0, scorch = 0;
-    for (let c = 0; c < craters.length; c++) {
-      const cr = craters[c];
-      const cx = Number(cr.x) || 0;
-      const cz = Number(cr.z) || 0;
-      const rad = Math.max(2.0, Number(cr.radius) || 4.6);
-      const d2 = (xm - cx) * (xm - cx) + (zm - cz) * (zm - cz);
-      if (d2 < rad * rad * 4.0) {
-        const w = Math.exp(-d2 / (0.65 * rad * rad));
-        dip += (Number(cr.depth) || 2.4) * w;
-        scorch = Math.max(scorch, w);
-      }
-    }
-    const hNew = hmBaseHeights[i] - dip;
-    hmLiveHeights[i] = hNew;
-    pos.setY(i, hNew);
-    const [r, g, b] = htGrimStrataColor(hNew, xm, zm, scorch);
-    cols.setXYZ(i, r, g, b);
+  if (!hmTerrainMesh || !hmProgressiveMesher) return;
+  const bufs = hmProgressiveMesher.applyCratersImmediate(Array.isArray(cratersList) ? cratersList : []);
+  if (hmTerrainMesh.geometry?.attributes?.position) {
+    hmTerrainMesh.geometry.attributes.position.needsUpdate = true;
+    hmTerrainMesh.geometry.attributes.normal.needsUpdate = true;
+    hmTerrainMesh.geometry.attributes.color.needsUpdate = true;
   }
-  pos.needsUpdate = true;
-  cols.needsUpdate = true;
-  hmTerrainMesh.geometry.computeVertexNormals();
-  uploadCurrentHeightsToSelWebGL();
+  hmBaseHeights = bufs.baseHeights;
+  hmLiveHeights = bufs.liveHeights;
 }
 
 function applyHairTriggerBoard(board, curPlayer = "sam") {
@@ -8468,6 +8449,17 @@ function setWorkspaceView(view) {
     syncRefereeMuteUI(true);
     syncRefInSettings();
   });
+  const progMeshSel = document.getElementById("ht-prog-mesh-select");
+  if (progMeshSel) {
+    progMeshSel.value = String(htProgMeshCap);
+    progMeshSel.addEventListener("change", () => {
+      htProgMeshCap = Number(progMeshSel.value) || 385;
+      try { localStorage.setItem("ht_prog_mesh_cap", String(htProgMeshCap)); } catch {}
+      if (hmProgressiveMesher) {
+        hmProgressiveMesher.setMaxGridCap(htProgMeshCap, hmPendingCraters || []);
+      }
+    });
+  }
   const pdeChk = document.getElementById("ht-pde-ocean-chk");
   if (pdeChk) {
     pdeChk.checked = htUseOceanPde;
@@ -12909,6 +12901,9 @@ function frame() {
     + `<br><span style="opacity:.4">drag=orbit · right-drag/shift-drag=pan · scroll=zoom · dblclick=reset</span>`;
   // Unconditionally animate subtle wispy 3D SEL wind lines, 26km dispersive gravity-wave ocean & 3D grass sway at 60 FPS!
   if (hmRoomVisible) {
+    if (hmProgressiveMesher && !hmProgressiveMesher.isComplete()) {
+      hmProgressiveMesher.step(4.5);
+    }
     const [w0, wz0, sw] = hmWindParams;
     const seaLvl = getActiveBiomeSeaLevel();
     if (hmOceanUniforms) {

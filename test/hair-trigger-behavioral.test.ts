@@ -176,4 +176,49 @@ describe("Hair Trigger — Behavioral Physics, Strict Command Evaluation & Unpat
     coord.startArenaMatch("hair_trigger", false);
     assert.ok(coord._htWorld.twin_hp <= hpBeforeDehydration - 9, "Zero-water siege must inflict dehydration HP attrition");
   });
+
+  it("progressively refines the SEL heightmap mesh (65->129->257->385) with C^1 island grading, analytical normals, and crater preservation", async () => {
+    const progMod = await import(pathToFileURL(join(repoRoot, "src", "web", "progressive-heightmap.mjs")).href);
+    const selMod = await import(pathToFileURL(join(repoRoot, "files", "avatar", "sel_ballistics_webgl.js")).href);
+
+    const dxCenter = progMod.warpProgressiveIslandCoord(0.01, 3400) - progMod.warpProgressiveIslandCoord(0.0, 3400);
+    const dxEdge = progMod.warpProgressiveIslandCoord(0.50, 3400) - progMod.warpProgressiveIslandCoord(0.49, 3400);
+    assert.ok(dxCenter < dxEdge * 0.45, `Expected central vertex spacing (${dxCenter.toFixed(1)}m) < 0.45x outer edge spacing (${dxEdge.toFixed(1)}m)`);
+
+    const committedRungs: number[] = [];
+    let bathyFinals = 0;
+    const mesher = new progMod.ProgressiveHeightmapMesher({
+      worldSpan: 3400.0,
+      rungs: [65, 129, 257, 385],
+      bathymetryN: 128,
+      evalHeightFn: (x: number, z: number) => selMod.sel_terrain_seeded_js(x, z, 42137, 1.0, 1.0, 0.0),
+      evalGradFn: (x: number, z: number) => ({
+        gx: selMod.sel_terrain_grad_x_js(x, z, 42137, 1.0, 1.0, 0.0),
+        gz: selMod.sel_terrain_grad_z_js(x, z, 42137, 1.0, 1.0, 0.0),
+      }),
+      evalColorFn: () => [0.4, 0.45, 0.35],
+      onRungReady: (bufs: { gridN: number }) => committedRungs.push(bufs.gridN),
+      onBathymetryReady: (b: { provisional: boolean }) => { if (!b.provisional) bathyFinals += 1; },
+    });
+
+    const r0 = mesher.rebuildInstantAndQueueRefinement([{ x: 0, z: 0, radius: 12.0, depth: 5.0 }]);
+    assert.equal(r0.gridN, 65);
+    assert.equal(mesher.isComplete(), false);
+
+    const midIdx = 32 * 65 + 32;
+    const nLen = Math.hypot(r0.normals[midIdx * 3], r0.normals[midIdx * 3 + 1], r0.normals[midIdx * 3 + 2]);
+    assert.ok(Math.abs(nLen - 1.0) < 1e-4);
+    assert.ok(r0.liveHeights[midIdx] < r0.baseHeights[midIdx] - 4.5);
+
+    let safetyTicks = 0;
+    while (!mesher.isComplete() && safetyTicks < 200) {
+      mesher.step(8.0);
+      safetyTicks += 1;
+    }
+    assert.equal(mesher.isComplete(), true);
+    assert.deepEqual(committedRungs, [65, 129, 257, 385]);
+    assert.equal(bathyFinals, 1);
+    const midFine = 192 * 385 + 192;
+    assert.ok(mesher.activeBuffers.liveHeights[midFine] < mesher.activeBuffers.baseHeights[midFine] - 4.5);
+  });
 });
