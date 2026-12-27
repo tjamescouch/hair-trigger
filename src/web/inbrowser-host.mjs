@@ -1603,9 +1603,10 @@ async function _bootKinderaInBrowserImpl() {
           </div>
         `;
         const explicitUrlModel = Boolean(rawModelParam);
+        const explicitGen2 = /^(gen2|sawtooth)$/i.test(rawModelParam);
         const defaultTier = want16bDeepLink
           ? "1.6b"
-          : (wantGen1DeepLink ? "gen1" : ((want84mDeepLink && (hasWebGpu || explicitUrlModel)) ? "84m" : "tiny"));
+          : (explicitGen2 ? "84m" : ((wantGen1DeepLink || (want84mDeepLink && (hasWebGpu || explicitUrlModel))) ? "gen1" : "tiny"));
         const tierButtonLabel = (tier) => {
           if (tier === "1.6b") return "⬇ Download & Enter Hair Trigger (1.61B · 3.22 GB)";
           if (tier === "gen1") return "⬇ Download & Enter Hair Trigger (84.3M Gen-1)";
@@ -1628,8 +1629,8 @@ async function _bootKinderaInBrowserImpl() {
             </summary>
             <div style="margin-top:6px">
               <select id="kw-model-tier-select" style="width:100%;padding:6px 8px;border-radius:6px;background:rgba(7,13,20,0.95);border:1px solid rgba(148,163,184,0.35);color:#f1f5f9;font:600 11.2px ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer">
-                <option value="84m" ${defaultTier === "84m" ? "selected" : ""}>⚡ 85.2M Gen-2 Sawtooth (338 MB · 512 ctx${hasWebGpu ? " · Default" : " · Slow on CPU"})</option>
-                <option value="gen1" ${defaultTier === "gen1" ? "selected" : ""}>🕰️ 84.3M Gen-1 Baseline (v1.0-gen1 · 128 ctx · Compare)</option>
+                <option value="gen1" ${defaultTier === "gen1" ? "selected" : ""}>🕰️ 84.3M Gen-1 Baseline (Fluent English${hasWebGpu ? " · Recommended Default" : ""})</option>
+                <option value="84m" ${defaultTier === "84m" ? "selected" : ""}>⚡ 85.2M Gen-2 Sawtooth (338 MB · 512 ctx · Experimental)</option>
                 <option value="1.6b" ${defaultTier === "1.6b" ? "selected" : ""}>👑 1.61B Biggest-Lily Top-of-the-Line (3.22 GB fp16)</option>
                 <option value="tiny" ${defaultTier === "tiny" ? "selected" : ""}>🪶 1.87M Instant Scratch Model (0 MB · Fast CPU/Offline)</option>
                 <option value="custom">🔗 Custom Hugging Face Repo / .npz URL…</option>
@@ -2014,6 +2015,10 @@ async function _bootKinderaInBrowserImpl() {
             return;
           }
           const selTier = document.getElementById("kw-model-tier-select")?.value;
+          if (selTier === "gen1") {
+            await streamHuggingFaceGen1();
+            return;
+          }
           if (selTier && selTier !== "84m") return;
           await streamHuggingFace84M();
           return;

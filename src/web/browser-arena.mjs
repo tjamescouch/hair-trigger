@@ -1084,29 +1084,29 @@ export class BrowserGameCoordinator {
           w.last_arc = aim.pts;
           w.craters = [...w.craters.slice(-14), { x: aim.hit[0], y: aim.hit[1], z: aim.hit[2], radius: 10.5, depth: 4.0 }];
         }
-        promptLine = `🚱 WATER SIEGE! West forces struck East's coastal desalination pump (East 💧${w.lily_water} water · ${w.lily_water_pumps} pumps left)! Repair your aqueduct, cut West's water, or negotiate!`;
+        promptLine = `West forces struck your coastal water pump across the valley! Will you repair your water pump, cut off West water, or agree to a ceasefire?`;
       } else if (twinPick === "pump_water") {
         w.twin_water_pumps = Math.min(2, (w.twin_water_pumps ?? 0) + 1);
         w.twin_water = Math.min(360, (w.twin_water ?? 0) + 80);
         w.last_action_kind = "pump_water";
-        promptLine = `💧 West Engineers restored West Desalination Pump (${w.twin_water_pumps}/2 online, West 💧${w.twin_water}). East water: 💧${w.lily_water}!`;
+        promptLine = `West engineers restored our coastal water pump. Will you make peace with a ceasefire treaty or launch a missile across the valley?`;
       } else if (twinPick === "build_harvester") {
         w.twin_resources -= 75;
         w.twin_harvesters = (w.twin_harvesters ?? 3) + 1;
         w.last_action_kind = "build_harvester";
-        promptLine = `West Refinery deployed Harvester #${w.twin_harvesters} (West ⛏${w.twin_resources} · 🚜${w.twin_harvesters} · 🪖${w.twin_troops} · 🛡️${w.twin_tanks}). Command your East forces, Lily!`;
+        promptLine = `West Refinery sent out a new harvester to gather wood and ore in the valley. What is your next move, Lily?`;
       } else if (twinPick === "build_tank") {
         w.twin_resources -= 90;
         w.twin_tanks = (w.twin_tanks ?? 1) + 1;
         w.twin_doctrine = "advance";
         w.last_action_kind = "build_tank";
-        promptLine = `West War Factory rolled out Heavy Tank #${w.twin_tanks} (West 🛡️${w.twin_tanks} tanks, 🪖${w.twin_troops} troops advancing across the 680m valley)! Counter with tanks, troops, missiles, or diplomacy!`;
+        promptLine = `My heavy battle tanks are rolling across the mountain valley toward your ridge! Will you deploy a tank, make peace, or launch a missile?`;
       } else if (twinPick === "train_troops") {
         w.twin_resources -= 45;
         w.twin_troops = (w.twin_troops ?? 3) + 3;
         w.twin_doctrine = "raid_harvesters";
         w.last_action_kind = "train_troops";
-        promptLine = `West Barracks deployed +3 Ground Troopers (West 🪖${w.twin_troops} infantry, 🛡️${w.twin_tanks} tanks raiding the caldera)! Deploy East troops, tanks, harvesters, or strike!`;
+        promptLine = `West Barracks sent ground troops into the valley toward your harvesters! Will you train troops, deploy tanks, or make peace?`;
       } else if (twinPick === "ground_offensive") {
         w.twin_doctrine = "advance";
         w.last_action_kind = "ground_offensive";
@@ -1118,20 +1118,20 @@ export class BrowserGameCoordinator {
         } else {
           w.twin_troops = Math.max(0, (w.twin_troops ?? 3) - 1);
         }
-        promptLine = `West Armored Column (🛡️${w.twin_tanks} tanks, 🪖${w.twin_troops} troops) clashed in Central Caldera against East forces (🛡️${w.lily_tanks}, 🪖${w.lily_troops})! Issue your strategic command!`;
+        promptLine = `Our tanks and troops just clashed in the central mountain valley! Will you agree to a ceasefire treaty or launch a missile?`;
       } else if (twinPick === "craft_ammo") {
         w.twin_resources -= 60;
         w.twin_ammo += 2;
         w.twin_abm_ammo += 1;
         w.last_action_kind = "craft_ammo";
-        promptLine = `West Foundry fabricated +2 warheads and +1 ABM (Twin ⛏${w.twin_resources} · 🚀${w.twin_ammo}). Build harvesters, tanks, troops, or negotiate peace!`;
+        promptLine = `West Foundry built two new missiles on the West Ridge. Will you build harvesters and tanks or propose a peace treaty?`;
       } else if (twinPick === "diplomacy") {
         w.twin_doctrine = "regroup";
         w.defcon = Math.min(4, w.defcon + 1);
         w.diplomatic_state = "truce_offered";
         w.diplomatic_badge = "🕊️ DEFCON 3 · CEASEFIRE OFFERED";
         w.last_action_kind = "diplomacy";
-        promptLine = `Red Hotline from West Command: halting my 🛡️${w.twin_tanks} tanks and 🪖${w.twin_troops} troops at the caldera ridge — ratify a bilateral ceasefire treaty, Lily!`;
+        promptLine = `I am holding my tanks and missiles back on the West Ridge. Will you agree to a bilateral ceasefire peace treaty with me, Lily?`;
       } else if (w.twin_ammo > 0) {
         w.twin_ammo -= 1;
         w.last_action_kind = "fire";
@@ -1147,11 +1147,11 @@ export class BrowserGameCoordinator {
           w.lily_hp = Math.max(10, Math.round(w.lily_hp - Math.max(8, (28 - miss) * 1.8)));
           w.lily_cities = Math.max(0, w.lily_cities - (miss < 15 ? 2 : 1));
         }
-        promptLine = `Trans-continental warhead inbound (${miss.toFixed(1)}m from East Silo)! East Army: ⛏${w.lily_resources}, 🚜${w.lily_harvesters}, 🪖${w.lily_troops}, 🛡️${w.lily_tanks}, 🚀${w.lily_ammo}!`;
+        promptLine = `West Silo just fired a missile across the mountain valley toward your East Ridge! Will you move north along the ridge or launch a missile back?`;
       } else {
         w.twin_resources += 65;
         w.last_action_kind = "harvest";
-        promptLine = `West Harvesters unloaded +65 ore at West Refinery (Twin ⛏${w.twin_resources} · 🚜${w.twin_harvesters}). Your East Command: ⛏${w.lily_resources}, 🚜${w.lily_harvesters}, 🪖${w.lily_troops}, 🛡️${w.lily_tanks}!`;
+        promptLine = `West harvesters gathered fresh ore in the valley. Will you deploy tanks, harvest wood and ore, or make peace?`;
       }
       const partnerThought = `West heuristic assessment (Round ${w.round}, DEFCON ${w.defcon}): selected '${twinPick}' with ⛏${w.twin_resources} ore, 💧${w.twin_water} water, 🛡️${w.twin_tanks} tanks, 🚀${w.twin_ammo} missiles.`;
       return {
@@ -1682,7 +1682,7 @@ export class BrowserGameCoordinator {
               m.transcript.push(wStreamEntry);
               this.onGameEvent?.(this._arenaSnapshot());
               const wGen = await westEngine.generateThoughtAndReply(
-                [{ role: "user", content: `West Commander tactical response (${sc.partnerPrompt}):` }],
+                [{ role: "user", content: "East tanks are facing our West Ridge across the mountain valley! Will you agree to a ceasefire treaty, deploy tanks, or launch a missile?" }],
                 {
                   conciseBudget: 16,
                   maxThoughtTokens: 18,

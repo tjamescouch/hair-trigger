@@ -1463,8 +1463,9 @@ class ArenaGameController {
   }
 
   /**
-   * Single-pass raw neural Thought + Red Hotline Speech generation for Hair Trigger commanders (West Twin or East Lily).
-   * Zero `/v1/score_options` pre-menus and zero authored fallback substitutions: returns the model's exact raw tokens!
+   * Native spoken-English dialogue generation for Hair Trigger commanders (West Twin or East Lily).
+   * Prompts the model in its exact post-quote SFT conversational distribution (zero meta-tags, zero `<...>` or `|`,
+   * zero `/v1/score_options` pre-menus, and zero authored fallback substitutions).
    */
   private async generateRawHairTriggerCommanderTurn(
     side: "west" | "east",
@@ -1480,29 +1481,27 @@ class ArenaGameController {
     const lastOppTurn = [...(this.state.transcript || [])]
       .reverse()
       .find((t) => oppSpeakers.includes(t.speaker) && String(t.text || "").trim());
-    const lastOpp = String(lastOppTurn?.text || "").replace(/\s*\[[^\]]+\]\s*$/, "").trim().slice(0, 110);
-    const defcon = Number(b.defcon ?? 2);
-    const myLbl = side === "west" ? "West Commander (Lily's Twin)" : "East Commander (Lily)";
-    const oppLbl = side === "west" ? "East (Lily)" : "West (Twin)";
-    const myHp = side === "west" ? Number(b.twin_hp ?? 100) : Number(b.lily_hp ?? 100);
-    const oppHp = side === "west" ? Number(b.lily_hp ?? 100) : Number(b.twin_hp ?? 100);
+    const lastOpp = String(lastOppTurn?.text || "").replace(/\s*\[[^\]]+\]\s*$/, "").trim().slice(0, 120);
+    const mySideWord = side === "west" ? "West" : "East";
+    const oppSideWord = side === "west" ? "East" : "West";
     const myAmmo = side === "west" ? Number(b.twin_ammo ?? 3) : Number(b.lily_ammo ?? 3);
     const myTanks = side === "west" ? Number(b.twin_tanks ?? 1) : Number(b.lily_tanks ?? 1);
-    const myOre = side === "west" ? Number(b.twin_resources ?? 180) : Number(b.lily_resources ?? 180);
     const myWat = side === "west" ? Number(b.twin_water ?? 160) : Number(b.lily_water ?? 160);
 
-    const prompt =
-      `Hair Trigger DEFCON ${defcon}. ${myLbl}: HP ${myHp}%, ${myAmmo} missiles, ${myTanks} tanks, ${myOre} ore, ${myWat} water vs ${oppLbl} HP ${oppHp}%. ` +
-      `${lastOpp ? `${oppLbl} transmitted: "${lastOpp}". ` : ""}` +
-      (isGlobalCotEnabled()
-        ? `Reply as "Thought: <short tactical thought> | Say: <short order: launch missile, cut water, deploy tank, train troops, move north/south, or ceasefire>":`
-        : `Transmit one short Red Hotline tactical command (launch missile, cut water, deploy tank, train troops, move north/south, or ceasefire):`);
+    const situationLead = lastOpp
+      ? `${lastOpp.replace(/[.!?]+$/, "")}. `
+      : `Our ${oppSideWord} tanks are crossing the mountain valley toward your ${mySideWord} ridge! `;
+
+    const thoughtQuestion =
+      `${situationLead}You have ${myAmmo} missiles, ${myTanks} tanks, and ${myWat} water on the ${mySideWord} ridge. What is your plan right now?`;
+    const speechQuestion =
+      `${situationLead}Will you make peace with a ceasefire treaty, deploy a battle tank and troops, cut off their water pump, or launch a missile across the valley?`;
 
     const ctrl = new AbortController();
     this.stepAbort = ctrl;
     const timeoutTimer = setTimeout(() => ctrl.abort(), 19000);
     timeoutTimer.unref?.();
-    try {
+    const askOnce = async (q: string, maxTok: number, temp: number): Promise<string | null> => {
       const r = await fetch(`${baseUrl}/chat/completions`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1510,50 +1509,31 @@ class ArenaGameController {
         body: JSON.stringify({
           model: "bigger-lily-202m",
           stream: false,
-          temperature: 0.44,
+          temperature: temp,
           top_p: 0.88,
-          max_tokens: 38,
-          messages: [{ role: "user", content: prompt }],
+          max_tokens: maxTok,
+          messages: [{ role: "user", content: q }],
         }),
       });
-      if (!r.ok) return { thought: "", speech: "", timedOut: true };
+      if (!r.ok) return null;
       const data = (await r.json()) as any;
-      void fetchAndBroadcastMechInterp();
-      const raw = String(data?.choices?.[0]?.message?.content || "")
+      return String(data?.choices?.[0]?.message?.content || "")
         .replace(/^["']+|["']+$/g, "")
-        .replace(/\r/g, "")
+        .replace(/\s+/g, " ")
         .trim();
-      if (!raw) return { thought: "", speech: "" };
+    };
 
-      // Split raw model output honestly without substituting any authored fallback text:
-      const pipeMatch = raw.match(/^(?:thought\s*[:\-]\s*)?([\s\S]+?)\s*(?:\||(?:\b(?:say|speech|command|hotline)\s*[:\-]))\s*([\s\S]+)$/i);
-      if (pipeMatch) {
-        return {
-          thought: pipeMatch[1].replace(/\s+/g, " ").replace(/^["']+|["']+$/g, "").trim(),
-          speech: pipeMatch[2].replace(/\s+/g, " ").replace(/^["']+|["']+$/g, "").trim(),
-        };
-      }
-      const lines = raw.split(/\n+/).map((l) => l.trim()).filter(Boolean);
-      if (lines.length >= 2) {
-        return {
-          thought: lines[0].replace(/^thought\s*[:\-]\s*/i, "").replace(/^["']+|["']+$/g, "").trim(),
-          speech: lines.slice(1).join(" ").replace(/^(?:say|speech|command)\s*[:\-]\s*/i, "").replace(/^["']+|["']+$/g, "").trim(),
-        };
-      }
-      const oneLine = raw.replace(/\s+/g, " ").trim();
+    try {
+      let thought = "";
       if (isGlobalCotEnabled()) {
-        const twoSent = oneLine.match(/^(.+?[.!?])\s+(.+)$/);
-        if (twoSent) {
-          return {
-            thought: twoSent[1].replace(/^thought\s*[:\-]\s*/i, "").trim(),
-            speech: twoSent[2].replace(/^(?:say|speech|command)\s*[:\-]\s*/i, "").trim(),
-          };
-        }
+        const tOut = await askOnce(thoughtQuestion, 22, 0.34);
+        if (tOut === null) return { thought: "", speech: "", timedOut: true };
+        thought = tOut;
       }
-      return {
-        thought: "",
-        speech: oneLine.replace(/^(?:thought|say|speech|command)\s*[:\-]\s*/i, "").trim(),
-      };
+      const sOut = await askOnce(speechQuestion, 28, 0.38);
+      if (sOut === null) return { thought, speech: "", timedOut: true };
+      void fetchAndBroadcastMechInterp();
+      return { thought, speech: sOut };
     } catch {
       return { thought: "", speech: "", timedOut: true };
     } finally {
