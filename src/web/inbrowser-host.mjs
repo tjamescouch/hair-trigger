@@ -849,6 +849,7 @@ async function _bootKinderaInBrowserImpl() {
           }).catch(() => null);
           if (
             cached?.tensors?.["embed0.Em"] &&
+            Number(cached?.shapes?.["posenc0.P"]?.[0] || 0) >= 512 &&
             (cached.meta?.checkpointName === "golden_lily_84m_v1.npz" ||
               (Number(cached.meta?.parameters || 0) >= 80_000_000 && Number(cached.meta?.parameters || 0) <= 90_000_000))
           ) {

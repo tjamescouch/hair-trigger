@@ -78,8 +78,18 @@ try {
   inlineBundleCode = readFileSync(bundlePath, "utf-8");
   unlinkSync(bundlePath);
 } catch {
-  if (existsSync(bundlePath)) {
+  try {
+    const esbuildBin = join(root, "src", "node_modules", ".bin", "esbuild");
+    execFileSync(esbuildBin, [entryPath, "--bundle", `--outfile=${bundlePath}`, "--format=esm", "--platform=browser", "--target=es2022"], {
+      cwd: join(root, "src"),
+      stdio: "pipe",
+    });
     inlineBundleCode = readFileSync(bundlePath, "utf-8");
+    unlinkSync(bundlePath);
+  } catch {
+    if (existsSync(bundlePath)) {
+      inlineBundleCode = readFileSync(bundlePath, "utf-8");
+    }
   }
 }
 
@@ -105,9 +115,11 @@ function transformHtmlForStaticWeb(rawHtml, isIndex) {
     out = out.replace(/"\/weights\?/g, '"./weights.html?');
     out = out.replace(/"\/weights"/g, '"./weights.html"');
     out = out.replace(/<title>([^<]*)<\/title>/, "<title>$1 · Pure-Browser WebGPU</title>");
-    // Ensure main module script awaits `window.__KINDERA_BOOT_PROMISE__` before firing `/config` or `/system-prompt`!
-    out = out.replace('<script type="module">\nimport * as THREE', '<script type="module">\nimport * as THREE');
-    out = out.replace('const isSafari =', 'if (window.__KINDERA_BOOT_PROMISE__) await window.__KINDERA_BOOT_PROMISE__;\nconst isSafari =');
+    // Ensure main module script awaits `window.__KINDERA_BOOT_PROMISE__` before firing `/config`, `/events`, or `/game`!
+    out = out.replace(
+      "const _bootSearch = new URLSearchParams(window.location.search);",
+      "if (window.__KINDERA_BOOT_PROMISE__) await window.__KINDERA_BOOT_PROMISE__;\nconst _bootSearch = new URLSearchParams(window.location.search);",
+    );
   } else {
     // CRITICAL: In `weights.html`, convert classic `<script>` to `<script type="module">` and await `window.__KINDERA_BOOT_PROMISE__`!
     out = out.replace("<script>\n(() => {", '<script type="module">\nif (window.__KINDERA_BOOT_PROMISE__) await window.__KINDERA_BOOT_PROMISE__;\n(() => {');
