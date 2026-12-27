@@ -1,0 +1,1193 @@
+/**
+ * Pure-Browser In-Page Host Interceptor & Checkpoint Loader Bar (`web/inbrowser-host.mjs`).
+ *
+ * Replaces Node (`src/body-http.ts`) + Python (`kindera_server.py` & `arena_daemon.py`) completely
+ * inside the browser tab so `web/index.html` and `web/weights.html` run 100% client-side on static
+ * hosting (GitHub Pages, `python3 -m http.server`, or local preview):
+ *   - Intercepts local API `fetch(...)` routes (`/config`, `/game/action`, `/weights/*`, `/mech/*`,
+ *     `/sleep`, `/context/*`, `/train-all`, `/system-prompt`, `/temperature`, `/tts`, etc.) while
+ *     passing static asset fetches (`./models/kaldera.vrm`, `./default-bpe.json`, `./checkpoints/...`,
+ *     Three.js CDN imports) straight through to native `fetch`.
+ *   - Replaces `window.EventSource("/stream")` with an in-memory `BroadcastChannel`-synced stream
+ *     so `index.html` and `weights.html` (both in the `<iframe>` Scanner tab and full-page) share
+ *     one live WebGPU brain!
+ *   - Auto-restores any cached checkpoint from IndexedDB, auto-fetches `./checkpoints/default.npz`
+ *     (or `?npz=<url>`) when present, AND renders a top-bar `.npz` Drag-and-Drop / Picker / Export pill!
+ */
+
+import { BPETokenizer } from "./bpe.mjs";
+import defaultBpeSpec from "./default-bpe.json" with { type: "json" };
+import { loadNpzTensors, loadNpzTensorsOffThread, exportNpzBytes } from "./npz.mjs";
+import { loadCheckpointFromIdb, saveCheckpointToIdb, savePlasticityTensorsToIdb } from "./idb-store.mjs";
+import { KinderaBrowserEngine } from "./webgpu-bpe-engine.mjs";
+import { BrowserGameCoordinator } from "./browser-arena.mjs";
+import { BrowserDiLoCoSwarmClient } from "./diloco-swarm.mjs";
+
+const nativeFetch = (typeof window !== "undefined" && window.fetch)
+  ? window.fetch.bind(window)
+  : (typeof globalThis.fetch === "function" ? globalThis.fetch.bind(globalThis) : null);
+
+class InBrowserEventSource extends EventTarget {
+  constructor(url) {
+    super();
+    this.url = url;
+    this.readyState = 1; // OPEN
+    this.onmessage = null;
+    this.onerror = null;
+    this.onopen = null;
+    InBrowserEventSource.instances.add(this);
+    queueMicrotask(() => {
+      this.onopen?.(new Event("open"));
+      this._emitNamed("boot", { bootId: "kindera-webgpu-v1" });
+    });
+  }
+
+  _emitDefault(payload) {
+    if (this.readyState === 2) return;
+    const ev = new MessageEvent("message", { data: JSON.stringify(payload) });
+    this.onmessage?.(ev);
+    this.dispatchEvent(ev);
+  }
+
+  _emitNamed(eventName, payload) {
+    if (this.readyState === 2) return;
+    const ev = new MessageEvent(eventName, { data: JSON.stringify(payload) });
+    this.dispatchEvent(ev);
+  }
+
+  close() {
+    this.readyState = 2;
+    InBrowserEventSource.instances.delete(this);
+  }
+}
+InBrowserEventSource.instances = new Set();
+
+function broadcastSseDefault(payload) {
+  for (const es of InBrowserEventSource.instances) es._emitDefault(payload);
+}
+
+function broadcastSseNamed(name, payload) {
+  for (const es of InBrowserEventSource.instances) es._emitNamed(name, payload);
+}
+
+// Browser Web Speech API synthesizer for zero-server Lily / Sam / Twin / Referee voice + mouth lip-sync!
+function speakInBrowser(text, speaker = "lily") {
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+  const clean = String(text || "").replace(/\\e\[[^\]]*\]/g, "").trim();
+  if (!clean) return;
+  try {
+    const utt = new SpeechSynthesisUtterance(clean);
+    const voices = window.speechSynthesis.getVoices() || [];
+    if (speaker === "sam") {
+      utt.pitch = 0.92;
+      utt.rate = 1.02;
+      const mv = voices.find((v) => /reed|daniel|alex|fred|male|english/i.test(v.name) && /^en/i.test(v.lang));
+      if (mv) utt.voice = mv;
+    } else if (speaker === "narrator") {
+      utt.pitch = 0.85;
+      utt.rate = 1.05;
+    } else {
+      utt.pitch = speaker === "twin" ? 1.18 : 1.12;
+      utt.rate = 1.0;
+      const fv = voices.find((v) => /ava|samantha|victoria|karen|moira|tessa|female/i.test(v.name) && /^en/i.test(v.lang));
+      if (fv) utt.voice = fv;
+    }
+    window.speechSynthesis.speak(utt);
+  } catch { /* ignore autoplay restrictions before user click */ }
+}
+
+function jsonResponse(obj, status = 200, extraHeaders = {}) {
+  return new Response(JSON.stringify(obj), {
+    status,
+    headers: { "Content-Type": "application/json", ...extraHeaders },
+  });
+}
+
+async function parseBodyJson(init) {
+  if (!init || !init.body) return {};
+  if (typeof init.body === "string") {
+    return init.body.trim() ? JSON.parse(init.body) : {};
+  }
+  return {};
+}
+
+/**
+ * Procedurally inspect browser & hardware memory capacity and flag `< 8 GB` devices loudly
+ * while keeping `>= 8 GB` devices calm and non-alarming.
+ */
+export function assessBrowserMemory(env = {}) {
+  const nav = env.nav || (typeof navigator !== "undefined" ? navigator : {});
+  const perf = env.perf || (typeof performance !== "undefined" ? performance : {});
+  const gpuMaxBuf = Number(env.gpuMaxBufferSize || 0);
+
+  const deviceRamGb = typeof nav.deviceMemory === "number" && Number.isFinite(nav.deviceMemory)
+    ? nav.deviceMemory
+    : null;
+  const mem = perf && perf.memory ? perf.memory : null;
+  const heapLimitGb = mem && typeof mem.jsHeapSizeLimit === "number"
+    ? mem.jsHeapSizeLimit / (1024 ** 3)
+    : null;
+  const heapUsedGb = mem && typeof mem.usedJSHeapSize === "number"
+    ? mem.usedJSHeapSize / (1024 ** 3)
+    : null;
+  const heapFreeGb = (heapLimitGb !== null && heapUsedGb !== null)
+    ? Math.max(0, heapLimitGb - heapUsedGb)
+    : null;
+  const isMobileUa = /iPhone|iPod|Android/i.test(String(nav.userAgent || ""));
+
+  // Note: Chromium clamps `navigator.deviceMemory` at 8 for `>= 8 GB` machines, so `< 8` (0.25..4)
+  // strictly identifies `< 8 GB` physical RAM; V8 also sets `jsHeapSizeLimit < 2.0 GB` on `< 8 GB` hosts.
+  const under8GbByDevice = deviceRamGb !== null && deviceRamGb < 8;
+  const under8GbByHeap = heapLimitGb !== null && heapLimitGb < 2.0;
+  const lowFreeHeap = heapFreeGb !== null && heapFreeGb < 0.85;
+  const lowGpuBuf = gpuMaxBuf > 0 && gpuMaxBuf < 256 * 1024 * 1024;
+  const mobileFallbackLow = deviceRamGb === null && heapLimitGb === null && isMobileUa;
+
+  const lowMemory = Boolean(under8GbByDevice || under8GbByHeap || lowFreeHeap || lowGpuBuf || mobileFallbackLow);
+
+  const parts = [];
+  if (deviceRamGb !== null) {
+    parts.push(deviceRamGb >= 8 ? "≥ 8 GB RAM" : `${deviceRamGb} GB RAM (< 8 GB)`);
+  }
+  if (heapFreeGb !== null && heapLimitGb !== null) {
+    parts.push(`${heapFreeGb.toFixed(1)} / ${heapLimitGb.toFixed(1)} GB JS heap free`);
+  }
+  if (gpuMaxBuf > 0) {
+    parts.push(`${(gpuMaxBuf / (1024 ** 3)).toFixed(2)} GB WebGPU max buffer`);
+  }
+  const summary = parts.length ? parts.join(" · ") : (isMobileUa ? "Mobile browser (< 8 GB likely)" : "Desktop browser (≥ 8 GB assumed)");
+
+  return {
+    lowMemory,
+    thresholdGb: 8,
+    deviceRamGb,
+    heapLimitGb,
+    heapFreeGb,
+    summary,
+  };
+}
+
+// Share runtime across parent `index.html` and embedded `<iframe src="./weights.html">`!
+export function bootKinderaInBrowser() {
+  if (window.__KINDERA_WEB_RUNTIME__) return Promise.resolve(window.__KINDERA_WEB_RUNTIME__);
+  if (window.__KINDERA_BOOT_PROMISE__) return window.__KINDERA_BOOT_PROMISE__;
+  const p = _bootKinderaInBrowserImpl();
+  window.__KINDERA_BOOT_PROMISE__ = p;
+  return p;
+}
+
+async function _bootKinderaInBrowserImpl() {
+  if (window.__KINDERA_WEB_RUNTIME__) return window.__KINDERA_WEB_RUNTIME__;
+  try {
+    if (window.parent && window.parent !== window) {
+      const parentRuntime = window.parent.__KINDERA_WEB_RUNTIME__ ||
+        (window.parent.__KINDERA_BOOT_PROMISE__ ? await window.parent.__KINDERA_BOOT_PROMISE__ : null);
+      if (parentRuntime) {
+        window.__KINDERA_WEB_RUNTIME__ = parentRuntime;
+        window.EventSource = parentRuntime.EventSource || InBrowserEventSource;
+        window.fetch = parentRuntime.interceptFetch;
+        return parentRuntime;
+      }
+    }
+  } catch {
+    // Cross-origin or `file://` null-origin iframe: boot local frame runtime cleanly
+  }
+
+  window.EventSource = InBrowserEventSource;
+
+  // 1. Load bundled 4,096-vocab BPE merges (statically imported so even `file://` gets all 4,096 tokens!)
+  let bpeSpec = (defaultBpeSpec && Array.isArray(defaultBpeSpec.merges))
+    ? defaultBpeSpec
+    : { version: 1, vocab_size: 256, merges: [] };
+  if (!bpeSpec.merges.length && window.location.protocol !== "file:") {
+    try {
+      const rBpe = await nativeFetch(new URL("./default-bpe.json", window.location.href));
+      if (rBpe.ok) bpeSpec = await rBpe.json();
+    } catch { /* fallback 256-byte BPE */ }
+  }
+  const tokenizer = new BPETokenizer(bpeSpec);
+
+  // 2. Initialize Selection Calculus Engine + Game Coordinator immediately (zero-wait boot!)
+  const engine = new KinderaBrowserEngine(tokenizer, {
+    onCheckpointConsolidated: (plastic) => savePlasticityTensorsToIdb(plastic),
+  });
+  await engine.initWebGpu();
+  engine.recordBootContextProbe();
+
+  const coordinator = new BrowserGameCoordinator(engine, {
+    onBodyEvent: (b) => broadcastSseDefault(b),
+    onSpeakEvent: (sp) => broadcastSseNamed("speak", sp),
+    onGameEvent: (g) => broadcastSseNamed("game", g),
+    onMechEvent: (m) => broadcastSseNamed("mech", m),
+  });
+
+  const updateHudPill = (statusMsg = null) => {
+    const el = document.getElementById("kw-ckpt-label");
+    const bootEl = document.getElementById("kw-84m-boot-status");
+    const menuSum = document.getElementById("kw-menu-summary");
+    if (statusMsg) {
+      if (el) {
+        el.textContent = statusMsg;
+        el.style.color = "#fde68a";
+      }
+      if (bootEl) bootEl.textContent = statusMsg;
+      if (menuSum) menuSum.textContent = "File · Loading…";
+      return;
+    }
+    if (!el && !bootEl && !menuSum) return;
+    const h = engine.health();
+    const mStr = (h.parameters / 1e6).toFixed(2);
+    if (menuSum) menuSum.textContent = `File · ${mStr}M`;
+    const gpuTag = h.backend.startsWith("sel2metal") ? "⚡sel2metal-WebGPU" : (h.backend.startsWith("webgpu") ? "⚡WebGPU" : "CPU-f32");
+    if (h.is_bootstrap) {
+      if (el) {
+        el.textContent = `${h.persona} · ${mStr}M · ${gpuTag}`;
+        el.style.color = "#ccfbf1";
+      }
+    } else {
+      const shortFile = String(h.checkpoint_path || "loaded.npz").split("/").pop();
+      const activeText = `✓ ${shortFile} · ${mStr}M (${h.layers}L×${h.d_model}d) · ${gpuTag}`;
+      if (el) {
+        el.textContent = activeText;
+        el.style.color = "#6ee7b7";
+      }
+      if (bootEl) {
+        bootEl.textContent = activeText;
+        bootEl.style.color = "#6ee7b7";
+      }
+    }
+  };
+
+  const swarmClient = new BrowserDiLoCoSwarmClient(engine, {
+    syncEveryUpdates: 4,
+    onStatus: (st) => {
+      const btn = document.getElementById("kw-diloco-swarm");
+      if (btn) {
+        if (st.connected) {
+          btn.textContent = `Swarm R${st.round} (${st.peersOnline}p) — Disconnect`;
+        } else {
+          btn.textContent = "Connect DiLoCo Swarm…";
+        }
+      }
+      broadcastSseNamed("mech", engine.getMechInterp());
+    },
+  });
+  try {
+    const savedSys = window.localStorage?.getItem("kindera_browser_system_prompt");
+    if (savedSys !== null && savedSys !== undefined && savedSys !== "You are Lily, you like to play.") {
+      coordinator.systemPrompt = savedSys;
+    }
+  } catch {}
+  engine.activeSystemPrompt = coordinator.systemPrompt;
+  engine.contextHistory = [];
+  engine.recordBootContextProbe(coordinator.systemPrompt);
+
+  async function loadNpzBlobIntoRuntime(fileOrBlob, filename = "lily_checkpoint.npz", persistIdb = true, { skipMemoryConfirm = false } = {}) {
+    const memCheck = assessBrowserMemory({ gpuMaxBufferSize: engine.gpu?.device?.limits?.maxBufferSize || 0 });
+    const sizeBytes = Number(fileOrBlob?.size || fileOrBlob?.byteLength || 0);
+    const neededGb = (sizeBytes * 2.2) / (1024 ** 3);
+    if (!skipMemoryConfirm && typeof window !== "undefined" && typeof window.confirm === "function") {
+      if (memCheck.lowMemory || (memCheck.heapFreeGb !== null && neededGb > memCheck.heapFreeGb)) {
+        const proceed = window.confirm(
+          `LOW MEMORY WARNING: ${memCheck.summary}.\n\n` +
+          `Loading ${filename} (${(sizeBytes / (1024 ** 2)).toFixed(0)} MB) requires ~${neededGb.toFixed(2)} GB of working browser memory and at least 8 GB of system RAM. Do not continue unless you have sufficient memory.\n\nProceed anyway?`
+        );
+        if (!proceed) {
+          updateHudPill();
+          return null;
+        }
+      }
+    }
+    updateHudPill(`⏳ Loading ${filename}…`);
+    const { tensors, shapes } = await loadNpzTensorsOffThread(fileOrBlob, ({ loaded, total }) => {
+      if (loaded % 4 === 0 || loaded === total) {
+        updateHudPill(`⏳ Unpacking ${loaded}/${total} tensors…`);
+      }
+    });
+    const info = await engine.hotSwapTensors(tensors, shapes, filename, {
+      onProgress: (msg) => updateHudPill(msg),
+    });
+    updateHudPill();
+    coordinator.clearKvOnSwap = engine.clearKvCache("checkpoint_hot_swap");
+    broadcastSseNamed("mech", engine.getMechInterp());
+    broadcastSseNamed("game", coordinator.getState());
+    try {
+      const ctIframe = document.getElementById("ct-frame") || document.getElementById("ct-iframe");
+      ctIframe?.contentWindow?.postMessage({ type: "kindera-checkpoint-swapped", checkpointName: filename, parameters: info.parameters }, "*");
+      window.dispatchEvent(new CustomEvent("kindera-checkpoint-swapped", { detail: info }));
+    } catch {}
+    // Persist asynchronously in background (only auto-cache <= 180M checkpoints to avoid 1.5 GB IndexedDB IPC thrashing)
+    if (persistIdb && info.parameters <= 180_000_000) {
+      void saveCheckpointToIdb({ checkpointName: filename, parameters: info.parameters }, tensors, shapes).catch(() => {});
+    }
+    return info;
+  }
+
+  // Probe `./models/kaldera.vrm`, `../avatar/models/kaldera.vrm`, `/models/kaldera.vrm`, and fall back to GitHub Raw CORS URL
+  // so her 3D VRM body ALWAYS loads (never stuck on the fallback blob) across GitHub Pages, `:5174/web/`, unbuilt checkouts, and `file://`!
+  const REMOTE_VRM_FALLBACK = "https://raw.githubusercontent.com/tjamescouch/kindera/main/avatar/models/kaldera.vrm";
+  let resolvedVrmUrl = REMOTE_VRM_FALLBACK;
+  if (window.location.protocol !== "file:") {
+    for (const cand of ["./models/kaldera.vrm", "../avatar/models/kaldera.vrm", "../../files/avatar/models/kaldera.vrm", "/models/kaldera.vrm"]) {
+      try {
+        const u = new URL(cand, window.location.href);
+        const r = await nativeFetch(u, { method: "HEAD" });
+        if (r.ok && (r.headers.get("content-type") || "").indexOf("text/html") === -1) {
+          resolvedVrmUrl = u.href;
+          break;
+        }
+      } catch { /* try next */ }
+    }
+  }
+
+  // 3. Intercept all Kindera API endpoints in-memory
+  const interceptFetch = async (input, init = {}) => {
+    const rawUrl = typeof input === "string" ? input : (input instanceof URL ? input.href : input.url);
+    const parsed = new URL(rawUrl, window.location.href);
+    const sameOrigin = parsed.origin === window.location.origin;
+    if (!sameOrigin) return nativeFetch(input, init);
+
+    // Normalize pathname relative to `web/` base so both `/config` and `/kindera/web/config` match!
+    const baseDir = window.location.pathname.replace(/\/[^/]*$/, "");
+    let route = parsed.pathname;
+    if (baseDir && route.startsWith(baseDir)) {
+      route = route.slice(baseDir.length) || "/";
+    }
+    const method = String(init?.method || (input instanceof Request ? input.method : "GET")).toUpperCase();
+
+    if (route === "/music/tracks" || route === "/music/tracks.json") {
+      try {
+        const r = await nativeFetch(new URL("./music/tracks.json", window.location.href));
+        if (r.ok) return r;
+      } catch {}
+      return jsonResponse({ ok: true, tracks: [] });
+    }
+    if (route === "/world/state" || route === "/world/step") {
+      return jsonResponse({ ok: true, source: "inbrowser-eye" });
+    }
+    if (route === "/vision/frame" && method === "POST") {
+      return jsonResponse({ ok: true, mode: "inbrowser-retinal-eye" });
+    }
+
+    if (route === "/config") {
+      return jsonResponse({
+        bootId: "kindera-webgpu-v1",
+        browserOnly: true,
+        avatarModel: resolvedVrmUrl,
+        localTtsAvailable: false, // instructs index.html to use browser Web Speech + rhythmic syllable lip-sync!
+        voiceName: "WebSpeech",
+        refereeMuted: coordinator.refereeMuted,
+        autoFlushKvOnSleep: coordinator.autoFlushKvOnSleep,
+        activeGameMode: coordinator.activeMode,
+        trainAll: coordinator.trainAll,
+        game: coordinator.getState(),
+        mech: engine.getMechInterp(),
+      });
+    }
+
+    if (route === "/mech/state") return jsonResponse(engine.getMechInterp());
+    if (route === "/mech/reset" && method === "POST") {
+      const m = engine.applyRewardWeightUpdate({ resetWeights: true });
+      broadcastSseNamed("mech", m);
+      return jsonResponse(m);
+    }
+    if (route === "/mech/impact-tracking" && method === "POST") {
+      const body = await parseBodyJson(init);
+      const m = engine.setImpactTracking(
+        typeof body.enabled === "boolean" ? body.enabled : null,
+        Boolean(body.reset_counters),
+      );
+      broadcastSseNamed("mech", m);
+      return jsonResponse(m);
+    }
+
+    if (route === "/weights/catalog") return jsonResponse(engine.getWeightsCatalog());
+    if (route === "/weights/sparse_network") {
+      const name = parsed.searchParams.get("name") || "";
+      const r = Number(parsed.searchParams.get("r") ?? 0);
+      const c = Number(parsed.searchParams.get("c") ?? 0);
+      const minSigma = Number(parsed.searchParams.get("sigma") ?? 2.0);
+      return jsonResponse(engine.extractSparseSubnetwork({ name, r, c, minSigma }));
+    }
+    if (route === "/weights/concept_probe") {
+      if (hfDownloadPromise) await hfDownloadPromise.catch(() => null);
+      const body = method === "POST" ? await parseBodyJson(init) : {};
+      const res = engine.probeConceptActivations({
+        prompt: body.prompt ?? parsed.searchParams.get("prompt") ?? "The golden dragon guarded a glowing lantern by the sea.",
+        baselinePrompt: body.baseline_prompt ?? body.baselinePrompt ?? parsed.searchParams.get("baseline") ?? "The thing was there today.",
+        thresholdSigma: Number(body.threshold_sigma ?? body.thresholdSigma ?? parsed.searchParams.get("sigma") ?? 2.5),
+        contrastive: (body.contrastive ?? parsed.searchParams.get("contrastive")) !== false && parsed.searchParams.get("contrastive") !== "0",
+        maxPerLayer: Number(body.max_per_layer ?? body.maxPerLayer ?? 24),
+        basis: String(body.basis ?? parsed.searchParams.get("basis") ?? "ffn"),
+      });
+      delete res._internalTrace;
+      broadcastSseNamed("mech", engine.getMechInterp());
+      return jsonResponse(res);
+    }
+    if (route === "/weights/concept_steer" && method === "POST") {
+      if (hfDownloadPromise) await hfDownloadPromise.catch(() => null);
+      const body = await parseBodyJson(init);
+      const res = engine.steerConceptCircuit({
+        prompt: body.prompt || "The golden dragon guarded a glowing lantern by the sea.",
+        baselinePrompt: body.baseline_prompt ?? body.baselinePrompt ?? "The thing was there today.",
+        thresholdSigma: Number(body.threshold_sigma ?? body.thresholdSigma ?? 2.5),
+        gain: Number(body.gain ?? 0.65),
+        contrastive: body.contrastive !== false,
+        maxNeuronsPerLayer: Number(body.max_neurons_per_layer ?? body.maxNeuronsPerLayer ?? 32),
+        basis: String(body.basis || "ffn"),
+      });
+      broadcastSseNamed("mech", engine.getMechInterp());
+      return jsonResponse(res);
+    }
+    if (route === "/weights/slice") {
+      try {
+        const name = parsed.searchParams.get("name") || "embed0.Em";
+        const head = Number(parsed.searchParams.get("head") ?? -1);
+        const stride = Number(parsed.searchParams.get("stride") ?? 1);
+        const mode = parsed.searchParams.get("mode") || "w";
+        const plane = parsed.searchParams.get("plane") || "axial";
+        const coord = Number(parsed.searchParams.get("coord") ?? -1);
+        const { bytes, meta } = engine.getWeightSliceBytes({ name, head, stride, mode, plane, coord });
+        return new Response(bytes.slice(), {
+          status: 200,
+          headers: {
+            "Content-Type": "application/octet-stream",
+            "X-Tensor-Meta": JSON.stringify(meta),
+          },
+        });
+      } catch (err) {
+        return jsonResponse({ ok: false, error: String(err?.message || err) }, 400);
+      }
+    }
+    if (route === "/weights/paint" && method === "POST") {
+      const body = await parseBodyJson(init);
+      const res = engine.paintWeightStrokes({
+        name: body.name,
+        head: Number(body.head ?? -1),
+        polarity: Number(body.polarity ?? 1),
+        radiusR: Number(body.radius_r ?? body.radius ?? 12),
+        radiusC: Number(body.radius_c ?? body.radius ?? 12),
+        delta: Number(body.delta ?? 0.005),
+        falloff: body.falloff || "smooth",
+        points: body.points || [],
+      });
+      broadcastSseNamed("mech", engine.getMechInterp());
+      return jsonResponse(res, res.ok ? 200 : 400);
+    }
+    if (route === "/weights/filter" && method === "POST") {
+      const body = await parseBodyJson(init);
+      const res = engine.applyWeightFilter({
+        name: body.name || "",
+        filter: body.filter || "contrast",
+        strength: Number(body.strength ?? 0.45),
+        radius: Number(body.radius ?? 2),
+        scope: body.scope || "tensor",
+        preserveNorm: body.preserve_norm !== false && body.preserveNorm !== false,
+      });
+      broadcastSseNamed("mech", engine.getMechInterp());
+      return jsonResponse(res, res.ok ? 200 : 400);
+    }
+    if (route === "/weights/revert" && method === "POST") {
+      const body = await parseBodyJson(init);
+      const res = engine.revertEditedWeights({ name: body.name || "", all: Boolean(body.all) });
+      broadcastSseNamed("mech", engine.getMechInterp());
+      return jsonResponse(res);
+    }
+    if (route === "/diloco/swarm") {
+      if (method === "POST") {
+        const body = await parseBodyJson(init);
+        if (body.disconnect) swarmClient.disconnect();
+        else if (body.url) swarmClient.connect(body.url);
+        else if (body.push) swarmClient.maybePushOuterDelta(true);
+      }
+      return jsonResponse({ ok: true, ...swarmClient.getState() });
+    }
+
+    if (route === "/diagnostics/state" && method === "GET") {
+      return jsonResponse({
+        ok: true,
+        mode: "inbrowser-webgpu",
+        timestamp: Date.now(),
+        cotEnabled: Boolean(engine.cotEnabled),
+        activeGameMode: coordinator.activeMode,
+        model: {
+          checkpointName: engine.checkpointName,
+          params: engine.paramCount,
+          spec: engine.spec,
+          backend: engine.backendLabel,
+          isBootstrap: engine.isBootstrap,
+          sleepCount: engine.autoSleepCount,
+        },
+        diloco: null,
+        publicSwarm: swarmClient.getState(),
+        mech: engine.getMechInterp(),
+        game: coordinator.getState(),
+      });
+    }
+
+    if (route === "/motor/pose" && method === "POST") {
+      const body = await parseBodyJson(init);
+      const gesture = String(body.gesture || "wave_right_hand").trim();
+      const cue = String(body.cue || gesture.replace(/_/g, " ")).trim();
+      const tr = engine.trainMotorHead(gesture, Number(body.reward ?? 3.0), cue);
+      if (gesture && gesture !== "hold_still") {
+        coordinator._emitGestureBody(gesture, { joy: 0.72, curiosity: 0.55 }, "joy");
+      }
+      broadcastSseNamed("mech", engine.getMechInterp());
+      return jsonResponse({ ok: true, gesture, trained: tr, motor_readout: engine.lastMotorReadout });
+    }
+
+    if (route === "/game/state") return jsonResponse(coordinator.getState());
+    if (route === "/game/action" && method === "POST") {
+      const body = await parseBodyJson(init);
+      const { action, hint, mode, episodes, durationSec, reward, includeCode } = body;
+      if (mode && mode !== coordinator.activeMode) {
+        coordinator.setAutoPlay(false);
+        coordinator.activeMode = mode;
+      }
+      const m = coordinator.activeMode;
+      let st;
+      if (m === "chat") {
+        if ((action === "send" || (action === "step" && hint)) && hfDownloadPromise) {
+          try { await hfDownloadPromise; } catch {}
+        }
+        if (action === "send" || (action === "step" && hint)) st = await coordinator.sendChat(hint);
+        else if (action === "reset" || action === "clear") st = coordinator.clearChat();
+        else if (action === "feedback") st = coordinator.applyChatFeedback(reward);
+        else { st = coordinator.getChatState(); broadcastSseNamed("game", st); }
+      } else if (m === "zork") {
+        if (action === "reset" || action === "start") { coordinator.zorkState = coordinator._freshZorkState(); st = coordinator.zorkState; broadcastSseNamed("game", st); }
+        else if (action === "step") st = await coordinator.stepZork(hint);
+        else if (action === "turbo") st = await coordinator.turboZipZork(episodes);
+        else if (action === "auto") st = coordinator.setAutoPlay(true);
+        else if (action === "pause") st = coordinator.setAutoPlay(false);
+        else { st = coordinator.zorkState; broadcastSseNamed("game", st); }
+      } else if (m.startsWith("corpus_")) {
+        if (action === "step") st = await coordinator.stepCorpusPassage(m);
+        else if (action === "turbo" || action === "train_time") st = await coordinator.trainCorpusForDuration(durationSec ?? episodes ?? 5, m);
+        else if (action === "pause" || action === "stop") { coordinator.corpusState.training = false; st = coordinator.corpusState; }
+        else if (action === "toggle_code") { engine.includeCode = typeof includeCode === "boolean" ? includeCode : !engine.includeCode; coordinator.corpusState.includeCode = engine.includeCode; st = coordinator.corpusState; }
+        else { coordinator.corpusState = coordinator._freshCorpusState(m); st = coordinator.corpusState; broadcastSseNamed("game", st); }
+      } else {
+        if (action === "start" || action === "reset") st = coordinator.startArenaMatch(m, true);
+        else if (action === "switch") st = coordinator.startArenaMatch(m, false);
+        else if (action === "step") st = await coordinator.stepArenaMatch(hint || "");
+        else if (action === "turbo") st = await coordinator.turboZipArena(episodes ?? 100, m);
+        else if (action === "auto") st = coordinator.setAutoPlay(true);
+        else if (action === "pause") st = coordinator.setAutoPlay(false);
+        else st = coordinator.getState();
+      }
+      return jsonResponse(st);
+    }
+
+    if (route === "/train-all") {
+      if (method === "GET") return jsonResponse({ ok: true, ...coordinator.trainAll });
+      const body = await parseBodyJson(init);
+      if (body.action === "stop" || (body.action !== "start" && coordinator.trainAll.running)) {
+        coordinator.trainAll.stopRequested = true;
+        return jsonResponse({ ok: true, ...coordinator.trainAll, running: false });
+      }
+      void coordinator.runTrainAll(Number(body.episodesPerGame || 40), Number(body.corpusSec ?? 3));
+      return jsonResponse({ ok: true, ...coordinator.trainAll, running: true });
+    }
+
+    if (route === "/sleep/settings") {
+      if (method === "POST") {
+        const body = await parseBodyJson(init);
+        coordinator.autoFlushKvOnSleep = Boolean(body.autoFlushKvOnSleep);
+      }
+      return jsonResponse({ ok: true, autoFlushKvOnSleep: coordinator.autoFlushKvOnSleep });
+    }
+
+    if (route === "/sleep") {
+      if (method === "GET") return jsonResponse({ ok: true, sleeping: engine.sleeping, autoFlushKvOnSleep: coordinator.autoFlushKvOnSleep });
+      const body = await parseBodyJson(init);
+      const wantSleep = typeof body.sleep === "boolean" ? body.sleep : !engine.sleeping;
+      const wantFlush = typeof body.flushKv === "boolean" ? body.flushKv : coordinator.autoFlushKvOnSleep;
+      broadcastSseDefault({
+        v: 1,
+        t: new Date().toISOString(),
+        idle: wantSleep,
+        sleeping: wantSleep,
+        dominant: wantSleep ? "calm" : "curiosity",
+        gaze: wantSleep ? "inward" : "you",
+        affect: wantSleep ? { calm: 0.96 } : { curiosity: 0.62, calm: 0.48 },
+        head: wantSleep ? { tilt: "bowed", degrees: 11 } : { tilt: "level", degrees: 3 },
+        breath: { periodMs: wantSleep ? 6000 : 3600 },
+      });
+      const consolidation = await engine.forceSleepConsolidate({
+        sleep: wantSleep,
+        evictedText: wantSleep ? coordinator.exportWorkingContext() : "",
+        reason: "browser_force_sleep",
+        flushKv: wantSleep && wantFlush,
+      });
+      if (wantSleep && wantFlush) coordinator.clearChat();
+      if (wantSleep) {
+        setTimeout(() => {
+          engine.sleeping = false;
+          broadcastSseDefault({
+            v: 1,
+            t: new Date().toISOString(),
+            idle: false,
+            sleeping: false,
+            dominant: "calm",
+            gaze: "you",
+            affect: { calm: 0.72, curiosity: 0.45 },
+            head: { tilt: "level", degrees: 3 },
+            breath: { periodMs: 3700 },
+          });
+        }, 6000);
+      }
+      broadcastSseNamed("mech", engine.getMechInterp());
+      return jsonResponse({ ok: true, sleeping: wantSleep, contextFlushed: wantSleep && wantFlush, consolidation });
+    }
+
+    if (route === "/context/flush" && method === "POST") {
+      coordinator.clearChat();
+      const out = engine.clearKvCache("manual_flush_kv");
+      return jsonResponse({ ok: true, contextFlushed: true, backendFlush: out });
+    }
+
+    if (route === "/context/state") {
+      return jsonResponse({
+        ok: true,
+        browserOnly: true,
+        activeGameMode: coordinator.activeMode,
+        session: coordinator.getState(),
+        chatState: coordinator.getChatState(),
+        modelContext: engine.getContextInspector(),
+      });
+    }
+
+    if (route === "/system-prompt") {
+      if (method === "POST") {
+        const body = await parseBodyJson(init);
+        coordinator.systemPrompt = body.reset
+          ? ""
+          : String(body.systemPrompt ?? "").replace(/\s+/g, " ").trim().slice(0, 600);
+        engine.activeSystemPrompt = coordinator.systemPrompt;
+        if (engine.contextHistory.length <= 1 && (!engine.contextHistory[0] || engine.contextHistory[0].kind === "boot_probe")) {
+          engine.contextHistory = [];
+          engine.recordBootContextProbe(coordinator.systemPrompt);
+        }
+        try {
+          window.localStorage?.setItem("kindera_browser_system_prompt", coordinator.systemPrompt);
+        } catch {}
+        broadcastSseNamed("game", coordinator.getState());
+      }
+      return jsonResponse({ ok: true, systemPrompt: coordinator.systemPrompt, defaultSystemPrompt: "" });
+    }
+
+    if (route === "/temperature" && method === "POST") {
+      const body = await parseBodyJson(init);
+      if ("temperature" in body) {
+        engine.temperatureOverride = body.temperature === null ? null : Math.max(0.0, Math.min(1.5, Number(body.temperature)));
+      }
+      if ("include_code" in body) engine.includeCode = Boolean(body.include_code);
+      if ("cot_enabled" in body) engine.cotEnabled = Boolean(body.cot_enabled);
+      if ("force_cpu" in body) {
+        await engine.setForceCpu(Boolean(body.force_cpu));
+        broadcastSseNamed("mech", engine.getMechInterp());
+      }
+      return jsonResponse({
+        ok: true,
+        temperature: engine.temperatureOverride ?? 0.42,
+        include_code: engine.includeCode,
+        cot_enabled: engine.cotEnabled,
+        force_cpu: Boolean(engine.forceCpu),
+        compute_backend: engine.backendLabel,
+      });
+    }
+
+    if (route === "/voice/claimed") return jsonResponse({ ok: true, claimed: true });
+    if (route === "/voice/referee" && method === "POST") {
+      const body = await parseBodyJson(init);
+      coordinator.refereeMuted = Boolean(body.muted);
+      return jsonResponse({ ok: true, refereeMuted: coordinator.refereeMuted });
+    }
+    if (route === "/tts") {
+      // Return 503 so `index.html` seamlessly routes speech through browser `speechSynthesis` + animated syllable mouth envelope!
+      const body = await parseBodyJson(init);
+      if (body.text) speakInBrowser(body.text, body.speaker || "lily");
+      return new Response("browser speechSynthesis active", { status: 503 });
+    }
+    if (route === "/vision/frame") return jsonResponse({ ok: true, id: "browser-eye-frame" });
+
+    return nativeFetch(input, init);
+  };
+
+  window.fetch = interceptFetch;
+
+  const origApplyReward = engine.applyRewardWeightUpdate.bind(engine);
+  engine.applyRewardWeightUpdate = (opts) => {
+    const out = origApplyReward(opts);
+    swarmClient.maybePushOuterDelta(false);
+    return out;
+  };
+
+  const runtime = { engine, coordinator, tokenizer, swarmClient, interceptFetch, EventSource: InBrowserEventSource, loadNpzBlobIntoRuntime };
+  window.__KINDERA_WEB_RUNTIME__ = runtime;
+
+  const isScannerIframe = window.parent !== window || /weights\.html/i.test(window.location.pathname);
+
+  const HF_GOLDEN_84M_URL = "https://huggingface.co/tjamescouch/kindera-lily-84m/resolve/main/golden_lily_84m_v1.npz";
+  const HF_GOLDEN_84M_BYTES = 337178138;
+  const searchParams = new URLSearchParams(window.location.search);
+  const rawModelParam = (searchParams.get("model") || searchParams.get("hf") || "").trim();
+  const wantTinyBootstrap = /^(tiny|bootstrap|mini|scratch|0|false)$/i.test(rawModelParam);
+  const isLocalHost = /^(localhost|127\.0\.0\.1)$/i.test(window.location.hostname || "") || window.location.protocol === "file:";
+  const want84mDeepLink = !wantTinyBootstrap && (
+    /^(84m|golden|hf|kindera-lily-84m|1|true)$/i.test(rawModelParam) ||
+    (!isLocalHost && !searchParams.get("npz"))
+  );
+  let hfDownloading = false;
+  let hfDownloadPromise = null;
+
+  function syncMenuTriggerBadge(customShort = null) {
+    const trigLbl = document.getElementById("kw-menu-summary");
+    if (!trigLbl) return;
+    if (customShort) {
+      trigLbl.textContent = customShort;
+      return;
+    }
+    const h = engine.health();
+    const mStr = (h.parameters / 1e6).toFixed(2);
+    trigLbl.textContent = h.is_bootstrap ? `File · ${mStr}M` : `File · ${mStr}M`;
+  }
+
+  async function streamHuggingFace84M({ forceRedownload = false } = {}) {
+    if (hfDownloading && hfDownloadPromise) return hfDownloadPromise;
+    const hfBtn = document.getElementById("kw-load-hf-84m");
+    if (!forceRedownload && !engine.isBootstrap && engine.paramCount >= 80_000_000 && engine.paramCount <= 90_000_000) {
+      if (hfBtn) hfBtn.textContent = "✓ 84.29M Golden Lily Active";
+      updateHudPill();
+      syncMenuTriggerBadge();
+      return { parameters: engine.paramCount, cached: true };
+    }
+
+    // 1. Pre-Download Procedural Memory Guard BEFORE fetching a single byte from Hugging Face!
+    const memCheck = assessBrowserMemory({
+      gpuMaxBufferSize: engine.gpu?.device?.limits?.maxBufferSize || 0,
+    });
+    const neededGb = (HF_GOLDEN_84M_BYTES * 2.4) / (1024 ** 3);
+    if (typeof window !== "undefined" && typeof window.confirm === "function") {
+      if (memCheck.lowMemory || (memCheck.heapFreeGb !== null && neededGb > memCheck.heapFreeGb)) {
+        const proceed = window.confirm(
+          `⚠️ PRE-DOWNLOAD MEMORY GUARD: ${memCheck.summary}.\n\n` +
+          `Downloading and unpacking Golden Lily 84.29M (337 MB) requires ~${neededGb.toFixed(2)} GB of working browser RAM (8 GB+ device memory recommended). ` +
+          `Cancel now to download 0 MB and stay safely on the 1.87M scratch model.\n\n` +
+          `Download 337 MB anyway?`,
+        );
+        if (!proceed) {
+          updateHudPill();
+          syncMenuTriggerBadge();
+          return null;
+        }
+      }
+    }
+
+    hfDownloading = true;
+    const origTxt = "Load 84.29M (Hugging Face)";
+    if (hfBtn) {
+      hfBtn.disabled = true;
+      hfBtn.style.opacity = "0.78";
+    }
+    const startBtn84 = document.getElementById("kw-start-84m-btn");
+    hfDownloadPromise = (async () => {
+      try {
+        // 2. Check local IndexedDB cache first so repeat visits activate 84.29M in ~1s with 0 MB re-downloaded!
+        if (!forceRedownload) {
+          const cached = await loadCheckpointFromIdb(({ loaded, total }) => {
+            if (loaded % 12 === 0 || loaded === total) {
+              updateHudPill(`Restoring cached 84M (${loaded}/${total})…`);
+              syncMenuTriggerBadge(`File · ${Math.round((100 * loaded) / Math.max(1, total))}%`);
+            }
+          }).catch(() => null);
+          if (
+            cached?.tensors?.["embed0.Em"] &&
+            (cached.meta?.checkpointName === "golden_lily_84m_v1.npz" ||
+              (Number(cached.meta?.parameters || 0) >= 80_000_000 && Number(cached.meta?.parameters || 0) <= 90_000_000))
+          ) {
+            const info = await engine.hotSwapTensors(
+              cached.tensors,
+              cached.shapes,
+              cached.meta?.checkpointName || "golden_lily_84m_v1.npz",
+            );
+            updateHudPill();
+            syncMenuTriggerBadge();
+            broadcastSseNamed("mech", engine.getMechInterp());
+            broadcastSseNamed("game", coordinator.getState());
+            try {
+              const ctIframe = document.getElementById("ct-frame") || document.getElementById("ct-iframe");
+              ctIframe?.contentWindow?.postMessage({ type: "kindera-checkpoint-swapped", checkpointName: "golden_lily_84m_v1.npz", parameters: info.parameters }, "*");
+              window.dispatchEvent(new CustomEvent("kindera-checkpoint-swapped", { detail: info }));
+            } catch {}
+            if (hfBtn) hfBtn.textContent = "✓ 84.29M Golden Lily Active";
+            if (startBtn84) startBtn84.textContent = "▶ Enter Hair Trigger (84.29M Ready)";
+            return info;
+          }
+        }
+
+        // 3. Stream from Hugging Face CDN with live progress and zero duplicate memory retention
+        updateHudPill("Connecting to Hugging Face (84.29M)…");
+        syncMenuTriggerBadge("File · 0%");
+        if (hfBtn) hfBtn.textContent = "Streaming 84.29M (0%)…";
+        const resp = await nativeFetch(HF_GOLDEN_84M_URL, { mode: "cors", credentials: "omit" });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status} fetching Hugging Face checkpoint`);
+        const totalBytes = Number(resp.headers.get("content-length") || HF_GOLDEN_84M_BYTES);
+        let blob;
+        if (resp.body && typeof resp.body.getReader === "function") {
+          const reader = resp.body.getReader();
+          const chunks = [];
+          let received = 0;
+          let lastUiMs = 0;
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            chunks.push(value);
+            received += value.byteLength;
+            const now = performance.now();
+            if (now - lastUiMs > 90) {
+              lastUiMs = now;
+              const pct = totalBytes > 0 ? Math.min(100, Math.round((received / totalBytes) * 100)) : 0;
+              const mb = (received / (1024 * 1024)).toFixed(0);
+              const totMb = (totalBytes / (1024 * 1024)).toFixed(0);
+              updateHudPill(`Streaming 84M: ${pct}% (${mb}/${totMb} MB)…`);
+              syncMenuTriggerBadge(`File · ${pct}%`);
+              if (hfBtn) hfBtn.textContent = `Streaming 84.29M (${pct}%)…`;
+              if (startBtn84) startBtn84.textContent = `▶ Enter Hair Trigger (Streaming 84M · ${pct}%)`;
+            }
+          }
+          blob = new Blob(chunks, { type: "application/octet-stream" });
+          chunks.length = 0;
+        } else {
+          blob = await resp.blob();
+        }
+        if (hfBtn) hfBtn.textContent = "Unpacking 84.29M tensors…";
+        syncMenuTriggerBadge("File · Unpacking");
+        const loaded = await loadNpzBlobIntoRuntime(blob, "golden_lily_84m_v1.npz", true, { skipMemoryConfirm: true });
+        syncMenuTriggerBadge();
+        if (hfBtn) hfBtn.textContent = loaded ? "✓ 84.29M Golden Lily Active" : origTxt;
+        if (startBtn84 && loaded) startBtn84.textContent = "▶ Enter Hair Trigger (84.29M Ready)";
+        return loaded;
+      } catch (err) {
+        console.error("HF 84M download failed:", err);
+        updateHudPill(`HF load failed: ${err?.message || err}`);
+        syncMenuTriggerBadge();
+        if (hfBtn) hfBtn.textContent = origTxt;
+        return null;
+      } finally {
+        hfDownloading = false;
+        hfDownloadPromise = null;
+        if (hfBtn) {
+          hfBtn.disabled = false;
+          hfBtn.style.opacity = "1";
+        }
+      }
+    })();
+    return hfDownloadPromise;
+  }
+
+  runtime.streamHuggingFace84M = streamHuggingFace84M;
+
+  // 4. Mount top-bar Pure-Browser Checkpoint Pill + Procedural Memory-Aware Start Card (top-level page only)!
+  const mountCheckpointToolbar = () => {
+    if (isScannerIframe || document.getElementById("kw-ckpt-bar") || !document.body) return;
+
+    const memStatus = assessBrowserMemory({
+      gpuMaxBufferSize: engine.gpu?.device?.limits?.maxBufferSize || 0,
+    });
+
+    const playOverlay = document.getElementById("yt-play-overlay");
+    if (playOverlay && !document.getElementById("kw-compute-card")) {
+      // Always unhide `#yt-play-overlay` in the browser WebGPU build so the `< 8 GB` memory check runs even when booting directly into `?g=ht` or any `?g=<mode>`!
+      playOverlay.classList.remove("hidden");
+      const oldBtn = document.getElementById("yt-play-btn");
+      if (oldBtn) oldBtn.style.display = "none";
+      const card = document.createElement("div");
+      card.id = "kw-compute-card";
+
+      const dismissStartOverlay = () => {
+        if (oldBtn) oldBtn.click();
+        else playOverlay.classList.add("hidden", "dismissed");
+      };
+
+      if (memStatus.lowMemory) {
+        // LOUD warning ONLY when procedural check detects < 8 GB RAM or constrained browser heap!
+        card.style.cssText = [
+          "display:flex", "flex-direction:column", "align-items:center", "gap:12px",
+          "max-width:460px", "margin:16px", "padding:22px 24px", "border-radius:14px",
+          "background:rgba(24,10,12,0.95)", "border:2px solid #f59e0b",
+          "box-shadow:0 12px 36px rgba(0,0,0,0.78), 0 0 28px rgba(245,158,11,0.28)",
+          "backdrop-filter:blur(10px)", "text-align:center",
+          "font:500 12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace", "color:#fef3c7",
+        ].join(";");
+        card.innerHTML = `
+          <div style="font-size:12px;font-weight:800;letter-spacing:0.06em;text-transform:uppercase;color:#fbbf24">
+            ⚠️ Low Memory Detected (&lt; 8 GB Recommended)
+          </div>
+          <div style="font-size:12px;color:#fde68a;background:rgba(120,53,15,0.45);border:1px solid rgba(251,191,36,0.45);padding:8px 12px;border-radius:8px;width:100%">
+            <b>Detected:</b> ${memStatus.summary}<br/>
+            ${want84mDeepLink
+              ? "Auto-downloading the <b>337 MB (84.29M)</b> Hugging Face checkpoint was <b>blocked</b> to prevent running out of memory on this device. Do not use this if you do not have sufficient memory (8 GB+ RAM recommended)."
+              : "Do not use this if you do not have sufficient memory (8 GB+ RAM recommended)."}
+          </div>
+          <button id="kw-start-btn" type="button" style="cursor:pointer;width:100%;padding:11px 18px;border-radius:10px;border:1px solid rgba(251,191,36,0.65);background:rgba(146,64,14,0.65);color:#fef3c7;font:700 12.5px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace">
+            ▶ Continue Safely with 1.87M Lightweight Model (0 MB)
+          </button>
+          ${want84mDeepLink ? `
+          <button id="kw-start-84m-override" type="button" style="cursor:pointer;width:100%;padding:7px 14px;border-radius:8px;border:1px solid rgba(248,113,113,0.45);background:rgba(69,10,10,0.55);color:#fecaca;font:600 11px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace">
+            Attempt 84.29M Download Anyway (337 MB · May Crash Low-RAM Tab)
+          </button>` : ""}
+        `;
+      } else {
+        // Calm, native dark-teal Kindera card when >= 8 GB memory is available!
+        card.style.cssText = [
+          "display:flex", "flex-direction:column", "align-items:center", "gap:11px",
+          "max-width:445px", "margin:16px", "padding:20px 24px", "border-radius:14px",
+          "background:rgba(7,16,24,0.90)", "border:1px solid rgba(45,212,191,0.38)",
+          "box-shadow:0 14px 36px rgba(0,0,0,0.65)",
+          "backdrop-filter:blur(10px)", "text-align:center",
+          "font:500 12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace", "color:#cbd5e1",
+        ].join(";");
+        const logoSrc = new URL("./logo.png", window.location.href).href;
+        const brandHeaderHtml = `
+          <div style="display:flex;align-items:center;gap:11px;margin-bottom:3px">
+            <img src="${logoSrc}" width="40" height="40" alt="Hair Trigger" style="border-radius:9px;flex-shrink:0;box-shadow:0 2px 10px rgba(0,0,0,0.5)" />
+            <div style="text-align:left">
+              <div style="font-size:17px;font-weight:800;letter-spacing:0.16em;color:#ecfeff;line-height:1.1">HAIR TRIGGER</div>
+              <div style="font-size:9.5px;font-weight:600;letter-spacing:0.08em;color:#5eead4;margin-top:2px">3D SEL BALLISTICS · RED HOTLINE · WEBGPU AI</div>
+            </div>
+          </div>
+        `;
+        card.innerHTML = want84mDeepLink ? `
+          ${brandHeaderHtml}
+          <div id="kw-84m-boot-status" style="font-size:12px;font-weight:700;color:#fde68a;background:rgba(15,23,42,0.75);border:1px solid rgba(251,191,36,0.45);padding:8px 12px;border-radius:8px;width:100%">
+            ⏳ Auto-streaming Golden Lily 84.29M (337 MB) from Hugging Face…
+          </div>
+          <button id="kw-start-84m-btn" type="button" style="cursor:pointer;width:100%;padding:12px 18px;border-radius:10px;border:1px solid rgba(251,191,36,0.78);background:linear-gradient(180deg,rgba(180,83,9,0.52) 0%,rgba(15,118,110,0.42) 100%);color:#fef3c7;font:700 13px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:0.01em">
+            ▶ Enter Hair Trigger (84.29M Hugging Face Model)
+          </button>
+          <div style="font-size:10.5px;color:#5eead4;opacity:0.9">
+            Memory check passed (${memStatus.summary} ✓) — loading directly into WebGPU &amp; IndexedDB.
+          </div>
+        ` : `
+          ${brandHeaderHtml}
+          <button id="kw-start-btn" type="button" style="cursor:pointer;width:100%;padding:12px 18px;border-radius:10px;border:1px solid rgba(45,212,191,0.62);background:linear-gradient(180deg,rgba(13,148,136,0.42) 0%,rgba(15,118,110,0.32) 100%);color:#ecfeff;font:700 13.5px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:0.02em">
+            ▶ Start Hair Trigger
+          </button>
+          <div style="font-size:11px;color:#94a3b8">
+            Runs locally in browser memory &amp; WebGPU. Click <b>🤗 Load 84M</b> anytime to stream trained 84.29M weights (8 GB+ RAM recommended).
+          </div>
+          <div style="font-size:10.2px;color:#5eead4;opacity:0.85">
+            Memory check: ${memStatus.summary} ✓
+          </div>
+        `;
+      }
+
+      playOverlay.appendChild(card);
+      // Prevent clicking the backdrop around the card on `?model=84m` from bypassing the 84M start button!
+      if (want84mDeepLink && !memStatus.lowMemory) {
+        playOverlay.addEventListener("click", (ev) => {
+          if (ev.target === playOverlay) {
+            ev.stopPropagation();
+            dismissStartOverlay();
+            void streamHuggingFace84M();
+          }
+        }, { capture: true });
+      }
+      document.getElementById("kw-start-btn")?.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        dismissStartOverlay();
+      });
+      document.getElementById("kw-start-84m-btn")?.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        dismissStartOverlay();
+        void streamHuggingFace84M();
+      });
+      document.getElementById("kw-start-84m-override")?.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        dismissStartOverlay();
+        void streamHuggingFace84M();
+      });
+    }
+
+    // Tucked-away compact top-left File Menu (`File ▾`) — calm monochrome slate, zero cross-pane overflow
+    const bar = document.createElement("div");
+    bar.id = "kw-ckpt-bar";
+    bar.style.cssText = [
+      "position:fixed", "top:8px", "left:10px", "z-index:90",
+      "font:600 11px ui-monospace,SFMono-Regular,Menlo,monospace",
+      "color:#cbd5e1", "user-select:none",
+    ].join(";");
+    const pillLogoSrc = new URL("./logo.png", window.location.href).href;
+    const itemCss = [
+      "display:flex", "align-items:center", "justify-content:space-between", "width:100%",
+      "padding:6px 10px", "border:0", "border-radius:6px", "background:transparent",
+      "color:#dbe4ee", "font:600 11px ui-monospace,SFMono-Regular,Menlo,monospace",
+      "text-align:left", "cursor:pointer",
+    ].join(";");
+    bar.innerHTML = `
+      <button id="kw-file-trigger" type="button" aria-haspopup="menu" aria-expanded="false" style="display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border-radius:7px;background:rgba(9,15,22,0.88);border:1px solid ${memStatus.lowMemory ? "rgba(217,119,6,0.65)" : "rgba(148,163,184,0.28)"};color:#e2e8f0;font:600 11px ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer;backdrop-filter:blur(8px);box-shadow:0 4px 14px rgba(0,0,0,0.4)">
+        <img src="${pillLogoSrc}" width="15" height="15" alt="" style="border-radius:3px;flex-shrink:0" />
+        <span id="kw-menu-summary">File</span>
+        <span style="opacity:0.6;font-size:9.5px">▾</span>
+      </button>
+      <div id="kw-file-menu" role="menu" style="display:none;position:absolute;top:calc(100% + 5px);left:0;width:270px;padding:6px;border-radius:9px;background:rgba(9,15,22,0.97);border:1px solid rgba(148,163,184,0.28);box-shadow:0 14px 34px rgba(0,0,0,0.72);backdrop-filter:blur(12px)">
+        <div id="kw-ckpt-label" style="padding:5px 8px 7px;margin-bottom:4px;border-bottom:1px solid rgba(148,163,184,0.16);font-size:10.5px;line-height:1.38;color:#94a3b8;word-break:break-word">Initializing…</div>
+        ${memStatus.lowMemory ? `<div style="padding:4px 8px 6px;margin-bottom:4px;border-radius:5px;background:rgba(120,53,15,0.35);color:#fcd34d;font-size:10px">Low RAM detected (&lt;8 GB: ${memStatus.summary})</div>` : ""}
+        <button id="kw-load-hf-84m" type="button" role="menuitem" style="${itemCss}" title="Stream Golden Lily 84.29M (337 MB float32 .npz) from Hugging Face into WebGPU &amp; IndexedDB">Load 84.29M (Hugging Face)</button>
+        <label role="menuitem" style="${itemCss}" title="Load or drag-and-drop any local .npz checkpoint into WebGPU + IndexedDB">
+          <span>Load Local .npz…</span>
+          <input id="kw-ckpt-input" type="file" accept=".npz" style="display:none" />
+        </label>
+        <button id="kw-ckpt-export" type="button" role="menuitem" style="${itemCss}" title="Download current weights (including live ΔW &amp; Sleep Consolidations) as a .npz checkpoint">Save Checkpoint (.npz)</button>
+        <div style="height:1px;margin:4px 2px;background:rgba(148,163,184,0.16)"></div>
+        <button id="kw-diloco-swarm" type="button" role="menuitem" style="${itemCss}" title="Connect to a private or known DiLoCo WebSocket hub (no default public address)">Connect DiLoCo Swarm…</button>
+      </div>
+    `;
+    document.body.appendChild(bar);
+    updateHudPill();
+    syncMenuTriggerBadge();
+
+    const fileTrig = document.getElementById("kw-file-trigger");
+    const fileMenu = document.getElementById("kw-file-menu");
+    const closeFileMenu = () => {
+      if (fileMenu) fileMenu.style.display = "none";
+      fileTrig?.setAttribute("aria-expanded", "false");
+    };
+    fileTrig?.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      const open = fileMenu && fileMenu.style.display !== "block";
+      if (fileMenu) fileMenu.style.display = open ? "block" : "none";
+      fileTrig.setAttribute("aria-expanded", open ? "true" : "false");
+    });
+    fileMenu?.querySelectorAll("button, label").forEach((el) => {
+      el.addEventListener("mouseenter", () => { el.style.background = "rgba(148,163,184,0.12)"; });
+      el.addEventListener("mouseleave", () => { el.style.background = "transparent"; });
+    });
+    window.addEventListener("click", (ev) => {
+      if (bar && !bar.contains(ev.target)) closeFileMenu();
+    });
+    window.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape") closeFileMenu();
+    });
+
+    document.getElementById("kw-diloco-swarm")?.addEventListener("click", () => {
+      closeFileMenu();
+      if (swarmClient.connected) {
+        if (window.confirm(`Connected to DiLoCo Swarm (${swarmClient.url}) on Round ${swarmClient.round} (${swarmClient.peersOnline} peers, ${swarmClient.rejectedPoisonCount} poisoned submissions blocked).\n\nDisconnect from swarm?`)) {
+          swarmClient.disconnect();
+        }
+        return;
+      }
+      // Intentionally leave address completely blank — never expose or prefill any public hub address!
+      const targetUrl = window.prompt(
+        "Enter DiLoCo WebSocket Hub address (leave blank to cancel):",
+        "",
+      );
+      if (targetUrl && targetUrl.trim()) {
+        swarmClient.connect(targetUrl.trim());
+      }
+    });
+
+    const hfBtn = document.getElementById("kw-load-hf-84m");
+    hfBtn?.addEventListener("click", (ev) => {
+      closeFileMenu();
+      const playOv = document.getElementById("yt-play-overlay");
+      if (playOv && !playOv.classList.contains("hidden")) {
+        document.getElementById("yt-play-btn")?.click();
+      }
+      void streamHuggingFace84M({ forceRedownload: Boolean(ev.shiftKey) });
+    });
+
+    const inp = document.getElementById("kw-ckpt-input");
+    inp?.addEventListener("change", async (e) => {
+      closeFileMenu();
+      const f = e.target.files?.[0];
+      if (f) await loadNpzBlobIntoRuntime(f, f.name, true);
+      syncMenuTriggerBadge();
+    });
+
+    document.getElementById("kw-ckpt-export")?.addEventListener("click", () => {
+      closeFileMenu();
+      const bytes = exportNpzBytes(engine.tensors, engine.shapes, { prefixP: true });
+      const blob = new Blob([bytes], { type: "application/octet-stream" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = engine.checkpointName.replace(/\.npz$/i, "") + "_consolidated.npz";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    });
+
+    // Full-window `.npz` drag-and-drop anywhere on the page!
+    window.addEventListener("dragover", (e) => {
+      if (Array.from(e.dataTransfer?.items || []).some((it) => it.kind === "file")) e.preventDefault();
+    });
+    window.addEventListener("drop", async (e) => {
+      const f = Array.from(e.dataTransfer?.files || []).find((fl) => fl.name.toLowerCase().endsWith(".npz"));
+      if (f) {
+        e.preventDefault();
+        await loadNpzBlobIntoRuntime(f, f.name, true);
+      }
+    });
+  };
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", mountCheckpointToolbar);
+  } else {
+    mountCheckpointToolbar();
+  }
+
+  // 5. Auto-restore cached IndexedDB checkpoint OR auto-stream `?model=84m` (on >= 8 GB RAM) / `?npz=<url>`!
+  void (async () => {
+    try {
+      const urlParam = new URLSearchParams(window.location.search).get("npz");
+      if (urlParam) {
+        updateHudPill(`⏳ Fetching ${urlParam.split("/").pop()}…`);
+        const r = await nativeFetch(urlParam);
+        if (r.ok) {
+          const blob = await r.blob();
+          await loadNpzBlobIntoRuntime(blob, urlParam.split("/").pop() || "remote_lily.npz", true);
+          return;
+        }
+      }
+      if (want84mDeepLink) {
+        const bootMem = assessBrowserMemory({ gpuMaxBufferSize: engine.gpu?.device?.limits?.maxBufferSize || 0 });
+        if (!bootMem.lowMemory) {
+          await streamHuggingFace84M();
+          return;
+        }
+        // On < 8 GB / mobile devices, halt auto-download before 1 byte is fetched so the tab never OOMs!
+        updateHudPill("⚠️ 84M auto-download paused (<8 GB RAM)");
+        return;
+      }
+      const cached = await loadCheckpointFromIdb(({ loaded, total }) => {
+        if (loaded % 10 === 0 || loaded === total) updateHudPill(`⏳ Restoring IndexedDB (${loaded}/${total})…`);
+      });
+      if (cached && cached.tensors && cached.tensors["embed0.Em"]) {
+        await engine.hotSwapTensors(cached.tensors, cached.shapes, cached.meta.checkpointName || "cached_lily.npz");
+        updateHudPill();
+        if (engine.paramCount >= 80_000_000 && engine.paramCount <= 90_000_000) {
+          const btn84 = document.getElementById("kw-load-hf-84m");
+          if (btn84) btn84.textContent = "✓ 84M Active";
+        }
+        broadcastSseNamed("mech", engine.getMechInterp());
+        broadcastSseNamed("game", coordinator.getState());
+        return;
+      }
+      // Probe optional static `./checkpoints/default.npz`
+      const defResp = await nativeFetch(new URL("./checkpoints/default.npz", window.location.href), { method: "GET" });
+      if (defResp.ok && (defResp.headers.get("content-type") || "").indexOf("text/html") === -1) {
+        const blob = await defResp.blob();
+        if (blob.size > 1024) {
+          await loadNpzBlobIntoRuntime(blob, "default.npz", true);
+          return;
+        }
+      }
+    } catch { /* stay on instant Bootstrap Mini-Lily until user drops an .npz */ }
+    updateHudPill();
+  })();
+
+  return runtime;
+}
