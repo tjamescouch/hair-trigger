@@ -753,6 +753,7 @@
   }
   #zork-hint:focus { border-color: #2dd4bf; }
   #eye-viewfinder {
+    display: none;
     position: fixed;
     width: 164px;
     height: 164px;
@@ -1406,6 +1407,7 @@ const _rawViewQ = (_bootSearch.get("v") || _bootSearch.get("view") || "").trim()
 const BOOT_VIEW_PARAM = (_rawViewQ === "brain" || _rawViewQ === "tensors" || _rawViewQ === "ct") ? "scanner" : _rawViewQ;
 const BOOT_TENSOR_DEFAULT = _rawViewQ === "scanner" || _rawViewQ === "tensors" || _rawViewQ === "ct"; // Standalone Hair Trigger boots full-screen into the 3D island by default!
 let bootTensorLockActive = BOOT_TENSOR_DEFAULT;
+let currentMode = BOOT_GAME_PARAM || "hair_trigger";
 
 // --- scene ---------------------------------------------------------------
 const scene = new THREE.Scene();
@@ -4362,8 +4364,9 @@ setTimeout(() => {
   }
   // Only auto-hide the play overlay on local Node server mode; in the pure-browser WebGPU build (`window.__KINDERA_BOOT_PROMISE__`),
   // NEVER hide `#yt-play-overlay` so `inbrowser-host.mjs`'s `< 8 GB` RAM & WebGPU Memory Check card ALWAYS runs even on `?g=ht` game boot!
-  if (!window.__KINDERA_BOOT_PROMISE__ && !document.getElementById("kw-compute-card") && (BOOT_TENSOR_DEFAULT || BOOT_GAME_PARAM) && ytOverlay) {
-    ytOverlay.classList.add("hidden");
+  const playOvBoot = document.getElementById("yt-play-overlay");
+  if (!window.__KINDERA_BOOT_PROMISE__ && !document.getElementById("kw-compute-card") && (BOOT_TENSOR_DEFAULT || BOOT_GAME_PARAM) && playOvBoot) {
+    playOvBoot.classList.add("hidden");
     const onceUnlock = () => {
       unlockVoice();
       htAudio.setDystopianDrone(currentMode === "hair_trigger" && !BOOT_TENSOR_DEFAULT);
@@ -4652,7 +4655,7 @@ let testing = false;
 const es = new EventSource("/stream");
 let localTtsAvailable = false;
 let narrateZorkDm = true;
-let muteReferee = currentMode === "hair_trigger";
+let muteReferee = BOOT_GAME_PARAM === "hair_trigger";
 try {
   const savedMuteRef = localStorage.getItem("kindera_mute_referee");
   if (savedMuteRef !== null) muteReferee = savedMuteRef === "1";
@@ -5986,7 +5989,7 @@ const diagTabBtn = document.getElementById("diag-tab-btn");
 const wsWorldsBtn = document.getElementById("ws-worlds-btn");
 const ctFrame = document.getElementById("ct-frame");
 
-let currentMode = "hair_trigger";
+currentMode = BOOT_GAME_PARAM || "hair_trigger";
 let zorkAutoPlaying = false;
 let ctTabActive = false;
 let ctxTabActive = false;
