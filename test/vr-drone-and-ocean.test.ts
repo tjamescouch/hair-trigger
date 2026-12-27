@@ -9,7 +9,10 @@ const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 describe("Hair Trigger — FPV VR Strike/Recon Drone & Flattened 26km Horizon Ocean Shader", () => {
   it("flattens GLSL SEL AST below ANGLE 256-depth limit and mounts 26km horizon-to-horizon animated ocean", () => {
     const webglJs = readFileSync(join(repoRoot, "files", "avatar", "sel_ballistics_webgl.js"), "utf8");
-    assert.ok(webglJs.includes("float acc = 0.0;"), "GLSL SEL functions must flatten + / - chains to avoid ANGLE 256-depth overflow");
+    assert.ok(
+      webglJs.includes("float acc = 0.0;") || (webglJs.includes("sel2metal") && /float r\d+ = /.test(webglJs)),
+      "GLSL SEL functions must emit flat 3-address SSA (or flattened acc chains) to avoid ANGLE 256-depth overflow",
+    );
     const html = readFileSync(join(repoRoot, "files", "avatar", "index.html"), "utf8");
     assert.ok(html.includes("PlaneGeometry(26000.0, 26000.0"));
     assert.ok(html.includes("SphereGeometry(22000"));

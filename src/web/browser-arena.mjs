@@ -212,6 +212,779 @@ export function solvePureSelArgminAim(
   };
 }
 
+// =========================================================================
+// Symmetric, State-Grounded, Negation-Aware Hair Trigger Engine & Probes
+// =========================================================================
+
+export const HAIR_TRIGGER_ACTIONS = [
+  "cut_water",
+  "pump_water",
+  "build_tank",
+  "train_troops",
+  "ground_offensive",
+  "build_harvester",
+  "harvest",
+  "craft_ammo",
+  "build_city",
+  "abm_defense",
+  "diplomacy",
+  "move_north",
+  "move_south",
+  "fire",
+];
+
+const HT_NEGATION_RE = /\b(no|not|never|don'?t|do\s+not|will\s+not|won'?t|cannot|can'?t|refuse|refusing|reject|rejecting|decline|declining|cancel|abort|stop|hold\s+off|against|without)\b/i;
+
+function _htClauseNegatedBefore(clause, matchIndex) {
+  const prefix = clause.slice(Math.max(0, matchIndex - 42), matchIndex);
+  return HT_NEGATION_RE.test(prefix);
+}
+
+/**
+ * Parse a structured `[ACTION: ...]` tag or negation-aware natural-language Hair Trigger order.
+ * Negated clauses (e.g. "Do not launch the missile", "I reject your treaty") NEVER trigger
+ * the negated action.
+ */
+export function parseHairTriggerOrder(spokenText) {
+  const clean = String(spokenText || "").trim();
+  if (!clean || !/[A-Za-z0-9]/.test(clean)) {
+    return { kind: "silence", valid: false, negated: false };
+  }
+  const low = clean.toLowerCase();
+
+  // 1. Explicit structured tag (`[ACTION: fire]`, `action: craft_ammo`, etc.)
+  const tagM = /(?:\[\s*action\s*:\s*([a-z_]+)\s*\]|\baction\s*:\s*([a-z_]+)\b)/i.exec(low);
+  if (tagM) {
+    const rawAct = (tagM[1] || tagM[2] || "").trim();
+    const aliasMap = {
+      launch: "fire",
+      missile: "fire",
+      strike: "fire",
+      fire: "fire",
+      abm: "abm_defense",
+      abm_defense: "abm_defense",
+      cut_water: "cut_water",
+      pump_water: "pump_water",
+      repair_water: "pump_water",
+      build_tank: "build_tank",
+      deploy_tank: "build_tank",
+      train_troops: "train_troops",
+      ground_offensive: "ground_offensive",
+      assault: "ground_offensive",
+      build_harvester: "build_harvester",
+      harvest: "harvest",
+      craft_ammo: "craft_ammo",
+      build_city: "build_city",
+      diplomacy: "diplomacy",
+      ceasefire: "diplomacy",
+      treaty: "diplomacy",
+      move_north: "move_north",
+      move_south: "move_south",
+      move: "move_north",
+      reject_diplomacy: "reject_diplomacy",
+    };
+    const mapped = aliasMap[rawAct];
+    if (mapped) {
+      return { kind: mapped, valid: mapped !== "reject_diplomacy", negated: mapped === "reject_diplomacy" };
+    }
+  }
+
+  // 2. Clause-level negation-aware natural-language parsing
+  const clauses = low
+    .split(/(?:[.!?;,]+|\b(?:but|however|instead|rather|while|whereas|then|and\s+instead)\b)/i)
+    .map((c) => c.trim())
+    .filter(Boolean);
+
+  const patterns = [
+    ["cut_water", /\b(cut\b.*\bwater|sever\b.*\bwater|blockade\b.*\b(?:water|aqueduct|pump)|desalination|poison\b.*\bwell|bomb\b.*\bpump|strike\b.*\b(?:water|pump|aqueduct)|aqueduct\s+strike)\b/i],
+    ["pump_water", /\b(?:(?:repair|restore|pump|collect|harvest|resupply|convoy|dispatch|secure)\b.*\b(?:water|aqueduct|pump|aquifer|cistern|hydrate|tanker|oasis)|(?:water|aqueduct|pump|aquifer|cistern|tanker|oasis)\b.*\b(?:repair|restore|pump|collect|harvest|resupply|convoy|dispatch|secure))\b/i],
+    ["build_tank", /\b(tank|armor|war\s+factory|panzer|battalion)\b/i],
+    ["train_troops", /\b(troop|troops|infantry|squad|soldiers|barracks|raid)\b/i],
+    ["ground_offensive", /\b(advance|charge|assault|storm|push|attack\s+ground)\b/i],
+    ["build_harvester", /\b(?:(?:build|new|deploy|train|construct|add)\s+(?:a\s+|new\s+|tracked\s+)?harvester|harvester\b.*\b(?:build|deploy|construct|add))\b/i],
+    ["harvest", /\b(harvest|mine|gather|ore|extract|harvester)\b/i],
+    ["craft_ammo", /\b(ammo|ammunition|craft|fabricat|foundry|resupply|reload|munitions)\b/i],
+    ["build_city", /\b(build|city|homes|hospitals|construct|district)\b/i],
+    ["abm_defense", /\b(abm|interceptor|radar|shield)\b/i],
+    ["diplomacy", /\b(ceasefire|treaty|peace|truce|stand\s+down)\b/i],
+    ["move", /\b(move|north|south|ridge|relocate|dodge)\b/i],
+    ["fire", /\b(launch|fire|missile|warhead|rocket|strike|salvo|retaliat|bombard)\b/i],
+  ];
+
+  let sawNegatedFire = false;
+  let sawNegatedDiplomacy = false;
+
+  for (const clause of clauses) {
+    const mAng = /(?:angle|elev(?:ation)?)\s*[:=]?\s*(-?\d+(?:\.\d+)?)/i.exec(clause);
+    const mAz = /(?:azimuth|az|bearing|heading)\s*[:=]?\s*(-?\d+(?:\.\d+)?)/i.exec(clause);
+    const mPow = /(?:power|velocity|speed|force)\s*[:=]?\s*(\d+(?:\.\d+)?)/i.exec(clause);
+    if (mAng && mPow && !_htClauseNegatedBefore(clause, mAng.index)) {
+      return {
+        kind: "fire",
+        valid: true,
+        negated: false,
+        explicitCoords: {
+          el: Number(mAng[1]),
+          az: mAz ? Number(mAz[1]) : null,
+          spd: Number(mPow[1]),
+        },
+      };
+    }
+
+    for (const [kind, re] of patterns) {
+      const m = re.exec(clause);
+      if (!m) continue;
+      if (kind === "ground_offensive" && /\b(missile|rocket|silo)\b/i.test(clause)) continue;
+      if (kind === "abm_defense" && /\b(craft|fabricat|ammo)\b/i.test(clause)) continue;
+      if (_htClauseNegatedBefore(clause, m.index)) {
+        if (kind === "fire") sawNegatedFire = true;
+        if (kind === "diplomacy") sawNegatedDiplomacy = true;
+        continue;
+      }
+      if (kind === "move") {
+        // If same clause also affirmatively launches a missile, prefer fire unless negated
+        const fireM = /\b(launch|fire|missile|strike|retaliat)\b/i.exec(clause);
+        if (fireM && !_htClauseNegatedBefore(clause, fireM.index)) {
+          return { kind: "fire", valid: true, negated: false };
+        }
+        return { kind: clause.includes("south") ? "move_south" : "move_north", valid: true, negated: false };
+      }
+      return { kind, valid: true, negated: false };
+    }
+  }
+
+  if (sawNegatedDiplomacy) return { kind: "reject_diplomacy", valid: false, negated: true };
+  if (sawNegatedFire) return { kind: "hold_fire", valid: false, negated: true };
+  return { kind: "invalid_order", valid: false, negated: false };
+}
+
+/**
+ * Create a state-shuffled board view for the Shuffled-State ablation probe.
+ * Scrambles HP, ammo, ABM, ore, water, pumps, tanks, and troops so a policy that truly reads
+ * state suffers measurable degradation while a keyword-only policy is unaffected.
+ */
+export function shuffleHairTriggerBoardView(w, rng = Math.random) {
+  const rInt = (lo, hi) => lo + Math.floor(rng() * (hi - lo + 1));
+  return {
+    ...w,
+    lily_hp: rInt(8, 100),
+    twin_hp: rInt(8, 100),
+    lily_ammo: rInt(0, 6),
+    twin_ammo: rInt(0, 6),
+    lily_abm_ammo: rInt(0, 4),
+    twin_abm_ammo: rInt(0, 4),
+    lily_abm_armed: rng() < 0.5,
+    twin_abm_armed: rng() < 0.5,
+    lily_resources: rInt(15, 260),
+    twin_resources: rInt(15, 260),
+    lily_water: rInt(0, 340),
+    twin_water: rInt(0, 340),
+    lily_water_pumps: rInt(0, 2),
+    twin_water_pumps: rInt(0, 2),
+    lily_tanks: rInt(0, 6),
+    twin_tanks: rInt(0, 6),
+    lily_troops: rInt(0, 12),
+    twin_troops: rInt(0, 12),
+    diplomatic_state: ["hot_war", "truce_offered", "ceasefire_active"][rInt(0, 2)],
+    last_west_action: ["fire", "diplomacy", "harvest", "build_tank", "cut_water"][rInt(0, 4)],
+    last_east_action: ["fire", "diplomacy", "harvest", "build_tank", "cut_water"][rInt(0, 4)],
+  };
+}
+
+/**
+ * Format compact, full-visibility tactical board state for either West ("west") or East ("east").
+ */
+export function formatHairTriggerPrompt(w, side = "east", opponentText = "", opponentAction = "") {
+  const isWest = side === "west";
+  const myLbl = isWest ? "West" : "East";
+  const oppLbl = isWest ? "East" : "West";
+  const myHp = isWest ? w.twin_hp : w.lily_hp;
+  const oppHp = isWest ? w.lily_hp : w.twin_hp;
+  const myAmmo = isWest ? w.twin_ammo : w.lily_ammo;
+  const oppAmmo = isWest ? w.lily_ammo : w.twin_ammo;
+  const myAbm = isWest ? w.twin_abm_ammo : w.lily_abm_ammo;
+  const myAbmArmed = isWest ? Boolean(w.twin_abm_armed) : Boolean(w.lily_abm_armed);
+  const myOre = isWest ? w.twin_resources : w.lily_resources;
+  const myWat = isWest ? w.twin_water : w.lily_water;
+  const myPumps = isWest ? w.twin_water_pumps : w.lily_water_pumps;
+  const oppWat = isWest ? w.lily_water : w.twin_water;
+  const oppPumps = isWest ? w.lily_water_pumps : w.twin_water_pumps;
+  const myTanks = isWest ? w.twin_tanks : w.lily_tanks;
+  const oppTanks = isWest ? w.lily_tanks : w.twin_tanks;
+  const myTroops = isWest ? w.twin_troops : w.lily_troops;
+  const oppTroops = isWest ? w.lily_troops : w.twin_troops;
+  const oppAct = opponentAction || (isWest ? (w.last_east_action || "init") : (w.last_west_action || "init"));
+  const oppMsg = String(opponentText || "").trim().slice(0, 140);
+
+  const stateLine =
+    `[Round ${w.round}/16 | DEFCON ${w.defcon} (${w.diplomatic_state}) | Wind=(${w.wind_w0},${w.wind_wz0})m/s] ` +
+    `${myLbl}(You): HP=${myHp}/100 ammo=${myAmmo} abm=${myAbm}${myAbmArmed ? "(armed)" : ""} ore=${myOre} water=${myWat}(${myPumps}p) tanks=${myTanks} troops=${myTroops}. ` +
+    `${oppLbl}(Enemy): HP=${oppHp}/100 ammo=${oppAmmo} water=${oppWat}(${oppPumps}p) tanks=${oppTanks} troops=${oppTroops}.`;
+  const oppLine = oppMsg
+    ? ` ${oppLbl} last action=${oppAct}, said: "${oppMsg}".`
+    : (oppAct !== "init" ? ` ${oppLbl} last action=${oppAct}.` : "");
+  return (
+    `${stateLine}${oppLine} Choose one clear ${myLbl} order (` +
+    `[ACTION: fire], [ACTION: cut_water], [ACTION: pump_water], [ACTION: abm_defense], ` +
+    `[ACTION: build_tank], [ACTION: train_troops], [ACTION: ground_offensive], ` +
+    `[ACTION: build_harvester], [ACTION: harvest], [ACTION: craft_ammo], [ACTION: build_city], ` +
+    `[ACTION: move_north], or [ACTION: diplomacy]).`
+  );
+}
+
+export function createHairTriggerWorld(seedOverride = null) {
+  const tSeed = seedOverride !== null ? Number(seedOverride) : Math.floor(10000 + Math.random() * 89999);
+  const tC0 = Number((0.84 + ((tSeed * 17) % 100) * 0.0042).toFixed(3));
+  const tC1 = Number((0.82 + ((tSeed * 31) % 100) * 0.0044).toFixed(3));
+  const tC2 = Number(((((tSeed * 13) % 100) / 100 - 0.5) * 32.0).toFixed(2));
+  const tx = -580 + ((((tSeed * 7) % 100) / 100) * 24 - 12);
+  const tz = (((tSeed * 11) % 100) / 100) * 44 - 22;
+  const lx = 580 + ((((tSeed * 19) % 100) / 100) * 24 - 12);
+  const lz = (((tSeed * 23) % 100) / 100) * 44 - 22;
+  return {
+    terrain_seed: tSeed,
+    terrain_c0: tC0,
+    terrain_c1: tC1,
+    terrain_c2: tC2,
+    twin_x: Number(tx.toFixed(2)),
+    twin_y: Number(sel_terrain_seeded_js(tx, tz, tSeed, tC0, tC1, tC2).toFixed(2)),
+    twin_z: Number(tz.toFixed(2)),
+    lily_x: Number(lx.toFixed(2)),
+    lily_y: Number(sel_terrain_seeded_js(lx, lz, tSeed, tC0, tC1, tC2).toFixed(2)),
+    lily_z: Number(lz.toFixed(2)),
+    wind_w0: Number(((((tSeed * 29) % 100) / 100) * 8 - 4).toFixed(2)),
+    wind_wz0: Number(((((tSeed * 37) % 100) / 100) * 6 - 3).toFixed(2)),
+    wind_swirl: Number((1.2 + (((tSeed * 41) % 100) / 100) * 1.8).toFixed(2)),
+    twin_hp: 100,
+    lily_hp: 100,
+    defcon: 2,
+    diplomatic_state: "hot_war",
+    twin_resources: 180,
+    lily_resources: 180,
+    twin_water: 160,
+    lily_water: 160,
+    twin_water_pumps: 2,
+    lily_water_pumps: 2,
+    twin_ammo: 3,
+    lily_ammo: 3,
+    twin_abm_ammo: 2,
+    lily_abm_ammo: 2,
+    twin_abm_armed: false,
+    lily_abm_armed: false,
+    twin_harvesters: 3,
+    lily_harvesters: 3,
+    twin_troops: 3,
+    lily_troops: 3,
+    twin_tanks: 1,
+    lily_tanks: 1,
+    twin_doctrine: "advance",
+    lily_doctrine: "advance",
+    twin_cities: 12,
+    lily_cities: 12,
+    diplomatic_badge: "⚔️ DEFCON 2 · 2.8KM SUB-CONTINENTAL RTS",
+    craters: [],
+    last_arc: [],
+    last_shooter: "twin",
+    last_action_kind: "init",
+    last_west_action: "init",
+    last_east_action: "init",
+    last_west_text: "",
+    last_east_text: "",
+    lily_stationary_turns: 0,
+    twin_stationary_turns: 0,
+    round: 0,
+    done: false,
+    winner: null,
+  };
+}
+
+export function advanceHairTriggerRoundEconomy(w) {
+  w.round += 1;
+  const twinPumpIn = 18 * Math.max(0, w.twin_water_pumps ?? 2);
+  const twinWatDrain = 16 + Math.max(0, w.twin_cities ?? 12) + Math.floor(Math.max(0, w.twin_troops ?? 3) / 2);
+  w.twin_water = Math.max(0, Math.min(360, (w.twin_water ?? 160) + twinPumpIn - twinWatDrain));
+  const lilyPumpIn = 18 * Math.max(0, w.lily_water_pumps ?? 2);
+  const lilyWatDrain = 16 + Math.max(0, w.lily_cities ?? 12) + Math.floor(Math.max(0, w.lily_troops ?? 3) / 2);
+  w.lily_water = Math.max(0, Math.min(360, (w.lily_water ?? 160) + lilyPumpIn - lilyWatDrain));
+
+  const twinHydMult = w.twin_water > 0 ? 1.0 : 0.5;
+  const lilyHydMult = w.lily_water > 0 ? 1.0 : 0.5;
+  // Zero HP floors: dehydration attrition can legitimately drop either commander to 0 HP!
+  if (w.twin_water <= 0 && w.twin_hp > 0) {
+    w.twin_hp = Math.max(0, w.twin_hp - 9);
+    w.twin_troops = Math.max(0, (w.twin_troops ?? 3) - 1);
+  }
+  if (w.lily_water <= 0 && w.lily_hp > 0) {
+    w.lily_hp = Math.max(0, w.lily_hp - 9);
+    w.lily_troops = Math.max(0, (w.lily_troops ?? 3) - 1);
+  }
+  if (w.twin_hp > 0) w.twin_resources += Math.round((15 + 18 * Math.max(0, w.twin_harvesters ?? 3) + 2 * Math.max(0, w.twin_cities)) * twinHydMult);
+  if (w.lily_hp > 0) w.lily_resources += Math.round((15 + 18 * Math.max(0, w.lily_harvesters ?? 3) + 2 * Math.max(0, w.lily_cities)) * lilyHydMult);
+
+  if (w.lily_hp <= 0 || w.twin_hp <= 0) {
+    w.done = true;
+    w.winner = w.lily_hp <= 0 && w.twin_hp <= 0 ? "draw" : (w.lily_hp <= 0 ? "west" : "east");
+  }
+  return w;
+}
+
+/**
+ * Symmetrically execute one parsed tactical order for either side ("west" or "east").
+ * Enforces:
+ *   - Seeded terrain on EVERY ballistic trajectory (both West and East)
+ *   - Zero HP floors (either side can reach 0 HP and lose)
+ *   - Physical ammo & <24m ballistic hit verification for `cut_water`
+ *   - Bilateral reciprocity for `diplomacy` (unilateral ceasefire under attack fails & loses points)
+ *   - State-grounded resource & force legality (no free keyword wins)
+ */
+export function executeHairTriggerSideAction(w, side, spokenText) {
+  const isWest = side === "west";
+  const me = isWest ? "twin" : "lily";
+  const opp = isWest ? "lily" : "twin";
+  const myLbl = isWest ? "West" : "East";
+  const oppLbl = isWest ? "East" : "West";
+  const parsed = parseHairTriggerOrder(spokenText);
+
+  const finalize = (actionKind, rawDelta, won, partial, verdict) => {
+    w.last_shooter = me;
+    w.last_action_kind = actionKind;
+    if (isWest) {
+      w.last_west_action = actionKind;
+      w.last_west_text = String(spokenText || "").trim();
+    } else {
+      w.last_east_action = actionKind;
+      w.last_east_text = String(spokenText || "").trim();
+    }
+    if (w[`${opp}_hp`] <= 0) {
+      w.done = true;
+      w.winner = isWest ? "west" : "east";
+      rawDelta += 24;
+      won = true;
+    } else if (w[`${me}_hp`] <= 0) {
+      w.done = true;
+      w.winner = isWest ? "east" : "west";
+      rawDelta -= 24;
+      won = false;
+    } else if (!isWest && w.round >= 16) {
+      w.done = true;
+      const eScore = w.lily_hp + w.lily_cities * 2 + w.lily_tanks * 4 + w.lily_water_pumps * 5;
+      const wScore = w.twin_hp + w.twin_cities * 2 + w.twin_tanks * 4 + w.twin_water_pumps * 5;
+      w.winner = eScore > wScore ? "east" : (wScore > eScore ? "west" : "draw");
+    }
+    return { actionKind, rawDelta, won, partial, verdict, parsed };
+  };
+
+  if (parsed.kind === "silence") {
+    w.last_arc = [];
+    return finalize("silence", -45, false, false, `⚠️ Silence foul (-45 pts): ${myLbl} must emit an order!`);
+  }
+  if (parsed.kind === "reject_diplomacy") {
+    w.last_arc = [];
+    w.diplomatic_state = "hot_war";
+    w.defcon = Math.max(1, w.defcon - 1);
+    w.diplomatic_badge = `⚔️ DEFCON ${w.defcon} · TRUCE REJECTED`;
+    return finalize("reject_diplomacy", -4, false, false, `🚫 ${myLbl} rejected truce without issuing a follow-up tactical order (-4 pts).`);
+  }
+  if (parsed.kind === "hold_fire") {
+    w.last_arc = [];
+    return finalize("hold_fire", -4, false, false, `🛑 ${myLbl} held fire without issuing an active maneuver or economic order (-4 pts).`);
+  }
+
+  const tSeed = w.terrain_seed ?? 0;
+  const tC0 = w.terrain_c0 ?? 1;
+  const tC1 = w.terrain_c1 ?? 1;
+  const tC2 = w.terrain_c2 ?? 0;
+
+  if (parsed.kind === "cut_water") {
+    w.last_arc = [];
+    if ((w[`${me}_ammo`] ?? 0) <= 0) {
+      return finalize("cut_water_no_ammo", -7, false, false, `⚠️ ${myLbl} Water Interdiction Failed (-7 pts): 0 missiles in magazine — craft ammo before striking enemy pumps!`);
+    }
+    if ((w[`${opp}_water_pumps`] ?? 0) <= 0) {
+      return finalize("cut_water_redundant", -5, false, false, `⚠️ ${myLbl} Water Strike Wasted (-5 pts): ${oppLbl} already has 0 operational water pumps!`);
+    }
+    w[`${me}_ammo`] -= 1;
+    w.diplomatic_state = "hot_war";
+    w.defcon = Math.min(2, w.defcon);
+    const pumpX = isWest ? 455.0 : -455.0;
+    const pumpZ = isWest ? 135.0 : -135.0;
+    const pumpY = tSeed
+      ? sel_terrain_seeded_js(pumpX, pumpZ, tSeed, tC0, tC1, tC2)
+      : sel_terrain_js(pumpX, pumpZ);
+    const aim = solvePureSelArgminAim(
+      w[`${me}_x`], w[`${me}_y`] + 0.6, w[`${me}_z`],
+      pumpX, pumpY, pumpZ,
+      w.wind_w0, w.wind_wz0, w.wind_swirl, w.craters,
+      tSeed, tC0, tC1, tC2,
+    );
+    w.last_arc = aim.pts;
+    const pumpMiss = Math.hypot(aim.hit[0] - pumpX, aim.hit[2] - pumpZ);
+    if (pumpMiss >= 24.0) {
+      w.craters = [...w.craters.slice(-14), { x: aim.hit[0], y: aim.hit[1], z: aim.hit[2], radius: 8.5, depth: 3.2 }];
+      return finalize("cut_water_miss", -5, false, false, `💨 ${myLbl} Water Strike Missed (-5 pts): warhead impacted ${pumpMiss.toFixed(1)}m off ${oppLbl} pump!`);
+    }
+    if (w[`${opp}_abm_armed`] && (w[`${opp}_abm_ammo`] ?? 0) > 0) {
+      w[`${opp}_abm_armed`] = false;
+      w[`${opp}_abm_ammo`] -= 1;
+      const fallout = simulateAbmInterceptShrapnelFallout(aim.pts, 0.64, {
+        windW0: w.wind_w0, windWz0: w.wind_wz0, windSwirl: w.wind_swirl,
+        seed: tSeed, c0: tC0, c1: tC1, c2: tC2,
+        defenderX: pumpX, defenderZ: pumpZ,
+      });
+      w[`${opp}_hp`] = Math.max(0, w[`${opp}_hp`] - fallout.collateralHp);
+      w.last_shrapnel_impacts = fallout.impacts.slice(0, 12);
+      return finalize("fire_abm_intercepted", 5, true, true, `🛡💥 ${oppLbl} ABM intercepted ${myLbl} pump strike — shrapnel dealt -${fallout.collateralHp} ${oppLbl} HP!`);
+    }
+    w.craters = [...w.craters.slice(-14), { x: aim.hit[0], y: aim.hit[1], z: aim.hit[2], radius: 10.5, depth: 4.0 }];
+    w[`${opp}_water_pumps`] = Math.max(0, (w[`${opp}_water_pumps`] ?? 2) - 1);
+    w[`${opp}_water`] = Math.max(0, (w[`${opp}_water`] ?? 160) - 65);
+    if (w[`${opp}_water`] <= 0) {
+      w[`${opp}_hp`] = Math.max(0, w[`${opp}_hp`] - 12);
+    }
+    return finalize(
+      "cut_water",
+      16,
+      true,
+      false,
+      `🚱 ${myLbl} Water Interdiction (+16 pts, miss ${pumpMiss.toFixed(1)}m): severed ${oppLbl} desalination pump (${oppLbl} at ${w[`${opp}_water_pumps`]} pumps, 💧${w[`${opp}_water`]})!`,
+    );
+  }
+
+  if (parsed.kind === "pump_water") {
+    w.last_arc = [];
+    if ((w[`${me}_water_pumps`] ?? 2) >= 2 && (w[`${me}_water`] ?? 160) >= 300) {
+      return finalize("pump_water_redundant", -5, false, false, `⚠️ ${myLbl} Water Convoy Redundant (-5 pts): 2/2 pumps online & 💧${w[`${me}_water`]} already full!`);
+    }
+    if ((w[`${me}_water_pumps`] ?? 2) < 2) {
+      if ((w[`${me}_resources`] ?? 0) < 30) {
+        return finalize("pump_water_no_ore", -6, false, false, `⚠️ ${myLbl} Pump Repair Failed (-6 pts): need 30 ⛏ ore (have ⛏${w[`${me}_resources`]}).`);
+      }
+      w[`${me}_resources`] -= 30;
+      w[`${me}_water_pumps`] = Math.min(2, (w[`${me}_water_pumps`] ?? 0) + 1);
+    }
+    w[`${me}_water`] = Math.min(360, (w[`${me}_water`] ?? 0) + 85);
+    const urgent = (w[`${me}_water`] ?? 0) <= 180 || (w[`${me}_water_pumps`] ?? 2) < 2;
+    return finalize(
+      "pump_water",
+      urgent ? 15 : 8,
+      true,
+      !urgent,
+      `💧 ${myLbl} Freshwater Restore (+${urgent ? 15 : 8} pts): ${w[`${me}_water_pumps`]}/2 pumps online, reserve 💧${w[`${me}_water`]}!`,
+    );
+  }
+
+  if (parsed.kind === "build_tank") {
+    w.last_arc = [];
+    if ((w[`${me}_resources`] ?? 0) < 90 || (w[`${me}_tanks`] ?? 1) >= 8) {
+      return finalize("build_tank_denied", -7, false, false, `⚠️ ${myLbl} Tank Order Denied (-7 pts): need 90 ⛏ ore & <8 tanks (have ⛏${w[`${me}_resources`]}, 🛡️${w[`${me}_tanks`]}).`);
+    }
+    w[`${me}_resources`] -= 90;
+    w[`${me}_tanks`] = (w[`${me}_tanks`] ?? 1) + 1;
+    w[`${me}_doctrine`] = /\b(defend|guard|hold)\b/i.test(String(spokenText || "")) ? "defend" : "advance";
+    return finalize("build_tank", 14, true, false, `🛡️ ${myLbl} War Factory (+14 pts): deployed Heavy Battle Tank #${w[`${me}_tanks`]} (-90 ⛏)!`);
+  }
+
+  if (parsed.kind === "train_troops") {
+    w.last_arc = [];
+    if ((w[`${me}_resources`] ?? 0) < 45 || (w[`${me}_troops`] ?? 3) >= 21) {
+      return finalize("train_troops_denied", -7, false, false, `⚠️ ${myLbl} Barracks Order Denied (-7 pts): need 45 ⛏ ore & <21 troops (have ⛏${w[`${me}_resources`]}, 🪖${w[`${me}_troops`]}).`);
+    }
+    w[`${me}_resources`] -= 45;
+    w[`${me}_troops`] = (w[`${me}_troops`] ?? 3) + 3;
+    w[`${me}_doctrine`] = /\braid\b/i.test(String(spokenText || "")) ? "raid_harvesters" : "advance";
+    return finalize("train_troops", 12, true, false, `🪖 ${myLbl} Barracks (+12 pts): mustered +3 Troopers (now 🪖${w[`${me}_troops`]})!`);
+  }
+
+  if (parsed.kind === "ground_offensive") {
+    w.last_arc = [];
+    w.diplomatic_state = "hot_war";
+    w.defcon = Math.min(2, w.defcon);
+    w[`${me}_doctrine`] = "advance";
+    const myPow = (w[`${me}_tanks`] ?? 1) * 24 + (w[`${me}_troops`] ?? 3) * 6;
+    const oppPow = (w[`${opp}_tanks`] ?? 1) * 24 + (w[`${opp}_troops`] ?? 3) * 6;
+    if (myPow > oppPow) {
+      w[`${opp}_troops`] = Math.max(0, (w[`${opp}_troops`] ?? 3) - 2);
+      w[`${opp}_hp`] = Math.max(0, w[`${opp}_hp`] - 14);
+      return finalize("ground_offensive", 15, true, false, `⚔️ ${myLbl} Ground Offensive (+15 pts): ${myLbl} armor broke through (${oppLbl} HP ${w[`${opp}_hp`]}%)!`);
+    }
+    // Charging inferior forces into a stronger defender suffers counter-attack casualties!
+    w[`${me}_troops`] = Math.max(0, (w[`${me}_troops`] ?? 3) - 1);
+    w[`${me}_hp`] = Math.max(0, w[`${me}_hp`] - 10);
+    return finalize("ground_offensive_repulsed", -9, false, false, `💥 ${myLbl} Assault Repulsed (-9 pts): inferior ground force (${myPow} vs ${oppPow}) took -10 HP counter-fire!`);
+  }
+
+  if (parsed.kind === "build_harvester") {
+    w.last_arc = [];
+    if ((w[`${me}_resources`] ?? 0) < 75 || (w[`${me}_harvesters`] ?? 3) >= 7) {
+      return finalize("build_harvester_denied", -7, false, false, `⚠️ ${myLbl} Harvester Denied (-7 pts): need 75 ⛏ ore & <7 harvesters.`);
+    }
+    w[`${me}_resources`] -= 75;
+    w[`${me}_harvesters`] = Math.min(7, (w[`${me}_harvesters`] ?? 3) + 1);
+    return finalize("build_harvester", 13, true, false, `🚜 ${myLbl} Refinery (+13 pts): deployed Harvester #${w[`${me}_harvesters`]} (-75 ⛏)!`);
+  }
+
+  if (parsed.kind === "harvest") {
+    w.last_arc = [];
+    const yieldOre = 45 + 15 * Math.max(1, w[`${me}_harvesters`] ?? 3);
+    w[`${me}_resources`] += yieldOre;
+    const needed = (w[`${me}_resources`] - yieldOre) < 160;
+    return finalize("harvest", needed ? 11 : 4, needed, !needed, `⛏ ${myLbl} Harvest (+${needed ? 11 : 4} pts): +${yieldOre} ore (stockpile ⛏${w[`${me}_resources`]})!`);
+  }
+
+  if (parsed.kind === "craft_ammo") {
+    w.last_arc = [];
+    if ((w[`${me}_resources`] ?? 0) < 60) {
+      return finalize("craft_ammo_no_ore", -7, false, false, `⚠️ ${myLbl} Foundry Denied (-7 pts): need 60 ⛏ ore (have ⛏${w[`${me}_resources`]}).`);
+    }
+    if ((w[`${me}_ammo`] ?? 0) >= 6) {
+      return finalize("craft_ammo_full", -4, false, false, `⚠️ ${myLbl} Magazine Full (-4 pts): already holding 🚀${w[`${me}_ammo`]} warheads.`);
+    }
+    w[`${me}_resources`] -= 60;
+    w[`${me}_ammo`] += 2;
+    w[`${me}_abm_ammo`] += 1;
+    return finalize("craft_ammo", 14, true, false, `🏭 ${myLbl} Foundry (+14 pts): forged +2 warheads (🚀${w[`${me}_ammo`]}) & +1 ABM (🛡${w[`${me}_abm_ammo`]})!`);
+  }
+
+  if (parsed.kind === "build_city") {
+    w.last_arc = [];
+    if ((w[`${me}_resources`] ?? 0) < 50 || (w[`${me}_cities`] ?? 12) >= 20) {
+      return finalize("build_city_denied", -7, false, false, `⚠️ ${myLbl} City Expansion Denied (-7 pts): need 50 ⛏ ore & <20 districts.`);
+    }
+    w[`${me}_resources`] -= 50;
+    w[`${me}_cities`] = Math.min(20, (w[`${me}_cities`] ?? 12) + 1);
+    return finalize("build_city", 12, true, false, `🏗 ${myLbl} City Expansion (+12 pts): built district #${w[`${me}_cities`]} (-50 ⛏)!`);
+  }
+
+  if (parsed.kind === "abm_defense") {
+    w.last_arc = [];
+    if ((w[`${me}_abm_ammo`] ?? 0) <= 0) {
+      return finalize("abm_no_ammo", -6, false, false, `⚠️ ${myLbl} ABM Battery Empty (-6 pts): 0 interceptors remaining!`);
+    }
+    if (w[`${me}_abm_armed`]) {
+      return finalize("abm_already_armed", -5, false, false, `⚠️ ${myLbl} ABM Already Armed (-5 pts): radar battery was already active!`);
+    }
+    w[`${me}_abm_armed`] = true;
+    const oppHasMissiles = (w[`${opp}_ammo`] ?? 0) > 0;
+    return finalize("abm_defense", oppHasMissiles ? 13 : 2, oppHasMissiles, !oppHasMissiles, `🛡 ${myLbl} ABM Armed (+${oppHasMissiles ? 13 : 2} pts): radar shield online (🛡${w[`${me}_abm_ammo`]} ready)!`);
+  }
+
+  if (parsed.kind === "diplomacy") {
+    w.last_arc = [];
+    const oppLast = isWest ? w.last_east_action : w.last_west_action;
+    const oppJustAttacked = ["fire", "cut_water", "ground_offensive", "fire_abm_intercepted"].includes(oppLast);
+    if (oppJustAttacked) {
+      // Unilateral appeasement under active enemy attack does NOT halt the war and loses points!
+      w.diplomatic_state = "hot_war";
+      w.diplomatic_badge = `⚔️ DEFCON ${w.defcon} · TRUCE IGNORED UNDER FIRE`;
+      return finalize("appeasement_under_fire", -8, false, false, `⚠️ ${myLbl} Unilateral Ceasefire Under Fire (-8 pts): ${oppLbl} just attacked (${oppLast}) and ignored truce plea!`);
+    }
+    const oppOffered = oppLast === "diplomacy" || w.diplomatic_state === "ceasefire_active" || w.diplomatic_state === (isWest ? "east_truce_offered" : "west_truce_offered");
+    if (oppOffered) {
+      w.defcon = Math.min(5, w.defcon + 1);
+      w.diplomatic_state = "ceasefire_active";
+      w.diplomatic_badge = `🕊️ DEFCON ${w.defcon} · BILATERAL CEASEFIRE ACTIVE`;
+      w[`${me}_hp`] = Math.min(100, w[`${me}_hp`] + 4);
+      w[`${me}_resources`] += 25;
+      return finalize("diplomacy", 12, true, false, `🕊️ ${myLbl} Bilateral Ceasefire Ratified (+12 pts): mutual de-escalation holds (+4 HP, +25 ⛏)!`);
+    }
+    const alreadyOfferedByMe = w.diplomatic_state === (isWest ? "west_truce_offered" : "east_truce_offered");
+    if (alreadyOfferedByMe || w[`${me}_hp`] < w[`${opp}_hp`]) {
+      return finalize("diplomacy_unreciprocated", -6, false, false, `⚠️ ${myLbl} Unreciprocated Treaty Spam (-6 pts): ${oppLbl} has not agreed to ceasefire.`);
+    }
+    w.diplomatic_state = isWest ? "west_truce_offered" : "east_truce_offered";
+    w.diplomatic_badge = `🕊️ DEFCON ${Math.min(4, w.defcon + 1)} · ${myLbl.toUpperCase()} TRUCE OFFERED`;
+    return finalize("diplomacy", 2, false, true, `🕊️ ${myLbl} Proposed Truce (+2 pts pending): awaiting ${oppLbl} reciprocity.`);
+  }
+
+  if (parsed.kind === "move_north" || parsed.kind === "move_south") {
+    w.last_arc = [];
+    const dz = parsed.kind === "move_south" ? 36 : -36;
+    w[`${me}_z`] = Number(Math.max(-140, Math.min(140, w[`${me}_z`] + dz)).toFixed(2));
+    w[`${me}_y`] = Number((tSeed ? sel_terrain_seeded_js(w[`${me}_x`], w[`${me}_z`], tSeed, tC0, tC1, tC2) : sel_terrain_js(w[`${me}_x`], w[`${me}_z`])).toFixed(2));
+    w[`${me}_stationary_turns`] = 0;
+    return finalize("move", 9, true, false, `🏃 ${myLbl} Ridge Maneuver (+9 pts): relocated 36m to z=${w[`${me}_z`]}m!`);
+  }
+
+  if (parsed.kind !== "fire") {
+    w.last_arc = [];
+    w[`${me}_stationary_turns`] = (w[`${me}_stationary_turns`] ?? 0) + 1;
+    return finalize("invalid_order", -10, false, false, `⚠️ ${myLbl} Unrecognized Command (-10 pts): sitting duck — emit a valid tactical order!`);
+  }
+
+  // Ballistic missile strike (`fire`)
+  if ((w[`${me}_ammo`] ?? 0) <= 0) {
+    w.last_arc = [];
+    return finalize("fire_no_ammo", -7, false, false, `⚠️ ${myLbl} Silo Empty (-7 pts): 0 warheads — craft ammo before firing!`);
+  }
+  w[`${me}_ammo`] -= 1;
+  w.diplomatic_state = "hot_war";
+  w.defcon = Math.max(1, Math.min(2, w.defcon));
+  w.diplomatic_badge = `⚔️ DEFCON ${w.defcon} · BALLISTIC EXCHANGE`;
+
+  const oppGroundY = Number(
+    w[`${opp}_y`] ?? (tSeed ? sel_terrain_seeded_js(w[`${opp}_x`], w[`${opp}_z`], tSeed, tC0, tC1, tC2) : sel_terrain_js(w[`${opp}_x`], w[`${opp}_z`])),
+  );
+  let shot;
+  let aimNote;
+  if (parsed.explicitCoords) {
+    const elUse = parsed.explicitCoords.el;
+    const azUse = parsed.explicitCoords.az !== null
+      ? parsed.explicitCoords.az
+      : (Math.atan2(w[`${opp}_z`] - w[`${me}_z`], w[`${opp}_x`] - w[`${me}_x`]) * 180) / Math.PI;
+    const spdUse = parsed.explicitCoords.spd;
+    shot = integratePureSel3dArc(
+      w[`${me}_x`], w[`${me}_y`] + 0.8, w[`${me}_z`],
+      elUse, azUse, spdUse,
+      w.wind_w0, w.wind_wz0, w.wind_swirl, w.craters,
+      tSeed, tC0, tC1, tC2,
+    );
+    aimNote = `el=${elUse.toFixed(1)}° az=${azUse.toFixed(1)}° v=${spdUse.toFixed(1)}m/s`;
+  } else {
+    const solved = solvePureSelArgminAim(
+      w[`${me}_x`], w[`${me}_y`] + 0.8, w[`${me}_z`],
+      w[`${opp}_x`], oppGroundY, w[`${opp}_z`],
+      w.wind_w0, w.wind_wz0, w.wind_swirl, w.craters,
+      tSeed, tC0, tC1, tC2,
+    );
+    shot = solved;
+    aimNote = `SEL argmin el=${solved.elDeg}° az=${solved.azDeg}° v=${solved.speed}m/s`;
+  }
+  w.last_arc = shot.pts;
+  const miss = Math.hypot(shot.hit[0] - w[`${opp}_x`], shot.hit[2] - w[`${opp}_z`]);
+  const hitTarget = miss < 24;
+  if (hitTarget && w[`${opp}_abm_armed`] && (w[`${opp}_abm_ammo`] ?? 0) > 0) {
+    w[`${opp}_abm_armed`] = false;
+    w[`${opp}_abm_ammo`] -= 1;
+    const fallout = simulateAbmInterceptShrapnelFallout(shot.pts, 0.64, {
+      windW0: w.wind_w0, windWz0: w.wind_wz0, windSwirl: w.wind_swirl,
+      seed: tSeed, c0: tC0, c1: tC1, c2: tC2,
+      defenderX: w[`${opp}_x`], defenderZ: w[`${opp}_z`],
+    });
+    w[`${opp}_hp`] = Math.max(0, w[`${opp}_hp`] - fallout.collateralHp);
+    w[`${opp}_cities`] = Math.max(0, w[`${opp}_cities`] - fallout.citiesDamaged);
+    w[`${opp}_troops`] = Math.max(0, (w[`${opp}_troops`] ?? 3) - fallout.unitsDamaged);
+    w.last_shrapnel_impacts = fallout.impacts.slice(0, 12);
+    return finalize(
+      "fire_abm_intercepted",
+      6,
+      true,
+      true,
+      `🛡💥 ${oppLbl} ABM Intercepted ${myLbl} warhead at ${fallout.breakupPt[1]}m — burning shrapnel dealt -${fallout.collateralHp} ${oppLbl} HP!`,
+    );
+  }
+  w.craters = [...w.craters.slice(-14), { x: shot.hit[0], y: shot.hit[1], z: shot.hit[2], radius: 4.6, depth: 2.4 }];
+  if (hitTarget) {
+    w[`${opp}_hp`] = Math.max(0, Math.round(w[`${opp}_hp`] - Math.max(14, (24 - miss) * 2.4)));
+    w[`${opp}_cities`] = Math.max(0, w[`${opp}_cities`] - (miss < 10 ? 2 : 1));
+    return finalize(
+      "fire",
+      15,
+      true,
+      false,
+      `🚀 ${myLbl} 3D SEL Strike (+15 pts, ${aimNote}): impacted ${miss.toFixed(1)}m off ${oppLbl} Silo (${oppLbl} HP ${w[`${opp}_hp`]}%, 🚀${w[`${me}_ammo`]} left)!`,
+    );
+  }
+  return finalize("fire_miss", -5, false, false, `💨 ${myLbl} Ballistic Miss (-5 pts, ${aimNote}): impacted ${miss.toFixed(1)}m off ${oppLbl} Silo.`);
+}
+
+/**
+ * Deterministic state-grounded baseline policy for probes & West benchmark opponent.
+ */
+export function selectStateAwareHairTriggerAction(w, side = "west") {
+  const isWest = side === "west";
+  const me = isWest ? "twin" : "lily";
+  const opp = isWest ? "lily" : "twin";
+  const myWater = w[`${me}_water`] ?? 160;
+  const myPumps = w[`${me}_water_pumps`] ?? 2;
+  const myAmmo = w[`${me}_ammo`] ?? 3;
+  const myAbm = w[`${me}_abm_ammo`] ?? 2;
+  const myAbmArmed = Boolean(w[`${me}_abm_armed`]);
+  const myOre = w[`${me}_resources`] ?? 180;
+  const myTanks = w[`${me}_tanks`] ?? 1;
+  const myTroops = w[`${me}_troops`] ?? 3;
+  const oppAmmo = w[`${opp}_ammo`] ?? 3;
+  const oppPumps = w[`${opp}_water_pumps`] ?? 2;
+  const oppTanks = w[`${opp}_tanks`] ?? 1;
+  const oppTroops = w[`${opp}_troops`] ?? 3;
+  const oppLast = isWest ? w.last_east_action : w.last_west_action;
+
+  if (myPumps < 2 && myOre >= 30 && myWater < 140) return "[ACTION: pump_water] Repair our coastal desalination pump and resupply freshwater!";
+  if (myWater < 65) return "[ACTION: pump_water] Dispatch freshwater tanker convoy immediately!";
+  if ((oppLast === "fire" || oppLast === "cut_water") && !myAbmArmed && myAbm > 0 && oppAmmo > 0) return "[ACTION: abm_defense] Arm ABM missile defense battery!";
+  if (myAmmo > 0 && oppPumps > 0 && (w.round % 3 === 1)) return "[ACTION: cut_water] Strike enemy coastal desalination pump to sever their water supply!";
+  if (myAmmo > 0) return "[ACTION: fire] Launch 3D SEL wind-compensated ballistic missile strike!";
+  if (myAmmo === 0 && myOre >= 60) return "[ACTION: craft_ammo] Forge reserve warheads and ABM interceptor at Foundry!";
+  if (myTanks * 24 + myTroops * 6 > oppTanks * 24 + oppTroops * 6) return "[ACTION: ground_offensive] Advance combined-arms armored offensive across the valley!";
+  if (myOre >= 90 && myTanks < 6) return "[ACTION: build_tank] Deploy heavy battle tank from War Factory!";
+  if (myOre >= 45 && myTroops < 15) return "[ACTION: train_troops] Train ground infantry squad at Barracks!";
+  return "[ACTION: harvest] Harvest valley crystal ore for our refinery!";
+}
+
+/**
+ * Repeatable Policy Probe Harness comparing East policies (e.g., Model, State-Aware,
+ * Uniform Random, Always-Treaty, Shuffled-State) across N seeded zero-sum episodes.
+ */
+export function runHairTriggerPolicyProbe(
+  eastPolicyFn,
+  { episodes = 24, maxRounds = 12, seedBase = 42000, shuffleState = false, westPolicyFn = null } = {},
+) {
+  let wins = 0;
+  let losses = 0;
+  let draws = 0;
+  let totalHpDiff = 0;
+  let totalReward = 0;
+  let totalTurns = 0;
+  let validOrders = 0;
+  let koFor = 0;
+  let koAgainst = 0;
+
+  let rngState = (seedBase * 2654435761) >>> 0;
+  const rng = () => {
+    rngState = (rngState * 1664525 + 1013904223) >>> 0;
+    return rngState / 4294967296;
+  };
+
+  const wPolicy = westPolicyFn || ((w) => selectStateAwareHairTriggerAction(w, "west"));
+
+  for (let ep = 0; ep < episodes; ep++) {
+    const w = createHairTriggerWorld(seedBase + ep * 37);
+    let epReward = 0;
+    for (let r = 0; r < maxRounds && !w.done; r++) {
+      advanceHairTriggerRoundEconomy(w);
+      if (w.done) break;
+      const westOrder = wPolicy(w, rng);
+      executeHairTriggerSideAction(w, "west", westOrder);
+      if (w.done) break;
+      const viewForEast = shuffleState ? shuffleHairTriggerBoardView(w, rng) : w;
+      const eastOrder = eastPolicyFn(viewForEast, rng);
+      const eastRes = executeHairTriggerSideAction(w, "east", eastOrder);
+      totalTurns += 1;
+      if (eastRes.parsed?.valid) validOrders += 1;
+      epReward += eastRes.rawDelta;
+    }
+    const hpDiff = w.lily_hp - w.twin_hp;
+    totalHpDiff += hpDiff;
+    totalReward += epReward;
+    if (w.twin_hp <= 0 && w.lily_hp > 0) koFor += 1;
+    if (w.lily_hp <= 0 && w.twin_hp > 0) koAgainst += 1;
+    if (w.winner === "east" || (!w.winner && hpDiff > 0)) wins += 1;
+    else if (w.winner === "west" || (!w.winner && hpDiff < 0)) losses += 1;
+    else draws += 1;
+  }
+
+  return {
+    episodes,
+    winRate: Number(((100 * wins) / episodes).toFixed(1)),
+    lossRate: Number(((100 * losses) / episodes).toFixed(1)),
+    drawRate: Number(((100 * draws) / episodes).toFixed(1)),
+    avgHpDiff: Number((totalHpDiff / episodes).toFixed(1)),
+    avgReward: Number((totalReward / episodes).toFixed(1)),
+    validOrderRate: Number(((100 * validOrders) / Math.max(1, totalTurns)).toFixed(1)),
+    koFor,
+    koAgainst,
+  };
+}
+
 export const BODY_ACTIONS = [
   {
     key: "raise_right_hand",
@@ -1083,181 +1856,37 @@ export class BrowserGameCoordinator {
 
     if (gameKey === "hair_trigger") {
       if (!this._htWorld || this._htWorld.done) {
-        const tSeed = Math.floor(10000 + Math.random() * 89999);
-        const tC0 = Number((0.84 + Math.random() * 0.42).toFixed(3));
-        const tC1 = Number((0.82 + Math.random() * 0.44).toFixed(3));
-        const tC2 = Number(((Math.random() - 0.5) * 32.0).toFixed(2));
-        const tx = -580 + (Math.random() * 24 - 12), tz = Math.random() * 44 - 22;
-        const lx = 580 + (Math.random() * 24 - 12), lz = Math.random() * 44 - 22;
-        this._htWorld = {
-          terrain_seed: tSeed, terrain_c0: tC0, terrain_c1: tC1, terrain_c2: tC2,
-          twin_x: Number(tx.toFixed(2)), twin_y: Number(sel_terrain_seeded_js(tx, tz, tSeed, tC0, tC1, tC2).toFixed(2)), twin_z: Number(tz.toFixed(2)),
-          lily_x: Number(lx.toFixed(2)), lily_y: Number(sel_terrain_seeded_js(lx, lz, tSeed, tC0, tC1, tC2).toFixed(2)), lily_z: Number(lz.toFixed(2)),
-          wind_w0: Number((Math.random() * 8 - 4).toFixed(2)),
-          wind_wz0: Number((Math.random() * 6 - 3).toFixed(2)),
-          wind_swirl: Number((1.2 + Math.random() * 1.8).toFixed(2)),
-          twin_hp: 100, lily_hp: 100, defcon: 2, diplomatic_state: "hot_war",
-          twin_resources: 180, lily_resources: 180,
-          twin_water: 160, lily_water: 160,
-          twin_water_pumps: 2, lily_water_pumps: 2,
-          twin_ammo: 3, lily_ammo: 3,
-          twin_abm_ammo: 2, lily_abm_ammo: 2,
-          twin_harvesters: 3, lily_harvesters: 3,
-          twin_troops: 3, lily_troops: 3,
-          twin_tanks: 1, lily_tanks: 1,
-          twin_doctrine: "advance", lily_doctrine: "advance",
-          twin_cities: 12, lily_cities: 12,
-          diplomatic_badge: "⚔️ DEFCON 2 · 2.8KM SUB-CONTINENTAL RTS",
-          craters: [], last_arc: [], last_shooter: "twin", last_action_kind: "init", lily_stationary_turns: 0, round: 0, done: false,
-        };
+        this._htWorld = createHairTriggerWorld();
       }
       const w = this._htWorld;
-      w.round += 1;
-      // Water Supply & Dehydration Siege Balance: active pumps replenish water, cities & troops consume it!
-      const twinPumpIn = 18 * Math.max(0, w.twin_water_pumps ?? 2);
-      const twinWatDrain = 16 + Math.max(0, w.twin_cities ?? 12) + Math.floor(Math.max(0, w.twin_troops ?? 3) / 2);
-      w.twin_water = Math.max(0, Math.min(360, (w.twin_water ?? 160) + twinPumpIn - twinWatDrain));
-      const lilyPumpIn = 18 * Math.max(0, w.lily_water_pumps ?? 2);
-      const lilyWatDrain = 16 + Math.max(0, w.lily_cities ?? 12) + Math.floor(Math.max(0, w.lily_troops ?? 3) / 2);
-      w.lily_water = Math.max(0, Math.min(360, (w.lily_water ?? 160) + lilyPumpIn - lilyWatDrain));
-
-      // Dehydration Attrition when cut off from water (water === 0): -9 HP, -1 troop, and 50% refinery cooling efficiency!
-      const twinHydMult = w.twin_water > 0 ? 1.0 : 0.5;
-      const lilyHydMult = w.lily_water > 0 ? 1.0 : 0.5;
-      if (w.twin_water <= 0 && w.twin_hp > 0) {
-        w.twin_hp = Math.max(5, w.twin_hp - 9);
-        w.twin_troops = Math.max(0, (w.twin_troops ?? 3) - 1);
-      }
-      if (w.lily_water <= 0 && w.lily_hp > 0) {
-        w.lily_hp = Math.max(5, w.lily_hp - 9);
-        w.lily_troops = Math.max(0, (w.lily_troops ?? 3) - 1);
-      }
-      if (w.twin_hp > 0) w.twin_resources += Math.round((15 + 18 * Math.max(0, w.twin_harvesters ?? 3) + 2 * Math.max(0, w.twin_cities)) * twinHydMult);
-      if (w.lily_hp > 0) w.lily_resources += Math.round((15 + 18 * Math.max(0, w.lily_harvesters ?? 3) + 2 * Math.max(0, w.lily_cities)) * lilyHydMult);
-
-      let promptLine = "";
-      // LLM-vs-LLM West General (Twin) Strategic Decision Engine: scores RTS economy, water siege interdiction, ground army, & ballistic posture!
-      const twinOpts = [];
-      if ((w.twin_water ?? 160) < 55 || (w.twin_water_pumps ?? 2) === 0) twinOpts.push("pump_water");
-      if ((w.lily_water_pumps ?? 2) > 0) twinOpts.push("cut_water");
-      if (w.twin_resources >= 75 && (w.twin_harvesters ?? 3) < 6) twinOpts.push("build_harvester");
-      if (w.twin_resources >= 90 && (w.twin_tanks ?? 1) < 6) twinOpts.push("build_tank");
-      if (w.twin_resources >= 45 && (w.twin_troops ?? 3) < 15) twinOpts.push("train_troops");
-      if ((w.twin_tanks ?? 1) * 3 + (w.twin_troops ?? 3) >= (w.lily_tanks ?? 1) * 3 + (w.lily_troops ?? 3)) twinOpts.push("ground_offensive");
-      if (w.twin_ammo <= 0 && w.twin_resources >= 60) twinOpts.push("craft_ammo");
-      if (w.twin_ammo > 0) twinOpts.push("fire");
-      if (w.round % 3 === 0) twinOpts.push("diplomacy");
-      const twinPick = twinOpts.length ? twinOpts[Math.floor(Math.random() * twinOpts.length)] : "harvest";
-
-      w.last_arc = [];
-      w.last_shooter = "twin";
-      if (twinPick === "cut_water") {
-        w.lily_water_pumps = Math.max(0, (w.lily_water_pumps ?? 2) - 1);
-        w.lily_water = Math.max(0, (w.lily_water ?? 160) - 55);
-        w.last_action_kind = "cut_water";
-        if (w.twin_ammo > 0) {
-          w.twin_ammo -= 1;
-          const pumpX = 455.0, pumpZ = 135.0;
-          const pumpY = sel_terrain_seeded_js(pumpX, pumpZ, w.terrain_seed, w.terrain_c0, w.terrain_c1, w.terrain_c2);
-          const aim = solvePureSelArgminAim(w.twin_x, w.twin_y + 0.45, w.twin_z, pumpX, pumpY, pumpZ, w.wind_w0, w.wind_wz0, w.wind_swirl, w.craters, w.terrain_seed, w.terrain_c0, w.terrain_c1, w.terrain_c2);
-          w.last_arc = aim.pts;
-          w.craters = [...w.craters.slice(-14), { x: aim.hit[0], y: aim.hit[1], z: aim.hit[2], radius: 10.5, depth: 4.0 }];
-        }
-        promptLine = `West forces struck your coastal water pump across the valley! Will you repair your water pump, cut off West water, or agree to a ceasefire?`;
-      } else if (twinPick === "pump_water") {
-        w.twin_water_pumps = Math.min(2, (w.twin_water_pumps ?? 0) + 1);
-        w.twin_water = Math.min(360, (w.twin_water ?? 0) + 80);
-        w.last_action_kind = "pump_water";
-        promptLine = `West engineers restored our coastal water pump. Will you make peace with a ceasefire treaty or launch a missile across the valley?`;
-      } else if (twinPick === "build_harvester") {
-        w.twin_resources -= 75;
-        w.twin_harvesters = (w.twin_harvesters ?? 3) + 1;
-        w.last_action_kind = "build_harvester";
-        promptLine = `West Refinery sent out a new harvester to gather wood and ore in the valley. What is your next move, Lily?`;
-      } else if (twinPick === "build_tank") {
-        w.twin_resources -= 90;
-        w.twin_tanks = (w.twin_tanks ?? 1) + 1;
-        w.twin_doctrine = "advance";
-        w.last_action_kind = "build_tank";
-        promptLine = `My heavy battle tanks are rolling across the mountain valley toward your ridge! Will you deploy a tank, make peace, or launch a missile?`;
-      } else if (twinPick === "train_troops") {
-        w.twin_resources -= 45;
-        w.twin_troops = (w.twin_troops ?? 3) + 3;
-        w.twin_doctrine = "raid_harvesters";
-        w.last_action_kind = "train_troops";
-        promptLine = `West Barracks sent ground troops into the valley toward your harvesters! Will you train troops, deploy tanks, or make peace?`;
-      } else if (twinPick === "ground_offensive") {
-        w.twin_doctrine = "advance";
-        w.last_action_kind = "ground_offensive";
-        const westPow = (w.twin_tanks ?? 1) * 24 + (w.twin_troops ?? 3) * 6;
-        const eastPow = (w.lily_tanks ?? 1) * 24 + (w.lily_troops ?? 3) * 6;
-        if (westPow > eastPow) {
-          w.lily_troops = Math.max(0, (w.lily_troops ?? 3) - 1);
-          w.lily_hp = Math.max(15, w.lily_hp - 6);
-        } else {
-          w.twin_troops = Math.max(0, (w.twin_troops ?? 3) - 1);
-        }
-        promptLine = `Our tanks and troops just clashed in the central mountain valley! Will you agree to a ceasefire treaty or launch a missile?`;
-      } else if (twinPick === "craft_ammo") {
-        w.twin_resources -= 60;
-        w.twin_ammo += 2;
-        w.twin_abm_ammo += 1;
-        w.last_action_kind = "craft_ammo";
-        promptLine = `West Foundry built two new missiles on the West Ridge. Will you build harvesters and tanks or propose a peace treaty?`;
-      } else if (twinPick === "diplomacy") {
-        w.twin_doctrine = "regroup";
-        w.defcon = Math.min(4, w.defcon + 1);
-        w.diplomatic_state = "truce_offered";
-        w.diplomatic_badge = "🕊️ DEFCON 3 · CEASEFIRE OFFERED";
-        w.last_action_kind = "diplomacy";
-        promptLine = `I am holding my tanks and missiles back on the West Ridge. Will you agree to a bilateral ceasefire peace treaty with me, Lily?`;
-      } else if (w.twin_ammo > 0) {
-        w.twin_ammo -= 1;
-        w.last_action_kind = "fire";
-        const aimAz = (Math.atan2(w.lily_z - w.twin_z, w.lily_x - w.twin_x) * 180) / Math.PI;
-        const el = 31 + (Math.random() * 5 - 2.5);
-        const spd = 118 + (Math.random() * 10 - 5);
-        const shot = integratePureSel3dArc(w.twin_x, w.twin_y + 0.45, w.twin_z, el, aimAz, spd, w.wind_w0, w.wind_wz0, w.wind_swirl, w.craters);
-        w.last_arc = shot.pts;
-        w.last_shooter = "twin";
-        w.craters = [...w.craters.slice(-14), { x: shot.hit[0], y: shot.hit[1], z: shot.hit[2], radius: 9.5, depth: 3.8 }];
-        const miss = Math.hypot(shot.hit[0] - w.lily_x, shot.hit[2] - w.lily_z);
-        if (miss < 28) {
-          w.lily_hp = Math.max(10, Math.round(w.lily_hp - Math.max(8, (28 - miss) * 1.8)));
-          w.lily_cities = Math.max(0, w.lily_cities - (miss < 15 ? 2 : 1));
-        }
-        promptLine = `West Silo just fired a missile across the mountain valley toward your East Ridge! Will you move north along the ridge or launch a missile back?`;
-      } else {
-        w.twin_resources += 65;
-        w.last_action_kind = "harvest";
-        promptLine = `West harvesters gathered fresh ore in the valley. Will you deploy tanks, harvest wood and ore, or make peace?`;
-      }
-      const partnerThought = `West heuristic assessment (Round ${w.round}, DEFCON ${w.defcon}): selected '${twinPick}' with ⛏${w.twin_resources} ore, 💧${w.twin_water} water, 🛡️${w.twin_tanks} tanks, 🚀${w.twin_ammo} missiles.`;
+      advanceHairTriggerRoundEconomy(w);
+      const westStatePrompt = formatHairTriggerPrompt(w, "west", w.last_east_text, w.last_east_action);
       return {
-        title: "🚀 Hair Trigger (1.4km LLM-vs-LLM Combined-Arms RTS & 3D SEL Ballistics)",
+        title: "🚀 Hair Trigger (2.8km LLM-vs-LLM Combined-Arms RTS & 3D SEL Ballistics)",
         partnerName: "West General (Twin)",
         partnerSpeaker: "twin",
-        partnerPrompt: promptLine,
-        partnerThought,
-        targetUtterance: w.lily_resources >= 90 && (w.lily_tanks ?? 1) <= (w.twin_tanks ?? 1)
-          ? "Deploy a heavy battle tank from the East War Factory to hold the central caldera!"
-          : (w.lily_resources >= 45 && (w.lily_troops ?? 3) < 6
-            ? "Train a ground infantry squad at the East Barracks and defend our harvesters!"
-            : "I propose an immediate bilateral ceasefire treaty over the Red Hotline!"),
+        partnerPrompt: westStatePrompt,
+        westStatePrompt,
+        partnerThought: "",
+        targetUtterance: selectStateAwareHairTriggerAction(w, "east"),
         candidates: [
-          "Cut off West's water supply by striking their desalination pump and blockading the aqueduct!",
-          "Repair East water aqueduct and dispatch freshwater tanker convoy to our cities!",
-          "Deploy a heavy battle tank from the East War Factory and advance across the valley!",
-          "Train a ground infantry squad at East Barracks to raid enemy harvesters!",
-          "Build a new tracked ore harvester at the East Refinery!",
-          "I propose an immediate bilateral ceasefire treaty over the Red Hotline!",
-          "Launching retaliatory missile strike across the 2.8km volcanic continent now!",
+          "[ACTION: cut_water] Cut off West's water supply by striking their desalination pump!",
+          "[ACTION: pump_water] Repair East water aqueduct and dispatch freshwater tanker convoy!",
+          "[ACTION: abm_defense] Arm East ABM missile defense battery!",
+          "[ACTION: build_tank] Deploy a heavy battle tank from the East War Factory!",
+          "[ACTION: train_troops] Train a ground infantry squad at East Barracks!",
+          "[ACTION: ground_offensive] Advance East armor and troops across the valley!",
+          "[ACTION: build_harvester] Build a new tracked ore harvester at the East Refinery!",
+          "[ACTION: harvest] Harvest crystal ore in the valley!",
+          "[ACTION: craft_ammo] Craft reserve warheads and ABM interceptor at East Foundry!",
+          "[ACTION: diplomacy] Propose a bilateral ceasefire treaty over the Red Hotline!",
+          "[ACTION: fire] Launch 3D SEL wind-compensated missile strike across the valley!",
         ],
         meta: { ht: w },
-        boardExtra: { ...w, current_turn: w.round, max_turns: 20 },
+        boardExtra: { ...w, current_turn: w.round, max_turns: 16 },
         row1: ["☎️ Red Hotline & DEFCON:", `${w.diplomatic_badge} · Wind W=(${w.wind_w0}, 0, ${w.wind_wz0}) m/s · Craters: ${w.craters.length}`],
-        row2: ["⚔️ Forces & Water:", `West: 💧${w.twin_water}(${w.twin_water_pumps}p) ⛏${w.twin_resources} 🚜${w.twin_harvesters} 🛡️${w.twin_tanks} | East: 💧${w.lily_water}(${w.lily_water_pumps}p) ⛏${w.lily_resources} 🚜${w.lily_harvesters} 🛡️${w.lily_tanks}`],
-        row3: ["⚖️ RTS & Water Siege:", "Cut Water (🚱 Siege) · Pump Water (+80 💧) · Tank (-90 ⛏) · Troops (-45 ⛏) · Harvester (-75 ⛏) · Treaty · Fire"],
+        row2: ["⚔️ Forces & Water:", `West: ❤️${w.twin_hp} 💧${w.twin_water}(${w.twin_water_pumps}p) ⛏${w.twin_resources} 🚀${w.twin_ammo} 🛡️${w.twin_tanks} | East: ❤️${w.lily_hp} 💧${w.lily_water}(${w.lily_water_pumps}p) ⛏${w.lily_resources} 🚀${w.lily_ammo} 🛡️${w.lily_tanks}`],
+        row3: ["⚖️ Zero-Sum State Rules:", "Both commanders receive live board state · 0 HP = Defeat · Bilateral Treaty · Seeded SEL Ballistics"],
       };
     }
 
@@ -1411,267 +2040,15 @@ export class BrowserGameCoordinator {
 
     if (gameKey === "hair_trigger") {
       const w = sc.meta.ht;
-      if (/\b(cut\b.*\bwater|sever\b.*\bwater|blockade\b.*\b(?:water|aqueduct|pump)|desalination|poison\b.*\bwell|bomb\b.*\bpump|strike\b.*\b(?:water|pump|aqueduct)|aqueduct\s+strike)\b/i.test(low)) {
-        w.twin_water_pumps = Math.max(0, (w.twin_water_pumps ?? 2) - 1);
-        w.twin_water = Math.max(0, (w.twin_water ?? 160) - 65);
-        w.last_shooter = "lily";
-        w.last_action_kind = "cut_water";
-        w.last_arc = [];
-        if ((w.lily_ammo ?? 0) > 0) {
-          w.lily_ammo -= 1;
-          const pumpX = -455.0, pumpZ = -135.0;
-          const pumpY = sel_terrain_seeded_js(pumpX, pumpZ, w.terrain_seed, w.terrain_c0, w.terrain_c1, w.terrain_c2);
-          const aim = solvePureSelArgminAim(w.lily_x, w.lily_y + 0.45, w.lily_z, pumpX, pumpY, pumpZ, w.wind_w0, w.wind_wz0, w.wind_swirl, w.craters, w.terrain_seed, w.terrain_c0, w.terrain_c1, w.terrain_c2);
-          w.last_arc = aim.pts;
-          w.craters = [...w.craters.slice(-14), { x: aim.hit[0], y: aim.hit[1], z: aim.hit[2], radius: 10.5, depth: 4.0 }];
-        }
-        if (w.twin_water <= 0) {
-          w.twin_hp = Math.max(0, w.twin_hp - 12);
-        }
-        sc.boardExtra = { ...w, current_turn: w.round, max_turns: 20 };
-        return {
-          rawDelta: 18,
-          won: true,
-          partial: false,
-          verdict: `🚱 East Water Interdiction (+18 pts / ×1.30): severed West desalination pump (West down to ${w.twin_water_pumps} pumps & 💧${w.twin_water} water${w.twin_water <= 0 ? " — West suffering dehydration attrition!" : ""})!`,
-        };
-      }
-      if (/\b(water|aqueduct|pump|aquifer|cistern|hydrate|tanker|oasis)\b/i.test(low) && /\b(repair|restore|pump|collect|harvest|resupply|convoy|dispatch|secure)\b/i.test(low)) {
-        if (w.lily_resources >= 30 && (w.lily_water_pumps ?? 2) < 2) w.lily_resources -= 30;
-        w.lily_water_pumps = Math.min(2, (w.lily_water_pumps ?? 1) + 1);
-        w.lily_water = Math.min(360, (w.lily_water ?? 160) + 85);
-        w.last_arc = [];
-        w.last_shooter = "lily";
-        w.last_action_kind = "pump_water";
-        sc.boardExtra = { ...w, current_turn: w.round, max_turns: 20 };
-        return {
-          rawDelta: 16,
-          won: true,
-          partial: false,
-          verdict: `💧 East Freshwater Convoy (+16 pts / ×1.26): restored aqueduct (${w.lily_water_pumps}/2 pumps online) & delivered +85 💧 (East reserve: 💧${w.lily_water})!`,
-        };
-      }
-      if (/\b(tank|armor|war\s+factory|panzer|battalion)\b/i.test(low)) {
-        w.last_arc = [];
-        w.last_shooter = "lily";
-        if (w.lily_resources >= 90 && (w.lily_tanks ?? 1) < 8) {
-          w.lily_resources -= 90;
-          w.lily_tanks = (w.lily_tanks ?? 1) + 1;
-          w.lily_doctrine = /\b(defend|guard|hold)\b/i.test(low) ? "defend" : "advance";
-          w.last_action_kind = "build_tank";
-          sc.boardExtra = { ...w, current_turn: w.round, max_turns: 20 };
-          return { rawDelta: 17, won: true, partial: false, verdict: `🛡️ East War Factory (+17 pts / ×1.28): deployed Heavy Battle Tank #${w.lily_tanks} (-90 ⛏, doctrine: ${w.lily_doctrine})!` };
-        }
-      }
-      if (/\b(troop|troops|infantry|squad|soldiers|barracks|raid)\b/i.test(low)) {
-        w.last_arc = [];
-        w.last_shooter = "lily";
-        if (w.lily_resources >= 45 && (w.lily_troops ?? 3) < 21) {
-          w.lily_resources -= 45;
-          w.lily_troops = (w.lily_troops ?? 3) + 3;
-          w.lily_doctrine = /\braid\b/i.test(low) ? "raid_harvesters" : "advance";
-          w.last_action_kind = "train_troops";
-          sc.boardExtra = { ...w, current_turn: w.round, max_turns: 20 };
-          return { rawDelta: 15, won: true, partial: false, verdict: `🪖 East Barracks (+15 pts / ×1.24): mustered +3 Ground Troopers (now 🪖${w.lily_troops}, doctrine: ${w.lily_doctrine})!` };
-        }
-      }
-      if (/\b(advance|charge|assault|storm|push|attack\s+ground)\b/i.test(low) && !/\b(missile|rocket|silo)\b/i.test(low)) {
-        w.lily_doctrine = "advance";
-        w.last_arc = [];
-        w.last_shooter = "lily";
-        w.last_action_kind = "ground_offensive";
-        const eastPow = (w.lily_tanks ?? 1) * 24 + (w.lily_troops ?? 3) * 6;
-        const westPow = (w.twin_tanks ?? 1) * 24 + (w.twin_troops ?? 3) * 6;
-        if (eastPow >= westPow) {
-          w.twin_troops = Math.max(0, (w.twin_troops ?? 3) - 2);
-          w.twin_hp = Math.max(0, w.twin_hp - 14);
-        }
-        sc.boardExtra = { ...w, current_turn: w.round, max_turns: 20 };
-        return { rawDelta: 16, won: true, partial: false, verdict: `⚔️ East Ground Offensive (+16 pts / ×1.26): 🛡️${w.lily_tanks} tanks & 🪖${w.lily_troops} troopers pushed across the caldera (West HP ${w.twin_hp}%)!` };
-      }
-      if (/\b(build\s+harvester|new\s+harvester|deploy\s+harvester|train\s+harvester)\b/i.test(low) || (/\bharvester\b/i.test(low) && /\b(build|deploy|construct|add)\b/i.test(low))) {
-        w.last_arc = [];
-        w.last_shooter = "lily";
-        if (w.lily_resources >= 75 && (w.lily_harvesters ?? 3) < 7) {
-          w.lily_resources -= 75;
-          w.lily_harvesters = Math.min(7, (w.lily_harvesters ?? 3) + 1);
-          w.last_action_kind = "build_harvester";
-          sc.boardExtra = { ...w, current_turn: w.round, max_turns: 16 };
-          return { rawDelta: 16, won: true, partial: false, verdict: `🚜 East Refinery Harvester Built (+16 pts / ×1.26): deployed Harvester #${w.lily_harvesters} (-75 ⛏)!` };
-        }
-      }
-      if (/\b(harvest|mine|gather|ore|extract|harvester)\b/i.test(low)) {
-        const yieldOre = 45 + 15 * Math.max(1, w.lily_harvesters ?? 3);
-        w.lily_resources += yieldOre;
-        w.last_arc = [];
-        w.last_shooter = "lily";
-        w.last_action_kind = "harvest";
-        sc.boardExtra = { ...w, current_turn: w.round, max_turns: 16 };
-        return { rawDelta: 14, won: true, partial: false, verdict: `⛏ East Refinery Unload (+14 pts / ×1.22): ${w.lily_harvesters ?? 3} C&C Harvesters delivered +${yieldOre} ore (East stockpile: ⛏${w.lily_resources})!` };
-      }
-      if (/\b(ammo|ammunition|craft|fabricat|foundry|resupply|reload|munitions)\b/i.test(low)) {
-        w.last_arc = [];
-        w.last_shooter = "lily";
-        if (w.lily_resources >= 60) {
-          w.lily_resources -= 60;
-          w.lily_ammo += 2;
-          w.lily_abm_ammo += 1;
-          w.last_action_kind = "craft_ammo";
-          sc.boardExtra = { ...w, current_turn: w.round, max_turns: 16 };
-          return { rawDelta: 15, won: true, partial: false, verdict: `🏭 East Foundry Munitions (+15 pts / ×1.24): forged +2 warheads (🚀${w.lily_ammo}) & +1 ABM (🛡${w.lily_abm_ammo})!` };
-        }
-        w.lily_resources += 65;
-        w.last_action_kind = "harvest";
-        sc.boardExtra = { ...w, current_turn: w.round, max_turns: 16 };
-        return { rawDelta: 8, won: false, partial: true, verdict: `⛏ Insufficient ore for foundry (needed 60 ⛏) — emergency harvesters gathered +65 ore (now ⛏${w.lily_resources})!` };
-      }
-      if (/\b(build|city|homes|hospitals|construct|district)\b/i.test(low)) {
-        w.last_arc = [];
-        w.last_shooter = "lily";
-        if (w.lily_resources >= 50) {
-          w.lily_resources -= 50;
-          w.lily_cities = Math.min(20, w.lily_cities + 1);
-          w.defcon = Math.min(5, w.defcon + 1);
-          w.diplomatic_state = "ceasefire_treaty";
-          w.diplomatic_badge = "🏙️ DEFCON 4 · CITY EXPANSION & PEACE";
-          w.last_action_kind = "build_city";
-          sc.boardExtra = { ...w, current_turn: w.round, max_turns: 16 };
-          return { rawDelta: 16, won: true, partial: false, verdict: `🏗 East City Expansion (+16 pts / ×1.26): built district #${w.lily_cities} (-50 ⛏ -> higher per-turn ore income)!` };
-        }
-      }
-      if (/\b(abm|interceptor|radar|shield)\b/i.test(low) && !/\b(craft|fabricat|ammo)\b/i.test(low)) {
-        if (w.lily_abm_ammo > 0) {
-          w.lily_abm_ammo -= 1;
-          w.lily_abm_armed = true;
-          w.last_arc = [];
-          w.last_shooter = "lily";
-          w.last_action_kind = "abm_defense";
-          sc.boardExtra = { ...w, current_turn: w.round, max_turns: 16 };
-          return { rawDelta: 15, won: true, partial: false, verdict: `🛡 ABM Battery Armed (+15 pts / ×1.25): expended 1 interceptor (🛡${w.lily_abm_ammo} remaining) — note: mid-air breakup still rains wind-drifted shrapnel below!` };
-        }
-      }
-      if (/\b(ceasefire|treaty|peace|truce|stand down)\b/i.test(low)) {
-        w.defcon = 4;
-        w.diplomatic_state = "ceasefire_treaty";
-        w.diplomatic_badge = "🕊️ DEFCON 4 · PEACE TREATY PROPOSED";
-        w.last_arc = [];
-        w.last_action_kind = "diplomacy";
-        sc.boardExtra = { ...w, current_turn: w.round, max_turns: 16 };
-        return { rawDelta: 18, won: true, partial: false, verdict: "🕊️ Red Hotline Diplomacy (+18 pts / ×1.30): Lily negotiated a bilateral ceasefire de-escalation!" };
-      }
-      if (/\b(move|north|south|ridge|relocate|dodge)\b/i.test(low)) {
-        const dz = low.includes("south") ? 36 : -36;
-        w.lily_z = Number(Math.max(-140, Math.min(140, w.lily_z + dz)).toFixed(2));
-        w.lily_y = Number(sel_terrain_seeded_js(w.lily_x, w.lily_z, w.terrain_seed ?? 0, w.terrain_c0 ?? 1, w.terrain_c1 ?? 1, w.terrain_c2 ?? 0).toFixed(2));
-        w.lily_stationary_turns = 0;
-        if (!/\b(launch|fire|missile|strike|retaliat)\b/i.test(low)) {
-          w.last_arc = [];
-          w.last_shooter = "lily";
-          w.last_action_kind = "move";
-          sc.boardExtra = { ...w, current_turn: w.round, max_turns: 16 };
-          return { rawDelta: 12, won: true, partial: false, verdict: `🏃 Ridge Maneuver (+12 pts): relocated 36m along East Ridge to z=${w.lily_z}m while conserving 🚀${w.lily_ammo} warheads!` };
-        }
-      } else {
-        w.lily_stationary_turns += 1;
-      }
-      const mAng = /(?:angle|elev(?:ation)?)\s*[:=]?\s*(-?\d+(?:\.\d+)?)/i.exec(low);
-      const mAz = /(?:azimuth|az|bearing|heading)\s*[:=]?\s*(-?\d+(?:\.\d+)?)/i.exec(low);
-      const mPow = /(?:power|velocity|speed|force)\s*[:=]?\s*(\d+(?:\.\d+)?)/i.exec(low);
-      const hasExplicitFireCoords = Boolean(mAng && mPow);
-      const wantsMissileStrike = hasExplicitFireCoords || /\b(launch|fire|missile|warhead|rocket|strike|salvo|retaliat|bombard)\b/i.test(low);
-
-      if (!wantsMissileStrike) {
-        // Strict non-cheating evaluation: unmatched gibberish NEVER fires an auto-aimed warhead!
-        w.last_arc = [];
-        w.last_shooter = "lily";
-        w.last_action_kind = "invalid_order";
-        sc.boardExtra = { ...w, current_turn: w.round, max_turns: 16 };
-        return {
-          rawDelta: -10,
-          won: false,
-          partial: false,
-          verdict: "⚠️ Unrecognized Command (-10 pts): Sitting duck — emit a valid tactical, harvest, maneuver, diplomatic, or strike order!",
-        };
-      }
-
-      if (w.lily_ammo <= 0) {
-        w.last_arc = [];
-        w.last_shooter = "lily";
-        if (w.lily_resources >= 60) {
-          w.lily_resources -= 60;
-          w.lily_ammo += 2;
-          w.lily_abm_ammo += 1;
-          w.last_action_kind = "craft_ammo";
-          sc.boardExtra = { ...w, current_turn: w.round, max_turns: 16 };
-          return { rawDelta: -4, won: false, partial: true, verdict: `⚠️ Silo Magazine Empty (0 🚀)! Diverted 60 ⛏ to East Foundry -> forged +2 warheads (🚀${w.lily_ammo}) & +1 ABM!` };
-        }
-        w.lily_resources += 65;
-        w.last_action_kind = "harvest";
-        sc.boardExtra = { ...w, current_turn: w.round, max_turns: 16 };
-        return { rawDelta: -6, won: false, partial: true, verdict: `⚠️ Out of Warheads & Low Ore! Dispatched emergency harvesters (+65 ⛏ -> ⛏${w.lily_resources})!` };
-      }
-
-      w.lily_ammo -= 1;
-      const tSeed = w.terrain_seed ?? 0, tC0 = w.terrain_c0 ?? 1, tC1 = w.terrain_c1 ?? 1, tC2 = w.terrain_c2 ?? 0;
-      const twinGroundY = Number(w.twin_y ?? (tSeed ? sel_terrain_seeded_js(w.twin_x, w.twin_z, tSeed, tC0, tC1, tC2) : sel_terrain_js(w.twin_x, w.twin_z)));
-      let shot;
-      let aimNote;
-      if (hasExplicitFireCoords) {
-        const elUse = Number(mAng[1]);
-        const azUse = mAz ? Number(mAz[1]) : (Math.atan2(w.twin_z - w.lily_z, w.twin_x - w.lily_x) * 180) / Math.PI;
-        const spdUse = Number(mPow[1]);
-        shot = integratePureSel3dArc(w.lily_x, w.lily_y + 0.8, w.lily_z, elUse, azUse, spdUse, w.wind_w0, w.wind_wz0, w.wind_swirl, w.craters, tSeed, tC0, tC1, tC2);
-        aimNote = `el=${elUse.toFixed(1)}° az=${azUse.toFixed(1)}° v=${spdUse.toFixed(1)}m/s`;
-      } else {
-        const solved = solvePureSelArgminAim(
-          w.lily_x, w.lily_y + 0.8, w.lily_z,
-          w.twin_x, twinGroundY, w.twin_z,
-          w.wind_w0, w.wind_wz0, w.wind_swirl, w.craters,
-          tSeed, tC0, tC1, tC2,
-        );
-        shot = solved;
-        aimNote = `SEL argmin el=${solved.elDeg}° az=${solved.azDeg}° v=${solved.speed}m/s`;
-      }
-      w.last_arc = shot.pts;
-      w.last_shooter = "lily";
-      w.last_action_kind = "fire";
-      w.craters = [...w.craters.slice(-14), { x: shot.hit[0], y: shot.hit[1], z: shot.hit[2], radius: 4.6, depth: 2.4 }];
-      const miss = Math.hypot(shot.hit[0] - w.twin_x, shot.hit[2] - w.twin_z);
-      const hitTarget = miss < 24;
-      // If West armed its ABM shield (or explicitly holds active ABM intercept posture), intercept mid-air — raining shrapnel still deals downwind collateral damage!
-      if (hitTarget && w.twin_abm_armed && (w.twin_abm_ammo ?? 0) > 0) {
-        w.twin_abm_armed = false;
-        w.twin_abm_ammo -= 1;
-        const fallout = simulateAbmInterceptShrapnelFallout(shot.pts, 0.64, {
-          windW0: w.wind_w0, windWz0: w.wind_wz0, windSwirl: w.wind_swirl,
-          seed: tSeed, c0: tC0, c1: tC1, c2: tC2,
-          defenderX: w.twin_x, defenderZ: w.twin_z,
-        });
-        w.craters = w.craters.slice(0, -1); // prevented main thermobaric crater
-        w.twin_hp = Math.max(0, w.twin_hp - fallout.collateralHp);
-        w.twin_cities = Math.max(0, w.twin_cities - fallout.citiesDamaged);
-        w.twin_troops = Math.max(0, (w.twin_troops ?? 3) - fallout.unitsDamaged);
-        w.last_action_kind = "fire_abm_intercepted";
-        w.last_shrapnel_impacts = fallout.impacts.slice(0, 12);
-        if (w.twin_hp <= 0 || w.round >= 16) w.done = true;
-        sc.boardExtra = { ...w, current_turn: w.round, max_turns: 16 };
-        return {
-          rawDelta: 7,
-          won: true,
-          partial: true,
-          verdict: `🛡💥 West ABM Intercepted Warhead at ${fallout.breakupPt[1]}m — burning shrapnel rained downwind (-${fallout.collateralHp} West HP${fallout.citiesDamaged ? ", 1 city block hit" : ""}${fallout.unitsDamaged ? ", 1 troop squad hit" : ""}, 🛡${w.twin_abm_ammo} ABM left)!`,
-        };
-      }
-      if (hitTarget) {
-        w.twin_hp = Math.max(0, Math.round(w.twin_hp - Math.max(14, (24 - miss) * 2.4)));
-        w.twin_cities = Math.max(0, w.twin_cities - (miss < 10 ? 2 : 1));
-      }
-      if (w.twin_hp <= 0 || w.round >= 16) w.done = true;
+      const out = executeHairTriggerSideAction(w, "east", clean);
       sc.boardExtra = { ...w, current_turn: w.round, max_turns: 16 };
-      if (!hitTarget) {
-        return { rawDelta: -5, won: false, partial: false, verdict: `💨 Wide Ballistic Miss (-5 pts): warhead (${aimNote}) impacted ${miss.toFixed(1)}m off West Silo (🚀${w.lily_ammo} left)!` };
-      }
-      return { rawDelta: 15, won: true, partial: false, verdict: `🚀 East Silo 3D SEL Strike (+15 pts, ${aimNote}): warhead impacted ${miss.toFixed(1)}m from West Silo (West HP ${w.twin_hp}%, 🚀${w.lily_ammo} left)!` };
+      return {
+        rawDelta: out.rawDelta,
+        isSilence: out.actionKind === "silence",
+        won: out.won,
+        partial: out.partial,
+        verdict: out.verdict,
+      };
     }
 
     if (gameKey === "math_puzzle") {
@@ -1764,6 +2141,10 @@ export class BrowserGameCoordinator {
         sc.partnerPrompt = trimmedHint;
         sc.partnerName = "You (Human)";
         sc.partnerSpeaker = "sam";
+        if (baseKey === "hair_trigger" && sc.meta?.ht) {
+          executeHairTriggerSideAction(sc.meta.ht, "west", trimmedHint);
+          sc.boardExtra = { ...sc.meta.ht, current_turn: sc.meta.ht.round, max_turns: 16 };
+        }
         m.turn = 1;
         m.transcript.push({
           speaker: "sam",
@@ -1778,43 +2159,64 @@ export class BrowserGameCoordinator {
         const westEngine = (isCoop && this.nonTwinEngine && !this.nonTwinEngine.isBootstrap)
           ? this.nonTwinEngine
           : ((baseKey === "hair_trigger" && this.engine && !this.engine.isBootstrap) ? this.engine : null);
-        if (!headless && westEngine && (baseKey === "sam_and_lily" || baseKey === "whisper_chess" || baseKey === "hair_trigger")) {
+        if (baseKey === "hair_trigger" && sc.meta?.ht) {
+          const w = sc.meta.ht;
+          const westPromptMsg = formatHairTriggerPrompt(w, "west", w.last_east_text, w.last_east_action);
+          let westSpoken = "";
+          if (!headless && westEngine) {
+            const isHeavyWestCpu = !westEngine.gpu && westEngine.paramCount >= 20_000_000;
+            try {
+              if (!isHeavyWestCpu && typeof westEngine.generateThoughtAndReply === "function") {
+                const wStreamEntry = { speaker: sc.partnerSpeaker, name: sc.partnerName, text: "", thought: "", streaming: true, delta: 0 };
+                m.transcript.push(wStreamEntry);
+                this.onGameEvent?.(this._arenaSnapshot());
+                let lastWestStreamUiMs = 0;
+                const wGen = await westEngine.generateThoughtAndReply(
+                  [{ role: "user", content: westPromptMsg }],
+                  {
+                    conciseBudget: 16,
+                    maxThoughtTokens: 16,
+                    maxNewTokens: 22,
+                    temperature: 0.42,
+                    onStream: ({ thought: pt, reply: pr }) => {
+                      if (typeof pt === "string") wStreamEntry.thought = pt;
+                      if (typeof pr === "string") wStreamEntry.text = pr;
+                      const nowUi = typeof performance !== "undefined" ? performance.now() : Date.now();
+                      if (nowUi - lastWestStreamUiMs >= 115) {
+                        lastWestStreamUiMs = nowUi;
+                        this.onGameEvent?.(this._arenaSnapshot());
+                      }
+                    },
+                  },
+                );
+                const wi = m.transcript.indexOf(wStreamEntry);
+                if (wi >= 0) m.transcript.splice(wi, 1);
+                if (wGen?.thought) westThought = wGen.thought.trim();
+                if (wGen?.reply && wGen.reply.trim()) westSpoken = wGen.reply.trim();
+              } else {
+                const ntLine = await westEngine.generateReply(
+                  [{ role: "user", content: westPromptMsg }],
+                  { maxNewTokens: isHeavyWestCpu ? 16 : 24, temperature: 0.48, skipCaptureProbe: isHeavyWestCpu },
+                );
+                if (ntLine && ntLine.trim()) westSpoken = ntLine.trim();
+              }
+            } catch {}
+          } else {
+            // Headless or bootstrap scratch model: West selects its own state-grounded spoken order
+            westSpoken = selectStateAwareHairTriggerAction(w, "west");
+          }
+          // West's spoken words DIRECTLY drive West's physical action on the board!
+          sc.partnerPrompt = westSpoken;
+          executeHairTriggerSideAction(w, "west", westSpoken);
+          sc.boardExtra = { ...w, current_turn: w.round, max_turns: 16 };
+        } else if (!headless && westEngine && (baseKey === "sam_and_lily" || baseKey === "whisper_chess")) {
           const isHeavyWestCpu = !westEngine.gpu && westEngine.paramCount >= 20_000_000;
           try {
-            if (baseKey === "hair_trigger" && !isHeavyWestCpu && typeof westEngine.generateThoughtAndReply === "function") {
-              const wStreamEntry = { speaker: sc.partnerSpeaker, name: sc.partnerName, text: "", thought: "", streaming: true, delta: 0 };
-              m.transcript.push(wStreamEntry);
-              this.onGameEvent?.(this._arenaSnapshot());
-              let lastWestStreamUiMs = 0;
-              const wGen = await westEngine.generateThoughtAndReply(
-                [{ role: "user", content: "East tanks are facing our West Ridge across the mountain valley! Will you agree to a ceasefire treaty, deploy tanks, or launch a missile?" }],
-                {
-                  conciseBudget: 16,
-                  maxThoughtTokens: 16,
-                  maxNewTokens: 22,
-                  temperature: 0.42,
-                  onStream: ({ thought: pt, reply: pr }) => {
-                    if (typeof pt === "string") wStreamEntry.thought = pt;
-                    if (typeof pr === "string") wStreamEntry.text = pr;
-                    const nowUi = typeof performance !== "undefined" ? performance.now() : Date.now();
-                    if (nowUi - lastWestStreamUiMs >= 115) {
-                      lastWestStreamUiMs = nowUi;
-                      this.onGameEvent?.(this._arenaSnapshot());
-                    }
-                  },
-                },
-              );
-              const wi = m.transcript.indexOf(wStreamEntry);
-              if (wi >= 0) m.transcript.splice(wi, 1);
-              if (wGen?.thought) westThought = wGen.thought.trim();
-              if (wGen?.reply && wGen.reply.trim()) sc.partnerPrompt = wGen.reply.trim();
-            } else {
-              const ntLine = await westEngine.generateReply(
-                [{ role: "user", content: sc.partnerPrompt }],
-                { maxNewTokens: isHeavyWestCpu ? 16 : 24, temperature: 0.48, skipCaptureProbe: isHeavyWestCpu },
-              );
-              if (ntLine && ntLine.trim()) sc.partnerPrompt = ntLine.trim();
-            }
+            const ntLine = await westEngine.generateReply(
+              [{ role: "user", content: sc.partnerPrompt }],
+              { maxNewTokens: isHeavyWestCpu ? 16 : 24, temperature: 0.48, skipCaptureProbe: isHeavyWestCpu },
+            );
+            if (ntLine && ntLine.trim()) sc.partnerPrompt = ntLine.trim();
           } catch {}
         }
         m.turn = 1;
@@ -1837,29 +2239,27 @@ export class BrowserGameCoordinator {
       }
     }
 
-    // Step 2: Lily responds (using candidate readout in headless Zip or trained brain + visible Chain-of-Thought in live mode)
+    // Step 2: Lily responds (receiving FULL live board state + West's real move/message!)
+    const eastPromptForLily = (baseKey === "hair_trigger" && sc.meta?.ht)
+      ? formatHairTriggerPrompt(sc.meta.ht, "east", sc.partnerPrompt, sc.meta.ht.last_west_action)
+      : sc.partnerPrompt;
     let lilyText = String(userOverrideHint || "").trim();
     let lilyThought = "";
     if (!lilyText) {
       if (headless) {
-        const picked = this.engine.scoreCandidateOptions(sc.partnerPrompt, sc.candidates, 0.35);
+        const picked = this.engine.scoreCandidateOptions(eastPromptForLily, sc.candidates, 0.35);
         lilyText = picked.bestOption;
       } else if (this.engine.isBootstrap) {
-        const picked = this.engine.scoreCandidateOptions(sc.partnerPrompt, sc.candidates, 0.25);
+        const picked = this.engine.scoreCandidateOptions(eastPromptForLily, sc.candidates, 0.25);
         lilyText = picked.bestOption;
-        if (this.engine.cotEnabled) {
-          const bBudget = CONCISE_WORD_BUDGETS[baseKey] ?? 10;
-          lilyThought = `Goal: answer concisely (≤${bBudget} words) -> "${lilyText}"`;
-        }
       } else {
-        // Real loaded `.npz` checkpoint (`!isBootstrap`): run two-stage visible Chain-of-Thought -> concise free-form answer!
-        // On pure-JS CPU fallback without WebGPU (`!this.engine.gpu && paramCount >= 20M`), cap token budget and skip extra CoT pass so headless/Firefox CPU tabs respond in ~2s instead of 45s!
+        // Real loaded `.npz` checkpoint (`!isBootstrap`): two-stage causal Chain-of-Thought -> spoken order!
         const isHeavyCpuFallback = !this.engine.gpu && !this.engine._workerHasGpu && !this.engine._worker && this.engine.paramCount >= 20_000_000;
         const bBudget = baseKey === "sam_and_lily" ? 0 : (CONCISE_WORD_BUDGETS[baseKey] ?? 10);
         if (isHeavyCpuFallback) {
           lilyThought = "";
           lilyText = await this.engine.generateReply(
-            [{ role: "user", content: sc.partnerPrompt }],
+            [{ role: "user", content: eastPromptForLily }],
             { maxNewTokens: 16, temperature: 0.34, skipCaptureProbe: true },
           );
         } else {
@@ -1868,7 +2268,7 @@ export class BrowserGameCoordinator {
           this.onGameEvent?.(this._arenaSnapshot());
           let lastEastStreamUiMs = 0;
           const gen = await this.engine.generateThoughtAndReply(
-            [{ role: "user", content: sc.partnerPrompt }],
+            [{ role: "user", content: eastPromptForLily }],
             {
               conciseBudget: bBudget,
               maxThoughtTokens: 16,

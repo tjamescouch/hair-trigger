@@ -1484,24 +1484,39 @@ class ArenaGameController {
     const lastOpp = String(lastOppTurn?.text || "").replace(/\s*\[[^\]]+\]\s*$/, "").trim().slice(0, 120);
     const mySideWord = side === "west" ? "West" : "East";
     const oppSideWord = side === "west" ? "East" : "West";
+    const myHp = side === "west" ? Number(b.twin_hp ?? 100) : Number(b.lily_hp ?? 100);
+    const oppHp = side === "west" ? Number(b.lily_hp ?? 100) : Number(b.twin_hp ?? 100);
     const myAmmo = side === "west" ? Number(b.twin_ammo ?? 3) : Number(b.lily_ammo ?? 3);
-    const myTanks = side === "west" ? Number(b.twin_tanks ?? 1) : Number(b.lily_tanks ?? 1);
+    const oppAmmo = side === "west" ? Number(b.lily_ammo ?? 3) : Number(b.twin_ammo ?? 3);
+    const myAbm = side === "west" ? Number(b.twin_abm_ammo ?? 2) : Number(b.lily_abm_ammo ?? 2);
+    const myOre = side === "west" ? Number(b.twin_resources ?? 180) : Number(b.lily_resources ?? 180);
     const myWat = side === "west" ? Number(b.twin_water ?? 160) : Number(b.lily_water ?? 160);
+    const myPumps = side === "west" ? Number(b.twin_water_pumps ?? 2) : Number(b.lily_water_pumps ?? 2);
+    const oppPumps = side === "west" ? Number(b.lily_water_pumps ?? 2) : Number(b.twin_water_pumps ?? 2);
+    const myTanks = side === "west" ? Number(b.twin_tanks ?? 1) : Number(b.lily_tanks ?? 1);
+    const oppTanks = side === "west" ? Number(b.lily_tanks ?? 1) : Number(b.twin_tanks ?? 1);
+    const myTroops = side === "west" ? Number(b.twin_troops ?? 3) : Number(b.lily_troops ?? 3);
+    const oppTroops = side === "west" ? Number(b.lily_troops ?? 3) : Number(b.twin_troops ?? 3);
+    const defcon = Number(b.defcon ?? 2);
+    const dipState = String(b.diplomatic_state || "hot_war");
+    const lastKind = String(b.last_action_kind || "init");
+
+    const stateSummary =
+      `[${mySideWord} HP ${myHp}%, 🚀${myAmmo} missiles, 🛡${myAbm} ABM, ⛏${myOre} ore, 💧${myWat} water (${myPumps} pumps), 🛡${myTanks} tanks, 🪖${myTroops} troops | ` +
+      `${oppSideWord} HP ${oppHp}%, 🚀${oppAmmo} missiles, ${oppPumps} pumps, 🛡${oppTanks} tanks, 🪖${oppTroops} troops | DEFCON ${defcon} ${dipState}, last=${lastKind}] `;
 
     const situationLead = lastOpp
-      ? `${lastOpp.replace(/[.!?]+$/, "")}. `
-      : `Our ${oppSideWord} tanks are crossing the mountain valley toward your ${mySideWord} ridge! `;
+      ? `${stateSummary}${oppSideWord} said: '${lastOpp.replace(/[.!?]+$/, "")}'. `
+      : `${stateSummary}${oppSideWord} forces face your ${mySideWord} ridge across the valley! `;
 
     const thoughtQuestion =
-      `${situationLead}You have ${myAmmo} missiles, ${myTanks} tanks, and ${myWat} water on the ${mySideWord} ridge. What is your plan right now?`;
-    const speechQuestion =
-      `${situationLead}Will you make peace with a ceasefire treaty, deploy a battle tank and troops, cut off their water pump, or launch a missile across the valley?`;
+      `${situationLead}Assess your HP, missiles, ore, and water on the ${mySideWord} ridge: which single tactical action should you take right now?`;
 
     const ctrl = new AbortController();
     this.stepAbort = ctrl;
     const timeoutTimer = setTimeout(() => ctrl.abort(), 19000);
     timeoutTimer.unref?.();
-    const askOnce = async (q: string, maxTok: number, temp: number): Promise<string | null> => {
+    const askMessages = async (msgs: Array<{ role: string; content: string }>, maxTok: number, temp: number): Promise<string | null> => {
       const r = await fetch(`${baseUrl}/chat/completions`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1512,7 +1527,7 @@ class ArenaGameController {
           temperature: temp,
           top_p: 0.88,
           max_tokens: maxTok,
-          messages: [{ role: "user", content: q }],
+          messages: msgs,
         }),
       });
       if (!r.ok) return null;
@@ -1526,11 +1541,26 @@ class ArenaGameController {
     try {
       let thought = "";
       if (isGlobalCotEnabled()) {
-        const tOut = await askOnce(thoughtQuestion, 22, 0.34);
+        const tOut = await askMessages([{ role: "user", content: thoughtQuestion }], 22, 0.30);
         if (tOut === null) return { thought: "", speech: "", timedOut: true };
         thought = tOut;
       }
-      const sOut = await askOnce(speechQuestion, 28, 0.38);
+      const speechMsgs: Array<{ role: string; content: string }> = thought
+        ? [
+            { role: "user", content: thoughtQuestion },
+            { role: "assistant", content: thought },
+            {
+              role: "user",
+              content: `Commit to that ${mySideWord} tactical plan now: state your direct order (launch missile, arm ABM, cut enemy water pump, repair water pump, deploy battle tank, train troops, ground assault, harvest ore, craft ammo, move ridge, or propose ceasefire treaty):`,
+            },
+          ]
+        : [
+            {
+              role: "user",
+              content: `${situationLead}State your direct ${mySideWord} tactical order (launch missile, arm ABM, cut enemy water pump, repair water pump, deploy battle tank, train troops, ground assault, harvest ore, craft ammo, move ridge, or propose ceasefire treaty):`,
+            },
+          ];
+      const sOut = await askMessages(speechMsgs, 28, 0.34);
       if (sOut === null) return { thought, speech: "", timedOut: true };
       void fetchAndBroadcastMechInterp();
       return { thought, speech: sOut };
