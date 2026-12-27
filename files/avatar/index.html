@@ -1012,7 +1012,7 @@
       <button id="ht-hud-abm-btn" type="button" title="Launch Mid-Air ABM Missile Defense Interceptor!" style="background:rgba(8,145,178,.42);border:1px solid rgba(34,211,238,.68);color:#cffafe;border-radius:5px;padding:1px 4px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">🛡 ABM</button>
       <button id="ht-hud-build-btn" type="button" title="Build civilian city district (-50 ore -> +2 ore/turn)" style="background:rgba(180,83,9,.42);border:1px solid rgba(251,191,36,.58);color:#fef3c7;border-radius:5px;padding:1px 4px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">🏗 City</button>
       <button id="ht-hud-biome-btn" type="button" title="Randomize Island Seed, 3D Geometry &amp; Biome Style (Beach / Desert / Jungle / Volcanic / Arctic / Martian)" style="background:rgba(14,116,144,.52);border:1px solid rgba(56,189,248,.68);color:#e0f2fe;border-radius:5px;padding:1px 5px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">🎲 Biome</button>
-      <button id="ht-vr-btn" type="button" title="Enter Immersive 3D VR on Meta Quest / Horizon OS WebXR Browser (Left Stick: Fly · Right Stick: Turn/Altitude · A/X: Vantage · B/Y: Biome)" style="background:rgba(88,28,135,.68);border:1px solid rgba(192,132,252,.78);color:#f3e8ff;border-radius:5px;padding:1px 5px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">🥽 VR</button>
+      <button id="ht-vr-btn" type="button" title="Pilot FPV Recon &amp; Strike Drone in Meta Quest / Horizon OS WebXR VR (L-Stick: Cyclic Pitch/Roll · R-Stick: Yaw/Throttle · R-Trigger: Kinetic Strike · L-Trigger: Laser Recon Ping)" style="background:rgba(88,28,135,.68);border:1px solid rgba(192,132,252,.78);color:#f3e8ff;border-radius:5px;padding:1px 5px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">🥽 Drone VR</button>
       <button id="ht-hud-step-btn" type="button" title="Step next turn immediately" style="background:rgba(30,41,59,.85);border:1px solid rgba(148,163,184,.45);color:#e2e8f0;border-radius:5px;padding:1px 4px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">⏭</button>
       <button id="ht-hud-split-btn" type="button" title="Toggle Full-Screen vs 50/50 Brain Vision Center Split" style="background:rgba(15,118,110,.35);border:1px solid rgba(45,212,191,.55);color:#ccfbf1;border-radius:5px;padding:1px 4px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">◫ Brain</button>
     </div>
@@ -1033,6 +1033,7 @@
       <div id="lily-retina-vis" style="color:#94a3b8;font-size:9.5px;max-height:26px;overflow:hidden;margin:2px 0 4px">SEL→WebGL2 3D Wind</div>
       <div style="display:flex;gap:3px;flex-wrap:wrap">
         <button type="button" class="ht-cam-btn" data-htcam="auto" title="Automatic Turn-by-Turn &amp; Missile Tracking Camera Director" style="background:#3b0d11;color:#fecaca;border:1px solid #ef4444;border-radius:4px;padding:1px 5px;cursor:pointer;font-size:9.5px">🎬 Auto</button>
+        <button type="button" class="ht-cam-btn" data-htcam="drone" title="First-Person FPV Recon &amp; Strike Drone Pilot (WASD: Pitch/Roll · Q/E: Throttle · F: Kinetic Strike · G: Laser Recon Ping)" style="background:#0f2942;color:#7dd3fc;border:1px solid #38bdf8;border-radius:4px;padding:1px 5px;cursor:pointer;font-size:9.5px">🚁 Drone</button>
         <button type="button" class="ht-cam-btn" data-htcam="rocket" title="First-Person Warhead Nose-Cone &amp; Tail-Fin Rocket Perspective!" style="background:#31102f;color:#f5d0fe;border:1px solid #d946ef;border-radius:4px;padding:1px 5px;cursor:pointer;font-size:9.5px">🚀 Rocket</button>
         <button type="button" class="ht-cam-btn" data-htcam="wide" title="Wide Colossal Mountain Theatre" style="background:#1c1922;color:#fca5a5;border:1px solid #7f1d1d;border-radius:4px;padding:1px 5px;cursor:pointer;font-size:9.5px">🏔 Wide</button>
         <button type="button" class="ht-cam-btn" data-htcam="west" title="Inspect Tiny Twin on West Ridge" style="background:#1c1922;color:#fde68a;border:1px solid #78350f;border-radius:4px;padding:1px 5px;cursor:pointer;font-size:9.5px">⌖ West</button>
@@ -1511,7 +1512,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { VRMLoaderPlugin, VRMUtils } from "@pixiv/three-vrm";
-import { SelWebGLBallisticsEngine, SEL_GLSL_COMMON, SEL_MAX_GRAD_TANK, SEL_MAX_GRAD_HARVESTER, SEL_MAX_GRAD_TROOP, sel_terrain_seeded_js, sel_terrain_grad_x_js, sel_terrain_grad_z_js, sel_terrain_js, sel_water_js, sel_wx_js, sel_wy_js, sel_wz_js } from "/sel_ballistics_webgl.js";
+import { SelWebGLBallisticsEngine, SEL_GLSL_COMMON, SEL_WATER_GLSL, SEL_MAX_GRAD_TANK, SEL_MAX_GRAD_HARVESTER, SEL_MAX_GRAD_TROOP, sel_terrain_seeded_js, sel_terrain_grad_x_js, sel_terrain_grad_z_js, sel_terrain_js, sel_water_js, sel_wx_js, sel_wy_js, sel_wz_js } from "/sel_ballistics_webgl.js";
 
 // --- URL Query Routing (`?g=ht` or `?game=<mode>&s=<0..1>&v=brain`) & Tensor-First Default ---
 const _bootSearch = new URLSearchParams(window.location.search);
@@ -2741,6 +2742,7 @@ let selGpuEngine = null;
 let hmLastGpuAimSummary = "";
 let htAutoCamEnabled = false; // Default to Wide Island & Ocean Overlook on load (`🏔 Wide`)!
 let htRocketPovEnabled = false;
+let htDroneFpvEnabled = false;
 let htCurrentTurnPlayer = "sam";
 let htCamGoalPos = new THREE.Vector3(0, 48, 152);
 let htCamGoalTarget = new THREE.Vector3(0, 15, -12);
@@ -2791,6 +2793,7 @@ const HT_BIOME_STYLES = {
   beach: {
     label: "🏝️ TROPICAL ARCHIPELAGO",
     fogHex: 0x1a3548, fogDensity: 0.00018,
+    waterOffset: 4.2, hasWater: true,
     skyHorizon: [0.36, 0.58, 0.72], skyTop: [0.05, 0.16, 0.34], skyGlow: [0.38, 0.24, 0.10],
     shallowCol: [0.08, 0.62, 0.64], deepCol: [0.018, 0.12, 0.28], skyReflect: [0.42, 0.68, 0.82],
     eyeSkyTop: [38, 98, 158], eyeSkyBot: [128, 184, 212],
@@ -2798,34 +2801,39 @@ const HT_BIOME_STYLES = {
   desert: {
     label: "🏜️ RED-ROCK BADLANDS",
     fogHex: 0x3b2316, fogDensity: 0.00021,
+    waterOffset: -5.5, hasWater: true,
     skyHorizon: [0.56, 0.33, 0.17], skyTop: [0.16, 0.09, 0.08], skyGlow: [0.34, 0.16, 0.04],
-    shallowCol: [0.16, 0.38, 0.34], deepCol: [0.05, 0.12, 0.16], skyReflect: [0.58, 0.36, 0.20],
+    shallowCol: [0.14, 0.48, 0.44], deepCol: [0.04, 0.16, 0.20], skyReflect: [0.58, 0.36, 0.20],
     eyeSkyTop: [96, 56, 38], eyeSkyBot: [182, 118, 72],
   },
   jungle: {
     label: "🌴 EMERALD RAINFOREST",
     fogHex: 0x142822, fogDensity: 0.00022,
+    waterOffset: 2.4, hasWater: true,
     skyHorizon: [0.22, 0.38, 0.32], skyTop: [0.04, 0.11, 0.14], skyGlow: [0.18, 0.24, 0.10],
-    shallowCol: [0.06, 0.38, 0.30], deepCol: [0.015, 0.09, 0.11], skyReflect: [0.24, 0.42, 0.36],
+    shallowCol: [0.06, 0.42, 0.34], deepCol: [0.015, 0.11, 0.14], skyReflect: [0.24, 0.42, 0.36],
     eyeSkyTop: [32, 68, 62], eyeSkyBot: [92, 138, 118],
   },
   volcanic: {
     label: "🌋 OBSIDIAN CALDERA",
     fogHex: 0x151118, fogDensity: 0.00021,
+    waterOffset: 0.5, hasWater: true,
     skyHorizon: [0.24, 0.10, 0.11], skyTop: [0.025, 0.028, 0.048], skyGlow: [0.28, 0.07, 0.03],
-    shallowCol: [0.055, 0.165, 0.205], deepCol: [0.012, 0.032, 0.058], skyReflect: [0.24, 0.12, 0.115],
+    shallowCol: [0.065, 0.205, 0.255], deepCol: [0.015, 0.042, 0.078], skyReflect: [0.24, 0.12, 0.115],
     eyeSkyTop: [78, 52, 58], eyeSkyBot: [132, 86, 90],
   },
   arctic: {
     label: "❄️ GLACIAL FJORD",
     fogHex: 0x1a2636, fogDensity: 0.00019,
+    waterOffset: 2.0, hasWater: true,
     skyHorizon: [0.28, 0.40, 0.54], skyTop: [0.04, 0.08, 0.18], skyGlow: [0.14, 0.26, 0.32],
-    shallowCol: [0.12, 0.36, 0.48], deepCol: [0.02, 0.07, 0.16], skyReflect: [0.36, 0.50, 0.66],
+    shallowCol: [0.14, 0.42, 0.56], deepCol: [0.02, 0.08, 0.19], skyReflect: [0.36, 0.50, 0.66],
     eyeSkyTop: [46, 72, 108], eyeSkyBot: [122, 156, 192],
   },
   martian: {
     label: "🪐 MARTIAN CANYON",
     fogHex: 0x2c1614, fogDensity: 0.00022,
+    waterOffset: -45.0, hasWater: false,
     skyHorizon: [0.46, 0.21, 0.16], skyTop: [0.11, 0.05, 0.08], skyGlow: [0.32, 0.10, 0.05],
     shallowCol: [0.20, 0.14, 0.18], deepCol: [0.07, 0.04, 0.08], skyReflect: [0.44, 0.22, 0.18],
     eyeSkyTop: [88, 42, 44], eyeSkyBot: [158, 84, 66],
@@ -3092,7 +3100,8 @@ function populateBiomeProceduralGrass() {
   const maxN = hmGrassMesh.count || 7200;
   // Density & elevation band per biome (`jungle` & `beach` lush, `desert` dune scrub, `arctic` tundra tufts, `volcanic`/`martian` sparse ash-scrub)
   const targetRatio = biome === "jungle" ? 1.0 : biome === "beach" ? 0.88 : biome === "arctic" ? 0.52 : biome === "desert" ? 0.36 : 0.24;
-  const minH = biome === "beach" ? 3.2 : biome === "jungle" ? -1.5 : 1.0;
+  const bSea = getActiveBiomeSeaLevel();
+  const minH = Math.max(biome === "beach" ? 1.5 : biome === "jungle" ? -3.0 : 0.5, bSea + 1.6);
   const maxH = biome === "jungle" ? 145.0 : biome === "beach" ? 105.0 : 82.0;
 
   const dummy = new THREE.Object3D();
@@ -3488,6 +3497,13 @@ const UNIT_MAX_GRADIENT = Object.freeze({
 window.UNIT_MAX_GRADIENT = UNIT_MAX_GRADIENT;
 
 // Seeded & constant-randomized 2.8 km landmass & analytical ('[x], '[z]) gradients compiled from sel/hair_trigger_ballistics.sel!
+function getActiveBiomeSeaLevel() {
+  const bStyle = HT_BIOME_STYLES[htTerrainParams.biome] || HT_BIOME_STYLES.volcanic;
+  if (bStyle.hasWater === false) return -999.0;
+  return -8.5 + (bStyle.waterOffset ?? 0.0);
+}
+window.getActiveBiomeSeaLevel = getActiveBiomeSeaLevel;
+
 function evalHairTriggerMeters(xm, zm) {
   return sel_terrain_seeded_js(xm, zm, htTerrainParams.seed, htTerrainParams.c0, htTerrainParams.c1, htTerrainParams.c2);
 }
@@ -3560,7 +3576,8 @@ function stepUnitWithTerrainGradient(unit, pos3, dx, dz, rawStepDist, maxGrad) {
   let finiteGrade = (candY - curY) / Math.max(stepDist, 1e-3);
 
   // Strict finite-step guard: if finite elevation gain STILL exceeds maxGrad (or plunges into deep ocean), slide purely along iso-contour!
-  if (finiteGrade > maxGrad || candY < -7.2) {
+  const minDryY = getActiveBiomeSeaLevel() + 0.75;
+  if (finiteGrade > maxGrad || candY < minDryY) {
     if (effMag > 1e-4) {
       const sgn = unit.contourSign || 1;
       const cx = sgn > 0 ? (-effGz / effMag) : (effGz / effMag);
@@ -3570,7 +3587,7 @@ function stepUnitWithTerrainGradient(unit, pos3, dx, dz, rawStepDist, maxGrad) {
       const altZ = pos3.z + cz * contourStep;
       const altY = evalHairTriggerMeters(altX, altZ);
       const altGrade = (altY - curY) / Math.max(contourStep, 1e-3);
-      if (altGrade <= maxGrad && altY >= -7.2) {
+      if (altGrade <= maxGrad && altY >= minDryY) {
         pos3.x = altX;
         pos3.z = altZ;
         pos3.y = altY;
@@ -3617,12 +3634,27 @@ function applyActiveBiomeAtmosphere() {
     hmTerrainMesh.material.needsUpdate = true;
   }
   populateBiomeProceduralGrass();
+  if (hmOceanMesh) {
+    hmOceanMesh.visible = bStyle.hasWater !== false;
+  }
   if (hmOceanUniforms) {
-    hmOceanUniforms.u_seed.value = htTerrainParams.seed;
-    hmOceanUniforms.u_tconsts.value.set(htTerrainParams.c0, htTerrainParams.c1, htTerrainParams.c2);
+    if (hmOceanUniforms.u_waterOffset) hmOceanUniforms.u_waterOffset.value = bStyle.waterOffset ?? 0.0;
     if (hmOceanUniforms.u_shallowCol) hmOceanUniforms.u_shallowCol.value.set(...bStyle.shallowCol);
     if (hmOceanUniforms.u_deepCol) hmOceanUniforms.u_deepCol.value.set(...bStyle.deepCol);
     if (hmOceanUniforms.u_skyReflect) hmOceanUniforms.u_skyReflect.value.set(...bStyle.skyReflect);
+  }
+  if (window._htOceanHeightData && window._htOceanHeightTex) {
+    for (let iz = 0; iz < HT_GRID_N; iz++) {
+      const zm = ((iz / (HT_GRID_N - 1)) - 0.5) * HT_WORLD_SPAN;
+      for (let ix = 0; ix < HT_GRID_N; ix++) {
+        const xm = ((ix / (HT_GRID_N - 1)) - 0.5) * HT_WORLD_SPAN;
+        const enc = Math.max(0, Math.min(255, Math.round(((evalHairTriggerMeters(xm, zm) + 64.0) / 320.0) * 255.0)));
+        const idx4 = (iz * HT_GRID_N + ix) * 4;
+        window._htOceanHeightData[idx4] = enc;
+        window._htOceanHeightData[idx4 + 3] = 255;
+      }
+    }
+    window._htOceanHeightTex.needsUpdate = true;
   }
   const gpuBan = document.getElementById("ht-gpu-banner");
   if (gpuBan) {
@@ -4001,8 +4033,8 @@ function ensureHeightMap3DRoomMounted() {
   hmRoomGroup = new THREE.Group();
   hmRoomGroup.visible = false; // Strictly hidden in Direct Chat so Lily NEVER sits in a cloud!
 
-  // 1. Vast 10,500m Sub-Continental Biome Sky Dome
-  const skyGeo = new THREE.SphereGeometry(10500, 56, 36);
+  // 1. Vast 22,000m Horizon-Surrounding Sub-Continental Biome Sky Dome
+  const skyGeo = new THREE.SphereGeometry(22000, 56, 36);
   const skyPos = skyGeo.attributes.position;
   const skyCols = new Float32Array(skyPos.count * 3);
   skyGeo.setAttribute("color", new THREE.BufferAttribute(skyCols, 3));
@@ -4048,85 +4080,128 @@ function ensureHeightMap3DRoomMounted() {
   hmRoomGroup.add(hmGrassMesh);
   applyActiveBiomeAtmosphere();
 
-  // 2b. Vast 14,500m x 14,500m Lowered (-8.5m) Pure-SEL Wind-Driven Ocean Surrounding the 2.8km Sub-Continent!
-  const oceanGeo = new THREE.PlaneGeometry(14500.0, 14500.0, 280, 280);
+  // 2b. Vast 26,000m x 26,000m Horizon-to-Horizon Pure-SEL Dispersive Gravity-Wave PDE Ocean!
+  // Radially grade the 360x360 ocean mesh (~6m fine triangles in bays/beaches, stretching smoothly to 26km horizon -> ZERO 72m square grid aliasing!)
+  const oceanGeo = new THREE.PlaneGeometry(26000.0, 26000.0, 360, 360);
   oceanGeo.rotateX(-Math.PI / 2);
+  const oPosAttr = oceanGeo.attributes.position;
+  for (let i = 0; i < oPosAttr.count; i++) {
+    const ux = oPosAttr.getX(i) / 13000.0;
+    const uz = oPosAttr.getZ(i) / 13000.0;
+    const gx = Math.sign(ux) * (0.08 * Math.abs(ux) + 0.92 * ux * ux * Math.abs(ux)) * 13000.0;
+    const gz = Math.sign(uz) * (0.08 * Math.abs(uz) + 0.92 * uz * uz * Math.abs(uz)) * 13000.0;
+    oPosAttr.setX(i, gx);
+    oPosAttr.setZ(i, gz);
+  }
+  oPosAttr.needsUpdate = true;
   const initB = HT_BIOME_STYLES[htTerrainParams.biome] || HT_BIOME_STYLES.volcanic;
+  const oceanHeightData = new Uint8Array(HT_GRID_N * HT_GRID_N * 4);
+  for (let iz = 0; iz < HT_GRID_N; iz++) {
+    const zm = ((iz / (HT_GRID_N - 1)) - 0.5) * HT_WORLD_SPAN;
+    for (let ix = 0; ix < HT_GRID_N; ix++) {
+      const xm = ((ix / (HT_GRID_N - 1)) - 0.5) * HT_WORLD_SPAN;
+      const enc = Math.max(0, Math.min(255, Math.round(((evalHairTriggerMeters(xm, zm) + 64.0) / 320.0) * 255.0)));
+      const idx4 = (iz * HT_GRID_N + ix) * 4;
+      oceanHeightData[idx4] = enc;
+      oceanHeightData[idx4 + 3] = 255;
+    }
+  }
+  const oceanHeightTex = new THREE.DataTexture(oceanHeightData, HT_GRID_N, HT_GRID_N, THREE.RGBAFormat, THREE.UnsignedByteType);
+  oceanHeightTex.minFilter = THREE.LinearFilter;
+  oceanHeightTex.magFilter = THREE.LinearFilter;
+  oceanHeightTex.needsUpdate = true;
+  window._htOceanHeightTex = oceanHeightTex;
+  window._htOceanHeightData = oceanHeightData;
+
   hmOceanUniforms = {
     u_time: { value: 0.0 },
     u_wind: { value: new THREE.Vector2(hmWindParams[0], hmWindParams[1]) },
-    u_seed: { value: htTerrainParams.seed },
-    u_tconsts: { value: new THREE.Vector3(htTerrainParams.c0, htTerrainParams.c1, htTerrainParams.c2) },
+    u_waterOffset: { value: initB.waterOffset ?? 0.0 },
+    u_noGroundDiscard: { value: new URLSearchParams(location.search).get("noground") === "1" ? 1.0 : 0.0 },
     u_shallowCol: { value: new THREE.Vector3(...initB.shallowCol) },
     u_deepCol: { value: new THREE.Vector3(...initB.deepCol) },
     u_skyReflect: { value: new THREE.Vector3(...initB.skyReflect) },
+    u_heightTex: { value: oceanHeightTex },
   };
-  const selFnBody = SEL_GLSL_COMMON.replace(/^#version 300 es\s*/m, "").replace(/^precision highp float;\s*/m, "");
   const oceanMat = new THREE.ShaderMaterial({
-    glslVersion: THREE.GLSL3,
     transparent: true,
     depthWrite: true,
+    depthTest: true,
+    side: THREE.DoubleSide,
     uniforms: hmOceanUniforms,
     vertexShader: `
       uniform float u_time;
       uniform vec2 u_wind;
-      uniform float u_seed;
-      uniform vec3 u_tconsts;
-      out vec3 v_worldPos;
-      out float v_waveH;
-      out float v_landH;
-      ${selFnBody}
+      uniform float u_waterOffset;
+      varying vec3 v_worldPos;
+      ${SEL_WATER_GLSL}
       void main() {
         vec4 wp = modelMatrix * vec4(position, 1.0);
-        float wh = sel_water(wp.x, wp.z, u_time, u_wind.x, u_wind.y);
-        float lh = sel_terrain_seeded(wp.x, wp.z, u_seed, u_tconsts.x, u_tconsts.y, u_tconsts.z);
-        wp.y = wh;
+        float swellAtten = 1.0 / (1.0 + 0.00045 * length(wp.xz));
+        float baseSea = -8.5 + u_waterOffset;
+        float rawWh = sel_water(wp.x, wp.z, u_time, u_wind.x, u_wind.y) + u_waterOffset;
+        wp.y = mix(baseSea, rawWh, swellAtten);
         v_worldPos = wp.xyz;
-        v_waveH = wp.y;
-        v_landH = lh;
         gl_Position = projectionMatrix * viewMatrix * wp;
       }
     `,
     fragmentShader: `
       uniform float u_time;
       uniform vec2 u_wind;
+      uniform float u_waterOffset;
+      uniform float u_noGroundDiscard;
       uniform vec3 u_shallowCol;
       uniform vec3 u_deepCol;
       uniform vec3 u_skyReflect;
-      in vec3 v_worldPos;
-      in float v_waveH;
-      in float v_landH;
-      out vec4 outColor;
-      ${selFnBody}
+      uniform sampler2D u_heightTex;
+      varying vec3 v_worldPos;
+      ${SEL_WATER_GLSL}
       void main() {
-        if (v_landH > v_waveH + 0.15) discard;
-        float eps = 1.4;
-        float hL = sel_water(v_worldPos.x - eps, v_worldPos.z, u_time, u_wind.x, u_wind.y);
-        float hR = sel_water(v_worldPos.x + eps, v_worldPos.z, u_time, u_wind.x, u_wind.y);
-        float hD = sel_water(v_worldPos.x, v_worldPos.z - eps, u_time, u_wind.x, u_wind.y);
-        float hU = sel_water(v_worldPos.x, v_worldPos.z + eps, u_time, u_wind.x, u_wind.y);
-        vec3 nrm = normalize(vec3(hL - hR, 2.0 * eps, hD - hU));
+        float landH = -34.0;
+        if (u_noGroundDiscard < 0.5 && max(abs(v_worldPos.x), abs(v_worldPos.z)) < 1690.0) {
+          vec2 huv = clamp(vec2((v_worldPos.x / 3400.0) + 0.5, (v_worldPos.z / 3400.0) + 0.5), 0.002, 0.998);
+          landH = texture2D(u_heightTex, huv).r * 320.0 - 64.0;
+        }
+        float dist = length(cameraPosition - v_worldPos);
+        float gradAtten = 1.0 / (1.0 + dist * 0.00085);
+        float waveH = sel_water(v_worldPos.x, v_worldPos.z, u_time, u_wind.x, u_wind.y) + u_waterOffset;
+        // Exact analytical partial derivatives ('[x] water, '[z] water) compiled directly from hair_trigger_ballistics.sel!
+        float dhdx = sel_water_grad_x(v_worldPos.x, v_worldPos.z, u_time, u_wind.x, u_wind.y) * gradAtten;
+        float dhdz = sel_water_grad_z(v_worldPos.x, v_worldPos.z, u_time, u_wind.x, u_wind.y) * gradAtten;
+        vec3 nrm = normalize(vec3(-dhdx * 1.45, 1.0, -dhdz * 1.45));
         vec3 viewDir = normalize(cameraPosition - v_worldPos);
         float fresnel = pow(1.0 - max(0.0, dot(nrm, viewDir)), 3.2);
-        float depthM = clamp((v_waveH - v_landH) / 18.0, 0.0, 1.0);
+        float waterDepth = max(0.0, waveH - landH);
+        float depthM = clamp(waterDepth / 15.0, 0.0, 1.0);
         vec3 col = mix(u_shallowCol, u_deepCol, depthM);
         col = mix(col, u_skyReflect, clamp(fresnel * 0.72, 0.0, 0.78));
         vec3 sunDir = normalize(vec3(-0.68, 0.52, -0.42));
-        float spec = pow(max(0.0, dot(reflect(-sunDir, nrm), viewDir)), 42.0);
-        col += vec3(0.88, 0.62, 0.38) * spec * 0.55;
-        float shoreDepth = abs(v_waveH - v_landH);
-        float surfWave = 0.5 + 0.5 * sin(shoreDepth * 3.4 - u_time * 3.0 + v_worldPos.x * 0.04);
-        float shoreFoam = smoothstep(2.8, 0.10, shoreDepth) * (0.45 + 0.55 * surfWave);
-        float crestFoam = smoothstep(-7.75, -7.25, v_waveH) * 0.26;
-        col = mix(col, vec3(0.84, 0.89, 0.92), clamp(shoreFoam + crestFoam, 0.0, 0.88));
-        float distFog = 1.0 - exp(-pow(length(cameraPosition - v_worldPos) * 0.00019, 2.0));
-        col = mix(col, u_skyReflect * 0.42, clamp(distFog, 0.0, 0.88));
-        outColor = vec4(col, mix(0.84, 0.98, depthM));
+        float spec = pow(max(0.0, dot(reflect(-sunDir, nrm), viewDir)), 48.0);
+        col += vec3(0.96, 0.84, 0.66) * spec * 0.48 * gradAtten;
+        float surfPhase = waterDepth * 2.8 - u_time * 2.7 + 0.018 * (v_worldPos.x * 0.78 + v_worldPos.z * 0.62) + 0.6 * sin(v_worldPos.z * 0.013 - v_worldPos.x * 0.009);
+        float surfWave = 0.5 + 0.5 * sin(surfPhase);
+        float shoreFoam = (u_noGroundDiscard < 0.5) ? (smoothstep(3.4, 0.08, waterDepth) * (0.46 + 0.54 * surfWave)) : 0.0;
+        float crestFoam = smoothstep(-7.68 + u_waterOffset, -7.08 + u_waterOffset, waveH) * 0.24 * gradAtten;
+        col = mix(col, vec3(0.88, 0.93, 0.97), clamp(shoreFoam + crestFoam, 0.0, 0.88));
+        float distFog = 1.0 - exp(-pow(dist * 0.000085, 2.0));
+        col = mix(col, u_skyReflect * 0.82, clamp(distFog, 0.0, 0.80));
+        gl_FragColor = vec4(col, mix(0.84, 0.98, clamp(depthM + 0.35, 0.0, 1.0)));
       }
     `,
   });
   hmOceanMesh = new THREE.Mesh(oceanGeo, oceanMat);
+  hmOceanMesh.frustumCulled = false;
+  hmOceanMesh.renderOrder = 2;
   hmRoomGroup.add(hmOceanMesh);
+  window.setHairTriggerGroundVisible = (vis) => {
+    const show = !!vis;
+    if (hmTerrainMesh) hmTerrainMesh.visible = show;
+    if (hmGrassMesh) hmGrassMesh.visible = show;
+    if (hmOceanUniforms?.u_noGroundDiscard) hmOceanUniforms.u_noGroundDiscard.value = show ? 0.0 : 1.0;
+  };
+  if (new URLSearchParams(location.search).get("noground") === "1") {
+    window.setHairTriggerGroundVisible(false);
+  }
 
   // 2c. Sprawling Miniature Procedural Metropolises Around West Leader (-580m) & East Leader (+580m) — 42 varied architectural towers per side!
   const cityRng = htMakeSeededRng(htTerrainParams.seed + 7919);
@@ -4204,27 +4279,37 @@ function ensureHeightMap3DRoomMounted() {
   hmAbmState.trailLine.visible = false;
   hmRoomGroup.add(hmAbmState.trailLine);
 
-  // 3. 640 Live 3D Wind Vector Field Ash/Streamline Streaks across the 1.4km Continent
-  const nStreaks = 640;
+  // 3. 1,100 Subtle Wispy 3D Wind Streamline Threads across the 2.8km Valley (zero debug arrows!)
+  const nStreaks = 1100;
   const wPos = new Float32Array(nStreaks * 6);
   const wCol = new Float32Array(nStreaks * 6);
   hmWindParticles = [];
+  const initSea = getActiveBiomeSeaLevel();
   for (let i = 0; i < nStreaks; i++) {
-    const px = (Math.random() - 0.5) * 980.0;
-    const pz = (Math.random() - 0.5) * 680.0;
-    const py = Math.max(2.0, evalHairTriggerMeters(px, pz) + 3.5 + Math.random() * 82.0);
+    const px = (Math.random() - 0.5) * 1850.0;
+    const pz = (Math.random() - 0.5) * 1280.0;
+    const baseSurf = Math.max(evalHairTriggerMeters(px, pz), initSea);
+    const py = baseSurf + 5.0 + Math.random() * 140.0;
     hmWindParticles.push({ x: px, y: py, z: pz, life: Math.random() });
-    wCol[i * 6] = 0.22; wCol[i * 6 + 1] = 0.26; wCol[i * 6 + 2] = 0.30;
-    wCol[i * 6 + 3] = 0.62; wCol[i * 6 + 4] = 0.52; wCol[i * 6 + 5] = 0.48;
+    wCol[i * 6] = 0.24; wCol[i * 6 + 1] = 0.30; wCol[i * 6 + 2] = 0.36;
+    wCol[i * 6 + 3] = 0.78; wCol[i * 6 + 4] = 0.84; wCol[i * 6 + 5] = 0.88;
   }
   const wGeo = new THREE.BufferGeometry();
   wGeo.setAttribute("position", new THREE.BufferAttribute(wPos, 3));
   wGeo.setAttribute("color", new THREE.BufferAttribute(wCol, 3));
   hmWindLines = new THREE.LineSegments(
     wGeo,
-    new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.44, depthWrite: false })
+    new THREE.LineBasicMaterial({
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.50,
+      depthWrite: false,
+      fog: false,
+    })
   );
+  hmWindLines.frustumCulled = false;
   hmRoomGroup.add(hmWindLines);
+  window._hmWindLines = hmWindLines;
 
   // 4. Slow-Burn Ballistic Missile Warhead + Plume Light + Thermobaric Detonation Sphere & Shockwave Ring
   hmShellMesh = new THREE.Mesh(
@@ -4389,6 +4474,21 @@ function setHairTriggerCameraPreset(preset = "wide") {
     const isAct = (b.getAttribute("data-htcam") || "") === preset;
     b.style.outline = isAct ? "1.5px solid #fde68a" : "none";
   }
+  if (preset === "drone") {
+    htDroneFpvEnabled = true;
+    htRocketPovEnabled = false;
+    htAutoCamEnabled = false;
+    htManualCamHoldUntil = performance.now() + 600000;
+    htDirectorTweenLeft = 0;
+    camera.fov = 68;
+    camera.updateProjectionMatrix();
+    const osd = document.getElementById("ht-drone-osd");
+    if (osd) osd.style.display = "block";
+    return;
+  }
+  htDroneFpvEnabled = false;
+  const osdHide = document.getElementById("ht-drone-osd");
+  if (osdHide) osdHide.style.display = "none";
   if (preset === "rocket") {
     htRocketPovEnabled = true;
     htAutoCamEnabled = false;
@@ -10074,16 +10174,120 @@ addEventListener("keyup", (e) => {
 });
 addEventListener("blur", () => htKeysDown.clear());
 
-// --- Meta Quest / Horizon OS WebXR VR Rig, Touch Controllers & 3D World HUD ---
+// --- Meta Quest / Horizon OS WebXR FPV Recon & Strike Drone Pilot System ---
 const xrRig = new THREE.Group();
-xrRig.name = "meta-quest-xr-rig";
+xrRig.name = "meta-quest-xr-drone-rig";
 scene.add(xrRig);
 
+// Physical 3D Quad-Rotor Tactical Recon & Strike Drone in the Battlefield
+const htPlayerDrone = (() => {
+  const root = new THREE.Group();
+  root.name = "ht-fpv-player-drone";
+  const airframe = new THREE.Group();
+  root.add(airframe);
+
+  const carbonMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.36, metalness: 0.72 });
+  const accentMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.85, roughness: 0.25, metalness: 0.6 });
+  const fuselage = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.34, 1.85), carbonMat);
+  airframe.add(fuselage);
+
+  const gimbalPod = new THREE.Mesh(new THREE.SphereGeometry(0.28, 14, 12), accentMat);
+  gimbalPod.position.set(0, -0.22, -0.78);
+  airframe.add(gimbalPod);
+
+  const rotors = [];
+  const armOffsets = [[-0.95, -0.85], [0.95, -0.85], [-0.95, 0.85], [0.95, 0.85]];
+  for (let i = 0; i < 4; i++) {
+    const [ax, az] = armOffsets[i];
+    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 1.35, 8), carbonMat);
+    arm.rotation.z = Math.PI * 0.5;
+    arm.rotation.y = Math.atan2(az, ax);
+    arm.position.set(ax * 0.5, 0.04, az * 0.5);
+    airframe.add(arm);
+
+    const motor = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 0.22, 10), carbonMat);
+    motor.position.set(ax, 0.12, az);
+    airframe.add(motor);
+
+    const strobeCol = i < 2 ? 0x38bdf8 : 0xf59e0b;
+    const strobe = new THREE.Mesh(
+      new THREE.SphereGeometry(0.09, 8, 8),
+      new THREE.MeshBasicMaterial({ color: strobeCol }),
+    );
+    strobe.position.set(ax, -0.02, az);
+    airframe.add(strobe);
+
+    const bladeGrp = new THREE.Group();
+    bladeGrp.position.set(ax, 0.25, az);
+    const blade = new THREE.Mesh(
+      new THREE.BoxGeometry(1.05, 0.025, 0.11),
+      new THREE.MeshBasicMaterial({ color: 0x94a3b8, transparent: true, opacity: 0.68 }),
+    );
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.46, 0.53, 20),
+      new THREE.MeshBasicMaterial({ color: strobeCol, side: THREE.DoubleSide, transparent: true, opacity: 0.42 }),
+    );
+    ring.rotation.x = -Math.PI * 0.5;
+    bladeGrp.add(blade, ring);
+    airframe.add(bladeGrp);
+    rotors.push(bladeGrp);
+  }
+
+  // Pulsing 3D Ground Laser Recon Designation Ring & Kinetic Strike Beam
+  const laserRing = new THREE.Mesh(
+    new THREE.RingGeometry(3.2, 4.4, 28),
+    new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.85 }),
+  );
+  laserRing.rotation.x = -Math.PI * 0.5;
+  laserRing.visible = false;
+  scene.add(laserRing);
+
+  const strikeGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, -10, 0)]);
+  const strikeLine = new THREE.Line(
+    strikeGeo,
+    new THREE.LineBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.95 }),
+  );
+  strikeLine.visible = false;
+  scene.add(strikeLine);
+
+  root.position.set(0, 78, 165);
+  scene.add(root);
+
+  return {
+    root,
+    airframe,
+    rotors,
+    laserRing,
+    strikeLine,
+    vel: new THREE.Vector3(0, 0, 0),
+    yaw: 0,
+    pitchTilt: 0,
+    rollTilt: 0,
+    strikeCooldown: 0,
+    strikeBeamTimer: 0,
+    reconPingTimer: 0,
+    lockedTarget: null,
+    lockedKind: "",
+    lockedDist: Infinity,
+    lastStatusMsg: "FPV RECON & STRIKE DRONE ONLINE",
+  };
+})();
+window._htPlayerDrone = htPlayerDrone;
+
+// Desktop FPV Drone On-Screen Display (mirrors the 3D VR Drone Cockpit HUD)
+const htDroneOsdEl = (() => {
+  const el = document.createElement("div");
+  el.id = "ht-drone-osd";
+  el.style.cssText = "display:none;position:fixed;left:50%;top:58px;transform:translateX(-50%);z-index:25;pointer-events:none;padding:8px 16px;border-radius:10px;background:rgba(6,14,24,.76);border:1px solid rgba(56,189,248,.62);color:#e0f2fe;font:600 11px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;text-align:center;box-shadow:0 8px 24px rgba(0,0,0,.55);backdrop-filter:blur(6px)";
+  document.body.appendChild(el);
+  return el;
+})();
+
 const XR_VANTAGE_PRESETS = [
-  { id: "overlook", label: "War-Room Overlook", pos: (gy) => [0, Math.max(260, gy + 220), 640], yaw: 0 },
-  { id: "west_parapet", label: "West Fortress Parapet", pos: (gy) => [-492, gy + 12.5, 18], yaw: -Math.PI * 0.48 },
-  { id: "east_parapet", label: "East Lily Parapet", pos: (gy) => [492, gy + 12.5, 18], yaw: Math.PI * 0.48 },
-  { id: "central_pass", label: "Central Valley Pass", pos: (gy) => [0, gy + 16.0, 92], yaw: 0 },
+  { id: "valley_drone", label: "Central Valley FPV Drone", pos: (gy) => [0, Math.max(68, gy + 46), 145], yaw: 0 },
+  { id: "west_escort", label: "West Escort Strike Drone", pos: (gy) => [-395, gy + 34.0, 68], yaw: -Math.PI * 0.46 },
+  { id: "east_intercept", label: "East Intercept Recon Drone", pos: (gy) => [395, gy + 34.0, -68], yaw: Math.PI * 0.46 },
+  { id: "high_uav", label: "High-Altitude Recon UAV", pos: (gy) => [0, Math.max(245, gy + 210), 540], yaw: 0 },
 ];
 let xrVantageIdx = 0;
 let xrSavedCamPos = new THREE.Vector3();
@@ -10092,28 +10296,29 @@ let xrSavedOrbitTarget = new THREE.Vector3();
 let xrBtnLatchA = false;
 let xrBtnLatchB = false;
 let xrBtnLatchTrig = false;
+let xrBtnLatchRecon = false;
 let xrLastHudPaintMs = 0;
 
-// Headset-visible 3D World-Space Tactical & Dual-Soliloquy Billboard (DOM overlays hide during immersive-vr)
+// Headset-visible 3D FPV Drone Cockpit Tactical OSD (DOM overlays hide during immersive-vr)
 const xrHudCanvas = document.createElement("canvas");
 xrHudCanvas.width = 640;
-xrHudCanvas.height = 240;
+xrHudCanvas.height = 256;
 const xrHudTex = new THREE.CanvasTexture(xrHudCanvas);
 xrHudTex.colorSpace = THREE.SRGBColorSpace;
 const xrWorldHudSprite = new THREE.Sprite(
   new THREE.SpriteMaterial({ map: xrHudTex, transparent: true, depthTest: false, depthWrite: false }),
 );
-xrWorldHudSprite.scale.set(3.4, 1.275, 1);
-xrWorldHudSprite.position.set(0, 2.35, -3.8);
+xrWorldHudSprite.scale.set(3.2, 1.28, 1);
+xrWorldHudSprite.position.set(0, 1.85, -3.6);
 xrWorldHudSprite.visible = false;
 xrWorldHudSprite.renderOrder = 999;
 xrRig.add(xrWorldHudSprite);
 
-// Dual Meta Quest Touch Laser Rays
+// Dual Meta Quest Touch Laser Designator Rays
 for (let ci = 0; ci < 2; ci++) {
   const ctrl = renderer.xr.getController(ci);
-  const rayGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, -6.0)]);
-  const rayMat = new THREE.LineBasicMaterial({ color: ci === 0 ? 0x38bdf8 : 0xfbbf24, transparent: true, opacity: 0.78 });
+  const rayGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, -8.0)]);
+  const rayMat = new THREE.LineBasicMaterial({ color: ci === 0 ? 0x38bdf8 : 0xfacc15, transparent: true, opacity: 0.82 });
   ctrl.add(new THREE.Line(rayGeo, rayMat));
   xrRig.add(ctrl);
 }
@@ -10121,96 +10326,292 @@ for (let ci = 0; ci < 2; ci++) {
 function applyXrVantagePreset(idx) {
   xrVantageIdx = ((idx % XR_VANTAGE_PRESETS.length) + XR_VANTAGE_PRESETS.length) % XR_VANTAGE_PRESETS.length;
   const p = XR_VANTAGE_PRESETS[xrVantageIdx];
-  const probeX = p.id === "west_parapet" ? -492 : (p.id === "east_parapet" ? 492 : 0);
+  const probeX = p.id === "west_escort" ? -395 : (p.id === "east_intercept" ? 395 : 0);
   const gy = typeof evalHairTriggerMeters === "function" ? evalHairTriggerMeters(probeX, 0) : 18.0;
   const [px, py, pz] = p.pos(gy);
+  htPlayerDrone.root.position.set(px, py, pz);
+  htPlayerDrone.vel.set(0, 0, 0);
+  htPlayerDrone.yaw = p.yaw;
   xrRig.position.set(px, py, pz);
   xrRig.rotation.set(0, p.yaw, 0);
 }
 window.applyHairTriggerXrVantage = applyXrVantagePreset;
 
+function firePlayerDroneKineticStrike() {
+  if (htPlayerDrone.strikeCooldown > 0) return false;
+  const dPos = htPlayerDrone.root.position;
+  // Intercept active mid-air ballistic warhead if within 260m!
+  if (hmActiveArc && hmShellMesh && hmShellMesh.visible && dPos.distanceTo(hmShellMesh.position) <= 260.0) {
+    htPlayerDrone.strikeCooldown = 1.15;
+    htPlayerDrone.strikeBeamTimer = 0.28;
+    const attr = htPlayerDrone.strikeLine.geometry.attributes.position;
+    attr.setXYZ(0, dPos.x, dPos.y - 0.3, dPos.z);
+    attr.setXYZ(1, hmShellMesh.position.x, hmShellMesh.position.y, hmShellMesh.position.z);
+    attr.needsUpdate = true;
+    htPlayerDrone.strikeLine.visible = true;
+    document.getElementById("ht-hud-abm-btn")?.click();
+    htPlayerDrone.lastStatusMsg = "⚡ FPV DRONE INTERCEPTED INBOUND WARHEAD!";
+    return true;
+  }
+  const tgt = htPlayerDrone.lockedTarget;
+  if (!tgt || htPlayerDrone.lockedDist > 260.0) {
+    htPlayerDrone.lastStatusMsg = "⌖ NO TARGET IN 260M RETICLE CONE";
+    return false;
+  }
+  htPlayerDrone.strikeCooldown = 1.05;
+  htPlayerDrone.strikeBeamTimer = 0.24;
+  const tp = tgt.group.position;
+  const attr = htPlayerDrone.strikeLine.geometry.attributes.position;
+  attr.setXYZ(0, dPos.x, dPos.y - 0.3, dPos.z);
+  attr.setXYZ(1, tp.x, tp.y + 1.2, tp.z);
+  attr.needsUpdate = true;
+  htPlayerDrone.strikeLine.visible = true;
+  tgt.hp = (tgt.hp ?? 120) - 36.0;
+  if (tgt.hp <= 0) {
+    tgt.alive = false;
+    if (tgt.beamLine) tgt.beamLine.visible = false;
+    if (tgt.selRing) tgt.selRing.visible = false;
+    tgt.group.visible = false;
+    syncHairTriggerEconomyHud();
+    htPlayerDrone.lastStatusMsg = `💥 FPV DRONE DESTROYED ${tgt.side.toUpperCase()} ${(tgt.kind || "HARVESTER").toUpperCase()}!`;
+  } else {
+    htPlayerDrone.lastStatusMsg = `🎯 DRONE KINETIC HIT · ${tgt.side.toUpperCase()} ${(tgt.kind || "HARVESTER").toUpperCase()} (${Math.round(tgt.hp)} HP)`;
+  }
+  return true;
+}
+window.firePlayerDroneKineticStrike = firePlayerDroneKineticStrike;
+
+function triggerPlayerDroneLaserReconPing() {
+  const dPos = htPlayerDrone.root.position;
+  const fwdX = -Math.sin(htPlayerDrone.yaw);
+  const fwdZ = -Math.cos(htPlayerDrone.yaw);
+  const pingX = clamp(dPos.x + fwdX * 68.0, -1350, 1350);
+  const pingZ = clamp(dPos.z + fwdZ * 68.0, -1150, 1150);
+  const pingY = Math.max(evalHairTriggerMeters(pingX, pingZ), getActiveBiomeSeaLevel()) + 0.65;
+  htPlayerDrone.laserRing.position.set(pingX, pingY, pingZ);
+  htPlayerDrone.laserRing.visible = true;
+  htPlayerDrone.reconPingTimer = 6.0;
+
+  // Rally friendly ground combat units (West in Co-op, or nearest allied squad) to the drone's laser-designated strike coordinates!
+  const rallySide = String(currentMode || "").startsWith("coop_") ? "west" : (dPos.x <= 0 ? "west" : "east");
+  let rallied = 0;
+  for (const u of (window._htCombatUnits || [])) {
+    if (u.alive && u.side === rallySide) {
+      u.waypoint = { x: pingX + (rallied - 1) * 7.5, z: pingZ + ((rallied % 2) * 8.0) };
+      rallied++;
+    }
+  }
+  htPlayerDrone.lastStatusMsg = `⌖ LASER RECON DESIGNATED (${Math.round(pingX)}, ${Math.round(pingZ)}) · ${rallied} ${rallySide.toUpperCase()} UNITS RALLIED`;
+  return { x: pingX, y: pingY, z: pingZ, rallied };
+}
+window.triggerPlayerDroneLaserReconPing = triggerPlayerDroneLaserReconPing;
+
+function stepFpvDronePhysics(dt, inPitch, inRoll, inYaw, inThrottle) {
+  // Spin 4 counter-rotating quadcopter rotors continuously
+  const rpm = 26.0 + htPlayerDrone.vel.length() * 0.45;
+  for (let i = 0; i < htPlayerDrone.rotors.length; i++) {
+    htPlayerDrone.rotors[i].rotation.y += dt * rpm * (i % 2 === 0 ? 1 : -1);
+  }
+  htPlayerDrone.strikeCooldown = Math.max(0, htPlayerDrone.strikeCooldown - dt);
+  if (htPlayerDrone.strikeBeamTimer > 0) {
+    htPlayerDrone.strikeBeamTimer -= dt;
+    if (htPlayerDrone.strikeBeamTimer <= 0) htPlayerDrone.strikeLine.visible = false;
+  }
+  if (htPlayerDrone.reconPingTimer > 0) {
+    htPlayerDrone.reconPingTimer -= dt;
+    const pulse = 1.0 + 0.18 * Math.sin(performance.now() * 0.012);
+    htPlayerDrone.laserRing.scale.setScalar(pulse);
+    if (htPlayerDrone.reconPingTimer <= 0) htPlayerDrone.laserRing.visible = false;
+  }
+
+  const dPos = htPlayerDrone.root.position;
+  const tSec = performance.now() * 0.001;
+  // Evaluate live 3D Selection Calculus atmospheric wind field + mountain ridge orographic updraft/downdraft & gust shear at the drone!
+  const [rawWx, rawWy, rawWz] = evalSelWindFieldJS(dPos.x, dPos.y, dPos.z, hmWindParams[0], hmWindParams[1], hmWindParams[2]);
+  const [tGradX, tGradZ] = evalHairTriggerTerrainGrad(dPos.x, dPos.z);
+  const altFloor = Math.max(evalHairTriggerMeters(dPos.x, dPos.z), getActiveBiomeSeaLevel());
+  const agl = Math.max(1.0, dPos.y - altFloor);
+  const gustX = Math.sin(tSec * 1.9 + dPos.z * 0.012) * 1.35 + Math.cos(tSec * 3.4 - dPos.x * 0.015) * 0.65;
+  const gustZ = Math.cos(tSec * 1.7 - dPos.x * 0.011) * 1.35 + Math.sin(tSec * 3.1 + dPos.z * 0.014) * 0.65;
+  const oroWy = (rawWx * tGradX + rawWz * tGradZ) * Math.exp(-agl / 75.0);
+  const effWx = rawWx + gustX;
+  const effWy = rawWy + oroWy + 0.45 * Math.sin(tSec * 2.3 + dPos.x * 0.01);
+  const effWz = rawWz + gustZ;
+  htPlayerDrone.lastWindVec = [effWx, effWy, effWz];
+
+  const isPiloted = renderer.xr?.isPresenting || htDroneFpvEnabled;
+  if (!isPiloted) {
+    // Autonomous figure-8 recon orbit above the central valley with visible 3D wind drift & gust buffeting!
+    const tNow = tSec * 0.28;
+    const ox = Math.sin(tNow) * 210.0 + effWx * 2.8;
+    const oz = Math.sin(tNow * 2.0) * 115.0 + effWz * 2.8;
+    const oy = Math.max(evalHairTriggerMeters(ox, oz), getActiveBiomeSeaLevel()) + 64.0 + 12.0 * Math.cos(tNow * 1.7) + effWy * 2.2;
+    htPlayerDrone.yaw = Math.atan2(-(oz - dPos.z), ox - dPos.x) - Math.PI * 0.5;
+    dPos.lerp(new THREE.Vector3(ox, oy, oz), 1 - Math.exp(-dt * 1.8));
+    htPlayerDrone.root.rotation.set(0, htPlayerDrone.yaw, 0);
+    const autoWindRoll = clamp((-effWx * Math.cos(htPlayerDrone.yaw) + effWz * Math.sin(htPlayerDrone.yaw)) * 0.018, -0.24, 0.24);
+    const autoWindPitch = clamp((effWx * Math.sin(htPlayerDrone.yaw) + effWz * Math.cos(htPlayerDrone.yaw)) * 0.016, -0.22, 0.22);
+    htPlayerDrone.airframe.rotation.set(-0.10 + autoWindPitch, 0, Math.sin(tNow) * 0.14 + autoWindRoll);
+    htPlayerDrone.airframe.visible = hmRoomVisible;
+    return;
+  }
+
+  const thrustAccel = clamp(68.0 + agl * 0.55, 68.0, 260.0);
+  // Weathervane crosswind yaw torque + pilot yaw input
+  const sinY0 = Math.sin(htPlayerDrone.yaw), cosY0 = Math.cos(htPlayerDrone.yaw);
+  const crossWindBody = (effWx * cosY0 - effWz * sinY0);
+  htPlayerDrone.yaw += (inYaw * 1.75 + crossWindBody * 0.014) * dt;
+  const sinY = Math.sin(htPlayerDrone.yaw), cosY = Math.cos(htPlayerDrone.yaw);
+
+  // Cyclic forward (-Z in Three.js camera local) & strafe (+X) thrust + true aerodynamic relative-airvelocity wind drag (W_3d - v_drone)!
+  const fwdX = -sinY, fwdZ = -cosY;
+  const rightX = cosY, rightZ = -sinY;
+  const windCoupling = 1.45;
+  const controlDrag = 1.35;
+
+  htPlayerDrone.vel.x += ((fwdX * (-inPitch) + rightX * inRoll) * thrustAccel + (effWx - htPlayerDrone.vel.x) * windCoupling - htPlayerDrone.vel.x * controlDrag) * dt;
+  htPlayerDrone.vel.z += ((fwdZ * (-inPitch) + rightZ * inRoll) * thrustAccel + (effWz - htPlayerDrone.vel.z) * windCoupling - htPlayerDrone.vel.z * controlDrag) * dt;
+  htPlayerDrone.vel.y += (inThrottle * thrustAccel * 0.72 + (effWy - htPlayerDrone.vel.y) * 1.25 - htPlayerDrone.vel.y * 1.35) * dt;
+
+  dPos.addScaledVector(htPlayerDrone.vel, dt);
+  dPos.x = clamp(dPos.x, -1550, 1550);
+  dPos.z = clamp(dPos.z, -1350, 1350);
+
+  // Nap-of-the-earth terrain & wave collision floor (+3.2m AGL minimum)
+  const newFloor = Math.max(evalHairTriggerMeters(dPos.x, dPos.z), getActiveBiomeSeaLevel()) + 3.2;
+  if (dPos.y < newFloor) {
+    dPos.y = newFloor;
+    if (htPlayerDrone.vel.y < 0) htPlayerDrone.vel.y = 0;
+  }
+  dPos.y = Math.min(dPos.y, 980.0);
+
+  // Turbulent wind-shear attitude buffeting on quad-rotor pitch & roll
+  const headWindGust = (effWx * fwdX + effWz * fwdZ) - (rawWx * fwdX + rawWz * fwdZ);
+  const sideWindGust = (effWx * rightX + effWz * rightZ) - (rawWx * rightX + rawWz * rightZ);
+  const wantPitch = clamp(inPitch * 0.32 - headWindGust * 0.035, -0.42, 0.42);
+  const wantRoll = clamp(-inRoll * 0.36 + sideWindGust * 0.042, -0.46, 0.46);
+  htPlayerDrone.pitchTilt = lerp(htPlayerDrone.pitchTilt, wantPitch, 1 - Math.exp(-dt * 8.0));
+  htPlayerDrone.rollTilt = lerp(htPlayerDrone.rollTilt, wantRoll, 1 - Math.exp(-dt * 8.0));
+  htPlayerDrone.root.rotation.set(0, htPlayerDrone.yaw, 0);
+  htPlayerDrone.airframe.rotation.set(htPlayerDrone.pitchTilt, 0, htPlayerDrone.rollTilt);
+
+  // Acquire nearest tactical target inside FPV nose cone (<= 260m)
+  let bestTgt = null, bestScore = Infinity, bestDist = Infinity, bestKind = "";
+  for (const u of (window._htCombatUnits || [])) {
+    if (!u.alive) continue;
+    const dx = u.group.position.x - dPos.x, dy = u.group.position.y - dPos.y, dz = u.group.position.z - dPos.z;
+    const dist = Math.hypot(dx, dy, dz);
+    if (dist > 260.0) continue;
+    const dotFwd = (dx * fwdX + dz * fwdZ) / Math.max(1.0, Math.hypot(dx, dz));
+    if (dotFwd < 0.45) continue;
+    const score = dist * (1.35 - 0.5 * dotFwd);
+    if (score < bestScore) { bestScore = score; bestTgt = u; bestDist = dist; bestKind = u.kind; }
+  }
+  for (const h of (window._htHarvesters || [])) {
+    if (!h.alive) continue;
+    const dx = h.group.position.x - dPos.x, dy = h.group.position.y - dPos.y, dz = h.group.position.z - dPos.z;
+    const dist = Math.hypot(dx, dy, dz);
+    if (dist > 260.0) continue;
+    const dotFwd = (dx * fwdX + dz * fwdZ) / Math.max(1.0, Math.hypot(dx, dz));
+    if (dotFwd < 0.45) continue;
+    const score = dist * (1.45 - 0.5 * dotFwd);
+    if (score < bestScore) { bestScore = score; bestTgt = h; bestDist = dist; bestKind = "harvester"; }
+  }
+  htPlayerDrone.lockedTarget = bestTgt;
+  htPlayerDrone.lockedDist = bestDist;
+  htPlayerDrone.lockedKind = bestKind;
+}
+
 function paintXrWorldHud(nowMs) {
-  if (!xrWorldHudSprite.visible || nowMs - xrLastHudPaintMs < 420) return;
+  if (!xrWorldHudSprite.visible || nowMs - xrLastHudPaintMs < 240) return;
   xrLastHudPaintMs = nowMs;
   const ctx = xrHudCanvas.getContext("2d");
   if (!ctx) return;
-  ctx.clearRect(0, 0, 640, 240);
-  ctx.fillStyle = "rgba(8, 13, 22, 0.86)";
-  ctx.strokeStyle = "rgba(168, 85, 247, 0.75)";
+  ctx.clearRect(0, 0, 640, 256);
+  ctx.fillStyle = "rgba(6, 14, 24, 0.84)";
+  ctx.strokeStyle = "rgba(56, 189, 248, 0.78)";
   ctx.lineWidth = 3;
   ctx.beginPath();
-  ctx.roundRect(6, 6, 628, 228, 18);
+  ctx.roundRect(6, 6, 628, 244, 16);
   ctx.fill();
   ctx.stroke();
 
-  const vant = XR_VANTAGE_PRESETS[xrVantageIdx]?.label || "VR";
-  const tickerTxt = (document.getElementById("ht-hotline-ticker")?.textContent || "HAIR TRIGGER · META QUEST WEBXR").slice(0, 74);
-  const westSpeech = (document.getElementById("west-thought-text")?.textContent || document.getElementById("west-speech-text")?.textContent || "West scanning valley...").slice(0, 76);
-  const eastSpeech = (document.getElementById("lily-thought-text")?.textContent || document.getElementById("lily-speech-text")?.textContent || "Lily computing wind arc...").slice(0, 76);
+  const dPos = htPlayerDrone.root.position;
+  const agl = Math.max(0, dPos.y - Math.max(evalHairTriggerMeters(dPos.x, dPos.z), getActiveBiomeSeaLevel()));
+  const spd = htPlayerDrone.vel.length();
+  const [wx, , wz] = evalSelWindFieldJS(dPos.x, dPos.y, dPos.z, hmWindParams[0], hmWindParams[1], hmWindParams[2]);
+  const windSpd = Math.hypot(wx, wz);
+  const lockStr = htPlayerDrone.lockedTarget
+    ? `LOCK: ${htPlayerDrone.lockedTarget.side.toUpperCase()} ${htPlayerDrone.lockedKind.toUpperCase()} · ${Math.round(htPlayerDrone.lockedDist)}m (${Math.round(htPlayerDrone.lockedTarget.hp ?? 100)} HP)`
+    : "RETICLE: SCANNING (<260m)";
+  const westSpeech = (document.getElementById("west-thought-text")?.textContent || document.getElementById("west-speech-text")?.textContent || "West scanning valley...").slice(0, 72);
+  const eastSpeech = (document.getElementById("lily-thought-text")?.textContent || document.getElementById("lily-speech-text")?.textContent || "Lily computing wind arc...").slice(0, 72);
 
-  ctx.fillStyle = "#e9d5ff";
-  ctx.font = "bold 20px ui-monospace, SFMono-Regular, Menlo, monospace";
-  ctx.fillText(`🥽 META QUEST VR · ${vant}`, 24, 38);
+  ctx.fillStyle = "#7dd3fc";
+  ctx.font = "bold 19px ui-monospace, SFMono-Regular, Menlo, monospace";
+  ctx.fillText(`🚁 FPV STRIKE DRONE · AGL ${Math.round(agl)}m · SPD ${spd.toFixed(1)}m/s · WIND ${windSpd.toFixed(1)}m/s`, 20, 36);
 
-  ctx.fillStyle = "#fcd34d";
-  ctx.font = "600 15px ui-monospace, SFMono-Regular, Menlo, monospace";
-  ctx.fillText(tickerTxt, 24, 70);
+  ctx.fillStyle = htPlayerDrone.lockedTarget ? "#facc15" : "#cbd5e1";
+  ctx.font = "700 15px ui-monospace, SFMono-Regular, Menlo, monospace";
+  ctx.fillText(`⊕ ${lockStr} · ${htPlayerDrone.strikeCooldown <= 0 ? "WEAPON READY" : "RECHARGING"}`, 20, 66);
+
+  ctx.fillStyle = "#38bdf8";
+  ctx.font = "600 14px ui-monospace, SFMono-Regular, Menlo, monospace";
+  ctx.fillText(htPlayerDrone.lastStatusMsg.slice(0, 74), 20, 96);
 
   ctx.fillStyle = "#fca5a5";
-  ctx.font = "600 14px ui-monospace, SFMono-Regular, Menlo, monospace";
-  ctx.fillText(`WEST: ${westSpeech}`, 24, 112);
-
+  ctx.fillText(`WEST: ${westSpeech}`, 20, 134);
   ctx.fillStyle = "#5eead4";
-  ctx.fillText(`EAST: ${eastSpeech}`, 24, 146);
+  ctx.fillText(`EAST: ${eastSpeech}`, 20, 164);
 
-  ctx.fillStyle = "#cbd5e1";
-  ctx.font = "500 13px ui-monospace, SFMono-Regular, Menlo, monospace";
-  ctx.fillText("L-Stick: Fly · R-Stick: Turn/Altitude · A/X: Vantage · B/Y: Biome · Trigger: Step", 24, 206);
+  ctx.fillStyle = "#94a3b8";
+  ctx.font = "500 12.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+  ctx.fillText("L-Stick: Pitch/Roll · R-Stick: Yaw/Throttle · R-Trig: Strike · L-Trig: Recon Ping · A: Sector · B: Biome", 20, 226);
   xrHudTex.needsUpdate = true;
 }
 
 function updateMetaQuestWebXR(dt, nowMs) {
   if (!renderer.xr?.isPresenting) return;
   const session = renderer.xr.getSession();
+  let inPitch = 0, inRoll = 0, inYaw = 0, inThrottle = 0;
+  let aDown = false, bDown = false, strikeDown = false, reconDown = false;
   if (session && session.inputSources) {
-    let moveX = 0, moveZ = 0, turnYaw = 0, climbY = 0;
-    let aDown = false, bDown = false, trigDown = false;
     for (const src of session.inputSources) {
       const gp = src.gamepad;
       if (!gp) continue;
       const axX = gp.axes.length >= 4 ? gp.axes[2] : (gp.axes[0] || 0);
       const axY = gp.axes.length >= 4 ? gp.axes[3] : (gp.axes[1] || 0);
       if (src.handedness === "left") {
-        if (Math.abs(axX) > 0.14) moveX += axX;
-        if (Math.abs(axY) > 0.14) moveZ += axY;
+        if (Math.abs(axX) > 0.12) inRoll += axX;
+        if (Math.abs(axY) > 0.12) inPitch += axY;
+        if (gp.buttons[0]?.pressed || gp.buttons[1]?.pressed) reconDown = true;
         if (gp.buttons[4]?.pressed) aDown = true;
         if (gp.buttons[5]?.pressed) bDown = true;
       } else {
-        if (Math.abs(axX) > 0.16) turnYaw -= axX;
-        if (Math.abs(axY) > 0.16) climbY -= axY;
-        if (gp.buttons[0]?.pressed) trigDown = true;
-        if (gp.buttons[4]?.pressed || gp.buttons[1]?.pressed) aDown = true;
+        if (Math.abs(axX) > 0.14) inYaw -= axX;
+        if (Math.abs(axY) > 0.14) inThrottle -= axY;
+        if (gp.buttons[0]?.pressed) strikeDown = true;
+        if (gp.buttons[1]?.pressed) reconDown = true;
+        if (gp.buttons[4]?.pressed) aDown = true;
         if (gp.buttons[5]?.pressed) bDown = true;
       }
     }
-    if (Math.abs(turnYaw) > 0.01) xrRig.rotation.y += turnYaw * dt * 1.65;
-    const altScale = clamp(xrRig.position.y / 45.0, 0.45, 5.5);
-    const speed = 38.0 * altScale;
-    if (Math.abs(moveX) > 0.01 || Math.abs(moveZ) > 0.01) {
-      const sinY = Math.sin(xrRig.rotation.y), cosY = Math.cos(xrRig.rotation.y);
-      xrRig.position.x += (moveX * cosY + moveZ * sinY) * speed * dt;
-      xrRig.position.z += (-moveX * sinY + moveZ * cosY) * speed * dt;
-    }
-    if (Math.abs(climbY) > 0.01) {
-      xrRig.position.y = clamp(xrRig.position.y + climbY * speed * 0.75 * dt, -4.0, 950.0);
-    }
-    if (aDown && !xrBtnLatchA) applyXrVantagePreset(xrVantageIdx + 1);
-    if (bDown && !xrBtnLatchB) document.getElementById("ht-hud-biome-btn")?.click();
-    if (trigDown && !xrBtnLatchTrig) document.getElementById("ht-hud-step-btn")?.click();
-    xrBtnLatchA = aDown;
-    xrBtnLatchB = bDown;
-    xrBtnLatchTrig = trigDown;
   }
+  stepFpvDronePhysics(dt, inPitch, inRoll, inYaw, inThrottle);
+  // Mount VR pilot directly inside the FPV Drone's gimbal camera pod!
+  xrRig.position.copy(htPlayerDrone.root.position);
+  xrRig.position.y -= 0.25;
+  xrRig.rotation.set(0, htPlayerDrone.yaw, 0);
+  htPlayerDrone.airframe.visible = true;
+
+  if (aDown && !xrBtnLatchA) applyXrVantagePreset(xrVantageIdx + 1);
+  if (bDown && !xrBtnLatchB) document.getElementById("ht-hud-biome-btn")?.click();
+  if (strikeDown && !xrBtnLatchTrig) firePlayerDroneKineticStrike();
+  if (reconDown && !xrBtnLatchRecon) triggerPlayerDroneLaserReconPing();
+  xrBtnLatchA = aDown;
+  xrBtnLatchB = bDown;
+  xrBtnLatchTrig = strikeDown;
+  xrBtnLatchRecon = reconDown;
   paintXrWorldHud(nowMs);
 }
 
@@ -10275,8 +10676,8 @@ window.toggleMetaQuestVR = toggleMetaQuestVR;
   const pill = document.createElement("button");
   pill.id = "ht-quest-vr-pill";
   pill.type = "button";
-  pill.textContent = "🥽 Enter Meta Quest VR";
-  pill.title = "Launch Immersive 3D WebXR Session on Meta Quest / Horizon OS";
+  pill.textContent = "🥽 Pilot Drone in Quest VR";
+  pill.title = "Pilot FPV Recon & Strike Drone in Meta Quest / Horizon OS WebXR";
   pill.style.cssText = "position:fixed;right:14px;bottom:12px;z-index:116;display:none;align-items:center;gap:7px;padding:9px 15px;border-radius:10px;background:linear-gradient(135deg,rgba(88,28,135,.92),rgba(30,58,138,.92));border:1.5px solid rgba(216,180,254,.85);color:#faf5ff;font:700 12.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer;box-shadow:0 8px 26px rgba(0,0,0,.68);backdrop-filter:blur(10px)";
   pill.addEventListener("click", () => { toggleMetaQuestVR().catch((e) => console.warn("[quest-xr]", e)); });
   document.body.appendChild(pill);
@@ -10638,30 +11039,7 @@ function frame() {
 
     vrm.scene.position.y = lerp(vrm.scene.position.y || 0, targetLilyY + Math.abs(Math.sin(lilyWalkCycle)) * (hmRoomVisible ? 0.06 : 0.018) * lilyWalkBlend, 1 - Math.exp(-dt * 6.0));
 
-    // Animate 560 3D SEL Wind Vector Field Ash/Streamline Streaks + 5.2-Second Slow-Burn Ballistic Missile Transit!
-    if (hmRoomVisible && hmWindLines && hmWindParticles.length > 0) {
-      const wpAttr = hmWindLines.geometry.attributes.position;
-      const [w0, wz0, sw] = hmWindParams;
-      for (let i = 0; i < hmWindParticles.length; i++) {
-        const pt = hmWindParticles[i];
-        const [wx, wy, wz] = evalSelWindFieldJS(pt.x, pt.y, pt.z, w0, wz0, sw);
-        pt.x += wx * dt * 1.45;
-        pt.y += wy * dt * 1.45;
-        pt.z += wz * dt * 1.45;
-        if (Math.abs(pt.x) > 540 || Math.abs(pt.z) > 380 || pt.y < evalHairTriggerMeters(pt.x, pt.z) + 0.8 || pt.y > 165) {
-          pt.x = (Math.random() - 0.5) * 980.0;
-          pt.z = (Math.random() - 0.5) * 680.0;
-          pt.y = Math.max(2.0, evalHairTriggerMeters(pt.x, pt.z) + 3.5 + Math.random() * 82.0);
-        }
-        wpAttr.setXYZ(i * 2, pt.x - wx * 0.42, pt.y - wy * 0.42, pt.z - wz * 0.42);
-        wpAttr.setXYZ(i * 2 + 1, pt.x, pt.y, pt.z);
-      }
-      wpAttr.needsUpdate = true;
-    }
-    if (hmRoomVisible && hmOceanUniforms) {
-      hmOceanUniforms.u_time.value = t;
-      hmOceanUniforms.u_wind.value.set(hmWindParams[0], hmWindParams[1]);
-    }
+    // 5.2-Second Slow-Burn Ballistic Missile Transit!
 
     if (hmActiveArc && hmShellMesh && hmShellMesh.visible) {
       // Slow, tense 5.2-second inter-ridge ballistic flight ("shhhhhhhhh...") before detonation!
@@ -10965,10 +11343,6 @@ function frame() {
         el.style.top = `${clamp((-v3.y * 0.5 + 0.5) * innerHeight - 8, 42, innerHeight - 28)}px`;
         el.textContent = text;
       };
-      if (hmRoomVisible) {
-        hmGrassUniforms.u_grassTime.value = t;
-        hmGrassUniforms.u_grassWind.value.set(hmWindParams[0], hmWindParams[1]);
-      }
       if (hmRoomVisible && Array.isArray(window._htResourceNodes)) {
         for (const rn of window._htResourceNodes) {
           if (rn.amount < rn.maxAmount) {
@@ -11237,8 +11611,32 @@ function frame() {
       projLabel("ht-east-reticle", hmWorldAgentTarget.lily.x, hmWorldAgentTarget.lily.y, hmWorldAgentTarget.lily.z,
         `⌖ EAST · LILY ${Math.round(hmWorldAgentTarget.lilyHp)}% · ⛏${Math.round(hmWorldAgentTarget.lilyResources ?? 180)} · 🚜${hmWorldAgentTarget.lilyHarvesters ?? 3} · 🪖${hmWorldAgentTarget.lilyTroops ?? 3} · 🛡️${hmWorldAgentTarget.lilyTanks ?? 1}${duckWarn}`);
 
+      // FPV Recon & Strike Drone Update (Autonomous Orbit in 3rd-Person, Keyboard FPV Pilot in `🚁 Drone` Mode!)
+      if (!renderer.xr?.isPresenting && hmRoomVisible) {
+        if (htDroneFpvEnabled) {
+          const pIn = (htKeysDown.has("s") ? 1 : 0) - (htKeysDown.has("w") || htKeysDown.has("arrowup") ? 1 : 0);
+          const rIn = (htKeysDown.has("d") ? 1 : 0) - (htKeysDown.has("a") ? 1 : 0);
+          const yIn = (htKeysDown.has("arrowleft") ? 1 : 0) - (htKeysDown.has("arrowright") ? 1 : 0);
+          const tIn = (htKeysDown.has("e") ? 1 : 0) - (htKeysDown.has("q") || htKeysDown.has("arrowdown") ? 1 : 0);
+          if (htKeysDown.has("f")) firePlayerDroneKineticStrike();
+          if (htKeysDown.has("g")) { htKeysDown.delete("g"); triggerPlayerDroneLaserReconPing(); }
+          stepFpvDronePhysics(dt, pIn, rIn, yIn, tIn);
+          const dp = htPlayerDrone.root.position;
+          const sinY = Math.sin(htPlayerDrone.yaw), cosY = Math.cos(htPlayerDrone.yaw);
+          camera.position.set(dp.x - sinY * 0.45, dp.y - 0.24, dp.z - cosY * 0.45);
+          orbitControls.target.set(dp.x - sinY * 45.0, dp.y - 6.5 - htPlayerDrone.pitchTilt * 28.0, dp.z - cosY * 45.0);
+          const agl = Math.max(0, dp.y - Math.max(evalHairTriggerMeters(dp.x, dp.z), getActiveBiomeSeaLevel()));
+          const lockTxt = htPlayerDrone.lockedTarget
+            ? `⊕ LOCK: ${htPlayerDrone.lockedTarget.side.toUpperCase()} ${htPlayerDrone.lockedKind.toUpperCase()} (${Math.round(htPlayerDrone.lockedDist)}m)`
+            : "⊕ RETICLE SCANNING";
+          htDroneOsdEl.innerHTML = `🚁 <b>FPV STRIKE DRONE</b> · AGL <b>${Math.round(agl)}m</b> · SPD <b>${htPlayerDrone.vel.length().toFixed(1)}m/s</b> · <span style="color:#fde047">${lockTxt}</span><br><span style="color:#94a3b8;font-size:10px">${htPlayerDrone.lastStatusMsg} · [WASD] Pitch/Roll · [←/→] Yaw · [Q/E] Alt · [F] Strike · [G] Recon Ping</span>`;
+        } else {
+          stepFpvDronePhysics(dt, 0, 0, 0, 0);
+        }
+      }
+
       // Smooth WASD / Arrow-Key / Q-E Free-Flight Camera Navigation + Non-Intrusive Turn Transition Director!
-      if (htKeysDown.size > 0) {
+      if (!htDroneFpvEnabled && htKeysDown.size > 0) {
         const fwd = new THREE.Vector3();
         camera.getWorldDirection(fwd);
         fwd.y = 0;
@@ -11285,7 +11683,7 @@ function frame() {
 
       // Trigger discrete 1.1s camera glide ONLY when turn phase changes AND user hasn't manually moved the camera recently!
       const nowCamMs = performance.now();
-      if (!htRocketPovEnabled && htAutoCamEnabled && isHairTriggerMode(currentMode) && !htUserInteractingCam && nowCamMs >= htManualCamHoldUntil) {
+      if (!htRocketPovEnabled && !htDroneFpvEnabled && htAutoCamEnabled && isHairTriggerMode(currentMode) && !htUserInteractingCam && nowCamMs >= htManualCamHoldUntil) {
         const tx = hmWorldAgentTarget.twin.x, ty = hmWorldAgentTarget.twin.y, tz = hmWorldAgentTarget.twin.z;
         const lx = hmWorldAgentTarget.lily.x, ly = hmWorldAgentTarget.lily.y, lz = hmWorldAgentTarget.lily.z;
         let phaseKey = `turn_${htCurrentTurnPlayer}`;
@@ -11527,6 +11925,39 @@ function frame() {
     + `<br><span style="opacity:.7">in: ${aff}</span>`
     + `<br><span style="opacity:.55">expr: ${EXPR_NAMES.map(n => `${n} ${curExpr[n].toFixed(2)}`).join(" · ")}${vrm ? "" : (vrmConfigured ? " (loading custom mesh…)" : " (built-in face)")}</span>`
     + `<br><span style="opacity:.4">drag=orbit · right-drag/shift-drag=pan · scroll=zoom · dblclick=reset</span>`;
+  // Unconditionally animate subtle wispy 3D SEL wind lines, 26km dispersive gravity-wave ocean & 3D grass sway at 60 FPS!
+  if (hmRoomVisible) {
+    const [w0, wz0, sw] = hmWindParams;
+    const seaLvl = getActiveBiomeSeaLevel();
+    if (hmOceanUniforms) {
+      hmOceanUniforms.u_time.value = t;
+      hmOceanUniforms.u_wind.value.set(w0, wz0);
+    }
+    if (hmGrassUniforms) {
+      hmGrassUniforms.u_grassTime.value = t;
+      hmGrassUniforms.u_grassWind.value.set(w0, wz0);
+    }
+    if (hmWindLines && hmWindParticles.length > 0) {
+      const wpAttr = hmWindLines.geometry.attributes.position;
+      for (let i = 0; i < hmWindParticles.length; i++) {
+        const pt = hmWindParticles[i];
+        const [wx, wy, wz] = evalSelWindFieldJS(pt.x, pt.y, pt.z, w0, wz0, sw);
+        pt.x += wx * dt * 5.4;
+        pt.y += wy * dt * 5.4;
+        pt.z += wz * dt * 5.4;
+        const floorY = Math.max(evalHairTriggerMeters(pt.x, pt.z), seaLvl) + 2.5;
+        if (Math.abs(pt.x) > 960 || Math.abs(pt.z) > 660 || pt.y < floorY || pt.y > 220) {
+          pt.x = (Math.random() - 0.5) * 1850.0;
+          pt.z = (Math.random() - 0.5) * 1280.0;
+          const baseSurf = Math.max(evalHairTriggerMeters(pt.x, pt.z), seaLvl);
+          pt.y = baseSurf + 5.0 + Math.random() * 140.0;
+        }
+        wpAttr.setXYZ(i * 2, pt.x - wx * 2.0, pt.y - wy * 2.0, pt.z - wz * 2.0);
+        wpAttr.setXYZ(i * 2 + 1, pt.x, pt.y, pt.z);
+      }
+      wpAttr.needsUpdate = true;
+    }
+  }
   if (!renderer.xr?.isPresenting) {
     orbitControls.update();
   } else {
