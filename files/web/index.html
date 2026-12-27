@@ -51827,7 +51827,7 @@ function ensureHeightMap3DRoomMounted() {
     { kind: "crystal", resourceType: "ore", side: "center", baseCx: 35.0, baseCz: 85.0, count: 6, col: 0x818cf8, mult: 2.0 },
   ];
   window._htFieldAnchors = fieldDefs;
-  const initSea = getActiveBiomeSeaLevel();
+  const groveSea = getActiveBiomeSeaLevel();
   const initBiome = htTerrainParams.biome || "volcanic";
   let nodeIdx = 0;
   for (let fIdx = 0; fIdx < fieldDefs.length; fIdx++) {
@@ -51842,7 +51842,7 @@ function ensureHeightMap3DRoomMounted() {
         ox = cx + Math.cos(ang) * rad;
         oz = cz + Math.sin(ang) * rad * 1.2;
         oy = evalHairTriggerMeters(ox, oz);
-        if (oy > initSea + 1.4 && evalHairTriggerGradient(ox, oz).slope <= 0.66) break;
+        if (oy > groveSea + 1.4 && evalHairTriggerGradient(ox, oz).slope <= 0.66) break;
       }
       const isTree = fd.kind === "tree";
       let om;
