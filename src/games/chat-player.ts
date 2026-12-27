@@ -304,7 +304,7 @@ class DirectChatController {
               messages: apiMessages,
               temperature: 0.16,
               top_p: 0.84,
-              max_tokens: 28,
+              max_tokens: 72,
               stream: false,
             }),
           });
@@ -338,7 +338,7 @@ class DirectChatController {
           messages: finalMessages,
           temperature: 0.34,
           top_p: 0.88,
-          max_tokens: 56,
+          max_tokens: 160,
           stream: false,
         }),
       });

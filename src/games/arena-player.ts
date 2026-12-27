@@ -1099,7 +1099,11 @@ class ArenaGameController {
                   ? (this.state.gameKey === "sam_and_lily" ? 0.48 : 0.32)
                   : 0.56,
           top_p: hasThought ? 0.88 : 0.90,
-          max_tokens: (this.state.gameKey === "repeat_first_word" || this.state.gameKey === "repeat_last_word" || this.state.gameKey === "repeat_any_word") ? 14 : (this.state.gameKey === "telephone" || this.state.gameKey === "word_bag" || this.state.gameKey === "sam_and_lily") ? 38 : 28,
+          max_tokens: (this.state.gameKey === "repeat_first_word" || this.state.gameKey === "repeat_last_word" || this.state.gameKey === "repeat_any_word")
+            ? 16
+            : (this.state.gameKey === "sam_and_lily" || this.state.gameKey === "whisper_chess" || this.state.gameKey === "courtroom_trial" || this.state.gameKey === "pocket_clue" || this.state.gameKey === "truth_and_deception" || this.state.gameKey === "simple_negotiation")
+              ? 128
+              : 88,
           messages,
         }),
       });
@@ -1134,7 +1138,7 @@ class ArenaGameController {
           stream: false,
           temperature: 0.16,
           top_p: 0.84,
-          max_tokens: 22,
+          max_tokens: 64,
           messages,
         }),
       });
