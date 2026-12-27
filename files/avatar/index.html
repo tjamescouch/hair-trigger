@@ -6075,23 +6075,23 @@ function applyHairTriggerBoard(board, curPlayer = "sam") {
     rebuildSeededHairTriggerTerrain(craters);
   }
 
-  // Run the compiled .sel -> WebGL2 GPU @[u: [3]] parallel argmin solver live on the GPU!
-  if (selGpuEngine) {
-    try {
-      const gpuAim = selGpuEngine.solveOptimalAimGPU([lx, ly + 0.45, lz], [tx, ty, tz], hmWindParams);
-      hmLastGpuAimSummary = `SEL→WebGL2 GPU @[u] argmin: elev ${gpuAim.elevDeg}° · az ${gpuAim.azimDeg}° · pwr ${gpuAim.power} m/s`;
-      const mw = Array.isArray(board.mid_wind) ? board.mid_wind : [w0, 0, wz0];
-      const dipBadge = String(board.diplomatic_badge || `DEFCON ${board.defcon ?? 2}`);
-      if (bannerEl) {
-        bannerEl.textContent = `${dipBadge} · W(x,y,z)=(${Number(mw[0]).toFixed(1)}, ${Number(mw[1]).toFixed(1)}, ${Number(mw[2]).toFixed(1)}) m/s · ${hmLastGpuAimSummary}`;
-        bannerEl.style.borderColor = dipBadge.includes("PEACE") || dipBadge.includes("CEASEFIRE")
-          ? "rgba(52,211,153,.72)"
-          : (dipBadge.includes("BETRAYED") || dipBadge.includes("DEFCON 1") ? "rgba(248,113,113,.85)" : "rgba(251,191,36,.65)");
-        bannerEl.style.color = dipBadge.includes("PEACE") || dipBadge.includes("CEASEFIRE")
-          ? "#a7f3d0"
-          : (dipBadge.includes("BETRAYED") || dipBadge.includes("DEFCON 1") ? "#fecaca" : "#fde68a");
-      }
-    } catch {}
+  // Show the aim the game engine actually used for the last shot (no per-update GPU re-solve + synchronous readPixels stall).
+  {
+    const la = board.last_aim;
+    hmLastGpuAimSummary = la && la.el !== undefined
+      ? `Last SEL argmin shot (${la.shooter === "twin" ? "West" : "East"}): elev ${Number(la.el).toFixed(1)}° · az ${Number(la.az).toFixed(1)}° · ${Number(la.speed).toFixed(0)} m/s`
+      : "SEL argmin solver idle";
+    const mw = Array.isArray(board.mid_wind) ? board.mid_wind : [w0, 0, wz0];
+    const dipBadge = String(board.diplomatic_badge || `DEFCON ${board.defcon ?? 2}`);
+    if (bannerEl) {
+      bannerEl.textContent = `${dipBadge} · W(x,y,z)=(${Number(mw[0]).toFixed(1)}, ${Number(mw[1]).toFixed(1)}, ${Number(mw[2]).toFixed(1)}) m/s · ${hmLastGpuAimSummary}`;
+      bannerEl.style.borderColor = dipBadge.includes("PEACE") || dipBadge.includes("CEASEFIRE")
+        ? "rgba(52,211,153,.72)"
+        : (dipBadge.includes("BETRAYED") || dipBadge.includes("DEFCON 1") ? "rgba(248,113,113,.85)" : "rgba(251,191,36,.65)");
+      bannerEl.style.color = dipBadge.includes("PEACE") || dipBadge.includes("CEASEFIRE")
+        ? "#a7f3d0"
+        : (dipBadge.includes("BETRAYED") || dipBadge.includes("DEFCON 1") ? "#fecaca" : "#fde68a");
+    }
   }
 
   const rawArc = Array.isArray(board.last_arc) ? board.last_arc : [];
@@ -6103,29 +6103,8 @@ function applyHairTriggerBoard(board, curPlayer = "sam") {
       hmAppliedCraterCount = Math.max(0, craters.length - 1);
       deformHairTriggerMeshWithCraters(craters.slice(0, hmAppliedCraterCount));
 
-      // Execute compiled .sel -> WebGL2 Transform Feedback GPU trajectory integration when parameters match!
-      let pts = rawArc.map((p) => new THREE.Vector3(Number(p[0]) || 0, Number(p[1]) || 0, Number(p[2]) || 0));
-      if (selGpuEngine && pts.length >= 2) {
-        try {
-          const orig = board.last_shooter === "lily" ? [lx, ly + 0.45, lz] : [tx, ty + 0.45, tz];
-          const endP = pts[pts.length - 1];
-          const gpuAim = selGpuEngine.solveOptimalAimGPU(orig, [endP.x, endP.y, endP.z], hmWindParams);
-          const gpuTraj = selGpuEngine.integrateTrajectoryGPU(orig, gpuAim.elevDeg, gpuAim.azimDeg, gpuAim.power, hmWindParams);
-          if (gpuTraj && gpuTraj.points && gpuTraj.points.length >= 6) {
-            // Blend exact server impact endpoint with dense 260-step WebGL2 Transform Feedback wind-curved trajectory!
-            const rawEnd = pts[pts.length - 1];
-            const gEnd = gpuTraj.points[gpuTraj.points.length - 1];
-            pts = gpuTraj.points.map((gp, idx) => {
-              const u = idx / Math.max(1, gpuTraj.points.length - 1);
-              return new THREE.Vector3(
-                gp[0] + (rawEnd.x - gEnd[0]) * u,
-                Math.max(evalHairTriggerMeters(gp[0], gp[2]) + (idx === gpuTraj.points.length - 1 ? 0 : 0.15), gp[1] + (rawEnd.y - gEnd[1]) * u),
-                gp[2] + (rawEnd.z - gEnd[2]) * u
-              );
-            });
-          }
-        } catch {}
-      }
+      // Draw the exact trajectory the game engine integrated (no GPU re-solve, no synchronous readback).
+      const pts = rawArc.map((p) => new THREE.Vector3(Number(p[0]) || 0, Number(p[1]) || 0, Number(p[2]) || 0));
 
       if (hmArcLine) hmRoomGroup.remove(hmArcLine);
       const drawGeo = new THREE.BufferGeometry().setFromPoints(pts);
