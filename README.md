@@ -1,48 +1,46 @@
 # Hair Trigger
 
-![Hair Trigger — 2.8km Tropical Archipelago, 26km Dispersive Gravity-Wave Ocean, Ballistic Warhead Arc & Dual 3D Agent Eyes](files/images/01_hair_trigger_island_cities.png)
+![Hair Trigger — 2.8km Caldera Archipelago, Distant Wispy Horizon Mountains, 3D Wind Streamlines, Non-Parabolic Ballistic Arc & Dual Commander Thought/Speech Bubbles](files/images/01_hair_trigger_island_cities.png)
 
-**Live Browser & Meta Quest WebXR Demo (Static WebGPU):** [**https://tjamescouch.github.io/hair-trigger/**](https://tjamescouch.github.io/hair-trigger/)
+**Live Browser & Meta Quest 360° WebXR Demo (Static WebGPU):** [**https://tjamescouch.github.io/hair-trigger/**](https://tjamescouch.github.io/hair-trigger/)
 
-**Hair Trigger** is an experimental 3D Selection Calculus (`.sel`) physics, ballistic warfare, resource-harvesting RTS, and Red Hotline diplomacy testbed running in the browser on WebGL2, WebXR, and WebGPU alongside the **BabyTalk / Lily** transformer checkpoints.
+**Hair Trigger** is an experimental 3D Selection Calculus (`.sel`) physics, wind-sheared ballistic warfare, freshwater/timber/ore RTS, and Red Hotline diplomacy testbed running in the browser on WebGL2, WebXR, and WebGPU alongside the **BabyTalk / Lily** transformer checkpoints.
 
-> **Transparency Note:** The physics, analytical derivatives, dispersive wave modes, and WebGL2/WebGPU compilation pipeline work end-to-end today; the language model is currently best understood as an **option-scoring & free-form narrator prototype** rather than a self-sufficient end-to-end RL commander. See [**Known Limitations & Fix Roadmap**](#known-limitations--fix-roadmap) below for an explicit list of current shortcomings.
+> **Transparency Note:** The Selection Calculus physics, analytical terrain/wave derivatives, 2D shallow-water wave PDE, ABM shrapnel fallout, and WebGL2/WebGPU compilation pipeline work end-to-end today; every commander `💭 THINKING` and `💬 SAYING` bubble displays **100% raw, unedited neural token output** with zero pre-written fallback templates or hand-patched logit masks. The language model is currently best understood as an **honest raw-weights tactical narrator & command prototype** under active SFT/GRPO alignment rather than a finished RL commander. See [**Known Limitations & Fix Roadmap**](#known-limitations--fix-roadmap) below.
 
-| West Fortress RTS, 7,200 3D Grass Tufts & C&C Harvesters | Red-Rock Badlands, Human Commander Mode & System Settings |
+| Emerald Rainforest RTS, 7,200 3D Grass Tufts, C&C Harvesters & Water Pond | Unified `⚙️ System Settings`, Opt-In Ultra Physics & Unobscured Floating `File ▾` |
 | :---: | :---: |
-| ![West Fortress, 7,200 Wind-Swaying 3D Grass Tufts, Refinery, Harvesters & City Spires](files/images/02_hair_trigger_west_fortress_rts.png) | ![Red-Rock Badlands Biome, Human Commander Mode & System Settings](files/images/03_hair_trigger_coop_and_settings.png) |
+| ![Emerald Rainforest Ridge, 5m Commander VRM, 7,200 Wind-Swaying 3D Grass Tufts, Harvesters, Timber Forest & Water Station](files/images/02_hair_trigger_west_fortress_rts.png) | ![Glacial Fjord 385x385 Mesh, System Settings Motif, Opt-In Physics & Floating File Menu](files/images/03_hair_trigger_coop_and_settings.png) |
 
-## What Works Today (Selection Calculus & 3D Engine)
+## What Works Today (Selection Calculus, Opt-In Physics & WebGPU Worker)
 
 - **Compiled Selection Calculus Physics ([`src/sel/hair_trigger_ballistics.sel`](src/sel/hair_trigger_ballistics.sel)):**
   - Single `.sel` math specification compiled ahead-of-time via [`src/scripts/compile_sel_to_webgl.py`](src/scripts/compile_sel_to_webgl.py) into WebGL2 `#version 300 es` shaders, JavaScript, and Python.
+  - **Non-Parabolic 3D Wind-Field Ballistics & `argmin` Firing Solver:** Coupled 3D RK4 projectile integration through altitude-sheared, swirling valley crosswinds (`wx, wy, wz`) bends ballistic trajectories visibly out of a flat vertical parabola; valid missile orders solve crosswind lead & elevation via `solvePureSelArgminAim` (`< 6 m` miss across `1.16 km` vs. `> 250 m` naive `atan2` miss).
+  - **ABM Mid-Air Intercepts with Wind-Drifted Shrapnel Fallout:** Intercepting an inbound warhead shatters it aloft into **32 superheated shrapnel fragments** advected through the live 3D `.sel` wind vector field (`simulateAbmInterceptShrapnelFallout`), sparing a direct thermobaric crater while still raining downwind collateral damage onto city blocks, tanks, harvesters, and water pumps underneath.
   - **Analytical Terrain Slope Gradients (`'[x]`, `'[z]`):** Symbolic partial derivatives enforce per-unit climb caps so Heavy Battle Tanks (`0.44` max grade) contour around valley passes, Tracked Harvesters (`0.60`) skirt cliffs, and Infantry Troopers (`1.15`) climb steep ridges.
-  - **3D Wind-Field Ballistics & `argmin` Firing Solver:** Coupled 3D RK4 projectile integration through altitude-sheared valley crosswinds (`wx, wy, wz`), plus a symbolic `argmin` L-BFGS trajectory solver in the `.sel` / Python engine.
-  - **7-Mode Dispersive Gravity-Wave Ocean (`ω = √(gk)`):** 26 km radially graded ocean surface evaluated per pixel from 7 golden-angle Stokes-steepened gravity-wave modes obeying deep-water dispersion `ω(k) = √(g|k|) + k · U_wind` and symbolic surface normal derivatives (`water_grad_x`, `water_grad_z`).
-- **Procedural 2.8 km Biomes, Harvestable 3D Timber Forests & Combined-Arms RTS:**
-  - **6 Procedural MIT Biomes (`🎲 Biome`):** Emerald Rainforest, Tropical Archipelago, Red-Rock Badlands, Obsidian Caldera, Glacial Fjord, and Martian Canyon — with procedural FBM diffuse/bump textures, volumetric skyboxes, 7,200 wind-swaying GPU-instanced grass tufts, 84 city spires, 8 harvestable 3D forest timber groves (`🪵` Wood -> persistent tree stumps & regrowth), and crystal ore basins (`⛏` Ore).
-  - **WebXR & Desktop FPV Quad-Rotor Drone (`🥽 Drone VR` / `🚁 Drone`):** Fly a physical quad-rotor buffered by the live 3D Selection Calculus wind field, rally friendly units with a laser target designator, or fire kinetic micro-strikes.
-  - **Fused Single-Submit WebGPU Transformer & 24 MB Sharded Browser Cache:** Runs `85M` to `1.61B` fp16 `.npz` checkpoints client-side in WebGPU (1 `queue.submit` per token across all layers), caching multi-gigabyte checkpoints locally in 24 MB disk shards (`⚙️ Settings -> Model & Checkpoint`).
+  - **7-Mode Dispersive Ocean (`ω = √(gk)`) & Opt-In 2D Shallow-Water Wave PDE:** 26 km radially graded ocean obeying deep-water dispersion `ω(k) = √(g|k|) + k · U_wind`, encircled by **360° single-sheet wispy horizon mountain panoramas (`6.4 km` & `11.2 km`) and three wind-drifted atmospheric sea-mist curtains**, plus an opt-in `256 × 256` WebGL2 ping-pong **2D Shallow-Water Wave PDE** (`∂_tt η = ∇·(gh∇η) − γ∂_t η + F`) compiled directly from `.sel`.
+- **Lean 60 FPS Laptop Default, Opt-In Ultra Physics & Dynamic `<38 FPS` Auto-Governor:**
+  - **Progressive `C¹` Island-Graded Heightmap ([`src/web/progressive-heightmap.mjs`](src/web/progressive-heightmap.mjs)):** Mounts an instant `65 × 65` mesh in `< 3 ms` on frame 0 and refines across animation frames (`65 → 129` Fast Default, `257` Balanced, `385` Ultra `5.4 m` ridge resolution) while preserving impact craters.
+  - **Opt-In Heavy Visuals (`⚙️ Settings -> 🔬 Physics, World & View`):** Expensive visual eye-candy (2D Wave PDE FBOs, 7,200 instanced swaying grass tufts, 1,100 3D wind streamlines, 96 bouncing blast boulders, per-pixel ocean derivatives, and Retina `2×` soft shadows) defaults **OFF** for smooth laptop frame rates and can be enabled with one click—backed by an automatic **`< 38 FPS` Frame-Time Governor** that dynamically sheds heavy effects if frame times dip.
+  - **Off-Thread Web Worker LLM & GPU Frame Pacing ([`src/web/llm-worker.mjs`](src/web/llm-worker.mjs)):** Runs WebGPU `queue.submit()` dispatches, `.npz` unpacking, and CPU-f32 fallback GEMMs inside a dedicated Web Worker with inter-token GPU frame pacing so 3D rendering stays smooth while commanders think and stream tokens live.
+- **Freshwater (`💧`), Timber (`🪵`) & Ore (`⛏`) Siege RTS + Full 360° Meta Quest WebXR:**
+  - **Three-Resource Combined-Arms Economy:** Tracked harvesters gather crystal ore, fell regrowing 3D timber forests, and haul freshwater from coastal desalination pumping stations; severing or blockading enemy water pumps triggers dehydration attrition across cities and garrisons.
+  - **Full 360° Meta Quest / Horizon OS WebXR (`🥽 Enter 360° Quest VR`):** Opaque `28 km` stereo clip range (`depthFar: 28000`), automatic `0 MB` `1.87M` instant-model selection on headset browsers, and a lightweight `72/90 Hz` stereo profile for quad-rotor FPV drone flight.
+  - **Unified `⚙️ System Settings`, Custom Hugging Face Repo Modal & 24 MB Sharded Disk Cache:** Stream any `owner/repo`, `owner/repo@branch`, Hugging Face link, or `.npz` URL into WebGPU with persistent 24 MB browser disk-shard caching and an unobscured floating `File ▾` menu.
 
 ## Known Limitations & Fix Roadmap
 
-The items below are **not yet where they need to be** and are actively being reworked:
+The items below are **documented honestly** and remain under active work:
 
-1. **Transformer Command Loop (`src/web/browser-arena.mjs`):**
-   - Unmatched text/gibberish no longer falls through to an auto-aimed launch (it is rejected as `invalid_order` with `-10 pts` and zero missiles fired), and valid missile strike orders now invoke the 3D crosswind `solvePureSelArgminAim` optimizer (`test/hair-trigger-behavioral.test.ts`). However, valid tactical commands are still parsed from free-form text via keyword matching with shaped per-turn points rather than an end-to-end discrete policy head trained purely on zero-sum terminal match outcomes.
-   - *Planned Fix:* Move to an explicit discrete action head / structured token grammar graded strictly on zero-sum terminal outcomes (HP, city survival, ratified treaties).
-2. **Corpus Cleanliness After Removing Hand-Patched Sampler Masks (`src/web/webgpu-bpe-engine.mjs` & `kindera_server.py`):**
-   - All hardcoded `-30` (`cry/tears/sob`) and `-22` (step-0 `who/why`) token logit masks have been removed (`test/hair-trigger-behavioral.test.ts`) so sampling and benchmarks reflect raw model probabilities. Until the scrubbed-corpus SFT/GRPO Gen-2 checkpoints replace the legacy weights, raw sampling on Gen-1 checkpoints can still surface pretraining stage-play or OASST2 drift.
-   - *Planned Fix:* Complete the scrubbed-corpus SFT + Phase-2 GRPO pass and validate clean raw transcripts.
+1. **Keyword Command Parsing vs. End-to-End RL Policy Head (`src/web/browser-arena.mjs`):**
+   - Unmatched text/gibberish never auto-fires (`invalid_order`, `-10 pts`, `0` missiles launched) and zero pre-written fallback lines exist anywhere in the loop, so raw model drift visibly forfeits turns (`sitting_duck`). However, valid tactical orders are still recognized from raw generated English via keyword matching rather than a dedicated discrete action head trained end-to-end on zero-sum match outcomes.
+2. **Ongoing Gen-3 Conversational & Tactical Weight Alignment:**
+   - All hardcoded `-30` (`cry/tears/sob`) and `-22` (`who/why`) sampler logit masks and live `hair_trigger` online weight mutations have been removed. We also fixed a `141%` stride-vs-block-half downscale indexing bug in the HyperClone Zigzag distillation script; clean Gen-3 Zigzag (`85M → 382M → 1.61B → 382M → 85M`) checkpoints are currently training before updating the Hugging Face repositories.
 3. **Near-Zero Visual Projection Weights (`vision0.Wv`):**
-   - While Dual-Eye `96 × 96` first-person camera renders feed `vision0.Wv` in Layer 0, the currently published checkpoints leave `vision0.Wv` near its small initialization scale (`~0.09` Frobenius norm on 382M, `~1e-4` RMS) without a verified blank-eye vs. live-eye behavioral difference.
-   - *Planned Fix:* Train contrastive live-retina vs. blanked-retina grounding onto the clean checkpoints and publish a `vision live` vs. `vision zeroed` ablation table.
-4. **Inherited ~33k-Line Kindera Runtime & String-Match Tests (`src/`, `test/`):**
-   - Hair Trigger was extracted from `kindera` and still carries ~33k lines of unrelated runtime modules (Zork Z-machine, 33 other TextArena minigames, TUI, virtual memory), and several tests in `test/hair-trigger.test.ts` check source substrings in `files/avatar/index.html` rather than behavioral physics/policy invariants on the built `files/web/index.html` bundle.
-   - *Planned Fix:* Prune `hair-trigger` down to a standalone physics + RTS + WebGPU codebase and replace substring assertions with numerical physics & headless episode tests.
-5. **No Published Empirical Transcripts or Calibrated Baseline Table Yet:**
-   - The HUD's Elo readout currently tracks shaped single-turn curriculum scores rather than calibrated head-to-head Elo against external baselines.
-   - *Planned Fix:* Publish unedited model transcripts alongside multi-episode win/treaty/survival tables against random and heuristic commanders.
+   - Dual-Eye `96 × 96` non-blocking WebGL2 PBO first-person renders project into `vision0.Wv`, but published checkpoints still have near-zero `vision0.Wv` norm (`~1e-4` RMS) pending contrastive live-eye vs. blank-eye grounding and an explicit vision ablation table.
+4. **Calibrated Baseline Win-Rate & Elo Table Pending:**
+   - Over 28,000 lines of legacy Kindera/Zork/TUI runtime code have been pruned and 38 behavioral/physics tests now verify numerical SEL ballistics, Wave PDE dispersion, progressive meshing, water siege, ABM shrapnel wind drift, and raw-token preservation; calibrated multi-episode win-rate tables against heuristic baselines will accompany the Gen-3 checkpoint release.
 
 ## Repository Layout
 

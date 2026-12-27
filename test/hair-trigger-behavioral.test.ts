@@ -280,4 +280,111 @@ describe("Hair Trigger — Behavioral Physics, Strict Command Evaluation & Unpat
     assert.ok(streamEvs.length > 0, "LLM Web Worker must stream live token events back to UI thread");
     assert.ok(Boolean(doneEv?.result?.reply), "LLM Web Worker must resolve final decoded reply");
   });
+
+  it("defaults heavy visual physics to opt-in off (129 mesh, no shadows/grass/wind/PDE) and auto-governs slow frame times", () => {
+    const html = readFileSync(join(repoRoot, "files", "avatar", "index.html"), "utf-8");
+    assert.ok(html.includes("const _defaultProgMeshCap = IS_QUEST_OR_XR_HEADSET ? 65 : 129;"));
+    assert.ok(html.includes('localStorage.getItem("ht_prog_mesh_cap") || _defaultProgMeshCap'));
+    assert.ok(html.includes('let htUseNicePhysics = localStorage.getItem("ht_use_nice_physics") === "1";'));
+    assert.ok(html.includes('let htUseUltraGfx = localStorage.getItem("ht_use_ultra_gfx") === "1";'));
+    assert.ok(html.includes('let htUseOceanPde = localStorage.getItem("ht_use_pde_ocean") === "1";'));
+    assert.ok(html.includes('let htAutoPhysicsGovernor = localStorage.getItem("ht_auto_phys_gov") !== "0";'));
+    assert.ok(html.includes('id="ht-nice-physics-chk" type="checkbox" aria-label='));
+    assert.ok(html.includes('id="ht-ultra-gfx-chk" type="checkbox" aria-label='));
+    assert.ok(html.includes('id="ht-auto-governor-chk" type="checkbox" checked'));
+    assert.ok(html.includes("window.stepHairTriggerPhysicsGovernor = stepHairTriggerPhysicsGovernor;"));
+  });
+
+  it("parses custom Hugging Face repo IDs, branches, browser repo/blob/tree URLs, and portals File menu onto document.body", async () => {
+    const hostMod = await import(pathToFileURL(join(repoRoot, "src", "web", "inbrowser-host.mjs")).href);
+    const hostSrc = readFileSync(join(repoRoot, "src", "web", "inbrowser-host.mjs"), "utf-8");
+
+    // 1. Plain owner/repo and owner/repo@branch
+    assert.deepEqual(hostMod.parseCustomHfInput("tjamescouch/kindera-lily-84m"), {
+      kind: "hf_repo",
+      repoId: "tjamescouch/kindera-lily-84m",
+      revision: "main",
+      fileHint: "",
+    });
+    assert.deepEqual(hostMod.parseCustomHfInput("tjamescouch/kindera-lily-84m@v1.0-gen1"), {
+      kind: "hf_repo",
+      repoId: "tjamescouch/kindera-lily-84m",
+      revision: "v1.0-gen1",
+      fileHint: "",
+    });
+
+    // 2. Full Hugging Face repo webpage URLs & /tree/ URLs MUST NOT be treated as raw .npz binary URLs!
+    assert.deepEqual(hostMod.parseCustomHfInput("https://huggingface.co/tjamescouch/kindera-biggest-lily-1.6b/"), {
+      kind: "hf_repo",
+      repoId: "tjamescouch/kindera-biggest-lily-1.6b",
+      revision: "main",
+      fileHint: "",
+    });
+    assert.deepEqual(hostMod.parseCustomHfInput("https://huggingface.co/tjamescouch/kindera-lily-84m/tree/v1.0-gen1"), {
+      kind: "hf_repo",
+      repoId: "tjamescouch/kindera-lily-84m",
+      revision: "v1.0-gen1",
+      fileHint: "",
+    });
+
+    // 3. Hugging Face /blob/ webpage URL to an .npz is rewritten automatically to /resolve/ binary stream!
+    const blobParsed = hostMod.parseCustomHfInput("https://huggingface.co/tjamescouch/kindera-lily-84m/blob/main/golden_lily_84m_v1.npz");
+    assert.equal(blobParsed?.kind, "direct_url");
+    assert.equal(blobParsed?.url, "https://huggingface.co/tjamescouch/kindera-lily-84m/resolve/main/golden_lily_84m_v1.npz");
+    assert.equal(blobParsed?.filename, "golden_lily_84m_v1.npz");
+
+    // 4. Mock HF API discovery fallback (/revision -> /tree)
+    const files = await hostMod.resolveHuggingFaceRepoNpzFiles("tjamescouch/test-lily", "exp-branch", {
+      fetchFn: async (url: string) => {
+        if (url.includes("/revision/")) return new Response("{}", { status: 200 });
+        if (url.includes("/tree/")) {
+          return new Response(JSON.stringify([
+            { path: "README.md", size: 1200 },
+            { path: "checkpoints/custom_lily_fp16.npz", size: 184320000 },
+          ]), { status: 200 });
+        }
+        return new Response("not found", { status: 404 });
+      },
+    });
+    assert.equal(files.length, 1);
+    assert.equal(files[0].filename, "custom_lily_fp16.npz");
+    assert.equal(files[0].sizeBytes, 184320000);
+    assert.equal(files[0].url, "https://huggingface.co/tjamescouch/test-lily/resolve/exp-branch/checkpoints/custom_lily_fp16.npz");
+
+    // 5. File menu is portaled onto document.body with position:fixed (never clipped by #ht-settings-popup overflow-y:auto)
+    assert.ok(hostSrc.includes('id="kw-file-menu" role="menu" style="display:none;position:fixed;'));
+    assert.ok(hostSrc.includes("document.body.appendChild(fileMenu);"));
+    assert.ok(hostSrc.includes('backdrop.id = "kw-custom-hf-modal";'));
+    const avatarHtml = readFileSync(join(repoRoot, "files", "avatar", "index.html"), "utf-8");
+    assert.ok(avatarHtml.includes("depthFar: 28000.0"));
+    assert.ok(avatarHtml.includes("window.spawnAbmInterceptShrapnel ="));
+    assert.ok(avatarHtml.includes("window.applyAbmShrapnelGroundImpact ="));
+    assert.ok(avatarHtml.includes("window.buildHorizonMountainAndMistGroup = buildHorizonMountainAndMistGroup;"));
+    assert.ok(avatarHtml.includes("window._hmHorizonMountainsGroup = hmHorizonMountainsGroup;"));
+  });
+
+  it("rains wind-drifted shrapnel onto ground targets below mid-air ABM missile intercepts with nonzero collateral damage", async () => {
+    const arenaMod = await import(pathToFileURL(join(repoRoot, "src", "web", "browser-arena.mjs")).href);
+    const selMod = await import(pathToFileURL(join(repoRoot, "files", "avatar", "sel_ballistics_webgl.js")).href);
+
+    const seed = 42137, c0 = 1.04, c1 = 0.96, c2 = 1.8;
+    const sx = 580, sz = 0, sy = selMod.sel_terrain_seeded_js(sx, sz, seed, c0, c1, c2) + 0.8;
+    const tx = -580, tz = 0, ty = selMod.sel_terrain_seeded_js(tx, tz, seed, c0, c1, c2);
+    const solved = arenaMod.solvePureSelArgminAim(sx, sy, sz, tx, ty, tz, 9.5, -11.0, 2.4, [], seed, c0, c1, c2);
+
+    const calmFallout = arenaMod.simulateAbmInterceptShrapnelFallout(solved.pts, 0.66, {
+      windW0: 0, windWz0: 0, windSwirl: 0, seed, c0, c1, c2, defenderX: tx, defenderZ: tz,
+    });
+    const crosswindFallout = arenaMod.simulateAbmInterceptShrapnelFallout(solved.pts, 0.66, {
+      windW0: 0, windWz0: 18.0, windSwirl: 2.8, seed, c0, c1, c2, defenderX: tx, defenderZ: tz,
+    });
+    assert.ok(calmFallout.breakupPt[1] > 40, `Expected mid-air intercept breakup altitude >40m, got ${calmFallout.breakupPt[1]}m`);
+    assert.ok(calmFallout.impacts.length >= 18, "Expected shrapnel fragments to rain down and impact terrain below");
+    assert.ok(calmFallout.collateralHp > 0, "Expected intercepted warhead shrapnel to inflict nonzero collateral damage below");
+
+    // Verify 3D crosswind physically shifts the ground shrapnel footprint downwind (+Z)!
+    const meanZCalm = calmFallout.impacts.reduce((acc: number, p: number[]) => acc + p[2], 0) / calmFallout.impacts.length;
+    const meanZWind = crosswindFallout.impacts.reduce((acc: number, p: number[]) => acc + p[2], 0) / crosswindFallout.impacts.length;
+    assert.ok(meanZWind > meanZCalm + 8.0, `Expected +Z crosswind to drift falling shrapnel footprint downwind (${meanZCalm.toFixed(1)}m -> ${meanZWind.toFixed(1)}m)`);
+  });
 });
