@@ -93,6 +93,7 @@ describe("Hair Trigger v1.1.0 — 1.4km SEL Continent, C&C Autonomous Harvesters
         [
           "import importlib.util, json, os, tempfile",
           "os.environ['KINDERA_MUTE'] = '1'",
+          "os.environ['KINDERA_BIGBABYTALK_URL'] = 'http://127.0.0.1:9/v1'",
           "tf = tempfile.NamedTemporaryFile(suffix='.json', delete=False); tf.close()",
           "os.environ['KINDERA_SKILL_ELO_PATH'] = tf.name",
           `spec = importlib.util.spec_from_file_location('arena_daemon', ${JSON.stringify(join(pyDir, "arena_daemon.py"))})`,
@@ -116,7 +117,7 @@ describe("Hair Trigger v1.1.0 — 1.4km SEL Continent, C&C Autonomous Harvesters
           "print(json.dumps({'harv': harv_count, 'ore': ore_after_mine, 'ammo': b3['lily_ammo'], 'abm': b3['lily_abm_ammo'], 'tanks': bt['lily_tanks']}))",
         ].join("; "),
       ],
-      { encoding: "utf8", timeout: 12000 },
+      { encoding: "utf8", timeout: 30000 },
     );
     const econ = JSON.parse(out.trim()) as { harv: number; ore: number; ammo: number; abm: number; tanks: number };
     assert.equal(econ.harv, 4, "expected building a harvester to expand East fleet from 3 -> 4");

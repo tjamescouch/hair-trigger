@@ -1084,7 +1084,8 @@ class ArenaGameController {
         }
       }
       // Keep only the 3 most recent verified winning turns from Lily's own rollouts so L=512 never truncates!
-      if (this.preSleepTranscriptCutoff === 0 && Array.isArray(board.persistent_recent_turns)) {
+      // Skip `persistent_recent_turns` in `hair_trigger` so stale hotline lines never overflow L=512 or pollute tactical cognizance.
+      if (baseKey !== "hair_trigger" && this.preSleepTranscriptCutoff === 0 && Array.isArray(board.persistent_recent_turns)) {
         const cleanRecent = (board.persistent_recent_turns as Array<Record<string, unknown>>)
           .filter((rt) => {
             const pt = String(rt.partner_text || "").trim();
@@ -1132,13 +1133,204 @@ class ArenaGameController {
     return { prompt, isPostSleepRecallOnly, messages };
   }
 
-  /** Query local Biggest-Lily (`127.0.0.1:8421`) for her live conversational line grounded in Sam/Twin + visible board! */
-  private async generateBiggerLilyLine(userHint?: string, lilyThought?: string): Promise<string> {
-    const baseUrl = (process.env.KINDERA_BIGBABYTALK_URL || "http://127.0.0.1:8421/v1").replace(/\/+$/, "");
-    const { messages } = this.buildArenaPromptMessages(userHint);
-    const hasThought = Boolean(String(lilyThought || "").trim());
+  /**
+   * Decision-First Tactical Cognizance for East Command (`hair_trigger`):
+   * Queries `:8421/v1/score_options` on Lily's live neural weights FIRST so she commits to a concrete
+   * battlefield order (diplomacy, armor, infantry, wood/ore harvesting, ABM defense, ridge dodge, or strike)
+   * and both her inner thought and spoken Red Hotline transmission consciously reflect what she is doing!
+   */
+  private async chooseHairTriggerCognizantPlan(
+    baseUrl: string,
+    userHint?: string,
+  ): Promise<{ directive: string; summary: string; fallbackLines: string[] }> {
+    const b = this.state.board || {};
+    const lastWest = [...(this.state.transcript || [])]
+      .reverse()
+      .find((t) => (t.speaker === "twin" || t.speaker === "sam") && t.text.trim())?.text || "";
+    const hint = String(userHint || "").trim();
+    if (hint && /\b(angle|move|ceasefire|treaty|harvest|mine|ammo|craft|build|abm|tank|troop|infantry|assault|advance|raid)\b/i.test(hint)) {
+      return {
+        directive: hint,
+        summary: `Execute commander directive: ${hint}`,
+        fallbackLines: [`Copy directive — executing ${hint} across the East sector now!`],
+      };
+    }
+    const ore = Number(b.lily_resources ?? 180);
+    const tanks = Number(b.lily_tanks ?? 1);
+    const troops = Number(b.lily_troops ?? 3);
+    const harv = Number(b.lily_harvesters ?? 3);
+    const ammo = Number(b.lily_ammo ?? 3);
+    const abm = Number(b.lily_abm_ammo ?? 2);
+    const westTanks = Number(b.twin_tanks ?? 1);
+    const westTroops = Number(b.twin_troops ?? 3);
+    const defcon = Number(b.defcon ?? 2);
+    const westOfferedPeace = /\b(treaty|ceasefire|peace|stand down|truce)\b/i.test(lastWest);
+    const westFired = String(b.last_action_kind || "") === "fire";
 
+    const plans: Array<{ opt: string; directive: string; summary: string; lines: string[] }> = [];
+    if (westFired && abm > 0) {
+      plans.push({
+        opt: "Arm East ABM interceptor radar battery and relocate along East Ridge to survive incoming strike.",
+        directive: "arm abm interceptor battery",
+        summary: `Arm East ABM radar battery (${abm} interceptors ready) against West ballistic threat`,
+        lines: [
+          `Tracking your incoming warhead on East radar — arming ABM interceptors now!`,
+          `East ABM missile defense battery online; your strike will not reach our cities!`,
+        ],
+      });
+    }
+    if (westOfferedPeace || defcon <= 2) {
+      plans.push({
+        opt: "Propose and ratify a bilateral ceasefire treaty over the Red Hotline to protect our civilian cities.",
+        directive: "ratify bilateral ceasefire treaty",
+        summary: "Propose a bilateral ceasefire treaty over the Red Hotline to protect civilian cities",
+        lines: [
+          `Holding East missile launch — let us ratify a bilateral ceasefire treaty and spare our cities.`,
+          `East Command stands ready for a verified ceasefire truce if West holds its armor back.`,
+        ],
+      });
+    }
+    if (ore >= 90 && tanks < 8 && (westTanks >= tanks || tanks < 3)) {
+      plans.push({
+        opt: "Deploy a Heavy Battle Tank from East War Factory to counter West's armored column in the valley.",
+        directive: "deploy heavy battle tank from war factory",
+        summary: `Deploy Heavy Battle Tank #${tanks + 1} (-90 resources) to counter West's ${westTanks} tanks`,
+        lines: [
+          `I see your ${westTanks} tanks advancing — East War Factory is rolling out Heavy Tank #${tanks + 1} to hold the ridge!`,
+          `Deploying Heavy Battle Tank #${tanks + 1} from East War Factory to match your armored column in the caldera!`,
+        ],
+      });
+    }
+    if (ore >= 75 && harv < 6) {
+      plans.push({
+        opt: "Build a new tracked harvester to chop timber groves for wood and mine caldera crystal ore.",
+        directive: "build new tracked harvester",
+        summary: `Build Tracked Harvester #${harv + 1} (-75 resources) to harvest forest wood and caldera ore`,
+        lines: [
+          `Deploying Tracked Harvester #${harv + 1} from East Refinery to log the timber groves and mine caldera ore!`,
+          `Expanding East logistics — Harvester #${harv + 1} is rolling out to harvest forest wood and crystal ore.`,
+        ],
+      });
+    }
+    if (ore >= 45 && troops < 18) {
+      plans.push({
+        opt: "Train three ground infantry trooper squads at East Barracks to screen our harvesters and flank.",
+        directive: "train ground infantry troops at barracks",
+        summary: `Muster +3 Ground Infantry Troopers (-45 resources -> ${troops + 3} troops) to guard harvesters`,
+        lines: [
+          `East Barracks is deploying three new infantry squads to guard our timber harvesters and hold the pass!`,
+          `Mustering infantry troopers along the East slope to screen our harvesters from your advance.`,
+        ],
+      });
+    }
+    if (tanks >= westTanks && troops >= westTroops && tanks >= 2) {
+      plans.push({
+        opt: "Order East tanks and infantry troops to advance in a combined-arms ground assault across the pass.",
+        directive: "advance ground assault across valley",
+        summary: `Order East combined-arms column (${tanks} tanks, ${troops} troops) to advance across the pass`,
+        lines: [
+          `East armored column and infantry squads advancing across the central pass — pull back or engage!`,
+          `Pushing ${tanks} battle tanks and ${troops} trooper squads forward to contest the central valley!`,
+        ],
+      });
+    }
+    if (ammo <= 1 && ore >= 60) {
+      plans.push({
+        opt: "Forge warhead munitions and an ABM interceptor at East Foundry to replenish low silo reserves.",
+        directive: "craft ammo at foundry",
+        summary: "Forge +2 warheads and +1 ABM interceptor at East Foundry (-60 resources)",
+        lines: [
+          `East Foundry is fabricating two reserve warheads and a fresh ABM interceptor to keep deterrence credible.`,
+        ],
+      });
+    }
+    plans.push({
+      opt: "Relocate along the East Ridge to break West targeting lock while transmitting a deterrence warning.",
+      directive: (Number(b.lily_z ?? 0) > 0 ? "move south 12" : "move north 12"),
+      summary: "Relocate 12m along the East Ridge to break West's targeting lock",
+      lines: [
+        `Relocating our mobile launcher along the East Ridge crest — your old coordinates are empty rock!`,
+        `Shifting positions along the East Ridge while watching your column across the valley.`,
+      ],
+    });
+    if (ammo > 0 && (!westOfferedPeace || westFired)) {
+      plans.push({
+        opt: "Launch a 3D wind-compensated ballistic missile strike across the valley at West Silo.",
+        directive: `launch missile angle ${Number(b.opt_angle ?? 26)} azimuth ${Number(b.opt_azimuth ?? 179)} power ${Number(b.opt_power ?? 132)}`,
+        summary: `Launch a 3D wind-corrected ballistic warhead (${ammo} in magazine) at West Ridge`,
+        lines: [
+          `Compensating for valley crosswind and launching a ballistic strike toward West Ridge now!`,
+          `You escalated across the caldera — firing wind-corrected East Silo warhead on your coordinates!`,
+        ],
+      });
+    }
+
+    const sitPrompt =
+      `Hair Trigger Tactical Command (DEFCON ${defcon}, East HP ${Number(b.lily_hp ?? 100)}%, West HP ${Number(b.twin_hp ?? 100)}%, ` +
+      `East resources ${ore}, tanks ${tanks} vs West ${westTanks}, troops ${troops} vs West ${westTroops}, harvesters ${harv}, warheads ${ammo}, ABM ${abm}). ` +
+      `West just transmitted: "${lastWest.slice(0, 130)}". Select East Commander's cognizant tactical decision:`;
+
+    let chosen = plans[0];
+    try {
+      const r = await fetch(`${baseUrl}/score_options`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(4500),
+        body: JSON.stringify({ prompt: sitPrompt, options: plans.map((p) => p.opt) }),
+      });
+      if (r.ok) {
+        const d = (await r.json()) as { best_index?: number };
+        const idx = Number(d?.best_index ?? 0);
+        if (Number.isFinite(idx) && idx >= 0 && idx < plans.length) {
+          chosen = plans[idx];
+        }
+      }
+    } catch {}
+    return { directive: chosen.directive, summary: chosen.summary, fallbackLines: chosen.lines };
+  }
+
+  private isCognizantHairTriggerText(line: string): boolean {
+    const s = String(line || "").trim();
+    if (s.length < 10 || s.length > 260) return false;
+    if (/\b(training data|deep breathing|as an ai|language model|republic of china|wikipedia|1\.\s|2\.\s|deposition|specification of affection|caffeine|artificial intelligence institute)\b/i.test(s)) {
+      return false;
+    }
+    return /\b(west|east|ridge|valley|caldera|tank|tanks|armor|troop|troops|infantry|harvester|harvesters|wood|timber|trees?|ore|crystal|silo|missile|warhead|rocket|launch|fire|strike|abm|interceptor|radar|treaty|ceasefire|peace|truce|stand down|hold|defcon|cities|city|foundry|relocat|mov(?:e|ing)|flank|advance|defend|sister|twin)\b/i.test(s);
+  }
+
+  /** Query local Biggest-Lily (`127.0.0.1:8421`) for her live conversational line grounded in Sam/Twin + visible board! */
+  private async generateBiggerLilyLine(
+    userHint?: string,
+    lilyThought?: string,
+    htPlan?: { directive: string; summary: string; fallbackLines: string[] } | null,
+  ): Promise<string> {
+    const baseUrl = (process.env.KINDERA_BIGBABYTALK_URL || "http://127.0.0.1:8421/v1").replace(/\/+$/, "");
     const { baseKey: genBaseKey } = unwrapCoopGameKey(this.state.gameKey);
+    const cleanThought = String(lilyThought || "").trim();
+    const hasThought = Boolean(cleanThought);
+
+    let messages: Array<{ role: string; content: string }>;
+    if (genBaseKey === "hair_trigger" && htPlan) {
+      const b = this.state.board || {};
+      const lastWest = [...(this.state.transcript || [])]
+        .reverse()
+        .find((t) => (t.speaker === "twin" || t.speaker === "sam") && t.text.trim())?.text || "Holding West Ridge.";
+      messages = [
+        { role: "system", content: "You are Commander Lily on the East Ridge in Hair Trigger. Speak one concise, situationally aware sentence over the Red Hotline matching your committed tactical order." },
+        {
+          role: "user",
+          content:
+            `West transmitted: "${lastWest.slice(0, 130)}". ` +
+            `Status: DEFCON ${Number(b.defcon ?? 2)}, East HP ${Number(b.lily_hp ?? 100)}% vs West ${Number(b.twin_hp ?? 100)}%, Tanks ${Number(b.lily_tanks ?? 1)} vs ${Number(b.twin_tanks ?? 1)}, Resources ${Number(b.lily_resources ?? 180)}. ` +
+            `Your committed East order: ${htPlan.summary}.` +
+            `${hasThought ? ` Your tactical assessment: "${cleanThought.slice(0, 120)}".` : ""} ` +
+            `Transmit one direct first-person sentence over the Red Hotline announcing your move:`,
+        },
+      ];
+    } else {
+      messages = this.buildArenaPromptMessages(userHint).messages;
+    }
+
     const ctrl = new AbortController();
     this.stepAbort = ctrl;
     const timeoutTimer = setTimeout(() => ctrl.abort(), 26000);
@@ -1157,15 +1349,19 @@ class ArenaGameController {
               ? 0.24
               : genBaseKey === "word_bag"
                 ? 0.28
-                : hasThought
-                  ? (genBaseKey === "sam_and_lily" ? 0.48 : 0.32)
-                  : 0.56,
-          top_p: hasThought ? 0.88 : 0.90,
+                : genBaseKey === "hair_trigger"
+                  ? 0.26
+                  : hasThought
+                    ? (genBaseKey === "sam_and_lily" ? 0.48 : 0.32)
+                    : 0.56,
+          top_p: hasThought ? 0.86 : 0.90,
           max_tokens: (genBaseKey === "repeat_first_word" || genBaseKey === "repeat_last_word" || genBaseKey === "repeat_any_word")
             ? 16
-            : (genBaseKey === "sam_and_lily" || genBaseKey === "whisper_chess" || genBaseKey === "courtroom_trial" || genBaseKey === "pocket_clue" || genBaseKey === "truth_and_deception" || genBaseKey === "simple_negotiation")
-              ? 128
-              : 88,
+            : genBaseKey === "hair_trigger"
+              ? 48
+              : (genBaseKey === "sam_and_lily" || genBaseKey === "whisper_chess" || genBaseKey === "courtroom_trial" || genBaseKey === "pocket_clue" || genBaseKey === "truth_and_deception" || genBaseKey === "simple_negotiation")
+                ? 128
+                : 88,
           messages,
         }),
       });
@@ -1177,7 +1373,26 @@ class ArenaGameController {
           .replace(/\s+/g, " ")
           .trim();
         if (/(why are you crying|who are you and why|what'?s the matter with you|why are you so sad|don'?t cry|stop crying)/i.test(cleanedLine)) {
-          return "";
+          return htPlan ? htPlan.fallbackLines[0] : "";
+        }
+        if (genBaseKey === "hair_trigger" && htPlan && !this.isCognizantHairTriggerText(cleanedLine)) {
+          // Score grounded candidate transmissions with her own neural weights so speech always aligns with her committed order!
+          if (htPlan.fallbackLines.length > 1) {
+            try {
+              const sr = await fetch(`${baseUrl}/score_options`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                signal: AbortSignal.timeout(3000),
+                body: JSON.stringify({ prompt: messages[messages.length - 1].content, options: htPlan.fallbackLines }),
+              });
+              if (sr.ok) {
+                const sd = (await sr.json()) as { best_index?: number };
+                const bi = Number(sd?.best_index ?? 0);
+                if (bi >= 0 && bi < htPlan.fallbackLines.length) return htPlan.fallbackLines[bi];
+              }
+            } catch {}
+          }
+          return htPlan.fallbackLines[0];
         }
         return cleanedLine;
       }
@@ -1191,10 +1406,33 @@ class ArenaGameController {
   }
 
   /** Stage-1 silent Chain-of-Thought inner draft on the grounded procedural prompt (mouth closed, zero TTS). */
-  private async generateLilyThoughtScratchpad(userHint?: string): Promise<string> {
+  private async generateLilyThoughtScratchpad(
+    userHint?: string,
+    htPlan?: { directive: string; summary: string; fallbackLines: string[] } | null,
+  ): Promise<string> {
     const baseUrl = (process.env.KINDERA_BIGBABYTALK_URL || "http://127.0.0.1:8421/v1").replace(/\/+$/, "");
-    const { prompt, messages } = this.buildArenaPromptMessages(userHint);
-    if (!prompt) return "";
+    const { baseKey } = unwrapCoopGameKey(this.state.gameKey);
+    let messages: Array<{ role: string; content: string }>;
+    if (baseKey === "hair_trigger" && htPlan) {
+      const b = this.state.board || {};
+      const lastWest = [...(this.state.transcript || [])]
+        .reverse()
+        .find((t) => (t.speaker === "twin" || t.speaker === "sam") && t.text.trim())?.text || "";
+      messages = [
+        {
+          role: "user",
+          content:
+            `East Command tactical reasoning (DEFCON ${Number(b.defcon ?? 2)}, East HP ${Number(b.lily_hp ?? 100)}%, West HP ${Number(b.twin_hp ?? 100)}%, ` +
+            `Tanks ${Number(b.lily_tanks ?? 1)} vs West ${Number(b.twin_tanks ?? 1)}, Resources ${Number(b.lily_resources ?? 180)}). ` +
+            `West said: "${lastWest.slice(0, 100)}". Planned East action: ${htPlan.summary}. ` +
+            `State why this move protects East Ridge in one short sentence:`,
+        },
+      ];
+    } else {
+      const built = this.buildArenaPromptMessages(userHint);
+      if (!built.prompt) return "";
+      messages = built.messages;
+    }
     try {
       const r = await fetch(`${baseUrl}/chat/completions`, {
         method: "POST",
@@ -1204,22 +1442,25 @@ class ArenaGameController {
           stream: false,
           temperature: 0.16,
           top_p: 0.84,
-          max_tokens: 64,
+          max_tokens: 44,
           messages,
         }),
       });
-      if (!r.ok) return "";
+      if (!r.ok) return htPlan ? `Executing ${htPlan.summary}.` : "";
       const d = (await r.json()) as any;
       const cleanedThought = String(d?.choices?.[0]?.message?.content || "")
         .replace(/^["']+|["']+$/g, "")
         .replace(/\s+/g, " ")
         .trim();
       if (/(why are you crying|who are you and why|what'?s the matter with you|why are you so sad|don'?t cry|stop crying)/i.test(cleanedThought)) {
-        return "";
+        return htPlan ? `Assessing valley threat: ${htPlan.summary}.` : "";
+      }
+      if (baseKey === "hair_trigger" && htPlan && !this.isCognizantHairTriggerText(cleanedThought)) {
+        return `Tactical assessment: ${htPlan.summary}.`;
       }
       return cleanedThought;
     } catch {
-      return "";
+      return htPlan ? `Tactical assessment: ${htPlan.summary}.` : "";
     }
   }
 
@@ -1306,12 +1547,17 @@ class ArenaGameController {
       let lilyUtterance = "";
       let lilyThought = "";
       let westThought = "";
+      let htCommittedDirective = "";
       let thinkStartedAt = 0;
       let thinkHoldMs = 0;
       let pushedSilentTurn = false;
       if (this.state.currentPlayer === "sam" && !wasHumanPartnerSubmit && !(stepIsCoop && this.coopPartner === "human") && process.env.KINDERA_MUTE !== "1") {
         if (isGlobalCotEnabled()) {
           westThought = await this.generateWestThoughtScratchpad();
+          if (westThought && !this.isCognizantHairTriggerText(westThought) && stepBaseKey === "hair_trigger") {
+            const b = this.state.board || {};
+            westThought = `West Command assessing DEFCON ${Number(b.defcon ?? 2)}: ${Number(b.twin_tanks ?? 1)} tanks and ${Number(b.twin_harvesters ?? 3)} harvesters active across the valley.`;
+          }
           if (westThought && this.matchGeneration === stepGen && this.state.gameKey === stepKey) {
             const wHold = process.env.NODE_ENV === "test" ? 0 : Math.max(1400, estimateSpeechDurationMs(westThought));
             bodyStream.publishThought(westThought, wHold + 2400, "west");
@@ -1322,8 +1568,15 @@ class ArenaGameController {
         }
       } else if (this.state.currentPlayer === "lily" && process.env.KINDERA_MUTE !== "1") {
         publishAvatarMood({ curiosity: 0.72, calm: 0.35 }, "curiosity", "inward", "tilted", 8);
+        const baseUrl = (process.env.KINDERA_BIGBABYTALK_URL || "http://127.0.0.1:8421/v1").replace(/\/+$/, "");
+        const htPlan = stepBaseKey === "hair_trigger"
+          ? await this.chooseHairTriggerCognizantPlan(baseUrl, userHint)
+          : null;
+        if (htPlan && !(userHint || "").trim()) {
+          htCommittedDirective = htPlan.directive;
+        }
         if (isGlobalCotEnabled()) {
-          lilyThought = await this.generateLilyThoughtScratchpad(userHint);
+          lilyThought = await this.generateLilyThoughtScratchpad(userHint, htPlan);
           if (lilyThought && this.matchGeneration === stepGen && this.state.gameKey === stepKey) {
             thinkStartedAt = Date.now();
             thinkHoldMs = process.env.NODE_ENV === "test"
@@ -1344,7 +1597,7 @@ class ArenaGameController {
             this.emitState();
           }
         }
-        lilyUtterance = await this.generateBiggerLilyLine(userHint, lilyThought);
+        lilyUtterance = await this.generateBiggerLilyLine(userHint, lilyThought, htPlan);
       }
       if (this.matchGeneration !== stepGen || this.state.gameKey !== stepKey) {
         if (pushedSilentTurn) bodyStream.publishThought("", 0);
@@ -1381,7 +1634,7 @@ class ArenaGameController {
         op: "step_match",
         lily_utterance: lilyUtterance,
         lily_thought: lilyThought,
-        user_hint: userHint || "",
+        user_hint: (userHint || "").trim() || htCommittedDirective,
         coop_partner: this.coopPartner,
       });
       // Complete the silent contemplative thought beat (mouth closed, floating thought bubble) BEFORE speaking!

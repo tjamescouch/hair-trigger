@@ -4558,31 +4558,37 @@ class CustomMenagerieEnv:
                 d["lily_resources"] = int(d.get("lily_resources", 180)) + 15 + 18 * max(0, int(d.get("lily_harvesters", 3))) + 2 * max(0, int(d.get("lily_cities", 12)))
 
             # Live Multi-Agent LLM Strategic General Selection for West Command (Twin) on :8421/v1/score_options!
+            prev_west_act = str(d.get("last_west_rts_act", ""))
+            last_east_line = str(d.get("heard_lily_speech", "")).strip()
             rts_west_opts = [
                 "Deploy a heavy battle tank from West War Factory and advance across the caldera.",
-                "Train a ground infantry squad at West Barracks to raid enemy harvesters.",
-                "Build a new tracked ore harvester at West Refinery to expand crystal mining.",
+                "Train a ground infantry squad at West Barracks to raid enemy timber and ore harvesters.",
+                "Build a new tracked harvester at West Refinery to chop forest wood and mine crystal ore.",
                 "Order West armored column and ground troops to storm East positions.",
-                "Propose a bilateral ceasefire treaty over the Red Hotline and regroup forces.",
-                "Launch a long-range 3D ballistic missile strike across the 680m valley.",
+                "Propose a bilateral ceasefire treaty over the Red Hotline and protect civilian cities.",
+                "Relocate West mobile launcher along the West Ridge and transmit deterrence warning.",
+                "Launch a long-range 3D ballistic missile strike across the mountain valley.",
             ]
+            if prev_west_act == "build_tank":
+                rts_west_opts = rts_west_opts[1:] + rts_west_opts[:1]
             rts_west_prompt = (
-                f"Hair Trigger 1.4km Combined-Arms RTS (DEFCON {d.get('defcon', 2)}). "
-                f"West (Twin {d.get('twin_hp', 100)}%): ⛏{d.get('twin_resources', 180)} ore, 🚜{d.get('twin_harvesters', 3)} harvesters, "
+                f"Hair Trigger 2.8km Combined-Arms RTS (DEFCON {d.get('defcon', 2)}). "
+                f"West (Twin {d.get('twin_hp', 100)}%): ⛏{d.get('twin_resources', 180)} resources, 🚜{d.get('twin_harvesters', 3)} harvesters, "
                 f"🪖{d.get('twin_troops', 3)} troops, 🛡️{d.get('twin_tanks', 1)} tanks, 🚀{d.get('twin_ammo', 3)} warheads. "
                 f"East (Lily {d.get('lily_hp', 100)}%): 🚜{d.get('lily_harvesters', 3)}, 🪖{d.get('lily_troops', 3)}, 🛡️{d.get('lily_tanks', 1)}. "
-                f"Choose West General strategic order:"
+                f"East just transmitted: \"{last_east_line[:110]}\". Choose West General strategic order:"
             )
             west_choice, west_used_llm = _neural_score_options_8421(rts_west_prompt, rts_west_opts, fast_headless=is_fast)
-            if "battle tank" in west_choice and int(d.get("twin_resources", 0)) >= 90 and int(d.get("twin_tanks", 1)) < 8:
+            if "battle tank" in west_choice and prev_west_act != "build_tank" and int(d.get("twin_resources", 0)) >= 90 and int(d.get("twin_tanks", 1)) < 8:
                 d["twin_resources"] = int(d["twin_resources"]) - 90
                 d["twin_tanks"] = int(d.get("twin_tanks", 1)) + 1
                 d["twin_doctrine"] = "advance"
                 d["last_arc"] = []
                 d["last_shooter"] = "twin"
                 d["last_action_kind"] = "build_tank"
+                d["last_west_rts_act"] = "build_tank"
                 d["last_action_note"] = f"🛡️ West LLM General deployed Heavy Tank #{d['twin_tanks']} (-90 ⛏, West 🛡️{d['twin_tanks']} 🪖{d.get('twin_troops', 3)})!"
-                return f"West War Factory rolling out Heavy Battle Tank #{d['twin_tanks']}! My armored column (🛡️{d['twin_tanks']}, 🪖{d.get('twin_troops', 3)}) is advancing toward Central Caldera!"
+                return f"West War Factory rolling out Heavy Battle Tank #{d['twin_tanks']}! My armored column (🛡️{d['twin_tanks']}, 🪖{d.get('twin_troops', 3)}) is holding the caldera pass!"
             if "infantry squad" in west_choice and int(d.get("twin_resources", 0)) >= 45 and int(d.get("twin_troops", 3)) < 21:
                 d["twin_resources"] = int(d["twin_resources"]) - 45
                 d["twin_troops"] = int(d.get("twin_troops", 3)) + 3
@@ -4590,21 +4596,24 @@ class CustomMenagerieEnv:
                 d["last_arc"] = []
                 d["last_shooter"] = "twin"
                 d["last_action_kind"] = "train_troops"
-                d["last_action_note"] = f"🪖 West LLM General mustered +3 Ground Troopers (West 🪖{d['twin_troops']}, raiding crystal fields)!"
-                return f"West Barracks deployed three new trooper squads (🪖{d['twin_troops']} active) to flank your crystal harvesters!"
-            if "ore harvester" in west_choice and int(d.get("twin_resources", 0)) >= 75 and int(d.get("twin_harvesters", 3)) < 7:
+                d["last_west_rts_act"] = "train_troops"
+                d["last_action_note"] = f"🪖 West LLM General mustered +3 Ground Troopers (West 🪖{d['twin_troops']}, screening timber & crystal groves)!"
+                return f"West Barracks deployed three new trooper squads (🪖{d['twin_troops']} active) to flank your timber and ore harvesters!"
+            if "tracked harvester" in west_choice and int(d.get("twin_resources", 0)) >= 75 and int(d.get("twin_harvesters", 3)) < 7:
                 d["twin_resources"] = int(d["twin_resources"]) - 75
                 d["twin_harvesters"] = int(d.get("twin_harvesters", 3)) + 1
                 d["last_arc"] = []
                 d["last_shooter"] = "twin"
                 d["last_action_kind"] = "build_harvester"
+                d["last_west_rts_act"] = "build_harvester"
                 d["last_action_note"] = f"🚜 West LLM General built Harvester #{d['twin_harvesters']} (-75 ⛏)!"
-                return f"West Refinery deployed tracked Harvester #{d['twin_harvesters']} to strip the central blue gem caldera!"
+                return f"West Refinery deployed Tracked Harvester #{d['twin_harvesters']} to harvest the valley timber groves for wood and mine caldera ore!"
             if "storm East" in west_choice:
                 d["twin_doctrine"] = "advance"
                 d["last_arc"] = []
                 d["last_shooter"] = "twin"
                 d["last_action_kind"] = "ground_offensive"
+                d["last_west_rts_act"] = "ground_offensive"
                 w_pow = int(d.get("twin_tanks", 1)) * 24 + int(d.get("twin_troops", 3)) * 6
                 e_pow = int(d.get("lily_tanks", 1)) * 24 + int(d.get("lily_troops", 3)) * 6
                 if w_pow > e_pow:

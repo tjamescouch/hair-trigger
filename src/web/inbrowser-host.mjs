@@ -18,8 +18,8 @@
 import { BPETokenizer } from "./bpe.mjs";
 import defaultBpeSpec from "./default-bpe.json" with { type: "json" };
 import { loadNpzTensors, loadNpzTensorsOffThread, exportNpzBytes } from "./npz.mjs";
-import { loadCheckpointFromIdb, saveCheckpointToIdb, savePlasticityTensorsToIdb } from "./idb-store.mjs";
-import { KinderaBrowserEngine } from "./webgpu-bpe-engine.mjs";
+import { idbGet, idbSet, loadCheckpointFromIdb, saveCheckpointToIdb, savePlasticityTensorsToIdb } from "./idb-store.mjs";
+import { KinderaBrowserEngine, makeBootstrapMiniBrain } from "./webgpu-bpe-engine.mjs";
 import { BrowserGameCoordinator } from "./browser-arena.mjs";
 import { BrowserDiLoCoSwarmClient } from "./diloco-swarm.mjs";
 
@@ -228,9 +228,89 @@ async function _bootKinderaInBrowserImpl() {
     nonTwinEngine,
     onBodyEvent: (b) => broadcastSseDefault(b),
     onSpeakEvent: (sp) => broadcastSseNamed("speak", sp),
+    onThoughtEvent: (th) => broadcastSseNamed("thought", th),
     onGameEvent: (g) => broadcastSseNamed("game", g),
     onMechEvent: (m) => broadcastSseNamed("mech", m),
   });
+
+  let topProgressHideTimer = null;
+  function ensureTopLoadProgressBanner() {
+    if (typeof document === "undefined" || !document.body) return null;
+    let ban = document.getElementById("kw-top-progress-banner");
+    if (ban) return ban;
+    ban = document.createElement("div");
+    ban.id = "kw-top-progress-banner";
+    ban.style.cssText = [
+      "position:fixed", "top:52px", "left:50%", "transform:translateX(-50%)",
+      "width:min(560px, calc(100vw - 24px))", "z-index:2147483000",
+      "padding:12px 15px", "border-radius:12px",
+      "background:rgba(7,15,24,0.96)", "border:1.5px solid rgba(45,212,191,0.68)",
+      "box-shadow:0 16px 42px rgba(0,0,0,0.82), 0 0 28px rgba(20,184,166,0.28)",
+      "backdrop-filter:blur(12px)", "color:#f1f5f9",
+      "font:600 12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace",
+      "display:none", "transition:opacity 0.22s ease",
+    ].join(";");
+    ban.innerHTML = `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:7px">
+        <div id="kw-tpb-title" style="font-weight:800;font-size:12.5px;color:#ecfeff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Loading Model…</div>
+        <div style="display:flex;align-items:center;gap:8px;flex-shrink:0">
+          <span id="kw-tpb-pct" style="font-weight:800;font-size:13px;color:#5eead4">0%</span>
+          <button id="kw-tpb-cancel" type="button" title="Cancel download" style="padding:2px 7px;border-radius:6px;border:1px solid rgba(248,113,113,0.45);background:rgba(127,29,29,0.45);color:#fecaca;font:700 10.5px ui-monospace,Menlo,monospace;cursor:pointer">✕</button>
+        </div>
+      </div>
+      <div style="width:100%;height:12px;border-radius:999px;background:rgba(15,23,42,0.92);border:1px solid rgba(94,234,212,0.28);overflow:hidden;box-shadow:inset 0 1px 4px rgba(0,0,0,0.6)">
+        <div id="kw-tpb-fill" style="width:0%;height:100%;border-radius:999px;background:linear-gradient(90deg,#14b8a6 0%,#38bdf8 55%,#fbbf24 100%);transition:width 0.12s linear;box-shadow:0 0 12px rgba(45,212,191,0.55)"></div>
+      </div>
+      <div id="kw-tpb-detail" style="margin-top:6px;font-size:10.8px;color:#94a3b8;display:flex;justify-content:space-between;gap:8px">
+        <span id="kw-tpb-sub">Preparing WebGPU tensors…</span>
+        <span id="kw-tpb-eta" style="color:#fde68a;font-weight:700"></span>
+      </div>
+    `;
+    document.body.appendChild(ban);
+    document.getElementById("kw-tpb-cancel")?.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      if (activeHfAbort) {
+        try { activeHfAbort.abort(); } catch {}
+      }
+      ban.style.display = "none";
+    });
+    return ban;
+  }
+
+  function showTopLoadProgress({ title = "Loading Model…", pct = null, sub = "", eta = "", done = false, error = false } = {}) {
+    const ban = ensureTopLoadProgressBanner();
+    if (!ban) return;
+    if (topProgressHideTimer) {
+      clearTimeout(topProgressHideTimer);
+      topProgressHideTimer = null;
+    }
+    ban.style.display = "block";
+    ban.style.opacity = "1";
+    ban.style.borderColor = error ? "rgba(248,113,113,0.75)" : (done ? "rgba(52,211,153,0.82)" : "rgba(45,212,191,0.68)");
+    const tEl = document.getElementById("kw-tpb-title");
+    const pEl = document.getElementById("kw-tpb-pct");
+    const fEl = document.getElementById("kw-tpb-fill");
+    const sEl = document.getElementById("kw-tpb-sub");
+    const eEl = document.getElementById("kw-tpb-eta");
+    const cBtn = document.getElementById("kw-tpb-cancel");
+    if (tEl) tEl.textContent = title;
+    if (pEl) pEl.textContent = pct !== null ? `${Math.max(0, Math.min(100, Math.round(pct)))}%` : (done ? "✓" : "…");
+    if (fEl) {
+      fEl.style.width = `${pct !== null ? Math.max(2, Math.min(100, pct)) : 100}%`;
+      fEl.style.background = error
+        ? "linear-gradient(90deg,#ef4444,#f87171)"
+        : (done ? "linear-gradient(90deg,#10b981,#34d399)" : "linear-gradient(90deg,#14b8a6 0%,#38bdf8 55%,#fbbf24 100%)");
+    }
+    if (sEl) sEl.textContent = sub;
+    if (eEl) eEl.textContent = eta;
+    if (cBtn) cBtn.style.display = (done || error) ? "none" : "inline-block";
+    if (done || error) {
+      topProgressHideTimer = setTimeout(() => {
+        ban.style.opacity = "0";
+        setTimeout(() => { ban.style.display = "none"; }, 240);
+      }, error ? 4200 : 2000);
+    }
+  }
 
   const updateHudPill = (statusMsg = null) => {
     const el = document.getElementById("kw-ckpt-label");
@@ -676,7 +756,7 @@ async function _bootKinderaInBrowserImpl() {
         reason: "browser_force_sleep",
         flushKv: wantSleep && wantFlush,
       });
-      if (wantSleep && wantFlush) coordinator.clearChat();
+      if (wantSleep && wantFlush) coordinator.flushWorkingContextPreserveHistory("auto_sleep");
       if (wantSleep) {
         setTimeout(() => {
           engine.sleeping = false;
@@ -698,7 +778,7 @@ async function _bootKinderaInBrowserImpl() {
     }
 
     if (route === "/context/flush" && method === "POST") {
-      coordinator.clearChat();
+      coordinator.flushWorkingContextPreserveHistory("manual_flush_kv");
       const out = engine.clearKvCache("manual_flush_kv");
       return jsonResponse({ ok: true, contextFlushed: true, backendFlush: out });
     }
@@ -825,24 +905,182 @@ async function _bootKinderaInBrowserImpl() {
   }
 
   let activeHfAbort = null;
+  const HF_NPZ_CACHE_NAME = "kindera-hf-npz-cache-v1";
+  const HF_NPZ_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+  const HF_SHARD_BYTES = 24 * 1024 * 1024;
 
-  async function streamBlobChunked(url, fallbackBytes, onPct) {
+  function hfManifestKey(url) { return `hf_manifest_v2::${url}`; }
+  function hfShardCacheUrl(url, idx) { return `${url}${url.includes("?") ? "&" : "?"}__kindera_shard_v2=${idx}`; }
+  function hfShardIdbKey(url, idx) { return `hf_blob_shard_v2::${url}::${idx}`; }
+
+  async function readHfShard(cache, url, idx) {
+    if (cache) {
+      try {
+        const hit = await cache.match(hfShardCacheUrl(url, idx));
+        if (hit) {
+          const b = await hit.blob();
+          if (b && b.size > 0) return b;
+        }
+      } catch {}
+    }
+    try {
+      const idbBlob = await idbGet("checkpoints", hfShardIdbKey(url, idx));
+      if (idbBlob && idbBlob.size > 0) return idbBlob instanceof Blob ? idbBlob : new Blob([idbBlob]);
+    } catch {}
+    return null;
+  }
+
+  async function writeHfShard(cache, url, idx, shardBlob) {
+    let wroteCache = false;
+    if (cache) {
+      try {
+        await cache.put(
+          hfShardCacheUrl(url, idx),
+          new Response(shardBlob, {
+            status: 200,
+            headers: { "Content-Type": "application/octet-stream", "Content-Length": String(shardBlob.size) },
+          }),
+        );
+        wroteCache = true;
+      } catch {}
+    }
+    if (!wroteCache) {
+      try { await idbSet("checkpoints", hfShardIdbKey(url, idx), shardBlob); } catch {}
+    }
+  }
+
+  async function readHfManifest(url) {
+    try {
+      const m = await idbGet("metadata", hfManifestKey(url));
+      if (m && typeof m === "object") return m;
+    } catch {}
+    return null;
+  }
+
+  async function writeHfManifest(url, meta) {
+    try { await idbSet("metadata", hfManifestKey(url), meta); } catch {}
+  }
+
+  async function readCachedHfBlob(url, minExpectedBytes = 1024 * 1024) {
+    const cache = (typeof caches !== "undefined" && typeof caches.open === "function")
+      ? await caches.open(HF_NPZ_CACHE_NAME).catch(() => null)
+      : null;
+    try {
+      const man = await readHfManifest(url);
+      if (man && man.complete && Number(man.shardCount) > 0) {
+        if (man.cachedAt > 0 && Date.now() - man.cachedAt <= HF_NPZ_CACHE_TTL_MS) {
+          const shards = [];
+          let total = 0;
+          let ok = true;
+          for (let i = 0; i < man.shardCount; i++) {
+            const sb = await readHfShard(cache, url, i);
+            if (!sb) { ok = false; break; }
+            shards.push(sb);
+            total += sb.size;
+          }
+          if (ok && total >= minExpectedBytes * 0.85) {
+            return new Blob(shards, { type: "application/octet-stream" });
+          }
+        }
+      }
+      if (cache) {
+        const hit = await cache.match(url);
+        if (hit) {
+          const cachedAt = Number(hit.headers.get("x-kindera-cached-at") || 0);
+          if (!(cachedAt > 0 && Date.now() - cachedAt > HF_NPZ_CACHE_TTL_MS)) {
+            const blob = await hit.blob();
+            if (blob && blob.size >= minExpectedBytes * 0.85) return blob;
+          }
+          await cache.delete(url).catch(() => {});
+        }
+      }
+    } catch {}
+    return null;
+  }
+
+  async function writeCachedHfBlob(url, blob) {
+    if (!blob || !blob.size) return;
+    try { navigator.storage?.persist?.().catch(() => {}); } catch {}
+    const cache = (typeof caches !== "undefined" && typeof caches.open === "function")
+      ? await caches.open(HF_NPZ_CACHE_NAME).catch(() => null)
+      : null;
+    const shardCount = Math.ceil(blob.size / HF_SHARD_BYTES);
+    for (let i = 0; i < shardCount; i++) {
+      const slice = blob.slice(i * HF_SHARD_BYTES, Math.min(blob.size, (i + 1) * HF_SHARD_BYTES));
+      await writeHfShard(cache, url, i, slice);
+    }
+    await writeHfManifest(url, { url, totalBytes: blob.size, shardCount, savedShards: shardCount, complete: true, cachedAt: Date.now() });
+  }
+
+  async function streamBlobChunked(url, fallbackBytes, onPct, { label = "Checkpoint", forceRedownload = false } = {}) {
+    if (!forceRedownload) {
+      const cachedBlob = await readCachedHfBlob(url, Math.min(fallbackBytes || 10_000_000, 50_000_000));
+      if (cachedBlob) {
+        const sizeLabel = cachedBlob.size >= 1e9
+          ? `${(cachedBlob.size / (1024 ** 3)).toFixed(2)} GB`
+          : `${(cachedBlob.size / (1024 ** 2)).toFixed(0)} MB`;
+        showTopLoadProgress({
+          title: `⚡ Restoring ${label} from Local Disk Cache`,
+          pct: 90,
+          sub: `Cached locally (${sizeLabel} · 0 MB network download)`,
+          eta: "Cached ✓",
+        });
+        onPct?.(100, cachedBlob.size, cachedBlob.size, { cached: true });
+        return cachedBlob;
+      }
+    }
     if (activeHfAbort) {
       try { activeHfAbort.abort(); } catch {}
     }
+    try { navigator.storage?.persist?.().catch(() => {}); } catch {}
+    const cache = (typeof caches !== "undefined" && typeof caches.open === "function")
+      ? await caches.open(HF_NPZ_CACHE_NAME).catch(() => null)
+      : null;
+
+    const subBlobs = [];
+    let resumeBytes = 0;
+    let nextShardIdx = 0;
+    if (!forceRedownload) {
+      const partialMan = await readHfManifest(url);
+      if (partialMan && !partialMan.complete && Number(partialMan.savedShards) > 0) {
+        for (let i = 0; i < partialMan.savedShards; i++) {
+          const sb = await readHfShard(cache, url, i);
+          if (!sb) break;
+          subBlobs.push(sb);
+          resumeBytes += sb.size;
+          nextShardIdx = i + 1;
+        }
+      }
+    }
+
     const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
     activeHfAbort = ctrl;
-    const resp = await nativeFetch(url, { mode: "cors", credentials: "omit", signal: ctrl?.signal });
+    showTopLoadProgress({
+      title: resumeBytes > 0 ? `🤗 Resuming ${label} from ${(resumeBytes / (1024 * 1024)).toFixed(0)} MB…` : `🤗 Connecting to Hugging Face (${label})…`,
+      pct: 1,
+      sub: "Opening CDN stream…",
+    });
+    const tStart = performance.now();
+    const fetchHeaders = resumeBytes > 0 ? { Range: `bytes=${resumeBytes}-` } : undefined;
+    const resp = await nativeFetch(url, { mode: "cors", credentials: "omit", headers: fetchHeaders, signal: ctrl?.signal });
     if (!resp.ok) throw new Error(`HTTP ${resp.status} fetching Hugging Face checkpoint`);
-    const totalBytes = Number(resp.headers.get("content-length") || fallbackBytes);
+    if (resumeBytes > 0 && resp.status !== 206) {
+      subBlobs.length = 0;
+      resumeBytes = 0;
+      nextShardIdx = 0;
+    }
+    const contentLen = Number(resp.headers.get("content-length") || 0);
+    const totalBytes = contentLen > 0 ? (resumeBytes + contentLen) : fallbackBytes;
     if (!resp.body || typeof resp.body.getReader !== "function") {
-      return await resp.blob();
+      const fullBlob = await resp.blob();
+      await writeCachedHfBlob(url, fullBlob);
+      return fullBlob;
     }
     const reader = resp.body.getReader();
-    const subBlobs = [];
     let chunks = [];
     let chunkBytes = 0;
-    let received = 0;
+    let received = resumeBytes;
+    let netReceived = 0;
     let lastUiMs = 0;
     while (true) {
       const { done, value } = await reader.read();
@@ -850,24 +1088,74 @@ async function _bootKinderaInBrowserImpl() {
       chunks.push(value);
       chunkBytes += value.byteLength;
       received += value.byteLength;
-      if (chunkBytes >= 24 * 1024 * 1024) {
-        subBlobs.push(new Blob(chunks));
+      netReceived += value.byteLength;
+      if (chunkBytes >= HF_SHARD_BYTES) {
+        const shardBlob = new Blob(chunks, { type: "application/octet-stream" });
+        subBlobs.push(shardBlob);
         chunks = [];
         chunkBytes = 0;
+        const sIdx = nextShardIdx++;
+        await writeHfShard(cache, url, sIdx, shardBlob);
+        void writeHfManifest(url, { url, totalBytes, savedShards: nextShardIdx, complete: false, cachedAt: Date.now() });
       }
       const now = performance.now();
-      if (now - lastUiMs > 100) {
+      if (now - lastUiMs > 90) {
         lastUiMs = now;
         const pct = totalBytes > 0 ? Math.min(100, Math.round((received / totalBytes) * 100)) : 0;
-        onPct?.(pct, received, totalBytes);
+        const elapsedSec = Math.max(0.1, (now - tStart) / 1000);
+        const mbPerSec = (netReceived / (1024 * 1024)) / elapsedSec;
+        const remSec = totalBytes > received && mbPerSec > 0.1
+          ? Math.ceil(((totalBytes - received) / (1024 * 1024)) / mbPerSec)
+          : 0;
+        const sizeStr = totalBytes >= 1e9
+          ? `${(received / (1024 ** 3)).toFixed(2)} / ${(totalBytes / (1024 ** 3)).toFixed(2)} GB`
+          : `${(received / (1024 ** 2)).toFixed(0)} / ${(totalBytes / (1024 ** 2)).toFixed(0)} MB`;
+        showTopLoadProgress({
+          title: `⬇️ Downloading ${label}`,
+          pct,
+          sub: `${sizeStr} · ${mbPerSec.toFixed(1)} MB/s (saving 24 MB local disk shards)`,
+          eta: remSec > 0 ? `~${remSec}s left` : "",
+        });
+        onPct?.(pct, received, totalBytes, { cached: false });
       }
     }
     if (chunks.length) {
-      subBlobs.push(new Blob(chunks));
+      const shardBlob = new Blob(chunks, { type: "application/octet-stream" });
+      subBlobs.push(shardBlob);
       chunks = [];
+      const sIdx = nextShardIdx++;
+      await writeHfShard(cache, url, sIdx, shardBlob);
     }
-    onPct?.(100, received, totalBytes);
+    await writeHfManifest(url, { url, totalBytes: received, shardCount: nextShardIdx, savedShards: nextShardIdx, complete: true, cachedAt: Date.now() });
+    onPct?.(100, received, totalBytes, { cached: false });
     return new Blob(subBlobs, { type: "application/octet-stream" });
+  }
+
+  async function activateMiniLily187M() {
+    if (hfDownloading && activeHfAbort) {
+      try { activeHfAbort.abort(); } catch {}
+      hfDownloading = false;
+      hfDownloadPromise = null;
+    }
+    showTopLoadProgress({ title: "🪶 Switching to Mini-Lily 1.87M…", pct: 65, sub: "Building 4-layer 128d Selection Calculus weights…", eta: "0 MB" });
+    const boot = makeBootstrapMiniBrain(tokenizer.vocabSize, 20261226);
+    const info = await engine.hotSwapTensors(boot.tensors, boot.shapes, "bootstrap-mini-lily-1.87m.npz", {
+      isBootstrap: true,
+      onProgress: (msg) => updateHudPill(msg),
+    });
+    syncLiveHfSelectUi("tiny");
+    updateHudPill();
+    syncMenuTriggerBadge();
+    coordinator.clearKvOnSwap = engine.clearKvCache("mini_lily_swap");
+    broadcastSseNamed("mech", engine.getMechInterp());
+    broadcastSseNamed("game", coordinator.getState());
+    try {
+      const ctIframe = document.getElementById("ct-frame") || document.getElementById("ct-iframe");
+      ctIframe?.contentWindow?.postMessage({ type: "kindera-checkpoint-swapped", checkpointName: "bootstrap-mini-lily-1.87m.npz", parameters: info.parameters }, "*");
+      window.dispatchEvent(new CustomEvent("kindera-checkpoint-swapped", { detail: info }));
+    } catch {}
+    showTopLoadProgress({ title: "✓ Mini-Lily 1.87M Active", pct: 100, sub: "4L × 128d · Instant zero-download model ready", eta: "Ready", done: true });
+    return info;
   }
 
   async function streamHuggingFace16B({ skipConfirm = false } = {}) {
@@ -1090,8 +1378,7 @@ async function _bootKinderaInBrowserImpl() {
       return await streamHuggingFaceUrl(m.url, m.filename, key);
     }
     if (key === "tiny") {
-      syncLiveHfSelectUi("tiny");
-      return null;
+      return await activateMiniLily187M();
     }
     return null;
   }
@@ -1172,44 +1459,37 @@ async function _bootKinderaInBrowserImpl() {
           }
         }
 
-        // 3. Stream from Hugging Face CDN with live progress and zero duplicate memory retention
-        updateHudPill("Connecting to Hugging Face (84.29M)…");
+        // 3. Stream from Hugging Face CDN via 24 MB local disk shard cache + prominent top progress bar!
+        updateHudPill("Connecting to Hugging Face (85.2M)…");
         syncMenuTriggerBadge("File · 0%");
-        if (hfBtn) hfBtn.textContent = "Streaming 84.29M (0%)…";
-        const resp = await nativeFetch(HF_GOLDEN_84M_URL, { mode: "cors", credentials: "omit" });
-        if (!resp.ok) throw new Error(`HTTP ${resp.status} fetching Hugging Face checkpoint`);
-        const totalBytes = Number(resp.headers.get("content-length") || HF_GOLDEN_84M_BYTES);
-        let blob;
-        if (resp.body && typeof resp.body.getReader === "function") {
-          const reader = resp.body.getReader();
-          const chunks = [];
-          let received = 0;
-          let lastUiMs = 0;
-          while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            chunks.push(value);
-            received += value.byteLength;
-            const now = performance.now();
-            if (now - lastUiMs > 90) {
-              lastUiMs = now;
-              const pct = totalBytes > 0 ? Math.min(100, Math.round((received / totalBytes) * 100)) : 0;
-              const mb = (received / (1024 * 1024)).toFixed(0);
-              const totMb = (totalBytes / (1024 * 1024)).toFixed(0);
-              updateHudPill(`Streaming 84M: ${pct}% (${mb}/${totMb} MB)…`);
-              syncMenuTriggerBadge(`File · ${pct}%`);
-              if (hfBtn) hfBtn.textContent = `Streaming 84.29M (${pct}%)…`;
-              if (startBtn84) startBtn84.textContent = `▶ Enter Hair Trigger (Streaming 84M · ${pct}%)`;
-            }
-          }
-          blob = new Blob(chunks, { type: "application/octet-stream" });
-          chunks.length = 0;
-        } else {
-          blob = await resp.blob();
-        }
-        if (hfBtn) hfBtn.textContent = "Unpacking 84.29M tensors…";
+        if (hfBtn) hfBtn.textContent = "Streaming 85.2M (0%)…";
+        const blob = await streamBlobChunked(
+          HF_GOLDEN_84M_URL,
+          HF_GOLDEN_84M_BYTES,
+          (pct, received, totalBytes) => {
+            const mb = (received / (1024 * 1024)).toFixed(0);
+            const totMb = (totalBytes / (1024 * 1024)).toFixed(0);
+            updateHudPill(`Streaming 85.2M: ${pct}% (${mb}/${totMb} MB)…`);
+            syncMenuTriggerBadge(`File · ${pct}%`);
+            if (hfBtn) hfBtn.textContent = `Streaming 85.2M (${pct}%)…`;
+            if (startBtn84) startBtn84.textContent = `⬇ Streaming 85.2M (${pct}%)…`;
+          },
+          { label: "Gen-2 Sawtooth 85.2M", forceRedownload },
+        );
+        if (hfBtn) hfBtn.textContent = "Unpacking 85.2M tensors…";
         syncMenuTriggerBadge("File · Unpacking");
+        showTopLoadProgress({
+          title: "🧠 Unpacking Gen-2 Sawtooth 85.2M Tensors…",
+          pct: 98,
+          sub: engine.gpu ? "Uploading tensors to WebGPU…" : "Preparing CPU-f32 tensors…",
+        });
         const loaded = await loadNpzBlobIntoRuntime(blob, "gen2_sawtooth_85m.npz", true, { skipMemoryConfirm: true });
+        showTopLoadProgress({
+          title: "✓ Gen-2 Sawtooth 85.2M Active",
+          pct: 100,
+          sub: loaded ? `${(loaded.parameters / 1e6).toFixed(2)}M params · ${engine.gpu ? "WebGPU" : "CPU-f32"}` : "Ready",
+          done: true,
+        });
         syncMenuTriggerBadge();
         if (loaded) syncLiveHfSelectUi("84m");
         if (hfBtn) hfBtn.textContent = loaded ? "✓ 85.2M Gen-2 Sawtooth Active" : origTxt;
@@ -1255,9 +1535,19 @@ async function _bootKinderaInBrowserImpl() {
       const card = document.createElement("div");
       card.id = "kw-compute-card";
 
+      const hasWebGpu = Boolean(engine.gpu);
       const dismissStartOverlay = () => {
-        if (oldBtn) oldBtn.click();
-        else playOverlay.classList.add("hidden", "dismissed");
+        playOverlay.classList.add("hidden", "dismissed");
+        playOverlay.style.display = "none";
+        if (oldBtn) {
+          try { oldBtn.click(); } catch {}
+        }
+        // Fallback if 3D WebGL module could not mount its click listener in a GPU-less headless browser:
+        setTimeout(() => {
+          if (window.__HT_HEADLESS_NO_WEBGL__ && !coordinator._autoPlayEnabled && coordinator.activeMode !== "chat") {
+            coordinator.setAutoPlay(true);
+          }
+        }, 60);
       };
 
       if (memStatus.lowMemory) {
@@ -1308,46 +1598,70 @@ async function _bootKinderaInBrowserImpl() {
             </div>
           </div>
         `;
-        const defaultTier = want16bDeepLink ? "1.6b" : (wantGen1DeepLink ? "gen1" : (want84mDeepLink ? "84m" : "tiny"));
-        const modelSelectorHtml = `
-          <div style="width:100%;text-align:left;background:rgba(15,23,42,0.72);border:1px solid rgba(94,234,212,0.28);padding:8px 10px;border-radius:9px">
-            <label for="kw-model-tier-select" style="display:block;font-size:10px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#5eead4;margin-bottom:5px">
-              🤗 Select Hugging Face Model
-            </label>
-            <select id="kw-model-tier-select" style="width:100%;padding:6px 8px;border-radius:6px;background:rgba(7,13,20,0.95);border:1px solid rgba(148,163,184,0.35);color:#f1f5f9;font:600 11.2px ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer">
-              <option value="84m" ${defaultTier === "84m" ? "selected" : ""}>⚡ 85.2M Gen-2 Sawtooth (main · 512 ctx · Default)</option>
-              <option value="gen1" ${defaultTier === "gen1" ? "selected" : ""}>🕰️ 84.3M Gen-1 Baseline (v1.0-gen1 · 128 ctx · Compare)</option>
-              <option value="1.6b" ${defaultTier === "1.6b" ? "selected" : ""}>👑 1.61B Biggest-Lily Top-of-the-Line (3.22 GB fp16)</option>
-              <option value="tiny" ${defaultTier === "tiny" ? "selected" : ""}>🪶 1.87M Instant Scratch Model (0 MB · Offline)</option>
-              <option value="custom">🔗 Custom Hugging Face Repo / .npz URL…</option>
-            </select>
+        const explicitUrlModel = Boolean(rawModelParam);
+        const defaultTier = want16bDeepLink
+          ? "1.6b"
+          : (wantGen1DeepLink ? "gen1" : ((want84mDeepLink && (hasWebGpu || explicitUrlModel)) ? "84m" : "tiny"));
+        const tierButtonLabel = (tier) => {
+          if (tier === "1.6b") return "⬇ Download & Enter Hair Trigger (1.61B · 3.22 GB)";
+          if (tier === "gen1") return "⬇ Download & Enter Hair Trigger (84.3M Gen-1)";
+          if (tier === "84m") {
+            const ready = !engine.isBootstrap && engine.paramCount >= 80_000_000 && engine.paramCount <= 90_000_000;
+            return ready ? "▶ Enter Hair Trigger (85.2M Ready)" : "⬇ Download & Enter Hair Trigger (85.2M · 338 MB)";
+          }
+          if (tier === "custom") return "▶ Enter Hair Trigger & Pick Hugging Face Repo…";
+          return "▶ Enter Hair Trigger (1.87M Instant · 0 MB)";
+        };
+        const noWebGpuNoticeHtml = !hasWebGpu ? `
+          <div style="font-size:11px;color:#fde68a;background:rgba(120,53,15,0.42);border:1px solid rgba(251,191,36,0.48);padding:7px 10px;border-radius:8px;width:100%;text-align:left">
+            <b>⚠️ No WebGPU detected (CPU-f32 mode):</b> Defaulted to the <b>1.87M Instant Model</b> so CPU tabs stay fast. You can still select <b>85.2M Gen-2</b> below (runs time-sliced on CPU at ~2–3s/turn).
           </div>
+        ` : "";
+        const modelSelectorHtml = `
+          <details ${!hasWebGpu ? "open" : ""} style="width:100%;text-align:left;background:rgba(15,23,42,0.72);border:1px solid rgba(94,234,212,0.24);padding:7px 10px;border-radius:9px">
+            <summary style="cursor:pointer;font-size:10.5px;font-weight:700;letter-spacing:0.05em;color:#5eead4;user-select:none">
+              ⚙️ Model Selection (also inside ⚙️ Settings)
+            </summary>
+            <div style="margin-top:6px">
+              <select id="kw-model-tier-select" style="width:100%;padding:6px 8px;border-radius:6px;background:rgba(7,13,20,0.95);border:1px solid rgba(148,163,184,0.35);color:#f1f5f9;font:600 11.2px ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer">
+                <option value="84m" ${defaultTier === "84m" ? "selected" : ""}>⚡ 85.2M Gen-2 Sawtooth (338 MB · 512 ctx${hasWebGpu ? " · Default" : " · Slow on CPU"})</option>
+                <option value="gen1" ${defaultTier === "gen1" ? "selected" : ""}>🕰️ 84.3M Gen-1 Baseline (v1.0-gen1 · 128 ctx · Compare)</option>
+                <option value="1.6b" ${defaultTier === "1.6b" ? "selected" : ""}>👑 1.61B Biggest-Lily Top-of-the-Line (3.22 GB fp16)</option>
+                <option value="tiny" ${defaultTier === "tiny" ? "selected" : ""}>🪶 1.87M Instant Scratch Model (0 MB · Fast CPU/Offline)</option>
+                <option value="custom">🔗 Custom Hugging Face Repo / .npz URL…</option>
+              </select>
+            </div>
+          </details>
         `;
         card.innerHTML = (want84mDeepLink || want16bDeepLink || wantGen1DeepLink) ? `
           ${brandHeaderHtml}
+          ${noWebGpuNoticeHtml}
           ${modelSelectorHtml}
           <div id="kw-84m-boot-status" style="font-size:11.5px;font-weight:700;color:#fde68a;background:rgba(15,23,42,0.75);border:1px solid rgba(251,191,36,0.45);padding:8px 12px;border-radius:8px;width:100%">
-            ${want16bDeepLink
-              ? "👑 Ready to stream 1.61B Biggest-Lily (3.22 GB fp16) from Hugging Face…"
-              : "⏳ Auto-streaming Gen-2 Sawtooth 85.2M (338 MB) from Hugging Face…"}
+            ${defaultTier === "tiny"
+              ? "🪶 1.87M Instant Model ready (0 MB · recommended for CPU-only browsers)"
+              : (want16bDeepLink
+                ? "👑 One click enters & streams 1.61B Biggest-Lily (3.22 GB fp16)"
+                : "⚡ One click enters immediately & streams 85.2M Gen-2 (338 MB)")}
           </div>
           <button id="kw-start-84m-btn" type="button" style="cursor:pointer;width:100%;padding:12px 18px;border-radius:10px;border:1px solid rgba(251,191,36,0.78);background:linear-gradient(180deg,rgba(180,83,9,0.52) 0%,rgba(15,118,110,0.42) 100%);color:#fef3c7;font:700 13px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:0.01em">
-            ▶ Enter Hair Trigger (${want16bDeepLink ? "1.61B Biggest-Lily" : "85.2M Gen-2"})
+            ${tierButtonLabel(defaultTier)}
           </button>
           <div style="font-size:10.5px;color:#5eead4;opacity:0.9">
-            Memory check passed (${memStatus.summary} ✓) — 1.61B stays optional so 8 GB machines load 85.2M fast.
+            Memory check passed (${memStatus.summary} · ${hasWebGpu ? "WebGPU ✓" : "CPU-f32"})
           </div>
         ` : `
           ${brandHeaderHtml}
+          ${noWebGpuNoticeHtml}
           ${modelSelectorHtml}
           <button id="kw-start-btn" type="button" style="cursor:pointer;width:100%;padding:12px 18px;border-radius:10px;border:1px solid rgba(45,212,191,0.62);background:linear-gradient(180deg,rgba(13,148,136,0.42) 0%,rgba(15,118,110,0.32) 100%);color:#ecfeff;font:700 13.5px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:0.02em">
-            ▶ Start Hair Trigger
+            ${tierButtonLabel(defaultTier)}
           </button>
           <div style="font-size:11px;color:#94a3b8">
-            Choose <b>85.2M Gen-2</b> (338 MB) or optional <b>1.61B Biggest-Lily</b> (3.22 GB fp16) above, or switch anytime in <b>File ▾</b>.
+            Choose <b>85.2M Gen-2</b> (338 MB) or optional <b>1.61B Biggest-Lily</b> (3.22 GB fp16) above, or switch anytime in <b>⚙️ Settings</b>.
           </div>
           <div style="font-size:10.2px;color:#5eead4;opacity:0.85">
-            Memory check: ${memStatus.summary} ✓
+            Memory check: ${memStatus.summary} · ${hasWebGpu ? "WebGPU ✓" : "CPU-f32"}
           </div>
         `;
       }
@@ -1369,20 +1683,20 @@ async function _bootKinderaInBrowserImpl() {
         const st = document.getElementById("kw-84m-boot-status");
         const sb = document.getElementById("kw-start-84m-btn") || document.getElementById("kw-start-btn");
         if (tier === "1.6b") {
-          if (st) st.textContent = "👑 Optional 1.61B Biggest-Lily selected (3.22 GB fp16 · streams on click)";
-          if (sb) sb.textContent = "▶ Enter Hair Trigger & Stream 1.61B Biggest-Lily";
+          if (st) st.textContent = "👑 Optional 1.61B Biggest-Lily selected (3.22 GB fp16 · enters & streams on click)";
+          if (sb) sb.textContent = "⬇ Download & Enter Hair Trigger (1.61B · 3.22 GB)";
         } else if (tier === "gen1") {
-          if (st) st.textContent = "🕰️ 84.3M Gen-1 Baseline (v1.0-gen1 · 128 ctx) selected for A/B evaluation";
-          if (sb) sb.textContent = "▶ Enter Hair Trigger (84.3M Gen-1 Baseline)";
+          if (st) st.textContent = "🕰️ 84.3M Gen-1 Baseline (v1.0-gen1 · 128 ctx) selected";
+          if (sb) sb.textContent = "⬇ Download & Enter Hair Trigger (84.3M Gen-1)";
         } else if (tier === "84m") {
-          if (st) st.textContent = "⚡ 85.2M Gen-2 Sawtooth selected (338 MB · 512 ctx)";
-          if (sb) sb.textContent = "▶ Enter Hair Trigger (85.2M Gen-2)";
+          if (st) st.textContent = hasWebGpu ? "⚡ 85.2M Gen-2 Sawtooth selected (338 MB · 512 ctx)" : "⚠️ 85.2M Gen-2 on CPU-f32 (~2–3s/turn without WebGPU)";
+          if (sb) sb.textContent = "⬇ Download & Enter Hair Trigger (85.2M · 338 MB)";
         } else if (tier === "custom") {
           if (st) st.textContent = "🔗 Custom Hugging Face repo or .npz URL (prompts on click)";
           if (sb) sb.textContent = "▶ Enter Hair Trigger & Pick Hugging Face Repo…";
         } else {
-          if (st) st.textContent = "🪶 1.87M Scratch Model selected (0 MB download)";
-          if (sb) sb.textContent = "▶ Enter Hair Trigger (1.87M Offline)";
+          if (st) st.textContent = "🪶 1.87M Instant Scratch Model selected (0 MB · fast on CPU & GPU)";
+          if (sb) sb.textContent = "▶ Enter Hair Trigger (1.87M Instant · 0 MB)";
         }
       });
       if ((want84mDeepLink || want16bDeepLink) && !memStatus.lowMemory) {
@@ -1412,10 +1726,11 @@ async function _bootKinderaInBrowserImpl() {
     }
 
     // Tucked-away compact top-left File Menu (`File ▾`) — calm monochrome slate, zero cross-pane overflow
+    // Docked inside `⚙️ Settings` (`#ht-settings-model-slot`) so the top bar & 3D viewport stay completely uncluttered!
     const bar = document.createElement("div");
     bar.id = "kw-ckpt-bar";
     bar.style.cssText = [
-      "position:fixed", "top:8px", "left:10px", "z-index:118",
+      "position:relative", "width:100%", "z-index:125",
       "font:600 11px ui-monospace,SFMono-Regular,Menlo,monospace",
       "color:#cbd5e1", "user-select:none",
     ].join(";");
@@ -1432,22 +1747,21 @@ async function _bootKinderaInBrowserImpl() {
     } catch {}
     const refMuteLabel = () => (coordinator.refereeMuted ? "🔇 Referee Voice: OFF" : "🔊 Referee Voice: ON");
     bar.innerHTML = `
-      <div style="display:inline-flex;align-items:center;gap:6px">
-        <button id="kw-file-trigger" type="button" aria-haspopup="menu" aria-expanded="false" style="display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border-radius:7px;background:rgba(9,15,22,0.88);border:1px solid ${memStatus.lowMemory ? "rgba(217,119,6,0.65)" : "rgba(148,163,184,0.28)"};color:#e2e8f0;font:600 11px ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer;backdrop-filter:blur(8px);box-shadow:0 4px 14px rgba(0,0,0,0.4)">
-          <img src="${pillLogoSrc}" width="15" height="15" alt="" style="border-radius:3px;flex-shrink:0" />
-          <span id="kw-menu-summary">File</span>
-          <span style="opacity:0.6;font-size:9.5px">▾</span>
-        </button>
-        <select id="kw-live-hf-select" aria-label="Select Hugging Face Model" title="Hot-swap live between any Kindera / Lily model on Hugging Face (Gen-2 85.2M, Gen-1 84.3M, Biggest-Lily 1.61B, or custom HF repo)" style="padding:4px 8px;border-radius:7px;background:rgba(9,15,22,0.88);border:1px solid rgba(94,234,212,0.34);color:#e2e8f0;font:600 10.8px ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer;backdrop-filter:blur(8px);box-shadow:0 4px 14px rgba(0,0,0,0.4);max-width:215px">
+      <div style="display:flex;align-items:center;gap:6px;width:100%">
+        <select id="kw-live-hf-select" aria-label="Select Hugging Face Model" title="Hot-swap live between any Kindera / Lily model on Hugging Face (Gen-2 85.2M, Gen-1 84.3M, Biggest-Lily 1.61B, or custom HF repo)" style="flex:1;min-width:0;padding:5px 8px;border-radius:7px;background:rgba(15,23,36,0.95);border:1px solid rgba(94,234,212,0.42);color:#e2e8f0;font:600 11px ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer">
           <option value="84m" ${activeHfTierKey === "84m" ? "selected" : ""}>🤗 Gen-2 Sawtooth 85.2M</option>
           <option value="gen1" ${activeHfTierKey === "gen1" ? "selected" : ""}>🕰️ Gen-1 Baseline 84.3M</option>
           <option value="1.6b" ${activeHfTierKey === "1.6b" ? "selected" : ""}>👑 Biggest-Lily 1.61B</option>
-          <option value="tiny" ${activeHfTierKey === "tiny" ? "selected" : ""}>🪶 Scratch 1.87M</option>
+          <option value="tiny" ${activeHfTierKey === "tiny" ? "selected" : ""}>🪶 Mini-Lily 1.87M</option>
           <option value="custom">🔗 Custom HF Repo…</option>
         </select>
-        <button id="kw-voice-mute-pill" type="button" title="One-click Mute / Unmute Lily &amp; AI Voice" style="padding:4px 8px;border-radius:7px;background:rgba(9,15,22,0.88);border:1px solid ${(window.__HT_EFFECTIVE_VOICE_VOLUME__ ?? 0.45) <= 0.03 ? "rgba(248,113,113,0.45)" : "rgba(110,231,183,0.35)"};color:${(window.__HT_EFFECTIVE_VOICE_VOLUME__ ?? 0.45) <= 0.03 ? "#fca5a5" : "#6ee7b7"};font:700 10.5px ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer;backdrop-filter:blur(8px);box-shadow:0 4px 14px rgba(0,0,0,0.4)">${(window.__HT_EFFECTIVE_VOICE_VOLUME__ ?? 0.45) <= 0.03 ? "🔇 Voice OFF" : "🔊 Voice ON"}</button>
+        <button id="kw-file-trigger" type="button" aria-haspopup="menu" aria-expanded="false" title="Load / Save local .npz checkpoint or connect DiLoCo Swarm" style="display:inline-flex;align-items:center;gap:5px;padding:5px 8px;border-radius:7px;background:rgba(15,23,36,0.95);border:1px solid ${memStatus.lowMemory ? "rgba(217,119,6,0.65)" : "rgba(148,163,184,0.32)"};color:#e2e8f0;font:600 10.5px ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer;flex-shrink:0">
+          <img src="${pillLogoSrc}" width="14" height="14" alt="" style="border-radius:3px;flex-shrink:0" />
+          <span id="kw-menu-summary">File</span>
+          <span style="opacity:0.6;font-size:9px">▾</span>
+        </button>
       </div>
-      <div id="kw-file-menu" role="menu" style="display:none;position:absolute;top:calc(100% + 5px);left:0;width:282px;padding:6px;border-radius:9px;background:rgba(9,15,22,0.97);border:1px solid rgba(148,163,184,0.28);box-shadow:0 14px 34px rgba(0,0,0,0.72);backdrop-filter:blur(12px)">
+      <div id="kw-file-menu" role="menu" style="display:none;position:absolute;bottom:calc(100% + 6px);left:0;right:0;padding:6px;border-radius:9px;background:rgba(8,13,20,0.98);border:1px solid rgba(94,234,212,0.38);box-shadow:0 14px 34px rgba(0,0,0,0.85);backdrop-filter:blur(12px);z-index:140">
         <div id="kw-ckpt-label" style="padding:5px 8px 7px;margin-bottom:4px;border-bottom:1px solid rgba(148,163,184,0.16);font-size:10.5px;line-height:1.38;color:#94a3b8;word-break:break-word">Initializing…</div>
         ${memStatus.lowMemory ? `<div style="padding:4px 8px 6px;margin-bottom:4px;border-radius:5px;background:rgba(120,53,15,0.35);color:#fcd34d;font-size:10px">Low RAM detected (&lt;8 GB: ${memStatus.summary})</div>` : ""}
         <button id="kw-load-hf-84m" type="button" role="menuitem" style="${itemCss}" title="Stream Gen-2 Sawtooth 85.2M (main, 338 MB float32 .npz, 512 ctx) from Hugging Face">⚡ Load 85.2M Gen-2 (Hugging Face)</button>
@@ -1455,15 +1769,30 @@ async function _bootKinderaInBrowserImpl() {
         <button id="kw-load-hf-16b" type="button" role="menuitem" style="${itemCss};color:#fde68a" title="Optional top-of-the-line 1.61B Biggest-Lily (3.22 GB fp16 .npz, 14L×3072d, 512 ctx) streamed from Hugging Face directly into WebGPU fp16">👑 Load 1.61B Biggest-Lily (HF · 3.22 GB)</button>
         <button id="kw-load-hf-custom" type="button" role="menuitem" style="${itemCss}" title="Stream any Hugging Face owner/repo or direct .npz URL">🔗 Load Custom Hugging Face Repo…</button>
         <label role="menuitem" style="${itemCss}" title="Load or drag-and-drop any local .npz checkpoint into WebGPU + IndexedDB">
-          <span>Load Local .npz…</span>
+          <span>📂 Load Local .npz…</span>
           <input id="kw-ckpt-input" type="file" accept=".npz" style="display:none" />
         </label>
-        <button id="kw-ckpt-export" type="button" role="menuitem" style="${itemCss}" title="Download current weights (including live ΔW &amp; Sleep Consolidations) as a .npz checkpoint">Save Checkpoint (.npz)</button>
+        <button id="kw-ckpt-export" type="button" role="menuitem" style="${itemCss}" title="Download current weights (including live ΔW &amp; Sleep Consolidations) as a .npz checkpoint">💾 Save Checkpoint (.npz)</button>
         <div style="height:1px;margin:4px 2px;background:rgba(148,163,184,0.16)"></div>
-        <button id="kw-diloco-swarm" type="button" role="menuitem" style="${itemCss}" title="Connect to a private or known DiLoCo WebSocket hub (no default public address)">Connect DiLoCo Swarm…</button>
+        <button id="kw-diloco-swarm" type="button" role="menuitem" style="${itemCss}" title="Connect to a private or known DiLoCo WebSocket hub (no default public address)">🌐 Connect DiLoCo Swarm…</button>
       </div>
     `;
+    const syncCkptBarDocking = () => {
+      const settingsSlot = document.getElementById("ht-settings-model-slot");
+      const localModelWrap = document.getElementById("ht-local-model-wrap");
+      if (localModelWrap) localModelWrap.style.display = "none";
+      if (settingsSlot) {
+        if (bar.parentElement !== settingsSlot) {
+          settingsSlot.appendChild(bar);
+        }
+      } else if (bar.parentElement !== document.body) {
+        bar.style.display = "none";
+        document.body.appendChild(bar);
+      }
+    };
     document.body.appendChild(bar);
+    syncCkptBarDocking();
+    setTimeout(syncCkptBarDocking, 60);
     updateHudPill();
     syncMenuTriggerBadge();
 
@@ -1483,9 +1812,9 @@ async function _bootKinderaInBrowserImpl() {
       el.addEventListener("mouseenter", () => { el.style.background = "rgba(148,163,184,0.12)"; });
       el.addEventListener("mouseleave", () => { el.style.background = "transparent"; });
     });
-    window.addEventListener("click", (ev) => {
+    window.addEventListener("pointerdown", (ev) => {
       if (bar && !bar.contains(ev.target)) closeFileMenu();
-    });
+    }, true);
     window.addEventListener("keydown", (ev) => {
       if (ev.key === "Escape") closeFileMenu();
     });
@@ -1651,9 +1980,17 @@ async function _bootKinderaInBrowserImpl() {
         return;
       }
       if (want16bDeepLink) {
-        await new Promise((r) => setTimeout(r, 800));
+        await new Promise((r) => setTimeout(r, 450));
         const bootMem = assessBrowserMemory({ gpuMaxBufferSize: engine.gpu?.device?.limits?.maxBufferSize || 0 });
         if (!bootMem.lowMemory) {
+          const cached16b = Boolean(await readCachedHfBlob(HF_BIGGEST_16B_URL, 900 * 1024 * 1024));
+          const playOv = document.getElementById("yt-play-overlay");
+          if (!cached16b && !rawModelParam && playOv && !playOv.classList.contains("hidden")) {
+            const st = document.getElementById("kw-84m-boot-status");
+            if (st) st.textContent = "👑 Click Enter to download & cache 1.61B (3.22 GB), or open ⚙️ Model Selection above";
+            updateHudPill();
+            return;
+          }
           await streamHuggingFace16B({ skipConfirm: true });
           return;
         }
