@@ -7200,11 +7200,9 @@ class LiveArenaSession:
         else:
             self.custom_env = None
             if self.game_key == "truth_and_deception":
-                if not isinstance(self.env, TruthAndDeceptionEnv):
-                    self.env = TruthAndDeceptionEnv(max_turns=4)
+                self.env = TruthAndDeceptionEnv(max_turns=4)
             else:
-                if not isinstance(self.env, SimpleNegotiationEnv):
-                    self.env = SimpleNegotiationEnv(max_turns=6)
+                self.env = SimpleNegotiationEnv(max_turns=6)
             self.env.reset(num_players=2, seed=s)
             board = self._board_summary()
             if self.game_key == "truth_and_deception":
