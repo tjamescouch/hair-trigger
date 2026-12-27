@@ -733,7 +733,7 @@ export class KinderaBrowserEngine {
     const bootProbe = '"You are Lily, you like to play." said James.\n"';
     const bootIds = this.tokenizer.encode(bootProbe);
     const rightCollapsed = typeof document !== "undefined" && Boolean(document.body?.classList?.contains("right-collapsed"));
-    if (this.paramCount >= 400_000_000 && this.gpu) {
+    if (this.paramCount >= 20_000_000 && this.gpu) {
       this.kvCachedIds = [];
       const lg = await this._stepSingleTokenAsync(bootIds[bootIds.length - 1] || 32, 0);
       this.kvCachedIds = [];
@@ -1009,7 +1009,7 @@ export class KinderaBrowserEngine {
     const attnScores = new Float32Array(pos + 1);
     const attnCtx = new Float32Array(HD);
     let topFfnAct = null;
-    const recordFastMech = this.paramCount >= 400_000_000;
+    const recordFastMech = this.paramCount >= 20_000_000;
     const actRows = recordFastMech ? [] : null;
     const attnRows = recordFastMech ? [] : null;
     const reluPct = recordFastMech ? [] : null;
@@ -1075,6 +1075,11 @@ export class KinderaBrowserEngine {
           b1: this.gpu.weightBuffers.get(`L${b}.b1`),
         }, DH);
         if (b === NL - 1) topFfnAct = ffnAct;
+        if (reluPct) {
+          let actCnt = 0;
+          for (let i = 0; i < DH; i++) if (ffnAct[i] > 0.0) actCnt++;
+          reluPct.push(Number(((actCnt / DH) * 100.0).toFixed(1)));
+        }
 
         this.gpu.device.queue.writeBuffer(this.gpu.ioVecB, 0, ffnAct);
         h = await this.gpu.runSel2MetalTarget("ffn_resid", {
@@ -1146,7 +1151,7 @@ export class KinderaBrowserEngine {
    * Capture full per-layer residual, attention map, FFN ReLU sparsity, and Neural CT `act*` tensors!
    */
   _captureProbe(promptStr) {
-    if (this.paramCount >= 400_000_000 && this.gpu && this.lastNf) {
+    if (this.paramCount >= 20_000_000 && this.gpu && this.lastNf) {
       const lg = matVecF32(this.tensors["out0.Wo"], this.lastNf, this.spec.V, this.spec.DM);
       return this._captureFastGpuMechSnapshot(lg, Math.max(1, this.kvCachedIds.length));
     }
@@ -1334,10 +1339,15 @@ export class KinderaBrowserEngine {
         for (const [pk, parr] of Object.entries(this.tensors)) {
           if (pk === "out0.Wo" || pk === this.w2Key) continue;
           const isU16 = parr instanceof Uint16Array;
-          for (let i = 0; i < parr.length; i++) {
+          const stride = Math.max(1, Math.floor(parr.length / 32768));
+          let subSq = 0.0;
+          let cnt = 0;
+          for (let i = 0; i < parr.length; i += stride) {
             const pv = isU16 ? FP16_TO_F32_LUT[parr[i]] : parr[i];
-            otherSq += pv * pv;
+            subSq += pv * pv;
+            cnt++;
           }
+          otherSq += subSq * (parr.length / Math.max(1, cnt));
         }
         this._cachedBaseSqNormExclPlastic = otherSq;
         let aWo = 0.0, aW2 = 0.0;
@@ -2820,6 +2830,13 @@ export class KinderaBrowserEngine {
             Hmat[t * DM + d] = eVal + P[pOff + d];
             hEmbedPool[d] += eVal * wRec;
           }
+        }
+        if (this.paramCount >= 20_000_000) {
+          const nEmbFast = layerNormF32(hEmbedPool, 0, DM);
+          const nLatFast = (this.lastNf && this.lastNf.length === DM) ? this.lastNf : nEmbFast;
+          const fastBlend = new Float32Array(DM);
+          for (let d = 0; d < DM; d++) fastBlend[d] = 0.74 * nEmbFast[d] + 0.26 * nLatFast[d];
+          return layerNormF32(fastBlend, 0, DM);
         }
         const hEarlyPool = new Float32Array(DM);
         const hMidPool = new Float32Array(DM);
