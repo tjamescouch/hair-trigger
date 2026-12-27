@@ -53,7 +53,7 @@ def expr_to_glsl(e: object, env_map: Dict[str, str]) -> str:
         if not isinstance(e.fn, N.Name):
             raise ValueError(f"Expected named call, got {e.fn!r}")
         fn_name = e.fn.id
-        glsl_fn = {"wx": "sel_wx", "wy": "sel_wy", "wz": "sel_wz", "terrain": "sel_terrain", "water": "sel_water"}.get(fn_name, fn_name)
+        glsl_fn = {"wx": "sel_wx", "wy": "sel_wy", "wz": "sel_wz", "terrain_seeded": "sel_terrain_seeded", "terrain": "sel_terrain", "water": "sel_water"}.get(fn_name, fn_name)
         args_s = ", ".join(expr_to_glsl(a, env_map) for a in e.args)
         return f"{glsl_fn}({args_s})"
     if isinstance(e, N.Index):
@@ -102,6 +102,7 @@ def expr_to_py(e: object, env_map: Dict[str, str]) -> str:
             "wx": "sel_wx",
             "wy": "sel_wy",
             "wz": "sel_wz",
+            "terrain_seeded": "sel_terrain_seeded",
             "terrain": "sel_terrain",
             "water": "sel_water",
         }.get(fn_name, fn_name)
@@ -152,7 +153,9 @@ def compile_sel_ballistics(sel_path: Path) -> Tuple[str, str]:
     glsl_fns: List[str] = []
     py_fns: List[str] = []
     js_fns: List[str] = []
-    for fname in ("terrain", "water", "wx", "wy", "wz"):
+    for fname in ("terrain_seeded", "terrain", "water", "wx", "wy", "wz"):
+        if fname not in fn_defs:
+            continue
         fd = fn_defs[fname]
         pnames = [p.id if isinstance(p, N.Name) else str(p) for p in (fd.params or ())]
         f_env_g = dict(const_glsl_env)
@@ -165,12 +168,15 @@ def compile_sel_ballistics(sel_path: Path) -> Tuple[str, str]:
         sig_j = ", ".join(pnames)
         g_expr = expr_to_glsl(fd.body, f_env_g)
         j_expr = (
-            g_expr.replace("exp(", "Math.exp(")
+            g_expr.replace("sel_terrain_seeded(", "sel_terrain_seeded_js(")
+            .replace("terrain_seeded(", "sel_terrain_seeded_js(")
+            .replace("exp(", "Math.exp(")
             .replace("sin(", "Math.sin(")
             .replace("cos(", "Math.cos(")
             .replace("pow(", "Math.pow(")
         )
-        glsl_fns.append(f"float sel_{fname}({sig_g}) {{\n  return {g_expr};\n}}")
+        g_expr_glsl = g_expr.replace("terrain_seeded(", "sel_terrain_seeded(")
+        glsl_fns.append(f"float sel_{fname}({sig_g}) {{\n  return {g_expr_glsl};\n}}")
         py_fns.append(f"def sel_{fname}({sig_p}) -> float:\n    return {expr_to_py(fd.body, f_env_p)}\n")
         js_fns.append(f"export function sel_{fname}_js({sig_j}) {{\n  return {j_expr};\n}}")
 

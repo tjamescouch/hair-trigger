@@ -424,6 +424,12 @@
 
     <div id="viewport-wrap">
       <canvas id="ct-canvas"></canvas>
+      <div id="ct-native-disabled-banner" style="display:none;position:absolute;inset:0;z-index:12;align-items:center;justify-content:center;padding:28px;background:rgba(5,9,15,0.94);text-align:center">
+        <div style="max-width:480px;padding:18px 22px;border-radius:12px;background:rgba(24,12,14,0.95);border:1px solid rgba(251,191,36,0.55);color:#fef3c7;font:600 12px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace">
+          <div style="color:#fbbf24;font-size:13px;font-weight:800;margin-bottom:6px">⛔ Scanner View Disabled (1:1 Native Fidelity Only)</div>
+          <div id="ct-native-disabled-msg">Insufficient device memory to render this tensor at 1:1 native pixel resolution. Subsampling is disabled so every displayed pixel is always a true weight.</div>
+        </div>
+      </div>
 
       <div class="dicom-overlay dicom-tl">
         <div><span class="dicom-hi" id="ov-model">LOADING MODEL…</span></div>
@@ -698,11 +704,26 @@ if (window.__KINDERA_BOOT_PROMISE__) await window.__KINDERA_BOOT_PROMISE__;
   let axialColsRef = 7168;
   let wheelScrollsZ = true;
 
-  // Strict fixed-capacity preallocated buffers in Chrome (8.0 MiB primary + 1.0 MiB MPR sub-panes = ZERO heap growth!)
-  const MAX_PRIMARY_VOXELS = 2097152;
-  const MAX_SUB_VOXELS = 262144;
-  const fixedPrimaryF32 = new Float32Array(MAX_PRIMARY_VOXELS);
-  const fixedPrimaryU8 = new Uint8Array(fixedPrimaryF32.buffer);
+  // Strict 1:1 Native Resolution Buffer (NEVER subsamples: dynamically grows up to device 1:1 ceiling or disables view!)
+  const devRamGb = Number(navigator.deviceMemory || 0);
+  const heapLimitBytes = Number((performance && performance.memory && performance.memory.jsHeapSizeLimit) || 0);
+  const isLowRamScannerDevice = (devRamGb > 0 && devRamGb < 8) || (heapLimitBytes > 0 && heapLimitBytes < 1100 * 1024 * 1024);
+  const MAX_NATIVE_1TO1_VOXELS = isLowRamScannerDevice ? 8388608 : 67108864; // 32 MiB (<8GB) vs 256 MiB (>=8GB, covers 1.61B+ 3072x12288 1:1!)
+  const MAX_CANVAS_SIDE_PX = 16384;
+  const MAX_SUB_VOXELS = 524288;
+  let fixedPrimaryF32 = new Float32Array(2097152);
+  let fixedPrimaryU8 = new Uint8Array(fixedPrimaryF32.buffer);
+  function ensureNativePrimaryCapacity(requiredVoxels) {
+    if (requiredVoxels <= fixedPrimaryF32.length) return true;
+    if (requiredVoxels > MAX_NATIVE_1TO1_VOXELS) return false;
+    try {
+      fixedPrimaryF32 = new Float32Array(requiredVoxels);
+      fixedPrimaryU8 = new Uint8Array(fixedPrimaryF32.buffer);
+      return true;
+    } catch {
+      return false;
+    }
+  }
   const fixedCorF32 = new Float32Array(MAX_SUB_VOXELS);
   const fixedCorU8 = new Uint8Array(fixedCorF32.buffer);
   const fixedSagF32 = new Float32Array(MAX_SUB_VOXELS);
@@ -1763,6 +1784,22 @@ if (window.__KINDERA_BOOT_PROMISE__) await window.__KINDERA_BOOT_PROMISE__;
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       const metaRaw = resp.headers.get("X-Tensor-Meta");
       const meta = metaRaw ? JSON.parse(metaRaw) : null;
+      const disBanner = document.getElementById("ct-native-disabled-banner");
+      const disMsg = document.getElementById("ct-native-disabled-msg");
+      const reqVoxels = meta ? Number(meta.rows || 0) * Number(meta.cols || 0) : 0;
+      const exceedsCanvas = meta && (Number(meta.rows) > MAX_CANVAS_SIDE_PX || Number(meta.cols) > MAX_CANVAS_SIDE_PX);
+      const cannotHold1To1 = !meta || meta.disabled_native_only || Number(meta.stride || 1) > 1 || exceedsCanvas || !ensureNativePrimaryCapacity(reqVoxels);
+      if (cannotHold1To1) {
+        try { await resp.body?.cancel?.(); } catch {}
+        if (disBanner) disBanner.style.display = "flex";
+        if (disMsg && meta) {
+          disMsg.textContent = meta.disabled_reason ||
+            `Tensor ${meta.name} [${meta.rows} × ${meta.cols}] (${reqVoxels.toLocaleString()} weights) exceeds available 1:1 native memory/canvas capacity on this device. Subsampling is disabled so you never inspect altered or downscaled pixels.`;
+        }
+        document.getElementById("ov-res").textContent = "DISABLED (NO SUBSAMPLING)";
+        return;
+      }
+      if (disBanner) disBanner.style.display = "none";
       const viewF32 = await readStreamIntoFixedU8(resp, fixedPrimaryU8, fixedPrimaryF32);
       if (sig.aborted) return;
 

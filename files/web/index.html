@@ -1256,7 +1256,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { VRMLoaderPlugin, VRMUtils } from "@pixiv/three-vrm";
-import { SelWebGLBallisticsEngine, SEL_GLSL_COMMON, sel_terrain_js, sel_water_js, sel_wx_js, sel_wy_js, sel_wz_js } from "./sel_ballistics_webgl.js";
+import { SelWebGLBallisticsEngine, SEL_GLSL_COMMON, sel_terrain_seeded_js, sel_terrain_js, sel_water_js, sel_wx_js, sel_wy_js, sel_wz_js } from "./sel_ballistics_webgl.js";
 
 // --- URL Query Routing (`?g=ht` or `?game=<mode>&s=<0..1>&v=brain`) & Tensor-First Default ---
 const _bootSearch = new URLSearchParams(window.location.search);
@@ -2505,10 +2505,36 @@ let hmWorldAgentTarget = {
   sittingDuck: 0,
 };
 let lilyWalkCycle = 0, twinWalkCycle = 0;
+let htTerrainParams = {
+  seed: Math.floor(10000 + Math.random() * 89999),
+  c0: Number((0.84 + Math.random() * 0.42).toFixed(3)),
+  c1: Number((0.82 + Math.random() * 0.44).toFixed(3)),
+  c2: Number(((Math.random() - 0.5) * 20.0).toFixed(2)),
+};
 
-// Exact 1:1 deterministic 360m x 360m trans-theatre mountain formula compiled directly from sel/hair_trigger_ballistics.sel!
+// Seeded & constant-randomized 400m x 360m mountain landmass compiled directly from sel/hair_trigger_ballistics.sel!
 function evalHairTriggerMeters(xm, zm) {
-  return sel_terrain_js(xm, zm);
+  return sel_terrain_seeded_js(xm, zm, htTerrainParams.seed, htTerrainParams.c0, htTerrainParams.c1, htTerrainParams.c2);
+}
+
+function rebuildSeededHairTriggerTerrain(cratersList = []) {
+  if (!hmTerrainMesh || !hmBaseHeights) return;
+  const pos = hmTerrainMesh.geometry.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    hmBaseHeights[i] = evalHairTriggerMeters(pos.getX(i), pos.getZ(i));
+  }
+  for (const side of ["west", "east"]) {
+    for (const b of (hmCityState[side] || [])) {
+      const gy = evalHairTriggerMeters(b.x, b.z);
+      b.mesh.position.y = gy + (b.h || 4.0) * 0.5;
+    }
+  }
+  if (Array.isArray(window._htResourceNodes)) {
+    for (const rn of window._htResourceNodes) {
+      rn.baseY = evalHairTriggerMeters(rn.mesh.position.x, rn.mesh.position.z) + 0.65;
+    }
+  }
+  deformHairTriggerMeshWithCraters(cratersList);
 }
 
 // Compiled SEL 3D wind vector field W(x, y, z) evaluated directly from sel/hair_trigger_ballistics.sel!
@@ -3242,6 +3268,15 @@ function applyHairTriggerBoard(board, curPlayer = "sam") {
 
   const craters = Array.isArray(board.craters) ? board.craters : [];
   hmPendingCraters = craters;
+  if (board.terrain_seed !== undefined && Number(board.terrain_seed) !== htTerrainParams.seed) {
+    htTerrainParams = {
+      seed: Number(board.terrain_seed),
+      c0: Number(board.terrain_c0 ?? 1.0),
+      c1: Number(board.terrain_c1 ?? 1.0),
+      c2: Number(board.terrain_c2 ?? 0.0),
+    };
+    rebuildSeededHairTriggerTerrain(craters);
+  }
 
   // Run the compiled .sel -> WebGL2 GPU @[u: [3]] parallel argmin solver live on the GPU!
   if (selGpuEngine) {

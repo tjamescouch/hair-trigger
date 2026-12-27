@@ -10,7 +10,7 @@
  *   - All 35 game & corpus modes in Kindera's searchable picker + `1,000+ games/sec` headless `⚡ Zip`.
  */
 
-import { sel_terrain_js, sel_wx_js, sel_wy_js, sel_wz_js } from "../../files/avatar/sel_ballistics_webgl.js";
+import { sel_terrain_seeded_js, sel_terrain_js, sel_wx_js, sel_wy_js, sel_wz_js } from "../../files/avatar/sel_ballistics_webgl.js";
 
 function integratePureSel3dArc(sx, sy, sz, elDeg, azDeg, speed, w0, wz0, swirl, craters = []) {
   const el = (elDeg * Math.PI) / 180;
@@ -702,11 +702,16 @@ export class BrowserGameCoordinator {
 
     if (gameKey === "hair_trigger") {
       if (!this._htWorld || this._htWorld.done) {
+        const tSeed = Math.floor(10000 + Math.random() * 89999);
+        const tC0 = Number((0.84 + Math.random() * 0.42).toFixed(3));
+        const tC1 = Number((0.82 + Math.random() * 0.44).toFixed(3));
+        const tC2 = Number(((Math.random() - 0.5) * 20.0).toFixed(2));
         const tx = -88 + (Math.random() * 6 - 3), tz = Math.random() * 14 - 7;
         const lx = 88 + (Math.random() * 6 - 3), lz = Math.random() * 14 - 7;
         this._htWorld = {
-          twin_x: Number(tx.toFixed(2)), twin_y: Number(sel_terrain_js(tx, tz).toFixed(2)), twin_z: Number(tz.toFixed(2)),
-          lily_x: Number(lx.toFixed(2)), lily_y: Number(sel_terrain_js(lx, lz).toFixed(2)), lily_z: Number(lz.toFixed(2)),
+          terrain_seed: tSeed, terrain_c0: tC0, terrain_c1: tC1, terrain_c2: tC2,
+          twin_x: Number(tx.toFixed(2)), twin_y: Number(sel_terrain_seeded_js(tx, tz, tSeed, tC0, tC1, tC2).toFixed(2)), twin_z: Number(tz.toFixed(2)),
+          lily_x: Number(lx.toFixed(2)), lily_y: Number(sel_terrain_seeded_js(lx, lz, tSeed, tC0, tC1, tC2).toFixed(2)), lily_z: Number(lz.toFixed(2)),
           wind_w0: Number((Math.random() * 8 - 4).toFixed(2)),
           wind_wz0: Number((Math.random() * 6 - 3).toFixed(2)),
           wind_swirl: Number((1.2 + Math.random() * 1.8).toFixed(2)),
@@ -990,7 +995,7 @@ export class BrowserGameCoordinator {
       if (/\b(move|north|south|ridge|relocate|dodge)\b/i.test(low)) {
         const dz = low.includes("south") ? 10 : -10;
         w.lily_z = Number(Math.max(-28, Math.min(28, w.lily_z + dz)).toFixed(2));
-        w.lily_y = Number(sel_terrain_js(w.lily_x, w.lily_z).toFixed(2));
+        w.lily_y = Number(sel_terrain_seeded_js(w.lily_x, w.lily_z, w.terrain_seed ?? 0, w.terrain_c0 ?? 1, w.terrain_c1 ?? 1, w.terrain_c2 ?? 0).toFixed(2));
         w.lily_stationary_turns = 0;
         if (!/\b(launch|fire|missile|strike|retaliat)\b/i.test(low)) {
           w.last_arc = [];

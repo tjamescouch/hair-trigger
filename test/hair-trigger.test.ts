@@ -43,9 +43,12 @@ describe("Hair Trigger v1.0.0 — 3D SEL->WebGL2 Wind-Field Ballistics & Red Hot
         [
           "import json, math, sys",
           `sys.path.insert(0, ${JSON.stringify(pyDir)})`,
-          "from sel_ballistics_compiled import sel_terrain, sel_water, sel_wind_vec3, sel_integrate_3d",
+          "from sel_ballistics_compiled import sel_terrain, sel_terrain_seeded, sel_water, sel_wind_vec3, sel_integrate_3d",
           "h_west = sel_terrain(-88.0, 0.0)",
           "h_mid = sel_terrain(0.0, 0.0)",
+          "h_seeded_a = sel_terrain_seeded(0.0, 0.0, 12345.0, 1.15, 0.92, 5.0)",
+          "h_seeded_b = sel_terrain_seeded(0.0, 0.0, 67890.0, 0.86, 1.22, -6.0)",
+          "assert abs(h_seeded_a - h_seeded_b) > 0.5, 'seeded terrain constants must vary procedural topography'",
           "h_ocean = sel_terrain(245.0, 0.0)",
           "w_sea = sel_water(245.0, 0.0, 1.0, 4.0, -2.5)",
           "wx, wy, wz = sel_wind_vec3(0.0, 30.0, 0.0, 4.0, -2.5, 1.8)",

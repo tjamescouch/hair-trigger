@@ -3258,10 +3258,15 @@ class CustomMenagerieEnv:
             }
             return
         if self.game_key == "hair_trigger":
-            from sel_ballistics_compiled import sel_integrate_3d, sel_solve_argmin_aim, sel_terrain, sel_wind_vec3
+            from sel_ballistics_compiled import sel_integrate_3d, sel_solve_argmin_aim, sel_terrain_seeded, sel_wind_vec3
+
+            t_seed = int(self.rng.randint(10000, 99999))
+            t_c0 = round(self.rng.uniform(0.84, 1.26), 3)
+            t_c1 = round(self.rng.uniform(0.82, 1.26), 3)
+            t_c2 = round(self.rng.uniform(-10.0, 10.0), 2)
 
             def _base_mountain_h(xm: float, zm: float) -> float:
-                return sel_terrain(xm, zm)
+                return sel_terrain_seeded(xm, zm, float(t_seed), t_c0, t_c1, t_c2)
 
             def _h_at(xq: float, zq: float, cr_list: List[Dict[str, float]]) -> float:
                 bh = _base_mountain_h(xq, zq)
@@ -3301,6 +3306,10 @@ class CustomMenagerieEnv:
 
             self.data = {
                 "base_h_fn": _base_mountain_h,
+                "terrain_seed": t_seed,
+                "terrain_c0": t_c0,
+                "terrain_c1": t_c1,
+                "terrain_c2": t_c2,
                 "twin_x": twin_x,
                 "twin_y": twin_y,
                 "twin_z": twin_z,
@@ -3968,6 +3977,10 @@ class CustomMenagerieEnv:
                 "mode": f"🚀 Hair Trigger · {dip_badge}",
                 "roles": "West Silo (Twin) <-> Red Hotline Diplomacy & 3D SEL Ballistics <-> East Silo (Lily)",
                 "twin_x": d.get("twin_x", -88.0),
+                "terrain_seed": d.get("terrain_seed", 0),
+                "terrain_c0": d.get("terrain_c0", 1.0),
+                "terrain_c1": d.get("terrain_c1", 1.0),
+                "terrain_c2": d.get("terrain_c2", 0.0),
                 "twin_y": d.get("twin_y", 15.0),
                 "twin_z": d.get("twin_z", 0.0),
                 "lily_x": d.get("lily_x", 88.0),
