@@ -394,14 +394,14 @@ float sampleHeightGPU(vec2 xz) {{
 }}
 
 void main() {{
-  // Map 2D fragment coordinate across shallow-to-medium long-range theatre arcs (elevation in [18..42 deg])
-  float el = radians(mix(18.0, 42.0, v_uv.y));
-  float az = u_baseAzim + radians(mix(-20.0, 20.0, v_uv.x));
+  // Map 2D fragment coordinate across trans-continental 680m ballistic theatre arcs (elevation in [20..48 deg])
+  float el = radians(mix(20.0, 48.0, v_uv.y));
+  float az = u_baseAzim + radians(mix(-18.0, 18.0, v_uv.x));
   float bestCost = 1.0e12;
-  float bestPw = 52.0;
+  float bestPw = 118.0;
 
-  for (int pi = 0; pi < 18; pi++) {{
-    float pw = 36.0 + float(pi) * 2.2;
+  for (int pi = 0; pi < 20; pi++) {{
+    float pw = 76.0 + float(pi) * 4.8;
     vec3 u_vec = vec3(el, az, pw);
     vec3 p;
     vec3 v;
@@ -419,7 +419,7 @@ void main() {{
         p.y = th;
         // Penalize premature ridge collision far short of target
         float dTarget = length(p.xz - u_target.xz);
-        if (dTarget > 4.0) ridgePenalty = 45.0;
+        if (dTarget > 12.0) ridgePenalty = 160.0;
         break;
       }}
     }}
@@ -434,7 +434,7 @@ void main() {{
 `;
 
 export class SelWebGLBallisticsEngine {{
-  constructor(worldSpan = 360.0, gridN = 192) {{
+  constructor(worldSpan = 1800.0, gridN = 288) {{
     this.worldSpan = worldSpan;
     this.gridN = gridN;
     const canvas = document.createElement("canvas");
@@ -686,7 +686,7 @@ def sel_integrate_3d(
         if t % 3 == 0:
             arc.append([round(px, 2), round(py, 2), round(pz, 2)])
         hit = (px, py, pz)
-        if abs(px) > 178.0 or abs(pz) > 178.0:
+        if abs(px) > 860.0 or abs(pz) > 860.0:
             break
     return arc, hit
 
@@ -705,18 +705,33 @@ def sel_solve_argmin_aim(
 ) -> Tuple[int, int, int]:
     base_az_deg = math.degrees(math.atan2(tz - z0, tx - x0))
     best_cost = 1e18
-    best_sol = (30, int(round(base_az_deg)), 52)
-    for elev_deg in range(18, 43, 3):
-        for az_off in (-16, -10, -5, -2, 0, 2, 5, 10, 16):
+    best_sol = (32, int(round(base_az_deg)), 118)
+    for elev_deg in (22, 28, 34, 40, 46):
+        for az_off in (-14, -6, 0, 6, 14):
             azim_deg = base_az_deg + az_off
-            for power in range(36, 74, 3):
+            for power in (82, 98, 114, 130, 146, 162):
                 _, (hit_x, hit_y, hit_z) = sel_integrate_3d(
                     x0, y0, z0, elev_deg, azim_deg, power, w0, wz0, swirl, height_fn
                 )
                 el_rad = math.radians(elev_deg)
                 az_rad = math.radians(azim_deg)
                 d_horiz = math.hypot(hit_x - tx, hit_z - tz)
-                ridge_pen = 45.0 if d_horiz > 4.5 and hit_y > ty + 1.5 else 0.0
+                ridge_pen = 160.0 if d_horiz > 12.0 and hit_y > ty + 2.5 else 0.0
+                cost = {expr_to_py(aim_def.body.body, obj_env_p)} + ridge_pen
+                if cost < best_cost:
+                    best_cost = cost
+                    best_sol = (int(elev_deg), int(round(azim_deg)), int(power))
+    c_el, c_az, c_pw = best_sol
+    for elev_deg in (c_el - 3, c_el, c_el + 3):
+        for azim_deg in (c_az - 2, c_az, c_az + 2):
+            for power in (c_pw - 6, c_pw, c_pw + 6):
+                _, (hit_x, hit_y, hit_z) = sel_integrate_3d(
+                    x0, y0, z0, elev_deg, azim_deg, power, w0, wz0, swirl, height_fn
+                )
+                el_rad = math.radians(elev_deg)
+                az_rad = math.radians(azim_deg)
+                d_horiz = math.hypot(hit_x - tx, hit_z - tz)
+                ridge_pen = 160.0 if d_horiz > 12.0 and hit_y > ty + 2.5 else 0.0
                 cost = {expr_to_py(aim_def.body.body, obj_env_p)} + ridge_pen
                 if cost < best_cost:
                     best_cost = cost
