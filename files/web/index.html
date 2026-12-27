@@ -1516,7 +1516,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { VRMLoaderPlugin, VRMUtils } from "@pixiv/three-vrm";
-import { SelWebGLBallisticsEngine, SEL_GLSL_COMMON, sel_terrain_seeded_js, sel_terrain_js, sel_water_js, sel_wx_js, sel_wy_js, sel_wz_js } from "./sel_ballistics_webgl.js";
+import { SelWebGLBallisticsEngine, SEL_GLSL_COMMON, SEL_MAX_GRAD_TANK, SEL_MAX_GRAD_HARVESTER, SEL_MAX_GRAD_TROOP, sel_terrain_seeded_js, sel_terrain_grad_x_js, sel_terrain_grad_z_js, sel_terrain_js, sel_water_js, sel_wx_js, sel_wy_js, sel_wz_js } from "./sel_ballistics_webgl.js";
 
 // --- URL Query Routing (`?g=ht` or `?game=<mode>&s=<0..1>&v=brain`) & Tensor-First Default ---
 const _bootSearch = new URLSearchParams(window.location.search);
@@ -3307,6 +3307,9 @@ function createCnCCombatUnit(side, kind, idx) {
     hp: kind === "tank" ? 180 : 55,
     maxHp: kind === "tank" ? 180 : 55,
     speed: kind === "tank" ? 19.5 : 23.0,
+    maxGradient: kind === "tank" ? SEL_MAX_GRAD_TANK : SEL_MAX_GRAD_TROOP,
+    currentGradient: 0,
+    contourSign: idx % 2 === 0 ? 1 : -1,
     range: kind === "tank" ? 84.0 : 48.0,
     damage: kind === "tank" ? 28.0 : 8.5,
     fireInterval: kind === "tank" ? 1.45 : 0.55,
@@ -3474,15 +3477,124 @@ function createCnCHarvesterVehicle(side, idx) {
     unloadTimer: 0,
     targetNode: null,
     speed: 18.5 + (idx % 3) * 1.4,
+    maxGradient: SEL_MAX_GRAD_HARVESTER,
+    currentGradient: 0,
+    contourSign: idx % 2 === 0 ? 1 : -1,
   };
   grp.traverse((child) => { child.userData.harvester = hv; });
   return hv;
 }
 
-// Seeded & constant-randomized 400m x 360m mountain landmass compiled directly from sel/hair_trigger_ballistics.sel!
+const UNIT_MAX_GRADIENT = Object.freeze({
+  tank: SEL_MAX_GRAD_TANK,
+  harvester: SEL_MAX_GRAD_HARVESTER,
+  troop: SEL_MAX_GRAD_TROOP,
+});
+window.UNIT_MAX_GRADIENT = UNIT_MAX_GRADIENT;
+
+// Seeded & constant-randomized 2.8 km landmass & analytical ('[x], '[z]) gradients compiled from sel/hair_trigger_ballistics.sel!
 function evalHairTriggerMeters(xm, zm) {
   return sel_terrain_seeded_js(xm, zm, htTerrainParams.seed, htTerrainParams.c0, htTerrainParams.c1, htTerrainParams.c2);
 }
+function evalHairTriggerGradient(xm, zm) {
+  const gx = sel_terrain_grad_x_js(xm, zm, htTerrainParams.seed, htTerrainParams.c0, htTerrainParams.c1, htTerrainParams.c2);
+  const gz = sel_terrain_grad_z_js(xm, zm, htTerrainParams.seed, htTerrainParams.c0, htTerrainParams.c1, htTerrainParams.c2);
+  return { gx, gz, mag: Math.hypot(gx, gz) };
+}
+window.evalHairTriggerGradient = evalHairTriggerGradient;
+
+/**
+ * Advance a ground unit toward `(dx, dz)` while enforcing its unit-class maximum climbable gradient (`maxGrad`).
+ * Tanks (`0.44`) cannot drive up steep mountains (`> 23.7 deg`) and automatically deflect along valley contours/passes;
+ * Harvesters (`0.60`) skirt sheer cliffs; Infantry Troopers (`1.15`) scale steeper mountain ridges up to ~49 deg.
+ */
+function stepUnitWithTerrainGradient(unit, pos3, dx, dz, rawStepDist, maxGrad) {
+  const dist = Math.hypot(dx, dz);
+  if (dist < 1e-4 || rawStepDist <= 0) return { moved: false, yaw: unit.group?.rotation?.y || 0, grade: 0, gx: 0, gz: 0 };
+  let ux = dx / dist;
+  let uz = dz / dist;
+
+  const curY = evalHairTriggerMeters(pos3.x, pos3.z);
+  const { gx, gz, mag } = evalHairTriggerGradient(pos3.x, pos3.z);
+  // Look-ahead gradient 3.2m ahead so tanks anticipate incoming cliff walls smoothly before hitting them
+  const ahead = evalHairTriggerGradient(pos3.x + ux * 3.2, pos3.z + uz * 3.2);
+  const effGx = Math.abs(ahead.gx) > Math.abs(gx) ? 0.4 * gx + 0.6 * ahead.gx : gx;
+  const effGz = Math.abs(ahead.gz) > Math.abs(gz) ? 0.4 * gz + 0.6 * ahead.gz : gz;
+  const effMag = Math.hypot(effGx, effGz);
+
+  let dirGrade = ux * effGx + uz * effGz;
+  if (dirGrade > maxGrad && effMag > 1e-4) {
+    // Unit cannot climb straight up this mountain slope! Project onto legal contour/switchback pass around the peak.
+    const nxUp = effGx / effMag;
+    const nzUp = effGz / effMag;
+    // Two unit iso-contour tangents perpendicular to uphill gradient
+    const tx1 = -nzUp, tz1 = nxUp;
+    const tx2 = nzUp, tz2 = -nxUp;
+    const dot1 = ux * tx1 + uz * tz1;
+    const dot2 = ux * tx2 + uz * tz2;
+    let tx, tz;
+    if (Math.abs(dot1 - dot2) < 0.08) {
+      const sgn = unit.contourSign || 1;
+      tx = sgn > 0 ? tx1 : tx2;
+      tz = sgn > 0 ? tz1 : tz2;
+    } else if (dot1 >= dot2) {
+      tx = tx1; tz = tz1; unit.contourSign = 1;
+    } else {
+      tx = tx2; tz = tz2; unit.contourSign = -1;
+    }
+    // Maximum uphill component allowed on this slope is `sinAlpha = min(0.85, (maxGrad * 0.92) / effMag)`
+    const sinAlpha = clamp((maxGrad * 0.92) / effMag, 0.0, 0.85);
+    const cosAlpha = Math.sqrt(Math.max(0.0, 1.0 - sinAlpha * sinAlpha));
+    ux = tx * cosAlpha + nxUp * sinAlpha;
+    uz = tz * cosAlpha + nzUp * sinAlpha;
+    const uNorm = Math.hypot(ux, uz) || 1.0;
+    ux /= uNorm;
+    uz /= uNorm;
+    dirGrade = ux * gx + uz * gz;
+  }
+
+  // Realistic uphill traction drag & downhill roll
+  const speedScale = dirGrade > 0
+    ? clamp(1.0 - 0.58 * (dirGrade / Math.max(maxGrad, 0.1)), 0.34, 1.0)
+    : clamp(1.0 + 0.14 * (-dirGrade / Math.max(maxGrad, 0.1)), 1.0, 1.14);
+  const stepDist = rawStepDist * speedScale;
+
+  let candX = pos3.x + ux * stepDist;
+  let candZ = pos3.z + uz * stepDist;
+  let candY = evalHairTriggerMeters(candX, candZ);
+  let finiteGrade = (candY - curY) / Math.max(stepDist, 1e-3);
+
+  // Strict finite-step guard: if finite elevation gain STILL exceeds maxGrad (or plunges into deep ocean), slide purely along iso-contour!
+  if (finiteGrade > maxGrad || candY < -7.2) {
+    if (effMag > 1e-4) {
+      const sgn = unit.contourSign || 1;
+      const cx = sgn > 0 ? (-effGz / effMag) : (effGz / effMag);
+      const cz = sgn > 0 ? (effGx / effMag) : (-effGx / effMag);
+      const contourStep = rawStepDist * 0.55;
+      const altX = pos3.x + cx * contourStep;
+      const altZ = pos3.z + cz * contourStep;
+      const altY = evalHairTriggerMeters(altX, altZ);
+      const altGrade = (altY - curY) / Math.max(contourStep, 1e-3);
+      if (altGrade <= maxGrad && altY >= -7.2) {
+        pos3.x = altX;
+        pos3.z = altZ;
+        pos3.y = altY;
+        unit.currentGradient = altGrade;
+        return { moved: true, yaw: Math.atan2(-cz, cx), grade: altGrade, gx, gz };
+      }
+      unit.contourSign = -sgn;
+    }
+    unit.currentGradient = 0;
+    return { moved: false, yaw: Math.atan2(-uz, ux), grade: finiteGrade, gx, gz };
+  }
+
+  pos3.x = candX;
+  pos3.z = candZ;
+  pos3.y = candY;
+  unit.currentGradient = finiteGrade;
+  return { moved: true, yaw: Math.atan2(-uz, ux), grade: finiteGrade, gx, gz };
+}
+window.stepUnitWithTerrainGradient = stepUnitWithTerrainGradient;
 
 function applyActiveBiomeAtmosphere() {
   const bStyle = HT_BIOME_STYLES[htTerrainParams.biome] || HT_BIOME_STYLES.volcanic;
@@ -10903,11 +11015,9 @@ function frame() {
               if (dist <= 5.2) {
                 hv.state = "MINING";
               } else {
-                const step = Math.min(dist, hv.speed * dt);
-                pos3.x += (dx / dist) * step;
-                pos3.z += (dz / dist) * step;
-                const wantYaw = Math.atan2(-dz, dx);
-                hv.group.rotation.y = wantYaw;
+                const rawStep = Math.min(dist, hv.speed * dt);
+                const mv = stepUnitWithTerrainGradient(hv, pos3, dx, dz, rawStep, hv.maxGradient ?? UNIT_MAX_GRADIENT.harvester);
+                hv.group.rotation.y = mv.yaw;
               }
             }
             hv.auger.rotation.x += dt * 3.5;
@@ -10938,10 +11048,9 @@ function frame() {
               hv.state = "UNLOADING";
               hv.unloadTimer = 1.35;
             } else {
-              const step = Math.min(dist, (hv.speed * 0.92) * dt);
-              pos3.x += (dx / dist) * step;
-              pos3.z += (dz / dist) * step;
-              hv.group.rotation.y = Math.atan2(-dz, dx);
+              const rawStep = Math.min(dist, (hv.speed * 0.92) * dt);
+              const mv = stepUnitWithTerrainGradient(hv, pos3, dx, dz, rawStep, hv.maxGradient ?? UNIT_MAX_GRADIENT.harvester);
+              hv.group.rotation.y = mv.yaw;
             }
             hv.auger.rotation.x += dt * 2.2;
           } else if (hv.state === "UNLOADING") {
@@ -10961,13 +11070,15 @@ function frame() {
             }
           }
 
-          // Ground terrain contour alignment & visible glowing crystal cargo level!
+          // Ground terrain analytical gradient alignment (pitch & lateral bank) + glowing crystal cargo level!
           const gy = evalHairTriggerMeters(pos3.x, pos3.z);
           pos3.y = gy;
-          const fwdX = Math.cos(-hv.group.rotation.y) * 1.8;
-          const fwdZ = Math.sin(-hv.group.rotation.y) * 1.8;
-          const gyFwd = evalHairTriggerMeters(pos3.x + fwdX, pos3.z + fwdZ);
-          hv.group.rotation.z = clamp(Math.atan2(gyFwd - gy, 1.8), -0.42, 0.42);
+          const hvGrad = evalHairTriggerGradient(pos3.x, pos3.z);
+          const cosH = Math.cos(-hv.group.rotation.y), sinH = Math.sin(-hv.group.rotation.y);
+          const fwdSlopeH = cosH * hvGrad.gx + sinH * hvGrad.gz;
+          const latSlopeH = -sinH * hvGrad.gx + cosH * hvGrad.gz;
+          hv.group.rotation.z = clamp(Math.atan(fwdSlopeH), -0.52, 0.52);
+          hv.group.rotation.x = clamp(-Math.atan(latSlopeH), -0.38, 0.38);
 
           const fillFrac = clamp(hv.cargo / Math.max(1, hv.maxCargo), 0, 1);
           hv.cargoMesh.visible = fillFrac > 0.04;
@@ -11098,17 +11209,20 @@ function frame() {
           const dx = goalX - posU.x, dz = goalZ - posU.z;
           const distG = Math.hypot(dx, dz);
           if (distG > stopDist) {
-            const stepM = Math.min(distG - stopDist, u.speed * dt);
-            posU.x += (dx / distG) * stepM;
-            posU.z += (dz / distG) * stepM;
-            u.group.rotation.y = Math.atan2(-dz, dx);
+            const rawStepM = Math.min(distG - stopDist, u.speed * dt);
+            const uMaxGrad = u.maxGradient ?? (u.kind === "tank" ? UNIT_MAX_GRADIENT.tank : UNIT_MAX_GRADIENT.troop);
+            const mvU = stepUnitWithTerrainGradient(u, posU, dx, dz, rawStepM, uMaxGrad);
+            u.group.rotation.y = mvU.yaw;
           }
           const gyU = evalHairTriggerMeters(posU.x, posU.z);
           posU.y = gyU;
           if (u.kind === "tank") {
-            const fx = Math.cos(-u.group.rotation.y) * 2.0;
-            const fz = Math.sin(-u.group.rotation.y) * 2.0;
-            u.group.rotation.z = clamp(Math.atan2(evalHairTriggerMeters(posU.x + fx, posU.z + fz) - gyU, 2.0), -0.4, 0.4);
+            const tkGrad = evalHairTriggerGradient(posU.x, posU.z);
+            const cosT = Math.cos(-u.group.rotation.y), sinT = Math.sin(-u.group.rotation.y);
+            const fwdSlopeT = cosT * tkGrad.gx + sinT * tkGrad.gz;
+            const latSlopeT = -sinT * tkGrad.gx + cosT * tkGrad.gz;
+            u.group.rotation.z = clamp(Math.atan(fwdSlopeT), -0.44, 0.44);
+            u.group.rotation.x = clamp(-Math.atan(latSlopeT), -0.34, 0.34);
           } else if (distG > stopDist) {
             posU.y = gyU + Math.abs(Math.sin(t * 9.5 + u.spreadZ)) * 0.22;
           }
