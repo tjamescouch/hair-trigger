@@ -38931,7 +38931,7 @@ class Sel2MetalWebGpuAccelerator {
     return buf;
   }
   async _initPipelinesAndBuffers(tensors, woFlatByLayer = null, onProgress = null) {
-    const { DM, NH, DK, DH, NL, V: V2 } = this.spec;
+    const { DM, NH, DK, DH, NL, V } = this.spec;
     const HD = NH * DK;
     this.hasFp16Trunk = Boolean(tensors["ffn0.W1"] instanceof Uint16Array || tensors["attn0.Wq"] instanceof Uint16Array);
     const putWeight = (key, arr, forceFp16 = false) => {
@@ -39060,8 +39060,8 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid
     };
     this.universalPipeFp16 = mkUniversalPipe(true);
     this.universalPipeF32 = mkUniversalPipe(false);
-    const maxVec = Math.max(3 * HD, DH, DM, V2, 16);
-    const readbackFloats = Math.max(maxVec, V2 + DM + DH);
+    const maxVec = Math.max(3 * HD, DH, DM, V, 16);
+    const readbackFloats = Math.max(maxVec, V + DM + DH);
     this.ioVecA = this.device.createBuffer({
       size: maxVec * 4,
       usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC
@@ -39089,7 +39089,7 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid
     this.hasFusedDecode = false;
     this.kvValidLen = 0;
     try {
-      const { DM, NH, DK, DH, NL, V: V2, L } = this.spec;
+      const { DM, NH, DK, DH, NL, V, L } = this.spec;
       const HD = NH * DK;
       const lCap = Math.max(64, Number(L) || 512);
       const PREFILL_BATCH = 8;
@@ -39122,7 +39122,7 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid
       const paramWoBuf = ownBuf(16, UN, new Uint32Array([DM, HD, 1, 0]));
       const paramW1Buf = ownBuf(16, UN, new Uint32Array([DH, DM, 2, 0]));
       const paramW2Buf = ownBuf(16, UN, new Uint32Array([DM, DH, 1, 0]));
-      const paramOutBuf = ownBuf(16, UN, new Uint32Array([V2, DM, 0, 0]));
+      const paramOutBuf = ownBuf(16, UN, new Uint32Array([V, DM, 0, 0]));
       const paramVecAddBuf = ownBuf(16, UN, new Uint32Array([DM, 0, 0, 0]));
       const lnMod = this.device.createShaderModule({
         code: `
@@ -39372,7 +39372,7 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid
     }
   }
   _encodeSingleFusedStep(enc, includeLogits = true) {
-    const { DM, NH, DK, DH, V: V2 } = this.spec;
+    const { DM, NH, DK, DH, V } = this.spec;
     const HD = NH * DK;
     const pass = enc.beginComputePass();
     for (let b = 0;b < this.fusedLayers.length; b++) {
@@ -39411,12 +39411,12 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid
       pass.dispatchWorkgroups(1);
       pass.setPipeline(this.fusedOutStep.pipe);
       pass.setBindGroup(0, this.fusedOutStep.bg);
-      pass.dispatchWorkgroups(Math.max(1, V2));
+      pass.dispatchWorkgroups(Math.max(1, V));
     }
     pass.end();
   }
   async runFusedTokensBatch(hInitBatchF32, startPos, count, readLogits = true) {
-    const { DM, NH, DK, DH, V: V2 } = this.spec;
+    const { DM, NH, DK, DH, V } = this.spec;
     const HD = NH * DK;
     this.device.queue.writeBuffer(this.prefillHInitBuf, 0, hInitBatchF32.buffer, hInitBatchF32.byteOffset, count * DM * 4);
     const posWords = new Uint32Array(count * 8);
@@ -39436,11 +39436,11 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid
       const isFinalWithLogits = readLogits && s === count - 1;
       this._encodeSingleFusedStep(enc, isFinalWithLogits);
     }
-    const totalFloats = V2 + DM + DH;
+    const totalFloats = V + DM + DH;
     if (readLogits) {
-      enc.copyBufferToBuffer(this.universalOutBuf, 0, this.readbackBuf, 0, V2 * 4);
-      enc.copyBufferToBuffer(this.gpuNormBuf, 0, this.readbackBuf, V2 * 4, DM * 4);
-      enc.copyBufferToBuffer(this.gpuFfnBuf, 0, this.readbackBuf, (V2 + DM) * 4, DH * 4);
+      enc.copyBufferToBuffer(this.universalOutBuf, 0, this.readbackBuf, 0, V * 4);
+      enc.copyBufferToBuffer(this.gpuNormBuf, 0, this.readbackBuf, V * 4, DM * 4);
+      enc.copyBufferToBuffer(this.gpuFfnBuf, 0, this.readbackBuf, (V + DM) * 4, DH * 4);
     }
     this.device.queue.submit([enc.finish()]);
     this.kvValidLen = startPos + count;
@@ -39448,9 +39448,9 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid
       return null;
     await this.readbackBuf.mapAsync(GPUMapMode.READ, 0, totalFloats * 4);
     const mapped = new Float32Array(this.readbackBuf.getMappedRange(0, totalFloats * 4));
-    const logits = mapped.slice(0, V2);
-    const lastNf = mapped.slice(V2, V2 + DM);
-    const topFfnAct = mapped.slice(V2 + DM, totalFloats);
+    const logits = mapped.slice(0, V);
+    const lastNf = mapped.slice(V, V + DM);
+    const topFfnAct = mapped.slice(V + DM, totalFloats);
     this.readbackBuf.unmap();
     return { logits, lastNf, topFfnAct };
   }
@@ -39603,7 +39603,7 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid
   }
 }
 function makeBootstrapMiniBrain(vocabSize = 4096, initSeed = 20261226) {
-  const L = 256, DM = 128, NH = 4, DK = 32, DH = 512, NL = 4, V2 = vocabSize;
+  const L = 256, DM = 128, NH = 4, DK = 32, DH = 512, NL = 4, V = vocabSize;
   let seed = (Number(initSeed) || 20261226) >>> 0;
   const randn = (scale) => {
     seed = seed * 1664525 + 1013904223 >>> 0;
@@ -39627,7 +39627,7 @@ function makeBootstrapMiniBrain(vocabSize = 4096, initSeed = 20261226) {
     tensors[k] = alloc2(sh, sc);
     shapes[k] = sh;
   };
-  put("embed0.Em", [V2, DM], 0.04);
+  put("embed0.Em", [V, DM], 0.04);
   put("posenc0.P", [L, DM], 0.02);
   for (let b = 0;b < NL; b++) {
     put(`attn${b}.Wq`, [NH, DK, DM], 0.04);
@@ -39639,7 +39639,7 @@ function makeBootstrapMiniBrain(vocabSize = 4096, initSeed = 20261226) {
     put(`ffn${b}.W2`, [DM, DH], 0.025);
     put(`ffn${b}.b2`, [DM], 0);
   }
-  put("out0.Wo", [V2, DM], 0.04);
+  put("out0.Wo", [V, DM], 0.04);
   return { tensors, shapes, isBootstrap: true, label: "Bootstrap-Mini-Lily" };
 }
 
@@ -39944,7 +39944,7 @@ class KinderaBrowserEngine {
     };
   }
   _initKvAndActivationBuffers() {
-    const { L, DM, NH, DK, DH, NL, V: V2 } = this.spec;
+    const { L, DM, NH, DK, DH, NL, V } = this.spec;
     const HD = NH * DK;
     this.kvK = Array.from({ length: NL }, () => new Float32Array(L * HD));
     this.kvV = Array.from({ length: NL }, () => new Float32Array(L * HD));
@@ -39952,7 +39952,7 @@ class KinderaBrowserEngine {
     const cap = MAX_ACT_SEQ_TOKENS;
     this.actBuffers = {
       "act0.embed": { data: new Float32Array(cap * DM), shape: [cap, DM] },
-      "act.logits": { data: new Float32Array(cap * V2), shape: [cap, V2] }
+      "act.logits": { data: new Float32Array(cap * V), shape: [cap, V] }
     };
     for (let b = 0;b < NL; b++) {
       this.actBuffers[`act${b}.attn`] = { data: new Float32Array(NH * cap * cap), shape: [NH, cap, cap] };
@@ -40059,13 +40059,13 @@ class KinderaBrowserEngine {
     return validL >= 512 ? specL : validL;
   }
   _stepSingleTokenCpu(tokenId, pos) {
-    const { DM, NH, DK, DH, NL, V: V2, L } = this.spec;
+    const { DM, NH, DK, DH, NL, V, L } = this.spec;
     const HD = NH * DK;
     const invSqrtDk = 1 / Math.sqrt(DK);
     const Em = this.tensors["embed0.Em"];
     const P = this.tensors["posenc0.P"];
     const h = new Float32Array(DM);
-    const emOff = tokenId % V2 * DM;
+    const emOff = tokenId % V * DM;
     const pOff = Math.min(pos, L - 1) * DM;
     for (let i2 = 0;i2 < DM; i2++)
       h[i2] = Em[emOff + i2] + P[pOff + i2];
@@ -40136,10 +40136,10 @@ class KinderaBrowserEngine {
     const nf = layerNormF32(h, 0, DM);
     this.lastNf = nf;
     this.lastFfnAct = topFfnAct;
-    return matVecF32(this.tensors["out0.Wo"], nf, V2, DM);
+    return matVecF32(this.tensors["out0.Wo"], nf, V, DM);
   }
   _buildTokenPosEmbedBatch(tokenIds, startPos) {
-    const { DM, V: V2, L } = this.spec;
+    const { DM, V, L } = this.spec;
     const Em = this.tensors["embed0.Em"];
     const P = this.tensors["posenc0.P"];
     const emFp16 = Em instanceof Uint16Array;
@@ -40147,7 +40147,7 @@ class KinderaBrowserEngine {
     const count = tokenIds.length;
     const out = new Float32Array(count * DM);
     for (let s = 0;s < count; s++) {
-      const emOff = tokenIds[s] % V2 * DM;
+      const emOff = tokenIds[s] % V * DM;
       const pOff = Math.min(startPos + s, L - 1) * DM;
       const dstOff = s * DM;
       for (let i2 = 0;i2 < DM; i2++) {
@@ -40198,13 +40198,13 @@ class KinderaBrowserEngine {
       return res.logits;
     }
     const useSelPlan = Boolean(this.gpu.selPlan && !this.gpu.hasFp16Trunk);
-    const { DM, NH, DK, DH, NL, V: V2, L } = this.spec;
+    const { DM, NH, DK, DH, NL, V, L } = this.spec;
     const HD = NH * DK;
     const invSqrtDk = 1 / Math.sqrt(DK);
     const Em = this.tensors["embed0.Em"];
     const P = this.tensors["posenc0.P"];
     let h = new Float32Array(DM);
-    const emOff = tokenId % V2 * DM;
+    const emOff = tokenId % V * DM;
     const pOff = Math.min(pos, L - 1) * DM;
     for (let i2 = 0;i2 < DM; i2++)
       h[i2] = Em[emOff + i2] + P[pOff + i2];
@@ -40331,9 +40331,9 @@ class KinderaBrowserEngine {
       return this.gpu.runSel2MetalTarget("logits_out", {
         h_in: h,
         Wo_out: this.gpu.weightBuffers.get("out0.Wo")
-      }, V2);
+      }, V);
     }
-    return this.gpu.runUniversalMatVec("out0.Wo", nf, V2, DM, 0);
+    return this.gpu.runUniversalMatVec("out0.Wo", nf, V, DM, 0);
   }
   _captureFastGpuMechSnapshot(logits, seqLen = 1) {
     const { NL, NH } = this.spec;
@@ -40345,11 +40345,17 @@ class KinderaBrowserEngine {
     return this._rebuildMechSnapshot(fm.actRows, fm.attnRows, fm.reluPct, logits, seqLen);
   }
   _captureProbe(promptStr) {
-    if (this.paramCount >= 20000000 && this.gpu && this.lastNf) {
+    if (this.paramCount >= 20000000 && this.lastNf) {
       const lg = matVecF32(this.tensors["out0.Wo"], this.lastNf, this.spec.V, this.spec.DM);
+      if (!this.gpu && this.lastFfnAct) {
+        this._updateFastMechFromReadout(this.lastNf, this.lastFfnAct);
+      }
       return this._captureFastGpuMechSnapshot(lg, Math.max(1, this.kvCachedIds.length));
     }
-    const { DM, NH, DK, DH, NL, V: V2, L } = this.spec;
+    if (!this.gpu && this.paramCount >= 20000000) {
+      return;
+    }
+    const { DM, NH, DK, DH, NL, V, L } = this.spec;
     const HD = NH * DK;
     const invSqrtDk = 1 / Math.sqrt(DK);
     const maxProbeTok = this.paramCount >= 50000000 ? 1 : MAX_ACT_SEQ_TOKENS;
@@ -40367,7 +40373,7 @@ class KinderaBrowserEngine {
     const P = this.tensors["posenc0.P"];
     const Hmat = new Float32Array(T * DM);
     for (let t = 0;t < T; t++) {
-      const eOff = ids[t] % V2 * DM;
+      const eOff = ids[t] % V * DM;
       const pOff = t * DM;
       for (let d = 0;d < DM; d++)
         Hmat[t * DM + d] = Em[eOff + d] + P[pOff + d];
@@ -40473,12 +40479,12 @@ class KinderaBrowserEngine {
     const WoOut = this.tensors["out0.Wo"];
     const logBuf = this.actBuffers["act.logits"].data;
     logBuf.fill(0);
-    let lastLogits = new Float32Array(V2);
+    let lastLogits = new Float32Array(V);
     let lastNf = new Float32Array(DM);
     for (let t = 0;t < T; t++) {
       const nf = layerNormF32(Hmat, t * DM, DM);
-      const lg = matVecF32(WoOut, nf, V2, DM);
-      logBuf.set(lg, t * V2);
+      const lg = matVecF32(WoOut, nf, V, DM);
+      logBuf.set(lg, t * V);
       if (t === T - 1) {
         lastNf = nf;
         lastLogits = lg;
@@ -40490,7 +40496,7 @@ class KinderaBrowserEngine {
     return lastLogits;
   }
   _rebuildMechSnapshot(actRows, attnRows, reluPct, logits, seqLen) {
-    const { DM, DH, NL, NH, V: V2 } = this.spec;
+    const { DM, DH, NL, NH, V } = this.spec;
     const curW2 = this.tensors[this.w2Key];
     const curWo = this.tensors["out0.Wo"];
     const wRows = Math.min(24, DM);
@@ -40567,18 +40573,18 @@ class KinderaBrowserEngine {
       };
     }
     let mx = -1000000000000000000000000000000;
-    for (let i2 = 0;i2 < V2; i2++)
+    for (let i2 = 0;i2 < V; i2++)
       if (logits[i2] > mx)
         mx = logits[i2];
     let sumExp = 0;
-    const probs = new Float32Array(V2);
-    for (let i2 = 0;i2 < V2; i2++) {
+    const probs = new Float32Array(V);
+    for (let i2 = 0;i2 < V; i2++) {
       probs[i2] = Math.exp(logits[i2] - mx);
       sumExp += probs[i2];
     }
     const topIdx = [0, 1, 2, 3, 4];
     topIdx.sort((a, b) => probs[b] - probs[a]);
-    for (let i2 = 5;i2 < V2; i2++) {
+    for (let i2 = 5;i2 < V; i2++) {
       if (probs[i2] > probs[topIdx[4]]) {
         topIdx[4] = i2;
         topIdx.sort((a, b) => probs[b] - probs[a]);
@@ -40693,7 +40699,7 @@ class KinderaBrowserEngine {
     return this.getMechInterp();
   }
   applyRewardWeightUpdate({ reward = 0, actionText = "", lr = 0.00035, resetWeights = false, targetText = "", factor = null } = {}) {
-    const { DM, DH, V: V2, NL } = this.spec;
+    const { DM, DH, V, NL } = this.spec;
     if (resetWeights) {
       this.tensors[this.w2Key].set(this.anchorW2);
       this.tensors["out0.Wo"].set(this.anchorWo);
@@ -40719,27 +40725,27 @@ class KinderaBrowserEngine {
     const ffnAct = this.lastFfnAct || new Float32Array(DH);
     const curWo = this.tensors["out0.Wo"];
     const curW2 = this.tensors[this.w2Key];
-    const logits = matVecF32(curWo, nf, V2, DM);
+    const logits = matVecF32(curWo, nf, V, DM);
     let mx = -1000000000000000000000000000000;
-    for (let i2 = 0;i2 < V2; i2++)
+    for (let i2 = 0;i2 < V; i2++)
       if (logits[i2] > mx)
         mx = logits[i2];
     let sumE = 0;
-    const probs = new Float32Array(V2);
-    for (let i2 = 0;i2 < V2; i2++) {
+    const probs = new Float32Array(V);
+    for (let i2 = 0;i2 < V; i2++) {
       probs[i2] = Math.exp(logits[i2] - mx);
       sumE += probs[i2];
     }
-    for (let i2 = 0;i2 < V2; i2++)
+    for (let i2 = 0;i2 < V; i2++)
       probs[i2] /= sumE;
-    const gradLogits = new Float32Array(V2);
+    const gradLogits = new Float32Array(V);
     const mag = Math.min(2.5, Math.max(0.15, Math.abs(rSigned) / 10));
     const sign = rSigned >= 0 ? 1 : -1;
     const useIds = rSigned < 0 && tgtIds.length > 0 ? tgtIds : actIds;
     const effSign = rSigned < 0 && tgtIds.length > 0 ? 1 : sign;
     for (const tid of useIds) {
-      const id = tid % V2;
-      for (let v = 0;v < V2; v++) {
+      const id = tid % V;
+      for (let v = 0;v < V; v++) {
         gradLogits[v] += effSign * mag * ((v === id ? 1 : 0) - probs[v]) / Math.max(1, useIds.length);
       }
     }
@@ -40747,7 +40753,7 @@ class KinderaBrowserEngine {
     const effLrW2 = lr * 0.65;
     let stepEnergy = 0;
     const dh = new Float32Array(DM);
-    for (let v = 0;v < V2; v++) {
+    for (let v = 0;v < V; v++) {
       const g = gradLogits[v];
       if (Math.abs(g) < 0.000000001)
         continue;
@@ -40818,7 +40824,7 @@ class KinderaBrowserEngine {
       const ids = this.tokenizer.encode(text).slice(-Math.min(this.calibratedContextL, 256));
       evictedTokens = ids.length;
       if (ids.length >= 4) {
-        const { DM, DH, NL, V: V2 } = this.spec;
+        const { DM, DH, NL, V } = this.spec;
         const S = ids.length - 1;
         const hPre = new Float32Array(S * DM);
         const ffnW = new Float32Array(S * DH);
@@ -40831,7 +40837,7 @@ class KinderaBrowserEngine {
         const P = this.tensors["posenc0.P"];
         for (let pos = 0;pos < S; pos++) {
           const h = new Float32Array(DM);
-          const eOff = ids[pos] % V2 * DM;
+          const eOff = ids[pos] % V * DM;
           const pOff = Math.min(pos, L - 1) * DM;
           for (let d = 0;d < DM; d++)
             h[d] = Em[eOff + d] + P[pOff + d];
@@ -40895,7 +40901,7 @@ class KinderaBrowserEngine {
         const normDiv = Math.max(2.5, Math.sqrt(S));
         for (let step = 0;step < 5; step++) {
           let nllSum = 0;
-          const accWo = new Float32Array(V2 * DM);
+          const accWo = new Float32Array(V * DM);
           const accW2 = new Float32Array(DM * DH);
           for (let pos = 0;pos < S; pos++) {
             const fSlice = ffnW.subarray(pos * DH, (pos + 1) * DH);
@@ -40904,21 +40910,21 @@ class KinderaBrowserEngine {
             for (let d = 0;d < DM; d++)
               resid[d] = hPre[pos * DM + d] + fDown[d] + b2Top[d];
             const nf = layerNormF32(resid, 0, DM);
-            const lg = matVecF32(curWo, nf, V2, DM);
+            const lg = matVecF32(curWo, nf, V, DM);
             let mx = -1000000000000000000000000000000;
-            for (let v = 0;v < V2; v++)
+            for (let v = 0;v < V; v++)
               if (lg[v] > mx)
                 mx = lg[v];
             let se = 0;
-            const pr = new Float32Array(V2);
-            for (let v = 0;v < V2; v++) {
+            const pr = new Float32Array(V);
+            for (let v = 0;v < V; v++) {
               pr[v] = Math.exp(lg[v] - mx);
               se += pr[v];
             }
-            const tgt = tgts[pos] % V2;
+            const tgt = tgts[pos] % V;
             nllSum += -Math.log(Math.max(0.000000000001, pr[tgt] / se));
             const dh = new Float32Array(DM);
-            for (let v = 0;v < V2; v++) {
+            for (let v = 0;v < V; v++) {
               const g = ((v === tgt ? 1 : 0) - pr[v] / se) / normDiv;
               const base = v * DM;
               for (let d = 0;d < DM; d++) {
@@ -40949,15 +40955,15 @@ class KinderaBrowserEngine {
           for (let d = 0;d < DM; d++)
             resid[d] = hPre[pos * DM + d] + fDown[d] + b2Top[d];
           const nf = layerNormF32(resid, 0, DM);
-          const lg = matVecF32(curWo, nf, V2, DM);
+          const lg = matVecF32(curWo, nf, V, DM);
           let mx = -1000000000000000000000000000000;
-          for (let v = 0;v < V2; v++)
+          for (let v = 0;v < V; v++)
             if (lg[v] > mx)
               mx = lg[v];
           let se = 0;
-          for (let v = 0;v < V2; v++)
+          for (let v = 0;v < V; v++)
             se += Math.exp(lg[v] - mx);
-          finNll += mx + Math.log(se) - lg[tgts[pos] % V2];
+          finNll += mx + Math.log(se) - lg[tgts[pos] % V];
         }
         sleepNllEnd = Number((finNll / S).toFixed(4));
         if (this.gpu)
@@ -41039,10 +41045,11 @@ class KinderaBrowserEngine {
 `) };
   }
   async generateReply(messages, { maxNewTokens = 44, temperature = 0.42, topP = 0.9, repPenalty = 1.16, skipCaptureProbe = false, onToken = null } = {}) {
-    const L = this.calibratedContextL;
-    const capNew = Math.max(12, Math.min(maxNewTokens, Math.floor(L / 3)));
+    const isHeavyCpu = !this.gpu && this.paramCount >= 20000000;
+    const L = isHeavyCpu ? Math.min(this.calibratedContextL, 96) : this.calibratedContextL;
+    const capNew = Math.max(isHeavyCpu ? 8 : 12, Math.min(isHeavyCpu ? Math.min(maxNewTokens, 18) : maxNewTokens, Math.floor(L / 3)));
     const { promptStr, evictedText } = this._formatMessages(messages, L, capNew);
-    if (evictedText && this.autoSleepEnabled && this.paramCount < 400000000) {
+    if (evictedText && this.autoSleepEnabled && this.paramCount < 400000000 && !isHeavyCpu) {
       await this.forceSleepConsolidate({ sleep: true, evictedText, reason: "kv_window_slide", flushKv: false });
       this.sleeping = false;
     }
@@ -41083,13 +41090,14 @@ class KinderaBrowserEngine {
       for (let pos = matchLen;pos < ctxIds.length; pos++) {
         logits = await this._stepSingleTokenAsync(ctxIds[pos], pos);
         const nowY = typeof performance !== "undefined" ? performance.now() : Date.now();
-        if (nowY - lastFrameYieldMs >= 10) {
+        if (isHeavyCpu || nowY - lastFrameYieldMs >= 10) {
           await yieldToBrowserUi();
           lastFrameYieldMs = typeof performance !== "undefined" ? performance.now() : Date.now();
         }
       }
     }
     this.kvCachedIds = ctxIds.slice();
+    const { V } = this.spec;
     const effTemp = this.temperatureOverride !== null ? this.temperatureOverride : temperature;
     const genIds = [];
     const pieces = [];
@@ -41204,7 +41212,7 @@ class KinderaBrowserEngine {
       this.kvCachedIds.push(nxt);
       curPos++;
       const nowStepY = typeof performance !== "undefined" ? performance.now() : Date.now();
-      if (nowStepY - lastFrameYieldMs >= 10) {
+      if (isHeavyCpu || nowStepY - lastFrameYieldMs >= 10) {
         await yieldToBrowserUi();
         lastFrameYieldMs = typeof performance !== "undefined" ? performance.now() : Date.now();
       }
@@ -41302,24 +41310,24 @@ class KinderaBrowserEngine {
   scoreCandidateOptions(cueText, options, temperature = 0.35) {
     if (!options || !options.length)
       return { bestIndex: 0, bestOption: "", scores: [] };
-    const { DM, V: V2 } = this.spec;
+    const { DM, V } = this.spec;
     const Em = this.tensors["embed0.Em"];
     const Wo = this.tensors["out0.Wo"];
     const cueIds = this.tokenizer.encode(" " + cueText).slice(-32);
     const h = new Float32Array(DM);
     for (const tid of cueIds) {
-      const off = tid % V2 * DM;
+      const off = tid % V * DM;
       for (let d = 0;d < DM; d++)
         h[d] += Em[off + d] / Math.max(1, cueIds.length);
     }
     const nf = this.lastNf ? Float32Array.from(this.lastNf, (v, i2) => 0.55 * v + 0.45 * h[i2]) : layerNormF32(h, 0, DM);
-    const logits = matVecF32(Wo, nf, V2, DM);
+    const logits = matVecF32(Wo, nf, V, DM);
     let mx = -1000000000000000000000000000000;
-    for (let v = 0;v < V2; v++)
+    for (let v = 0;v < V; v++)
       if (logits[v] > mx)
         mx = logits[v];
     let se = 0;
-    for (let v = 0;v < V2; v++)
+    for (let v = 0;v < V; v++)
       se += Math.exp(logits[v] - mx);
     const lse = mx + Math.log(se);
     const scores = options.map((opt) => {
@@ -41328,7 +41336,7 @@ class KinderaBrowserEngine {
         return -20;
       let lp = 0;
       for (const tid of oIds)
-        lp += logits[tid % V2] - lse;
+        lp += logits[tid % V] - lse;
       return lp / oIds.length;
     });
     let bestIndex = 0;
@@ -42035,7 +42043,7 @@ class KinderaBrowserEngine {
     return [lEarly, lMid, lLate];
   }
   _extractPremotorFeatureVector(cueText = "") {
-    const { DM, NH, DK, DH, NL, V: V2, L } = this.spec;
+    const { DM, NH, DK, DH, NL, V, L } = this.spec;
     const [lEarly, lMid, lLate] = this._premotorLayerTriplet();
     const HD = NH * DK;
     const invSqrtDk = 1 / Math.sqrt(DK);
@@ -42048,7 +42056,7 @@ class KinderaBrowserEngine {
         const Hmat = new Float32Array(T2 * DM);
         const hEmbedPool = new Float32Array(DM);
         for (let t = 0;t < T2; t++) {
-          const eOff = ids[t] % V2 * DM;
+          const eOff = ids[t] % V * DM;
           const pOff = t % L * DM;
           const wRec = 0.65 + 0.7 * (t / Math.max(1, T2 - 1));
           for (let d = 0;d < DM; d++) {
@@ -42684,7 +42692,7 @@ class KinderaBrowserEngine {
   extractSparseSubnetwork({ name = "", r = 0, c = 0, minSigma = 2 } = {}) {
     const Em = this.tensors["embed0.Em"];
     const Wo = this.tensors["out0.Wo"];
-    const { V: V2, DM } = this.spec;
+    const { V, DM } = this.spec;
     const raw = this.tensors[name];
     if (!raw || !Em || !Wo) {
       return { ok: false, error: `Unknown parameter tensor '${name}'` };
@@ -42699,14 +42707,14 @@ class KinderaBrowserEngine {
       if (dmCh < 0 || dmCh >= DM)
         return [];
       let sq = 0;
-      for (let v = 0;v < V2; v++) {
+      for (let v = 0;v < V; v++) {
         const val = matVDM[v * DM + dmCh];
         sq += val * val;
       }
-      const std = Math.sqrt(sq / Math.max(1, V2)) || 0.000001;
+      const std = Math.sqrt(sq / Math.max(1, V)) || 0.000001;
       const tau = Math.min(sig, 2.2) * std;
       const hits = [];
-      for (let v = 0;v < V2; v++) {
+      for (let v = 0;v < V; v++) {
         const val = matVDM[v * DM + dmCh];
         if (Math.abs(val) >= tau) {
           const txt = this.tokenizer.decode([v]).replace(/\n/g, "↵").trim();
@@ -42758,7 +42766,7 @@ class KinderaBrowserEngine {
     };
   }
   _traceConceptForward(rawText, { captureResidLayers = false } = {}) {
-    const { DM, DH, NL, NH, DK, V: V2, L } = this.spec;
+    const { DM, DH, NL, NH, DK, V, L } = this.spec;
     const HD = NH * DK;
     const clean = sanitizeText(rawText || "").replace(/"/g, "'").trim() || "Hello";
     const prefix = '"';
@@ -42778,7 +42786,7 @@ class KinderaBrowserEngine {
     const P = this.tensors["posenc0.P"];
     const Hmat = new Float32Array(T * DM);
     for (let t = 0;t < T; t++) {
-      const tid = ids[t] % V2;
+      const tid = ids[t] % V;
       const pPos = t % L;
       for (let d = 0;d < DM; d++)
         Hmat[t * DM + d] = Em[tid * DM + d] + P[pPos * DM + d];
@@ -42888,7 +42896,7 @@ class KinderaBrowserEngine {
       }
     }
     const nf = layerNormF32(Hmat, (T - 1) * DM, DM);
-    const logits = matVecF32(this.tensors["out0.Wo"], nf, V2, DM);
+    const logits = matVecF32(this.tensors["out0.Wo"], nf, V, DM);
     const tokenPieces = Array.from(ids, (tid, pos) => ({
       pos,
       id: tid,
@@ -42911,7 +42919,7 @@ class KinderaBrowserEngine {
     };
   }
   _logitLensWordsForDirection(dirVec, topK = 4) {
-    const { DM, V: V2 } = this.spec;
+    const { DM, V } = this.spec;
     const Wo = this.tensors["out0.Wo"];
     if (!Wo || !dirVec || dirVec.length !== DM)
       return [];
@@ -42925,9 +42933,9 @@ class KinderaBrowserEngine {
     const inv = 1 / norm;
     for (let d = 0;d < DM; d++)
       unit[d] = dirVec[d] * inv;
-    const proj = matVecF32(Wo, unit, V2, DM);
+    const proj = matVecF32(Wo, unit, V, DM);
     const best = [];
-    for (let v = 0;v < V2; v++) {
+    for (let v = 0;v < V; v++) {
       const sc = proj[v];
       if (best.length < topK * 5 || sc > best[best.length - 1].sc) {
         const rawDecoded = this.tokenizer.decode([v]).replace(/\n/g, " ");
@@ -42982,7 +42990,7 @@ class KinderaBrowserEngine {
     return sae;
   }
   _logitLensWordsForFfnNeuron(layerIdx, neuronIdx, topK = 4) {
-    const { DM, DH, V: V2 } = this.spec;
+    const { DM, DH, V } = this.spec;
     const W2 = this.tensors[`ffn${layerIdx}.W2`];
     const Wo = this.tensors["out0.Wo"];
     if (!W2 || !Wo || neuronIdx < 0 || neuronIdx >= DH)
@@ -43000,9 +43008,9 @@ class KinderaBrowserEngine {
     const inv = 1 / norm;
     for (let d = 0;d < DM; d++)
       col[d] *= inv;
-    const proj = matVecF32(Wo, col, V2, DM);
+    const proj = matVecF32(Wo, col, V, DM);
     const best = [];
-    for (let v = 0;v < V2; v++) {
+    for (let v = 0;v < V; v++) {
       const sc = proj[v];
       if (best.length < topK * 5 || sc > best[best.length - 1].sc) {
         const rawDecoded = this.tokenizer.decode([v]).replace(/\n/g, " ");
@@ -43038,7 +43046,7 @@ class KinderaBrowserEngine {
     basis = "ffn",
     saeLayer = null
   } = {}) {
-    const { DM, DH, NL, V: V2 } = this.spec;
+    const { DM, DH, NL, V } = this.spec;
     const useSae = String(basis || "ffn").toLowerCase() === "sae";
     const tau = Math.max(0.8, Math.min(5, Number(thresholdSigma) || 2.5));
     const perLayerCap = Math.max(4, Math.min(96, Math.round(Number(maxPerLayer) || 24)));
@@ -43141,17 +43149,17 @@ class KinderaBrowserEngine {
       };
     }
     let mxL = -1000000000000000000000000000000;
-    for (let v = 0;v < V2; v++)
+    for (let v = 0;v < V; v++)
       if (traceC.logits[v] > mxL)
         mxL = traceC.logits[v];
     let sumExp = 0;
-    const probs = new Float32Array(V2);
-    for (let v = 0;v < V2; v++) {
+    const probs = new Float32Array(V);
+    for (let v = 0;v < V; v++) {
       probs[v] = Math.exp(traceC.logits[v] - mxL);
       sumExp += probs[v];
     }
     const rankedVocab = [];
-    for (let v = 0;v < V2; v++) {
+    for (let v = 0;v < V; v++) {
       const rawDecoded = this.tokenizer.decode([v]).replace(/\n/g, " ");
       const isWordStart = rawDecoded.startsWith(" ") || /^[A-Z][A-Za-z]{1,}$/.test(rawDecoded);
       const txt = rawDecoded.trim();
@@ -43237,7 +43245,7 @@ class KinderaBrowserEngine {
     basis = "ffn",
     saeLayer = null
   } = {}) {
-    const { DM, DH, NL, V: V2 } = this.spec;
+    const { DM, DH, NL, V } = this.spec;
     const useSae = String(basis || "ffn").toLowerCase() === "sae";
     const g = Math.max(-1, Math.min(2, Number(gain ?? 0.65)));
     const capN = Math.max(1, Math.min(256, Math.round(Number(maxNeuronsPerLayer) || 32)));
@@ -43321,9 +43329,9 @@ class KinderaBrowserEngine {
           const inv = 1 / Math.sqrt(dSq);
           for (let d = 0;d < DM; d++)
             dir[d] *= inv;
-          const dots = new Float32Array(V2);
+          const dots = new Float32Array(V);
           let pSq = 0;
-          for (let v = 0;v < V2; v++) {
+          for (let v = 0;v < V; v++) {
             let s = 0;
             const off = v * DM;
             for (let d = 0;d < DM; d++)
@@ -43331,9 +43339,9 @@ class KinderaBrowserEngine {
             dots[v] = s;
             pSq += s * s;
           }
-          const stdP = Math.sqrt(pSq / Math.max(1, V2)) || 0.000001;
+          const stdP = Math.sqrt(pSq / Math.max(1, V)) || 0.000001;
           const cut = Math.min(before.thresholdSigma, 2.2) * stdP;
-          for (let v = 0;v < V2; v++) {
+          for (let v = 0;v < V; v++) {
             if (dots[v] >= cut) {
               const off = v * DM;
               const alpha = g * 0.28 * dots[v];
@@ -43604,6 +43612,20 @@ float sel_water_grad_z(float x, float z, float time, float w0, float wz0) {
   acc += (0.15 * (cos((((((-0.1338) * x) - (0.0742 * z)) + (0.28 * sin((0.013 * z)))) - (time * ((1.225 - (0.115 * w0)) - (0.064 * wz0))))) * ((-0.0742) + (0.28 * (cos((0.013 * z)) * 0.013)))));
   acc += (0.095 * (cos((((0.2415 * x) - (0.058 * z)) - (time * ((1.561 + (0.135 * w0)) - (0.032 * wz0))))) * (-0.058)));
   acc += (0.058 * (cos(((((-0.218) * x) + (0.3235 * z)) - (time * ((1.956 - (0.095 * w0)) + (0.142 * wz0))))) * 0.3235));
+  return acc;
+}
+
+float sel_pde_c2(float depth) {
+  return ((9.81 * 0.5) * (depth + sqrt(((depth * depth) + 0.01))));
+}
+
+float sel_pde_wave_step(float u_c, float u_prev, float u_n, float u_s, float u_e, float u_w, float c2_c, float c2_n, float c2_s, float c2_e, float c2_w, float inv_dx2, float dt_pde, float damp, float force) {
+  float acc = 0.0;
+  acc += (2.0 * u_c);
+  acc -= u_prev;
+  acc -= (damp * (u_c - u_prev));
+  acc += (((dt_pde * dt_pde) * inv_dx2) * (((((0.5 * (c2_c + c2_e)) * (u_e - u_c)) - ((0.5 * (c2_c + c2_w)) * (u_c - u_w))) + ((0.5 * (c2_c + c2_n)) * (u_n - u_c))) - ((0.5 * (c2_c + c2_s)) * (u_c - u_s))));
+  acc += ((dt_pde * dt_pde) * force);
   return acc;
 }
 
@@ -44193,6 +44215,8 @@ class BrowserGameCoordinator {
     this.autoFlushKvOnSleep = true;
     this.activeMode = "hair_trigger";
     this.coopPartner = "nontwin_llm";
+    this._arenaStepInFlight = false;
+    this._zorkStepInFlight = false;
     this.modeStats = {};
     this.bodyPostureKey = "hands_down";
     this.bodyPostureDesc = "hands resting down";
@@ -45259,6 +45283,19 @@ ${clean}` : clean) : null;
     return snap;
   }
   async stepArenaMatch(userOverrideHint = "", headless = false) {
+    if (!headless && this._arenaStepInFlight) {
+      return this._arenaSnapshot();
+    }
+    if (!headless)
+      this._arenaStepInFlight = true;
+    try {
+      return await this._stepArenaMatchImpl(userOverrideHint, headless);
+    } finally {
+      if (!headless)
+        this._arenaStepInFlight = false;
+    }
+  }
+  async _stepArenaMatchImpl(userOverrideHint = "", headless = false) {
     if (!this.currentMatch || this.currentMatch.done) {
       this.startArenaMatch(this.activeMode, false);
     }
@@ -45324,10 +45361,16 @@ ${clean}` : clean) : null;
           lilyThought = `Goal: answer concisely (≤${bBudget} words) -> "${lilyText}"`;
         }
       } else {
+        const isHeavyCpuFallback = !this.engine.gpu && this.engine.paramCount >= 20000000;
         const bBudget = baseKey === "sam_and_lily" ? 0 : CONCISE_WORD_BUDGETS[baseKey] ?? 10;
-        const gen = await this.engine.generateThoughtAndReply([{ role: "user", content: sc.partnerPrompt }], { conciseBudget: bBudget, maxThoughtTokens: 22, maxNewTokens: 28, temperature: 0.34 });
-        lilyThought = gen.thought;
-        lilyText = gen.reply;
+        if (isHeavyCpuFallback) {
+          lilyThought = "";
+          lilyText = await this.engine.generateReply([{ role: "user", content: sc.partnerPrompt }], { maxNewTokens: 16, temperature: 0.34, skipCaptureProbe: true });
+        } else {
+          const gen = await this.engine.generateThoughtAndReply([{ role: "user", content: sc.partnerPrompt }], { conciseBudget: bBudget, maxThoughtTokens: 22, maxNewTokens: 28, temperature: 0.34 });
+          lilyThought = gen.thought;
+          lilyText = gen.reply;
+        }
       }
     }
     const res = this._scoreUtterance(m.gameKey, sc, lilyText);
@@ -45447,19 +45490,43 @@ ${clean}` : clean) : null;
   }
   setAutoPlay(enabled) {
     if (this.autoTimer) {
+      clearTimeout(this.autoTimer);
       clearInterval(this.autoTimer);
       this.autoTimer = null;
     }
+    this._autoPlayEnabled = Boolean(enabled);
     if (this.currentMatch)
       this.currentMatch.autoPlay = Boolean(enabled);
-    if (enabled) {
-      this.autoTimer = setInterval(() => {
-        if (this.activeMode === "zork")
-          this.stepZork();
-        else if (!this.activeMode.startsWith("corpus_") && this.activeMode !== "chat") {
-          this.stepArenaMatch();
+    const scheduleNextAutoTick = (delayMs = 2600) => {
+      if (!this._autoPlayEnabled)
+        return;
+      this.autoTimer = setTimeout(async () => {
+        if (!this._autoPlayEnabled)
+          return;
+        try {
+          if (this.activeMode === "zork") {
+            if (!this._zorkStepInFlight) {
+              this._zorkStepInFlight = true;
+              try {
+                await this.stepZork();
+              } finally {
+                this._zorkStepInFlight = false;
+              }
+            }
+          } else if (!this.activeMode.startsWith("corpus_") && this.activeMode !== "chat") {
+            await this.stepArenaMatch();
+          }
+        } catch (err) {
+          console.warn("[autoPlay] step error:", err);
         }
-      }, 2600);
+        if (this._autoPlayEnabled) {
+          const nextDelay = !this.engine.gpu && this.engine.paramCount >= 20000000 ? 900 : 2400;
+          scheduleNextAutoTick(nextDelay);
+        }
+      }, delayMs);
+    };
+    if (enabled) {
+      scheduleNextAutoTick(120);
     }
     const st = this.getState();
     this.onGameEvent?.(st);
@@ -47354,49 +47421,35 @@ Proceed anyway?`);
             return info;
           }
         }
-        updateHudPill("Connecting to Hugging Face (84.29M)…");
+        updateHudPill("Connecting to Hugging Face (85.2M)…");
         syncMenuTriggerBadge("File · 0%");
         if (hfBtn)
-          hfBtn.textContent = "Streaming 84.29M (0%)…";
-        const resp = await nativeFetch(HF_GOLDEN_84M_URL, { mode: "cors", credentials: "omit" });
-        if (!resp.ok)
-          throw new Error(`HTTP ${resp.status} fetching Hugging Face checkpoint`);
-        const totalBytes = Number(resp.headers.get("content-length") || HF_GOLDEN_84M_BYTES);
-        let blob;
-        if (resp.body && typeof resp.body.getReader === "function") {
-          const reader = resp.body.getReader();
-          const chunks = [];
-          let received = 0;
-          let lastUiMs = 0;
-          while (true) {
-            const { done, value } = await reader.read();
-            if (done)
-              break;
-            chunks.push(value);
-            received += value.byteLength;
-            const now = performance.now();
-            if (now - lastUiMs > 90) {
-              lastUiMs = now;
-              const pct = totalBytes > 0 ? Math.min(100, Math.round(received / totalBytes * 100)) : 0;
-              const mb = (received / (1024 * 1024)).toFixed(0);
-              const totMb = (totalBytes / (1024 * 1024)).toFixed(0);
-              updateHudPill(`Streaming 84M: ${pct}% (${mb}/${totMb} MB)…`);
-              syncMenuTriggerBadge(`File · ${pct}%`);
-              if (hfBtn)
-                hfBtn.textContent = `Streaming 84.29M (${pct}%)…`;
-              if (startBtn84)
-                startBtn84.textContent = `▶ Enter Hair Trigger (Streaming 84M · ${pct}%)`;
-            }
-          }
-          blob = new Blob(chunks, { type: "application/octet-stream" });
-          chunks.length = 0;
-        } else {
-          blob = await resp.blob();
-        }
+          hfBtn.textContent = "Streaming 85.2M (0%)…";
+        const blob = await streamBlobChunked(HF_GOLDEN_84M_URL, HF_GOLDEN_84M_BYTES, (pct, received, totalBytes) => {
+          const mb = (received / (1024 * 1024)).toFixed(0);
+          const totMb = (totalBytes / (1024 * 1024)).toFixed(0);
+          updateHudPill(`Streaming 85.2M: ${pct}% (${mb}/${totMb} MB)…`);
+          syncMenuTriggerBadge(`File · ${pct}%`);
+          if (hfBtn)
+            hfBtn.textContent = `Streaming 85.2M (${pct}%)…`;
+          if (startBtn84)
+            startBtn84.textContent = `⬇ Streaming 85.2M (${pct}%)…`;
+        }, { label: "Gen-2 Sawtooth 85.2M", forceRedownload });
         if (hfBtn)
-          hfBtn.textContent = "Unpacking 84.29M tensors…";
+          hfBtn.textContent = "Unpacking 85.2M tensors…";
         syncMenuTriggerBadge("File · Unpacking");
+        showTopLoadProgress({
+          title: "\uD83E\uDDE0 Unpacking Gen-2 Sawtooth 85.2M Tensors…",
+          pct: 98,
+          sub: engine.gpu ? "Uploading tensors to WebGPU…" : "Preparing CPU-f32 tensors…"
+        });
         const loaded = await loadNpzBlobIntoRuntime(blob, "gen2_sawtooth_85m.npz", true, { skipMemoryConfirm: true });
+        showTopLoadProgress({
+          title: "✓ Gen-2 Sawtooth 85.2M Active",
+          pct: 100,
+          sub: loaded ? `${(loaded.parameters / 1e6).toFixed(2)}M params · ${engine.gpu ? "WebGPU" : "CPU-f32"}` : "Ready",
+          done: true
+        });
         syncMenuTriggerBadge();
         if (loaded)
           syncLiveHfSelectUi("84m");
@@ -47441,11 +47494,20 @@ Proceed anyway?`);
         oldBtn.style.display = "none";
       const card = document.createElement("div");
       card.id = "kw-compute-card";
+      const hasWebGpu = Boolean(engine.gpu);
       const dismissStartOverlay = () => {
-        if (oldBtn)
-          oldBtn.click();
-        else
-          playOverlay.classList.add("hidden", "dismissed");
+        playOverlay.classList.add("hidden", "dismissed");
+        playOverlay.style.display = "none";
+        if (oldBtn) {
+          try {
+            oldBtn.click();
+          } catch {}
+        }
+        setTimeout(() => {
+          if (window.__HT_HEADLESS_NO_WEBGL__ && !coordinator._autoPlayEnabled && coordinator.activeMode !== "chat") {
+            coordinator.setAutoPlay(true);
+          }
+        }, 60);
       };
       if (memStatus.lowMemory) {
         card.style.cssText = [
@@ -47509,18 +47571,37 @@ Proceed anyway?`);
             </div>
           </div>
         `;
-        const defaultTier = want16bDeepLink ? "1.6b" : wantGen1DeepLink ? "gen1" : want84mDeepLink ? "84m" : "tiny";
+        const explicitUrlModel = Boolean(rawModelParam);
+        const defaultTier = want16bDeepLink ? "1.6b" : wantGen1DeepLink ? "gen1" : want84mDeepLink && (hasWebGpu || explicitUrlModel) ? "84m" : "tiny";
+        const tierButtonLabel = (tier) => {
+          if (tier === "1.6b")
+            return "⬇ Download & Enter Hair Trigger (1.61B · 3.22 GB)";
+          if (tier === "gen1")
+            return "⬇ Download & Enter Hair Trigger (84.3M Gen-1)";
+          if (tier === "84m") {
+            const ready = !engine.isBootstrap && engine.paramCount >= 80000000 && engine.paramCount <= 90000000;
+            return ready ? "▶ Enter Hair Trigger (85.2M Ready)" : "⬇ Download & Enter Hair Trigger (85.2M · 338 MB)";
+          }
+          if (tier === "custom")
+            return "▶ Enter Hair Trigger & Pick Hugging Face Repo…";
+          return "▶ Enter Hair Trigger (1.87M Instant · 0 MB)";
+        };
+        const noWebGpuNoticeHtml = !hasWebGpu ? `
+          <div style="font-size:11px;color:#fde68a;background:rgba(120,53,15,0.42);border:1px solid rgba(251,191,36,0.48);padding:7px 10px;border-radius:8px;width:100%;text-align:left">
+            <b>⚠️ No WebGPU detected (CPU-f32 mode):</b> Defaulted to the <b>1.87M Instant Model</b> so CPU tabs stay fast. You can still select <b>85.2M Gen-2</b> below (runs time-sliced on CPU at ~2–3s/turn).
+          </div>
+        ` : "";
         const modelSelectorHtml = `
-          <details style="width:100%;text-align:left;background:rgba(15,23,42,0.72);border:1px solid rgba(94,234,212,0.24);padding:7px 10px;border-radius:9px">
+          <details ${!hasWebGpu ? "open" : ""} style="width:100%;text-align:left;background:rgba(15,23,42,0.72);border:1px solid rgba(94,234,212,0.24);padding:7px 10px;border-radius:9px">
             <summary style="cursor:pointer;font-size:10.5px;font-weight:700;letter-spacing:0.05em;color:#5eead4;user-select:none">
               ⚙️ Model Selection (also inside ⚙️ Settings)
             </summary>
             <div style="margin-top:6px">
               <select id="kw-model-tier-select" style="width:100%;padding:6px 8px;border-radius:6px;background:rgba(7,13,20,0.95);border:1px solid rgba(148,163,184,0.35);color:#f1f5f9;font:600 11.2px ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer">
-                <option value="84m" ${defaultTier === "84m" ? "selected" : ""}>⚡ 85.2M Gen-2 Sawtooth (main · 512 ctx · Default)</option>
+                <option value="84m" ${defaultTier === "84m" ? "selected" : ""}>⚡ 85.2M Gen-2 Sawtooth (338 MB · 512 ctx${hasWebGpu ? " · Default" : " · Slow on CPU"})</option>
                 <option value="gen1" ${defaultTier === "gen1" ? "selected" : ""}>\uD83D\uDD70️ 84.3M Gen-1 Baseline (v1.0-gen1 · 128 ctx · Compare)</option>
                 <option value="1.6b" ${defaultTier === "1.6b" ? "selected" : ""}>\uD83D\uDC51 1.61B Biggest-Lily Top-of-the-Line (3.22 GB fp16)</option>
-                <option value="tiny" ${defaultTier === "tiny" ? "selected" : ""}>\uD83E\uDEB6 1.87M Instant Scratch Model (0 MB · Offline)</option>
+                <option value="tiny" ${defaultTier === "tiny" ? "selected" : ""}>\uD83E\uDEB6 1.87M Instant Scratch Model (0 MB · Fast CPU/Offline)</option>
                 <option value="custom">\uD83D\uDD17 Custom Hugging Face Repo / .npz URL…</option>
               </select>
             </div>
@@ -47528,27 +47609,29 @@ Proceed anyway?`);
         `;
         card.innerHTML = want84mDeepLink || want16bDeepLink || wantGen1DeepLink ? `
           ${brandHeaderHtml}
+          ${noWebGpuNoticeHtml}
           ${modelSelectorHtml}
           <div id="kw-84m-boot-status" style="font-size:11.5px;font-weight:700;color:#fde68a;background:rgba(15,23,42,0.75);border:1px solid rgba(251,191,36,0.45);padding:8px 12px;border-radius:8px;width:100%">
-            ${want16bDeepLink ? "\uD83D\uDC51 Ready to stream 1.61B Biggest-Lily (3.22 GB fp16) from Hugging Face…" : "⏳ Auto-streaming Gen-2 Sawtooth 85.2M (338 MB) from Hugging Face…"}
+            ${defaultTier === "tiny" ? "\uD83E\uDEB6 1.87M Instant Model ready (0 MB · recommended for CPU-only browsers)" : want16bDeepLink ? "\uD83D\uDC51 One click enters & streams 1.61B Biggest-Lily (3.22 GB fp16)" : "⚡ One click enters immediately & streams 85.2M Gen-2 (338 MB)"}
           </div>
           <button id="kw-start-84m-btn" type="button" style="cursor:pointer;width:100%;padding:12px 18px;border-radius:10px;border:1px solid rgba(251,191,36,0.78);background:linear-gradient(180deg,rgba(180,83,9,0.52) 0%,rgba(15,118,110,0.42) 100%);color:#fef3c7;font:700 13px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:0.01em">
-            ▶ Enter Hair Trigger (${want16bDeepLink ? "1.61B Biggest-Lily" : "85.2M Gen-2"})
+            ${tierButtonLabel(defaultTier)}
           </button>
           <div style="font-size:10.5px;color:#5eead4;opacity:0.9">
-            Memory check passed (${memStatus.summary} ✓) — 1.61B stays optional so 8 GB machines load 85.2M fast.
+            Memory check passed (${memStatus.summary} · ${hasWebGpu ? "WebGPU ✓" : "CPU-f32"})
           </div>
         ` : `
           ${brandHeaderHtml}
+          ${noWebGpuNoticeHtml}
           ${modelSelectorHtml}
           <button id="kw-start-btn" type="button" style="cursor:pointer;width:100%;padding:12px 18px;border-radius:10px;border:1px solid rgba(45,212,191,0.62);background:linear-gradient(180deg,rgba(13,148,136,0.42) 0%,rgba(15,118,110,0.32) 100%);color:#ecfeff;font:700 13.5px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:0.02em">
-            ▶ Start Hair Trigger
+            ${tierButtonLabel(defaultTier)}
           </button>
           <div style="font-size:11px;color:#94a3b8">
-            Choose <b>85.2M Gen-2</b> (338 MB) or optional <b>1.61B Biggest-Lily</b> (3.22 GB fp16) above, or switch anytime in <b>File ▾</b>.
+            Choose <b>85.2M Gen-2</b> (338 MB) or optional <b>1.61B Biggest-Lily</b> (3.22 GB fp16) above, or switch anytime in <b>⚙️ Settings</b>.
           </div>
           <div style="font-size:10.2px;color:#5eead4;opacity:0.85">
-            Memory check: ${memStatus.summary} ✓
+            Memory check: ${memStatus.summary} · ${hasWebGpu ? "WebGPU ✓" : "CPU-f32"}
           </div>
         `;
       }
@@ -47567,19 +47650,19 @@ Proceed anyway?`);
         const sb = document.getElementById("kw-start-84m-btn") || document.getElementById("kw-start-btn");
         if (tier === "1.6b") {
           if (st)
-            st.textContent = "\uD83D\uDC51 Optional 1.61B Biggest-Lily selected (3.22 GB fp16 · streams on click)";
+            st.textContent = "\uD83D\uDC51 Optional 1.61B Biggest-Lily selected (3.22 GB fp16 · enters & streams on click)";
           if (sb)
-            sb.textContent = "▶ Enter Hair Trigger & Stream 1.61B Biggest-Lily";
+            sb.textContent = "⬇ Download & Enter Hair Trigger (1.61B · 3.22 GB)";
         } else if (tier === "gen1") {
           if (st)
-            st.textContent = "\uD83D\uDD70️ 84.3M Gen-1 Baseline (v1.0-gen1 · 128 ctx) selected for A/B evaluation";
+            st.textContent = "\uD83D\uDD70️ 84.3M Gen-1 Baseline (v1.0-gen1 · 128 ctx) selected";
           if (sb)
-            sb.textContent = "▶ Enter Hair Trigger (84.3M Gen-1 Baseline)";
+            sb.textContent = "⬇ Download & Enter Hair Trigger (84.3M Gen-1)";
         } else if (tier === "84m") {
           if (st)
-            st.textContent = "⚡ 85.2M Gen-2 Sawtooth selected (338 MB · 512 ctx)";
+            st.textContent = hasWebGpu ? "⚡ 85.2M Gen-2 Sawtooth selected (338 MB · 512 ctx)" : "⚠️ 85.2M Gen-2 on CPU-f32 (~2–3s/turn without WebGPU)";
           if (sb)
-            sb.textContent = "▶ Enter Hair Trigger (85.2M Gen-2)";
+            sb.textContent = "⬇ Download & Enter Hair Trigger (85.2M · 338 MB)";
         } else if (tier === "custom") {
           if (st)
             st.textContent = "\uD83D\uDD17 Custom Hugging Face repo or .npz URL (prompts on click)";
@@ -47587,9 +47670,9 @@ Proceed anyway?`);
             sb.textContent = "▶ Enter Hair Trigger & Pick Hugging Face Repo…";
         } else {
           if (st)
-            st.textContent = "\uD83E\uDEB6 1.87M Scratch Model selected (0 MB download)";
+            st.textContent = "\uD83E\uDEB6 1.87M Instant Scratch Model selected (0 MB · fast on CPU & GPU)";
           if (sb)
-            sb.textContent = "▶ Enter Hair Trigger (1.87M Offline)";
+            sb.textContent = "▶ Enter Hair Trigger (1.87M Instant · 0 MB)";
         }
       });
       if ((want84mDeepLink || want16bDeepLink) && !memStatus.lowMemory) {

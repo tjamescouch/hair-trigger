@@ -443,6 +443,8 @@ export class BrowserGameCoordinator {
     this.autoFlushKvOnSleep = true;
     this.activeMode = "hair_trigger";
     this.coopPartner = "nontwin_llm"; // "human" | "nontwin_llm"
+    this._arenaStepInFlight = false;
+    this._zorkStepInFlight = false;
     this.modeStats = {};
     this.bodyPostureKey = "hands_down";
     this.bodyPostureDesc = "hands resting down";
@@ -1541,6 +1543,18 @@ export class BrowserGameCoordinator {
   }
 
   async stepArenaMatch(userOverrideHint = "", headless = false) {
+    if (!headless && this._arenaStepInFlight) {
+      return this._arenaSnapshot();
+    }
+    if (!headless) this._arenaStepInFlight = true;
+    try {
+      return await this._stepArenaMatchImpl(userOverrideHint, headless);
+    } finally {
+      if (!headless) this._arenaStepInFlight = false;
+    }
+  }
+
+  async _stepArenaMatchImpl(userOverrideHint = "", headless = false) {
     if (!this.currentMatch || this.currentMatch.done) {
       this.startArenaMatch(this.activeMode, false);
     }
@@ -1611,13 +1625,23 @@ export class BrowserGameCoordinator {
         }
       } else {
         // Real loaded `.npz` checkpoint (`!isBootstrap`): run two-stage visible Chain-of-Thought -> concise free-form answer!
+        // On pure-JS CPU fallback without WebGPU (`!this.engine.gpu && paramCount >= 20M`), cap token budget and skip extra CoT pass so headless/Firefox CPU tabs respond in ~2s instead of 45s!
+        const isHeavyCpuFallback = !this.engine.gpu && this.engine.paramCount >= 20_000_000;
         const bBudget = baseKey === "sam_and_lily" ? 0 : (CONCISE_WORD_BUDGETS[baseKey] ?? 10);
-        const gen = await this.engine.generateThoughtAndReply(
-          [{ role: "user", content: sc.partnerPrompt }],
-          { conciseBudget: bBudget, maxThoughtTokens: 22, maxNewTokens: 28, temperature: 0.34 },
-        );
-        lilyThought = gen.thought;
-        lilyText = gen.reply;
+        if (isHeavyCpuFallback) {
+          lilyThought = "";
+          lilyText = await this.engine.generateReply(
+            [{ role: "user", content: sc.partnerPrompt }],
+            { maxNewTokens: 16, temperature: 0.34, skipCaptureProbe: true },
+          );
+        } else {
+          const gen = await this.engine.generateThoughtAndReply(
+            [{ role: "user", content: sc.partnerPrompt }],
+            { conciseBudget: bBudget, maxThoughtTokens: 22, maxNewTokens: 28, temperature: 0.34 },
+          );
+          lilyThought = gen.thought;
+          lilyText = gen.reply;
+        }
       }
     }
 
@@ -1744,15 +1768,35 @@ export class BrowserGameCoordinator {
   }
 
   setAutoPlay(enabled) {
-    if (this.autoTimer) { clearInterval(this.autoTimer); this.autoTimer = null; }
+    if (this.autoTimer) { clearTimeout(this.autoTimer); clearInterval(this.autoTimer); this.autoTimer = null; }
+    this._autoPlayEnabled = Boolean(enabled);
     if (this.currentMatch) this.currentMatch.autoPlay = Boolean(enabled);
-    if (enabled) {
-      this.autoTimer = setInterval(() => {
-        if (this.activeMode === "zork") void this.stepZork();
-        else if (!this.activeMode.startsWith("corpus_") && this.activeMode !== "chat") {
-          void this.stepArenaMatch();
+    const scheduleNextAutoTick = (delayMs = 2600) => {
+      if (!this._autoPlayEnabled) return;
+      this.autoTimer = setTimeout(async () => {
+        if (!this._autoPlayEnabled) return;
+        try {
+          if (this.activeMode === "zork") {
+            if (!this._zorkStepInFlight) {
+              this._zorkStepInFlight = true;
+              try { await this.stepZork(); } finally { this._zorkStepInFlight = false; }
+            }
+          } else if (!this.activeMode.startsWith("corpus_") && this.activeMode !== "chat") {
+            await this.stepArenaMatch();
+          }
+        } catch (err) {
+          console.warn("[autoPlay] step error:", err);
         }
-      }, 2600);
+        // Sequential post-completion scheduling guarantees slow CPU-f32 turns NEVER overlap or starve the main UI thread!
+        if (this._autoPlayEnabled) {
+          const nextDelay = (!this.engine.gpu && this.engine.paramCount >= 20_000_000) ? 900 : 2400;
+          scheduleNextAutoTick(nextDelay);
+        }
+      }, delayMs);
+    };
+    if (enabled) {
+      // Yield 120ms before the very first auto-play turn so the browser immediately paints the dismissed Start Card and 3D scene!
+      scheduleNextAutoTick(120);
     }
     const st = this.getState();
     this.onGameEvent?.(st);

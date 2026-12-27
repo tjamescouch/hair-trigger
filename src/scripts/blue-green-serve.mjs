@@ -20,7 +20,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const projectDir = existsSync(join(__dirname, "..", "package.json"))
   ? join(__dirname, "..")
   : join(__dirname, "..", "src");
-const workerScript = join(__dirname, "serve-voiced-zork.mjs");
+const workerScript = join(__dirname, "serve-hair-trigger.mjs");
 
 const publicPort = Number(process.argv[2] || process.env.KINDERA_BODY_PORT || 5174);
 const SLOTS = {

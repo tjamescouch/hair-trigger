@@ -76,4 +76,72 @@ describe("Hair Trigger — Behavioral Physics, Strict Command Evaluation & Unpat
       assert.equal(src.includes("lg[tid] -= 22"), false, `${label} still contains -22 who/why step-0 logit penalty`);
     }
   });
+
+  it("propagates 2D shallow-water wave PDE compiled from .sel with faster phase speed in deep water than shallow shoals", async () => {
+    const selMod = await import(pathToFileURL(join(repoRoot, "files", "avatar", "sel_ballistics_webgl.js")).href);
+    assert.equal(typeof selMod.sel_pde_c2_js, "function");
+    assert.equal(typeof selMod.sel_pde_wave_step_js, "function");
+    assert.ok(String(selMod.SEL_WATER_PDE_GLSL).includes("float sel_pde_wave_step("));
+
+    // Verify c^2(h) = g * h_+(h) shoaling dispersion: deep water (20m) propagates much faster than shallow beach (1.5m)
+    const c2Deep = selMod.sel_pde_c2_js(20.0);
+    const c2Shallow = selMod.sel_pde_c2_js(1.5);
+    assert.ok(c2Deep > 190.0 && c2Deep < 200.0, `Expected c^2(20m) ~ 196.2, got ${c2Deep}`);
+    assert.ok(c2Shallow > 14.0 && c2Shallow < 16.0, `Expected c^2(1.5m) ~ 14.7, got ${c2Shallow}`);
+
+    // Run 40 1D radial-slice PDE steps on a 41-cell basin and verify a central splash impulse propagates outward symmetrically without blowup
+    const runSlice = (depthM: number) => {
+      const N = 41;
+      const mid = 20;
+      let curr = new Float64Array(N);
+      let prev = new Float64Array(N);
+      curr[mid] = 1.0;
+      prev[mid] = 1.0;
+      const c2 = selMod.sel_pde_c2_js(depthM);
+      const invDx2 = 1.0 / (13.28 * 13.28);
+      const dtPde = 0.22;
+      for (let step = 0; step < 32; step++) {
+        const next = new Float64Array(N);
+        for (let i = 1; i < N - 1; i++) {
+          next[i] = selMod.sel_pde_wave_step_js(
+            curr[i], prev[i], curr[i], curr[i], curr[i + 1], curr[i - 1],
+            c2, c2, c2, c2, c2, invDx2, dtPde, 0.004, 0.0
+          );
+        }
+        prev = curr;
+        curr = next;
+      }
+      return curr;
+    };
+    const deepWave = runSlice(20.0);
+    const shallowWave = runSlice(1.5);
+    // Outward travel distance: at cell mid+7 (93m out), deep-water wave front has arrived while shallow wave has not yet reached it
+    assert.ok(Math.abs(deepWave[27]) > Math.abs(shallowWave[27]) * 4.0, "Deep-water PDE wave front must outrun shallow-shoal wave front");
+    assert.ok(Math.abs(deepWave[27] - deepWave[13]) < 1e-12, "SEL PDE wave propagation must be symmetric");
+  });
+
+  it("executes CPU-f32 fallback generateReply and non-overlapping single-flight autoPlay without throwing or piling up", async () => {
+    const bpeMod = await import(pathToFileURL(join(repoRoot, "src", "web", "bpe.mjs")).href);
+    const engMod = await import(pathToFileURL(join(repoRoot, "src", "web", "webgpu-bpe-engine.mjs")).href);
+    const arenaMod = await import(pathToFileURL(join(repoRoot, "src", "web", "browser-arena.mjs")).href);
+
+    const bpeSpec = JSON.parse(readFileSync(join(repoRoot, "src", "web", "default-bpe.json"), "utf-8"));
+    const tok = new bpeMod.BPETokenizer(bpeSpec);
+    const engine = new engMod.KinderaBrowserEngine(tok);
+    assert.equal(engine.gpu, null, "Headless Node test runs pure CPU-f32 fallback");
+
+    const streamed: string[] = [];
+    const reply = await engine.generateReply(
+      [{ role: "user", content: "Report West ridge wind and ore status." }],
+      { maxNewTokens: 12, temperature: 0.4, onToken: (_p: string, partial: string) => streamed.push(partial) },
+    );
+    assert.equal(typeof reply, "string");
+    assert.ok(reply.length > 0, "CPU-f32 generateReply must produce non-empty decoded text");
+
+    const coord = new arenaMod.BrowserGameCoordinator(engine);
+    coord.startArenaMatch("hair_trigger", false);
+    const [a, b] = await Promise.all([coord.stepArenaMatch("", false), coord.stepArenaMatch("", false)]);
+    assert.equal(a.moves, 1, "Concurrent live stepArenaMatch calls must be serialized/guarded to 1 step");
+    assert.equal(b.moves, 1);
+  });
 });

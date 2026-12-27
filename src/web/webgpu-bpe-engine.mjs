@@ -1615,9 +1615,16 @@ export class KinderaBrowserEngine {
    * Capture full per-layer residual, attention map, FFN ReLU sparsity, and Neural CT `act*` tensors!
    */
   _captureProbe(promptStr) {
-    if (this.paramCount >= 20_000_000 && this.gpu && this.lastNf) {
+    if (this.paramCount >= 20_000_000 && this.lastNf) {
       const lg = matVecF32(this.tensors["out0.Wo"], this.lastNf, this.spec.V, this.spec.DM);
+      if (!this.gpu && this.lastFfnAct) {
+        this._updateFastMechFromReadout(this.lastNf, this.lastFfnAct);
+      }
       return this._captureFastGpuMechSnapshot(lg, Math.max(1, this.kvCachedIds.length));
+    }
+    if (!this.gpu && this.paramCount >= 20_000_000) {
+      // Never run a full multi-layer 85M+ synchronous CPU probe during boot/hot-swap before first token!
+      return;
     }
     const { DM, NH, DK, DH, NL, V, L } = this.spec;
     const HD = NH * DK;
@@ -2313,10 +2320,11 @@ export class KinderaBrowserEngine {
    * Generate spoken reply tokens in-browser via incremental KV cache + WebGPU / TypedArray CPU!
    */
   async generateReply(messages, { maxNewTokens = 44, temperature = 0.42, topP = 0.90, repPenalty = 1.16, skipCaptureProbe = false, onToken = null } = {}) {
-    const L = this.calibratedContextL;
-    const capNew = Math.max(12, Math.min(maxNewTokens, Math.floor(L / 3)));
+    const isHeavyCpu = !this.gpu && this.paramCount >= 20_000_000;
+    const L = isHeavyCpu ? Math.min(this.calibratedContextL, 96) : this.calibratedContextL;
+    const capNew = Math.max(isHeavyCpu ? 8 : 12, Math.min(isHeavyCpu ? Math.min(maxNewTokens, 18) : maxNewTokens, Math.floor(L / 3)));
     const { promptStr, evictedText } = this._formatMessages(messages, L, capNew);
-    if (evictedText && this.autoSleepEnabled && this.paramCount < 400_000_000) {
+    if (evictedText && this.autoSleepEnabled && this.paramCount < 400_000_000 && !isHeavyCpu) {
       await this.forceSleepConsolidate({ sleep: true, evictedText, reason: "kv_window_slide", flushKv: false });
       this.sleeping = false;
     }
@@ -2360,7 +2368,7 @@ export class KinderaBrowserEngine {
       for (let pos = matchLen; pos < ctxIds.length; pos++) {
         logits = await this._stepSingleTokenAsync(ctxIds[pos], pos);
         const nowY = typeof performance !== "undefined" ? performance.now() : Date.now();
-        if (nowY - lastFrameYieldMs >= 10) {
+        if (isHeavyCpu || nowY - lastFrameYieldMs >= 10) {
           await yieldToBrowserUi();
           lastFrameYieldMs = typeof performance !== "undefined" ? performance.now() : Date.now();
         }
@@ -2368,6 +2376,7 @@ export class KinderaBrowserEngine {
     }
     this.kvCachedIds = ctxIds.slice();
 
+    const { V } = this.spec;
     const effTemp = this.temperatureOverride !== null ? this.temperatureOverride : temperature;
     const genIds = [];
     const pieces = [];
@@ -2456,7 +2465,7 @@ export class KinderaBrowserEngine {
       this.kvCachedIds.push(nxt);
       curPos++;
       const nowStepY = typeof performance !== "undefined" ? performance.now() : Date.now();
-      if (nowStepY - lastFrameYieldMs >= 10) {
+      if (isHeavyCpu || nowStepY - lastFrameYieldMs >= 10) {
         await yieldToBrowserUi();
         lastFrameYieldMs = typeof performance !== "undefined" ? performance.now() : Date.now();
       }

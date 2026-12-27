@@ -1459,44 +1459,37 @@ async function _bootKinderaInBrowserImpl() {
           }
         }
 
-        // 3. Stream from Hugging Face CDN with live progress and zero duplicate memory retention
-        updateHudPill("Connecting to Hugging Face (84.29M)…");
+        // 3. Stream from Hugging Face CDN via 24 MB local disk shard cache + prominent top progress bar!
+        updateHudPill("Connecting to Hugging Face (85.2M)…");
         syncMenuTriggerBadge("File · 0%");
-        if (hfBtn) hfBtn.textContent = "Streaming 84.29M (0%)…";
-        const resp = await nativeFetch(HF_GOLDEN_84M_URL, { mode: "cors", credentials: "omit" });
-        if (!resp.ok) throw new Error(`HTTP ${resp.status} fetching Hugging Face checkpoint`);
-        const totalBytes = Number(resp.headers.get("content-length") || HF_GOLDEN_84M_BYTES);
-        let blob;
-        if (resp.body && typeof resp.body.getReader === "function") {
-          const reader = resp.body.getReader();
-          const chunks = [];
-          let received = 0;
-          let lastUiMs = 0;
-          while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            chunks.push(value);
-            received += value.byteLength;
-            const now = performance.now();
-            if (now - lastUiMs > 90) {
-              lastUiMs = now;
-              const pct = totalBytes > 0 ? Math.min(100, Math.round((received / totalBytes) * 100)) : 0;
-              const mb = (received / (1024 * 1024)).toFixed(0);
-              const totMb = (totalBytes / (1024 * 1024)).toFixed(0);
-              updateHudPill(`Streaming 84M: ${pct}% (${mb}/${totMb} MB)…`);
-              syncMenuTriggerBadge(`File · ${pct}%`);
-              if (hfBtn) hfBtn.textContent = `Streaming 84.29M (${pct}%)…`;
-              if (startBtn84) startBtn84.textContent = `▶ Enter Hair Trigger (Streaming 84M · ${pct}%)`;
-            }
-          }
-          blob = new Blob(chunks, { type: "application/octet-stream" });
-          chunks.length = 0;
-        } else {
-          blob = await resp.blob();
-        }
-        if (hfBtn) hfBtn.textContent = "Unpacking 84.29M tensors…";
+        if (hfBtn) hfBtn.textContent = "Streaming 85.2M (0%)…";
+        const blob = await streamBlobChunked(
+          HF_GOLDEN_84M_URL,
+          HF_GOLDEN_84M_BYTES,
+          (pct, received, totalBytes) => {
+            const mb = (received / (1024 * 1024)).toFixed(0);
+            const totMb = (totalBytes / (1024 * 1024)).toFixed(0);
+            updateHudPill(`Streaming 85.2M: ${pct}% (${mb}/${totMb} MB)…`);
+            syncMenuTriggerBadge(`File · ${pct}%`);
+            if (hfBtn) hfBtn.textContent = `Streaming 85.2M (${pct}%)…`;
+            if (startBtn84) startBtn84.textContent = `⬇ Streaming 85.2M (${pct}%)…`;
+          },
+          { label: "Gen-2 Sawtooth 85.2M", forceRedownload },
+        );
+        if (hfBtn) hfBtn.textContent = "Unpacking 85.2M tensors…";
         syncMenuTriggerBadge("File · Unpacking");
+        showTopLoadProgress({
+          title: "🧠 Unpacking Gen-2 Sawtooth 85.2M Tensors…",
+          pct: 98,
+          sub: engine.gpu ? "Uploading tensors to WebGPU…" : "Preparing CPU-f32 tensors…",
+        });
         const loaded = await loadNpzBlobIntoRuntime(blob, "gen2_sawtooth_85m.npz", true, { skipMemoryConfirm: true });
+        showTopLoadProgress({
+          title: "✓ Gen-2 Sawtooth 85.2M Active",
+          pct: 100,
+          sub: loaded ? `${(loaded.parameters / 1e6).toFixed(2)}M params · ${engine.gpu ? "WebGPU" : "CPU-f32"}` : "Ready",
+          done: true,
+        });
         syncMenuTriggerBadge();
         if (loaded) syncLiveHfSelectUi("84m");
         if (hfBtn) hfBtn.textContent = loaded ? "✓ 85.2M Gen-2 Sawtooth Active" : origTxt;
@@ -1542,9 +1535,19 @@ async function _bootKinderaInBrowserImpl() {
       const card = document.createElement("div");
       card.id = "kw-compute-card";
 
+      const hasWebGpu = Boolean(engine.gpu);
       const dismissStartOverlay = () => {
-        if (oldBtn) oldBtn.click();
-        else playOverlay.classList.add("hidden", "dismissed");
+        playOverlay.classList.add("hidden", "dismissed");
+        playOverlay.style.display = "none";
+        if (oldBtn) {
+          try { oldBtn.click(); } catch {}
+        }
+        // Fallback if 3D WebGL module could not mount its click listener in a GPU-less headless browser:
+        setTimeout(() => {
+          if (window.__HT_HEADLESS_NO_WEBGL__ && !coordinator._autoPlayEnabled && coordinator.activeMode !== "chat") {
+            coordinator.setAutoPlay(true);
+          }
+        }, 60);
       };
 
       if (memStatus.lowMemory) {
@@ -1595,18 +1598,36 @@ async function _bootKinderaInBrowserImpl() {
             </div>
           </div>
         `;
-        const defaultTier = want16bDeepLink ? "1.6b" : (wantGen1DeepLink ? "gen1" : (want84mDeepLink ? "84m" : "tiny"));
+        const explicitUrlModel = Boolean(rawModelParam);
+        const defaultTier = want16bDeepLink
+          ? "1.6b"
+          : (wantGen1DeepLink ? "gen1" : ((want84mDeepLink && (hasWebGpu || explicitUrlModel)) ? "84m" : "tiny"));
+        const tierButtonLabel = (tier) => {
+          if (tier === "1.6b") return "⬇ Download & Enter Hair Trigger (1.61B · 3.22 GB)";
+          if (tier === "gen1") return "⬇ Download & Enter Hair Trigger (84.3M Gen-1)";
+          if (tier === "84m") {
+            const ready = !engine.isBootstrap && engine.paramCount >= 80_000_000 && engine.paramCount <= 90_000_000;
+            return ready ? "▶ Enter Hair Trigger (85.2M Ready)" : "⬇ Download & Enter Hair Trigger (85.2M · 338 MB)";
+          }
+          if (tier === "custom") return "▶ Enter Hair Trigger & Pick Hugging Face Repo…";
+          return "▶ Enter Hair Trigger (1.87M Instant · 0 MB)";
+        };
+        const noWebGpuNoticeHtml = !hasWebGpu ? `
+          <div style="font-size:11px;color:#fde68a;background:rgba(120,53,15,0.42);border:1px solid rgba(251,191,36,0.48);padding:7px 10px;border-radius:8px;width:100%;text-align:left">
+            <b>⚠️ No WebGPU detected (CPU-f32 mode):</b> Defaulted to the <b>1.87M Instant Model</b> so CPU tabs stay fast. You can still select <b>85.2M Gen-2</b> below (runs time-sliced on CPU at ~2–3s/turn).
+          </div>
+        ` : "";
         const modelSelectorHtml = `
-          <details style="width:100%;text-align:left;background:rgba(15,23,42,0.72);border:1px solid rgba(94,234,212,0.24);padding:7px 10px;border-radius:9px">
+          <details ${!hasWebGpu ? "open" : ""} style="width:100%;text-align:left;background:rgba(15,23,42,0.72);border:1px solid rgba(94,234,212,0.24);padding:7px 10px;border-radius:9px">
             <summary style="cursor:pointer;font-size:10.5px;font-weight:700;letter-spacing:0.05em;color:#5eead4;user-select:none">
               ⚙️ Model Selection (also inside ⚙️ Settings)
             </summary>
             <div style="margin-top:6px">
               <select id="kw-model-tier-select" style="width:100%;padding:6px 8px;border-radius:6px;background:rgba(7,13,20,0.95);border:1px solid rgba(148,163,184,0.35);color:#f1f5f9;font:600 11.2px ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer">
-                <option value="84m" ${defaultTier === "84m" ? "selected" : ""}>⚡ 85.2M Gen-2 Sawtooth (main · 512 ctx · Default)</option>
+                <option value="84m" ${defaultTier === "84m" ? "selected" : ""}>⚡ 85.2M Gen-2 Sawtooth (338 MB · 512 ctx${hasWebGpu ? " · Default" : " · Slow on CPU"})</option>
                 <option value="gen1" ${defaultTier === "gen1" ? "selected" : ""}>🕰️ 84.3M Gen-1 Baseline (v1.0-gen1 · 128 ctx · Compare)</option>
                 <option value="1.6b" ${defaultTier === "1.6b" ? "selected" : ""}>👑 1.61B Biggest-Lily Top-of-the-Line (3.22 GB fp16)</option>
-                <option value="tiny" ${defaultTier === "tiny" ? "selected" : ""}>🪶 1.87M Instant Scratch Model (0 MB · Offline)</option>
+                <option value="tiny" ${defaultTier === "tiny" ? "selected" : ""}>🪶 1.87M Instant Scratch Model (0 MB · Fast CPU/Offline)</option>
                 <option value="custom">🔗 Custom Hugging Face Repo / .npz URL…</option>
               </select>
             </div>
@@ -1614,29 +1635,33 @@ async function _bootKinderaInBrowserImpl() {
         `;
         card.innerHTML = (want84mDeepLink || want16bDeepLink || wantGen1DeepLink) ? `
           ${brandHeaderHtml}
+          ${noWebGpuNoticeHtml}
           ${modelSelectorHtml}
           <div id="kw-84m-boot-status" style="font-size:11.5px;font-weight:700;color:#fde68a;background:rgba(15,23,42,0.75);border:1px solid rgba(251,191,36,0.45);padding:8px 12px;border-radius:8px;width:100%">
-            ${want16bDeepLink
-              ? "👑 Ready to stream 1.61B Biggest-Lily (3.22 GB fp16) from Hugging Face…"
-              : "⏳ Auto-streaming Gen-2 Sawtooth 85.2M (338 MB) from Hugging Face…"}
+            ${defaultTier === "tiny"
+              ? "🪶 1.87M Instant Model ready (0 MB · recommended for CPU-only browsers)"
+              : (want16bDeepLink
+                ? "👑 One click enters & streams 1.61B Biggest-Lily (3.22 GB fp16)"
+                : "⚡ One click enters immediately & streams 85.2M Gen-2 (338 MB)")}
           </div>
           <button id="kw-start-84m-btn" type="button" style="cursor:pointer;width:100%;padding:12px 18px;border-radius:10px;border:1px solid rgba(251,191,36,0.78);background:linear-gradient(180deg,rgba(180,83,9,0.52) 0%,rgba(15,118,110,0.42) 100%);color:#fef3c7;font:700 13px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:0.01em">
-            ▶ Enter Hair Trigger (${want16bDeepLink ? "1.61B Biggest-Lily" : "85.2M Gen-2"})
+            ${tierButtonLabel(defaultTier)}
           </button>
           <div style="font-size:10.5px;color:#5eead4;opacity:0.9">
-            Memory check passed (${memStatus.summary} ✓) — 1.61B stays optional so 8 GB machines load 85.2M fast.
+            Memory check passed (${memStatus.summary} · ${hasWebGpu ? "WebGPU ✓" : "CPU-f32"})
           </div>
         ` : `
           ${brandHeaderHtml}
+          ${noWebGpuNoticeHtml}
           ${modelSelectorHtml}
           <button id="kw-start-btn" type="button" style="cursor:pointer;width:100%;padding:12px 18px;border-radius:10px;border:1px solid rgba(45,212,191,0.62);background:linear-gradient(180deg,rgba(13,148,136,0.42) 0%,rgba(15,118,110,0.32) 100%);color:#ecfeff;font:700 13.5px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:0.02em">
-            ▶ Start Hair Trigger
+            ${tierButtonLabel(defaultTier)}
           </button>
           <div style="font-size:11px;color:#94a3b8">
-            Choose <b>85.2M Gen-2</b> (338 MB) or optional <b>1.61B Biggest-Lily</b> (3.22 GB fp16) above, or switch anytime in <b>File ▾</b>.
+            Choose <b>85.2M Gen-2</b> (338 MB) or optional <b>1.61B Biggest-Lily</b> (3.22 GB fp16) above, or switch anytime in <b>⚙️ Settings</b>.
           </div>
           <div style="font-size:10.2px;color:#5eead4;opacity:0.85">
-            Memory check: ${memStatus.summary} ✓
+            Memory check: ${memStatus.summary} · ${hasWebGpu ? "WebGPU ✓" : "CPU-f32"}
           </div>
         `;
       }
@@ -1658,20 +1683,20 @@ async function _bootKinderaInBrowserImpl() {
         const st = document.getElementById("kw-84m-boot-status");
         const sb = document.getElementById("kw-start-84m-btn") || document.getElementById("kw-start-btn");
         if (tier === "1.6b") {
-          if (st) st.textContent = "👑 Optional 1.61B Biggest-Lily selected (3.22 GB fp16 · streams on click)";
-          if (sb) sb.textContent = "▶ Enter Hair Trigger & Stream 1.61B Biggest-Lily";
+          if (st) st.textContent = "👑 Optional 1.61B Biggest-Lily selected (3.22 GB fp16 · enters & streams on click)";
+          if (sb) sb.textContent = "⬇ Download & Enter Hair Trigger (1.61B · 3.22 GB)";
         } else if (tier === "gen1") {
-          if (st) st.textContent = "🕰️ 84.3M Gen-1 Baseline (v1.0-gen1 · 128 ctx) selected for A/B evaluation";
-          if (sb) sb.textContent = "▶ Enter Hair Trigger (84.3M Gen-1 Baseline)";
+          if (st) st.textContent = "🕰️ 84.3M Gen-1 Baseline (v1.0-gen1 · 128 ctx) selected";
+          if (sb) sb.textContent = "⬇ Download & Enter Hair Trigger (84.3M Gen-1)";
         } else if (tier === "84m") {
-          if (st) st.textContent = "⚡ 85.2M Gen-2 Sawtooth selected (338 MB · 512 ctx)";
-          if (sb) sb.textContent = "▶ Enter Hair Trigger (85.2M Gen-2)";
+          if (st) st.textContent = hasWebGpu ? "⚡ 85.2M Gen-2 Sawtooth selected (338 MB · 512 ctx)" : "⚠️ 85.2M Gen-2 on CPU-f32 (~2–3s/turn without WebGPU)";
+          if (sb) sb.textContent = "⬇ Download & Enter Hair Trigger (85.2M · 338 MB)";
         } else if (tier === "custom") {
           if (st) st.textContent = "🔗 Custom Hugging Face repo or .npz URL (prompts on click)";
           if (sb) sb.textContent = "▶ Enter Hair Trigger & Pick Hugging Face Repo…";
         } else {
-          if (st) st.textContent = "🪶 1.87M Scratch Model selected (0 MB download)";
-          if (sb) sb.textContent = "▶ Enter Hair Trigger (1.87M Offline)";
+          if (st) st.textContent = "🪶 1.87M Instant Scratch Model selected (0 MB · fast on CPU & GPU)";
+          if (sb) sb.textContent = "▶ Enter Hair Trigger (1.87M Instant · 0 MB)";
         }
       });
       if ((want84mDeepLink || want16bDeepLink) && !memStatus.lowMemory) {

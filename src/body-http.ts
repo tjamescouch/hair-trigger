@@ -21,7 +21,6 @@ import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { bodyStream, type ProprioceptiveSpindleState, type VoiceSpeaker } from "./body-stream.js";
-import { zorkPlayer } from "./games/zork-player.js";
 import { arenaPlayer, type ArenaGameKey, type BaseArenaGameKey, type CoopPartnerMode } from "./games/arena-player.js";
 import { chatPlayer, isGlobalCotEnabled, setGlobalCotEnabled } from "./games/chat-player.js";
 import { corpusPlayer, VALID_CORPUS_MODES, type CorpusModeKey } from "./games/corpus-player.js";
@@ -78,7 +77,7 @@ const VALID_ARENA_MODES = new Set<ArenaGameKey>([
   ...BASE_ARENA_MODE_LIST,
   ...BASE_ARENA_MODE_LIST.map((g) => `coop_${g}` as ArenaGameKey),
 ]);
-let activeGameMode: "chat" | "zork" | ArenaGameKey | CorpusModeKey = "hair_trigger";
+let activeGameMode: "chat" | ArenaGameKey | CorpusModeKey = "hair_trigger";
 bodyStream.setActiveModeFilter(activeGameMode);
 let forcedSleepActive = false;
 let forcedSleepWakeTimer: ReturnType<typeof setTimeout> | null = null;
@@ -121,7 +120,6 @@ async function runTrainAllCurriculum(episodesPerGame = 100, corpusSec = 12): Pro
   trainAllCompletedStages = 0;
   trainAllTotalStages = TRAIN_ALL_ARENA_CURRICULUM.length + 2; // +1 corpus pass, +1 sleep consolidation
   const prevMode = activeGameMode;
-  zorkPlayer.setAutoPlay(false);
   arenaPlayer.setAutoPlay(false);
   corpusPlayer.stop();
   try {
@@ -164,7 +162,6 @@ async function runTrainAllCurriculum(episodesPerGame = 100, corpusSec = 12): Pro
         .filter(Boolean)
         .join("\n")
         .trim();
-      if (wantAutoFlush) zorkPlayer.flushKvWindow();
       try {
         await fetch(`${bbtBase}/sleep`, {
           method: "POST",
@@ -204,7 +201,6 @@ async function runTrainAllCurriculum(episodesPerGame = 100, corpusSec = 12): Pro
 
 function currentGameState(): unknown {
   if (activeGameMode === "chat") return chatPlayer.getState();
-  if (activeGameMode === "zork") return zorkPlayer.getState();
   if (VALID_CORPUS_MODES.has(activeGameMode as CorpusModeKey)) return corpusPlayer.getState();
   return arenaPlayer.getState();
 }
@@ -830,7 +826,6 @@ export function startBodyServer(port: number): void {
           if (muted) {
             stopHostSpeech();
             arenaPlayer.nudgeAutoStepIfRefereeMuted();
-            zorkPlayer.nudgeAutoStepIfRefereeMuted();
           }
           res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
           res.end(JSON.stringify({ ok: true, refereeMuted: bodyStream.isRefereeMuted() }));
@@ -998,15 +993,12 @@ export function startBodyServer(port: number): void {
           }
           if (
             mode === "chat" ||
-            mode === "zork" ||
             VALID_ARENA_MODES.has(mode as ArenaGameKey) ||
             VALID_CORPUS_MODES.has(mode as CorpusModeKey)
           ) {
             if (mode !== activeGameMode) {
-              // Lock SSE stream to the newly selected mode immediately so zero stale old-game packets can ever leak!
-              activeGameMode = mode as "chat" | "zork" | ArenaGameKey | CorpusModeKey;
+              activeGameMode = mode as "chat" | ArenaGameKey | CorpusModeKey;
               bodyStream.setActiveModeFilter(activeGameMode);
-              zorkPlayer.setAutoPlay(false, false);
               arenaPlayer.setAutoPlay(false, 600, false);
               corpusPlayer.stop();
             }
@@ -1036,25 +1028,6 @@ export function startBodyServer(port: number): void {
             } else {
               st = chatPlayer.getState();
               bodyStream.publishGame(st);
-            }
-          } else if (activeGameMode === "zork") {
-            if (action === "start") {
-              st = await zorkPlayer.start(true);
-            } else if (action === "switch") {
-              st = await zorkPlayer.start(false);
-            } else if (action === "reset") {
-              st = await zorkPlayer.reset();
-            } else if (action === "auto") {
-              await zorkPlayer.start(false);
-              st = zorkPlayer.setAutoPlay(true);
-            } else if (action === "pause") {
-              st = zorkPlayer.setAutoPlay(false);
-            } else if (action === "set_partner") {
-              st = await arenaPlayer.setCoopPartner(partner === "human" ? "human" : "nontwin_llm");
-            } else if (action === "step") {
-              st = await zorkPlayer.step(typeof hint === "string" ? hint : undefined);
-            } else if (action === "turbo") {
-              st = await zorkPlayer.turboZip(typeof episodes === "number" ? episodes : 500, true);
             }
           } else if (VALID_CORPUS_MODES.has(activeGameMode as CorpusModeKey)) {
             const cKey = activeGameMode as CorpusModeKey;
@@ -1361,7 +1334,6 @@ export function startBodyServer(port: number): void {
         try {
           const flushedChatTurns = chatPlayer.flushKvWindow();
           const flushedArenaTurns = await arenaPlayer.flushKvWindow();
-          const flushedZorkTurns = zorkPlayer.flushKvWindow();
           const bbtBase = (process.env.KINDERA_BIGBABYTALK_URL || "http://127.0.0.1:8421/v1").replace(/\/+$/, "");
           let backendFlush: unknown = null;
           try {
@@ -1374,7 +1346,7 @@ export function startBodyServer(port: number): void {
             backendFlush = await upstream.json();
           } catch { /* backend optional */ }
           res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
-          res.end(JSON.stringify({ ok: true, contextFlushed: true, flushedChatTurns, flushedArenaTurns, flushedZorkTurns, backendFlush }));
+          res.end(JSON.stringify({ ok: true, contextFlushed: true, flushedChatTurns, flushedArenaTurns, backendFlush }));
         } catch (err: unknown) {
           res.writeHead(400, { "Content-Type": "application/json" });
           res.end(JSON.stringify({ ok: false, error: err instanceof Error ? err.message : String(err) }));
@@ -1425,12 +1397,9 @@ export function startBodyServer(port: number): void {
           }
           let workingContextText = "";
           if (wantSleep) {
-            zorkPlayer.setAutoPlay(false);
             arenaPlayer.setAutoPlay(false);
-            // Consolidate pre-sleep working context into weights & disk (and auto-flush KV if checked)!
             const chatEv = wantFlushKv ? chatPlayer.flushContextForSleep() : chatPlayer.exportWorkingContextForSleep();
             const arenaEv = wantFlushKv ? await arenaPlayer.flushContextForSleep() : await arenaPlayer.exportWorkingContextForSleep();
-            if (wantFlushKv) zorkPlayer.flushKvWindow();
             workingContextText = [chatEv, arenaEv].filter(Boolean).join("\n").trim();
             bodyStream.publish({
               t: Date.now(),

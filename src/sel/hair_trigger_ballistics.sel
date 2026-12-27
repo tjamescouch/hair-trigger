@@ -26,6 +26,11 @@ water(x, z, time, w0, wz0) = -8.5 + 0.62 * sin(0.0205 * (x + 14.0 * sin(0.0041 *
 water_grad_x(x, z, time, w0, wz0) = '[x] water(x, z, time, w0, wz0)
 water_grad_z(x, z, time, w0, wz0) = '[z] water(x, z, time, w0, wz0)
 
+-- Opt-In 2D Depth-Varying Shallow-Water Wave PDE (\partial_{tt} \eta = \nabla \cdot (g h(x,z) \nabla \eta) - \gamma \partial_t \eta + F)
+-- Smooth positive bathymetry c^2(h) = g * h_+(h) gives physical coastal shoaling, wave refraction around headlands, and reflection at dry land.
+pde_c2(depth) = g * 0.5 * (depth + sqrt(depth * depth + 0.01))
+pde_wave_step(u_c, u_prev, u_n, u_s, u_e, u_w, c2_c, c2_n, c2_s, c2_e, c2_w, inv_dx2, dt_pde, damp, force) = 2.0 * u_c - u_prev - damp * (u_c - u_prev) + (dt_pde * dt_pde * inv_dx2) * (0.5 * (c2_c + c2_e) * (u_e - u_c) - 0.5 * (c2_c + c2_w) * (u_c - u_w) + 0.5 * (c2_c + c2_n) * (u_n - u_c) - 0.5 * (c2_c + c2_s) * (u_c - u_s)) + (dt_pde * dt_pde) * force
+
 -- 3D atmospheric wind vector field W(x, y, z) -> R^3 across the 2.8km sub-continent & 1.16km central valley
 wx(x, y, z, w0, wz0, swirl) = w0 * (0.52 + 0.018 * y) + swirl * sin(0.016 * z + 0.022 * y) * cos(0.012 * x) + 0.45 * swirl * cos(0.009 * z - 0.034 * y)
 wy(x, y, z, w0, wz0, swirl) = 0.36 * swirl * cos(0.018 * x) * sin(0.017 * z) + 0.24 * sin(0.024 * x - 0.015 * z)

@@ -994,23 +994,9 @@
   <div id="lily-thought-cloud-text"></div>
 </div>
 <div id="ht-tactical-overlay" style="display:none;position:fixed;inset:0;pointer-events:none;z-index:24;font:700 10px/1.25 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.04em">
-  <div id="ht-west-reticle" style="position:absolute;transform:translate(-50%,-100%);padding:3px 6px;border-radius:4px;background:rgba(24,10,12,.86);border:1px solid rgba(248,113,113,.75);color:#fecaca;box-shadow:0 0 14px rgba(220,38,38,.35);white-space:nowrap">⌖ WEST · TWIN 100%</div>
-  <div id="ht-east-reticle" style="position:absolute;transform:translate(-50%,-100%);padding:3px 6px;border-radius:4px;background:rgba(10,20,24,.86);border:1px solid rgba(94,234,212,.75);color:#ccfbf1;box-shadow:0 0 14px rgba(20,184,166,.35);white-space:nowrap">⌖ EAST · LILY 100%</div>
-  <div id="ht-gpu-banner" style="position:absolute;left:14px;top:10px;padding:5px 9px;border-radius:6px;background:rgba(12,11,15,.84);border:1px solid rgba(239,68,68,.48);color:#fca5a5;font-size:10px;backdrop-filter:blur(6px)">☢ HAIR TRIGGER · SEL→WebGL2 3D WIND FIELD STANDBY</div>
-  <div id="ht-economy-hud" style="position:absolute;right:14px;top:12px;padding:6px 10px;border-radius:7px;background:rgba(10,14,19,.88);border:1px solid rgba(251,191,36,.48);color:#fef3c7;font-size:10px;backdrop-filter:blur(6px);box-shadow:0 6px 20px rgba(0,0,0,.6)">WEST 🪵180 · ⛏180 · 🚜3 · 🚀3 · 🛡2 &nbsp;|&nbsp; EAST 🪵180 · ⛏180 · 🚜3 · 🚀3 · 🛡2</div>
-  <div id="ht-coop-hud-bar" style="position:absolute;right:14px;top:44px;pointer-events:auto;display:flex;align-items:center;gap:6px;padding:5px 9px;border-radius:8px;background:rgba(10,15,23,.90);border:1px solid rgba(94,234,212,.38);backdrop-filter:blur(8px);box-shadow:0 6px 20px rgba(0,0,0,.62)">
-    <label for="ht-opponent-select" style="color:#94a3b8;font-size:10px;font-weight:700">WEST BRAIN:</label>
-    <select id="ht-opponent-select" aria-label="Select Twin vs Co-op Non-Twin Mode" style="background:rgba(15,23,36,.95);color:#e2e8f0;border:1px solid rgba(94,234,212,.42);border-radius:5px;padding:2px 6px;font:700 10.5px ui-monospace,Menlo,monospace;cursor:pointer">
-      <optgroup label="👯 Twin Brain">
-        <option value="twin">👯 Twin Brain vs Lily (Same Weights)</option>
-      </optgroup>
-      <optgroup label="🤝 Co-op &amp; Non-Twin">
-        <option value="nontwin_llm">🤖 Non-Twin LLM vs Lily (85M Independent)</option>
-        <option value="human">👤 Human Commander vs Lily (You Play West)</option>
-      </optgroup>
-    </select>
-    <span id="ht-twin-diff-pill" title="Live Twin vs Non-Twin Elo &amp; Win-Rate Comparison" style="color:#5eead4;font-size:10px;font-weight:700;padding-left:4px;border-left:1px solid rgba(148,163,184,.25)">Twin Δ +0 Elo</span>
-  </div>
+  <div id="ht-west-reticle" style="position:absolute;transform:translate(-50%,-100%);padding:3px 6px;border-radius:4px;background:rgba(24,10,12,.82);border:1px solid rgba(248,113,113,.65);color:#fecaca;box-shadow:0 0 12px rgba(220,38,38,.28);white-space:nowrap">⌖ WEST · TWIN 100%</div>
+  <div id="ht-east-reticle" style="position:absolute;transform:translate(-50%,-100%);padding:3px 6px;border-radius:4px;background:rgba(10,20,24,.82);border:1px solid rgba(94,234,212,.65);color:#ccfbf1;box-shadow:0 0 12px rgba(20,184,166,.28);white-space:nowrap">⌖ EAST · LILY 100%</div>
+  <div id="ht-economy-hud" style="position:absolute;right:14px;top:12px;padding:4px 9px;border-radius:999px;background:rgba(10,14,19,.72);border:1px solid rgba(148,163,184,.26);color:#e2e8f0;font-size:9.5px;backdrop-filter:blur(6px);box-shadow:0 4px 14px rgba(0,0,0,.45)">WEST 🪵180 · ⛏180 · 🚀3 &nbsp;|&nbsp; EAST 🪵180 · ⛏180 · 🚀3</div>
   <div id="ht-human-cmd-bar" style="display:none;position:absolute;left:50%;bottom:66px;transform:translateX(-50%);pointer-events:auto;align-items:center;gap:5px;padding:6px 10px;border-radius:9px;background:rgba(12,18,28,.94);border:1px solid rgba(56,189,248,.55);box-shadow:0 10px 28px rgba(0,0,0,.78);backdrop-filter:blur(10px)">
     <span style="color:#7dd3fc;font-weight:700;font-size:10.5px">👤 WEST ORDER:</span>
     <button type="button" class="ht-hcmd-btn" data-hcmd="Launch retaliatory ballistic salvo at East ridge!" style="background:rgba(153,27,27,.6);border:1px solid rgba(248,113,113,.7);color:#fee2e2;border-radius:5px;padding:3px 7px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">🚀 Salvo</button>
@@ -1021,47 +1007,26 @@
     <input id="ht-human-cmd-input" type="text" placeholder="Type Red Hotline message or West order…" style="width:210px;background:rgba(7,12,20,.92);border:1px solid rgba(125,211,252,.4);border-radius:5px;color:#f0f9ff;padding:3px 7px;font:11px ui-monospace,Menlo,monospace" />
     <button type="button" id="ht-human-cmd-send" style="background:rgba(2,132,199,.75);border:1px solid rgba(125,211,252,.8);color:#fff;border-radius:5px;padding:3px 9px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">Send</button>
   </div>
-  <div id="ht-hotline-ticker" style="position:absolute;left:50%;bottom:18px;transform:translateX(-50%);max-width:min(760px,calc(100vw - 290px));padding:7px 14px;border-radius:9px;background:rgba(10,11,16,.86);border:1px solid rgba(248,113,113,.45);color:#f8fafc;font:600 11.5px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;box-shadow:0 8px 28px rgba(0,0,0,.72);backdrop-filter:blur(8px);text-align:center">📡 RED HOTLINE · 1.4km continental C&amp;C harvesters &amp; 680m ballistic radar online · Click any 🚜 harvester then click crystals to target!</div>
+  <div id="ht-hotline-ticker" style="position:absolute;left:50%;bottom:16px;transform:translateX(-50%);max-width:min(700px,calc(100vw - 380px));padding:6px 13px;border-radius:999px;background:rgba(10,11,16,.78);border:1px solid rgba(148,163,184,.28);color:#f1f5f9;font:600 11px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;box-shadow:0 6px 22px rgba(0,0,0,.62);backdrop-filter:blur(8px);text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">📡 RED HOTLINE · Ready</div>
 </div>
-<div id="lily-retina-hud" title="Drag either eye image or card anywhere to move window" style="display:none;position:fixed;left:12px;bottom:50px;z-index:26;width:348px;padding:7px 8px;border-radius:11px;background:rgba(12,12,16,.90);border:1px solid rgba(239,68,68,.42);box-shadow:0 8px 24px rgba(0,0,0,.68);backdrop-filter:blur(8px);font:10.5px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;color:#e2e8f0;cursor:grab;user-select:none;touch-action:none">
-  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;gap:3px">
-    <span style="font-weight:700;color:#fca5a5;font-size:10px">⠿ ☢ Dual Eyes</span>
-    <div style="display:flex;gap:2px;flex-wrap:wrap;justify-content:flex-end">
-      <button id="ht-hud-mine-btn" type="button" title="Build new tracked C&amp;C Ore Harvester at East Refinery (-75 ore)" style="background:rgba(6,95,70,.5);border:1px solid rgba(52,211,153,.65);color:#d1fae5;border-radius:5px;padding:1px 4px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">🚜+Harv</button>
-      <button id="ht-hud-troop-btn" type="button" title="Train +3 Ground Infantry Troopers at East Barracks (-45 ore)" style="background:rgba(30,64,175,.52);border:1px solid rgba(96,165,250,.68);color:#dbeafe;border-radius:5px;padding:1px 4px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">🪖+Troop</button>
-      <button id="ht-hud-tank-btn" type="button" title="Deploy Heavy Battle Tank from East War Factory (-90 ore)" style="background:rgba(113,63,18,.55);border:1px solid rgba(250,204,21,.68);color:#fef9c3;border-radius:5px;padding:1px 4px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">🛡️+Tank</button>
-      <button id="ht-hud-ammo-btn" type="button" title="Forge +2 ballistic warheads &amp; +1 ABM (-60 ore)" style="background:rgba(153,27,27,.5);border:1px solid rgba(248,113,113,.68);color:#fee2e2;border-radius:5px;padding:1px 4px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">🏭</button>
-      <button id="ht-hud-abm-btn" type="button" title="Launch Mid-Air ABM Missile Defense Interceptor!" style="background:rgba(8,145,178,.42);border:1px solid rgba(34,211,238,.68);color:#cffafe;border-radius:5px;padding:1px 4px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">🛡 ABM</button>
-      <button id="ht-hud-build-btn" type="button" title="Build civilian city district (-50 ore -> +2 ore/turn)" style="background:rgba(180,83,9,.42);border:1px solid rgba(251,191,36,.58);color:#fef3c7;border-radius:5px;padding:1px 4px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">🏗 City</button>
-      <button id="ht-hud-biome-btn" type="button" title="Randomize Island Seed, 3D Geometry &amp; Biome Style (Beach / Desert / Jungle / Volcanic / Arctic / Martian)" style="background:rgba(14,116,144,.52);border:1px solid rgba(56,189,248,.68);color:#e0f2fe;border-radius:5px;padding:1px 5px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">🎲 Biome</button>
-      <button id="ht-vr-btn" type="button" title="Pilot FPV Recon &amp; Strike Drone in Meta Quest / Horizon OS WebXR VR (L-Stick: Cyclic Pitch/Roll · R-Stick: Yaw/Throttle · R-Trigger: Kinetic Strike · L-Trigger: Laser Recon Ping)" style="background:rgba(88,28,135,.68);border:1px solid rgba(192,132,252,.78);color:#f3e8ff;border-radius:5px;padding:1px 5px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">🥽 Drone VR</button>
-      <button id="ht-hud-step-btn" type="button" title="Step next turn immediately" style="background:rgba(30,41,59,.85);border:1px solid rgba(148,163,184,.45);color:#e2e8f0;border-radius:5px;padding:1px 4px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">⏭</button>
-      <button id="ht-hud-split-btn" type="button" title="Toggle Full-Screen vs 50/50 Brain Vision Center Split" style="background:rgba(15,118,110,.35);border:1px solid rgba(45,212,191,.55);color:#ccfbf1;border-radius:5px;padding:1px 4px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">◫ Brain</button>
+<div id="lily-retina-hud" title="Drag anywhere to reposition Dual Eyes" style="display:none;position:fixed;left:12px;bottom:50px;z-index:26;width:192px;padding:6px 7px;border-radius:10px;background:rgba(12,14,20,.82);border:1px solid rgba(148,163,184,.26);box-shadow:0 6px 20px rgba(0,0,0,.58);backdrop-filter:blur(8px);font:10px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;color:#e2e8f0;cursor:grab;user-select:none;touch-action:none">
+  <div style="display:flex;justify-content:center;gap:8px;margin-bottom:5px">
+    <div style="display:flex;flex-direction:column;align-items:center;gap:2px">
+      <canvas id="west-retina-img" width="72" height="72" title="West Commander 3D Eye Feed" style="width:62px;height:62px;border-radius:6px;border:1px solid rgba(248,113,113,.55);background:#0c0d12;cursor:grab"></canvas>
+      <span id="west-retina-lbl" style="font-size:8px;font-weight:700;color:#fca5a5;letter-spacing:.03em">⌖ WEST</span>
+    </div>
+    <div style="display:flex;flex-direction:column;align-items:center;gap:2px">
+      <canvas id="lily-retina-img" width="72" height="72" title="East Commander (Lily) 3D Eye Feed" style="width:62px;height:62px;border-radius:6px;border:1px solid rgba(94,234,212,.55);background:#0c0d12;cursor:grab"></canvas>
+      <span id="east-retina-lbl" style="font-size:8px;font-weight:700;color:#5eead4;letter-spacing:.03em">⌖ EAST</span>
     </div>
   </div>
-  <div style="display:flex;gap:7px;align-items:center">
-    <div style="display:flex;gap:5px;flex-shrink:0">
-      <div style="display:flex;flex-direction:column;align-items:center;gap:2px">
-        <canvas id="west-retina-img" width="72" height="72" title="West Player 3D Eye Feed — click and drag to move window" style="width:64px;height:64px;border-radius:7px;border:1px solid rgba(248,113,113,.62);background:#0c0d12;cursor:grab"></canvas>
-        <span id="west-retina-lbl" style="font-size:8.5px;font-weight:700;color:#fca5a5;letter-spacing:.03em">⌖ WEST · TWIN</span>
-      </div>
-      <div style="display:flex;flex-direction:column;align-items:center;gap:2px">
-        <canvas id="lily-retina-img" width="72" height="72" title="East Player (Lily) 3D Eye Feed — click and drag to move window" style="width:64px;height:64px;border-radius:7px;border:1px solid rgba(94,234,212,.62);background:#0c0d12;cursor:grab"></canvas>
-        <span id="east-retina-lbl" style="font-size:8.5px;font-weight:700;color:#5eead4;letter-spacing:.03em">⌖ EAST · LILY</span>
-      </div>
-    </div>
-    <div style="min-width:0;flex:1">
-      <div id="lily-retina-pos" style="color:#fecaca;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">260m massif ready</div>
-      <div id="lily-retina-vis" style="color:#94a3b8;font-size:9.5px;max-height:26px;overflow:hidden;margin:2px 0 4px">SEL→WebGL2 3D Wind</div>
-      <div style="display:flex;gap:3px;flex-wrap:wrap">
-        <button type="button" class="ht-cam-btn" data-htcam="auto" title="Automatic Turn-by-Turn &amp; Missile Tracking Camera Director" style="background:#3b0d11;color:#fecaca;border:1px solid #ef4444;border-radius:4px;padding:1px 5px;cursor:pointer;font-size:9.5px">🎬 Auto</button>
-        <button type="button" class="ht-cam-btn" data-htcam="drone" title="First-Person FPV Recon &amp; Strike Drone Pilot (WASD: Pitch/Roll · Q/E: Throttle · F: Kinetic Strike · G: Laser Recon Ping)" style="background:#0f2942;color:#7dd3fc;border:1px solid #38bdf8;border-radius:4px;padding:1px 5px;cursor:pointer;font-size:9.5px">🚁 Drone</button>
-        <button type="button" class="ht-cam-btn" data-htcam="rocket" title="First-Person Warhead Nose-Cone &amp; Tail-Fin Rocket Perspective!" style="background:#31102f;color:#f5d0fe;border:1px solid #d946ef;border-radius:4px;padding:1px 5px;cursor:pointer;font-size:9.5px">🚀 Rocket</button>
-        <button type="button" class="ht-cam-btn" data-htcam="wide" title="Wide Colossal Mountain Theatre" style="background:#1c1922;color:#fca5a5;border:1px solid #7f1d1d;border-radius:4px;padding:1px 5px;cursor:pointer;font-size:9.5px">🏔 Wide</button>
-        <button type="button" class="ht-cam-btn" data-htcam="west" title="Inspect Tiny Twin on West Ridge" style="background:#1c1922;color:#fde68a;border:1px solid #78350f;border-radius:4px;padding:1px 5px;cursor:pointer;font-size:9.5px">⌖ West</button>
-        <button type="button" class="ht-cam-btn" data-htcam="east" title="Inspect Tiny Lily on East Ridge" style="background:#1c1922;color:#99f6e4;border:1px solid #134e4a;border-radius:4px;padding:1px 5px;cursor:pointer;font-size:9.5px">⌖ East</button>
-      </div>
-    </div>
+  <div style="display:flex;gap:2px;justify-content:space-between">
+    <button type="button" class="ht-cam-btn" data-htcam="auto" title="Automatic Camera Director" style="flex:1;background:rgba(59,13,17,.75);color:#fecaca;border:1px solid rgba(239,68,68,.55);border-radius:4px;padding:2px 3px;cursor:pointer;font-size:9px">🎬</button>
+    <button type="button" class="ht-cam-btn" data-htcam="wide" title="Wide Continental Theatre View" style="flex:1;background:rgba(28,25,34,.85);color:#cbd5e1;border:1px solid rgba(148,163,184,.35);border-radius:4px;padding:2px 3px;cursor:pointer;font-size:9px">🏔</button>
+    <button type="button" class="ht-cam-btn" data-htcam="drone" title="FPV Recon &amp; Strike Drone (WASD · Q/E · F Strike · G Recon)" style="flex:1;background:rgba(15,41,66,.85);color:#7dd3fc;border:1px solid rgba(56,189,248,.55);border-radius:4px;padding:2px 3px;cursor:pointer;font-size:9px">🚁</button>
+    <button type="button" class="ht-cam-btn" data-htcam="rocket" title="Warhead Nose-Cone Perspective" style="flex:1;background:rgba(49,16,47,.8);color:#f5d0fe;border:1px solid rgba(217,70,239,.5);border-radius:4px;padding:2px 3px;cursor:pointer;font-size:9px">🚀</button>
+    <button type="button" class="ht-cam-btn" data-htcam="west" title="Inspect West Commander &amp; Base" style="flex:1;background:rgba(28,25,34,.85);color:#fde68a;border:1px solid rgba(180,83,9,.55);border-radius:4px;padding:2px 3px;cursor:pointer;font-size:9px">W</button>
+    <button type="button" class="ht-cam-btn" data-htcam="east" title="Inspect East Commander (Lily) &amp; Base" style="flex:1;background:rgba(28,25,34,.85);color:#99f6e4;border:1px solid rgba(19,78,74,.75);border-radius:4px;padding:2px 3px;cursor:pointer;font-size:9px">E</button>
   </div>
 </div>
 <div id="yt-play-overlay" role="button" tabindex="0" aria-label="Play">
@@ -1479,13 +1444,13 @@
 <button id="ht-settings-btn" type="button" aria-haspopup="dialog" aria-expanded="false" title="System Settings (Model Switcher, Audio &amp; Inference Controls)" style="position:fixed;left:12px;bottom:12px;z-index:115;display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border-radius:8px;background:rgba(12,17,24,.90);border:1px solid rgba(148,163,184,.32);color:#cbd5e1;font:600 11.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer;backdrop-filter:blur(10px);box-shadow:0 6px 20px rgba(0,0,0,.55)">
   <span style="font-size:13px">⚙️</span><span>Settings</span>
 </button>
-<div id="ht-settings-popup" role="dialog" aria-label="System Settings" style="display:none;position:fixed;left:12px;bottom:48px;z-index:120;width:322px;max-height:min(82vh,640px);overflow-y:auto;padding:12px 14px;border-radius:12px;background:rgba(10,15,23,.97);border:1px solid rgba(94,234,212,.38);box-shadow:0 16px 40px rgba(0,0,0,.82);backdrop-filter:blur(14px);color:#e2e8f0;font:11.5px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace">
+<div id="ht-settings-popup" role="dialog" aria-label="System Settings" style="display:none;position:fixed;left:12px;bottom:48px;z-index:120;width:338px;max-height:min(84vh,680px);overflow-y:auto;padding:12px 14px;border-radius:12px;background:rgba(10,15,23,.97);border:1px solid rgba(94,234,212,.38);box-shadow:0 16px 40px rgba(0,0,0,.82);backdrop-filter:blur(14px);color:#e2e8f0;font:11.5px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace">
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;padding-bottom:6px;border-bottom:1px solid rgba(148,163,184,.18)">
     <span style="font-weight:700;color:#f8fafc;font-size:12px">⚙️ System Settings</span>
     <button id="ht-settings-close" type="button" style="background:transparent;border:none;color:#94a3b8;font-size:13px;cursor:pointer;padding:0 4px">✕</button>
   </div>
   <div id="ht-settings-model-section" style="margin-bottom:10px;padding-bottom:9px;border-bottom:1px solid rgba(148,163,184,.18)">
-    <div style="font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#5eead4;margin-bottom:6px">🧠 Model &amp; Checkpoint</div>
+    <div style="font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#5eead4;margin-bottom:6px">🧠 Model &amp; Commanders</div>
     <div id="ht-settings-model-slot">
       <div id="ht-local-model-wrap" style="display:flex;flex-direction:column;gap:5px">
         <select id="ht-local-model-select" aria-label="Select Active Local Model Checkpoint" style="width:100%;padding:5px 8px;border-radius:7px;background:rgba(15,23,36,.95);border:1px solid rgba(94,234,212,.42);color:#e2e8f0;font:600 11px ui-monospace,Menlo,monospace;cursor:pointer">
@@ -1498,6 +1463,60 @@
         <div id="ht-local-model-status" style="font-size:10px;color:#94a3b8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Connected to local neural engine</div>
       </div>
     </div>
+    <div id="ht-coop-hud-bar" style="margin-top:8px;display:flex;flex-direction:column;gap:4px">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <label for="ht-opponent-select" style="color:#94a3b8;font-size:10px;font-weight:700">WEST COMMANDER:</label>
+        <span id="ht-twin-diff-pill" title="Live Twin vs Non-Twin Elo &amp; Win-Rate Comparison" style="color:#5eead4;font-size:9.5px;font-weight:700">Twin Δ +0 Elo</span>
+      </div>
+      <select id="ht-opponent-select" aria-label="Select Twin vs Co-op Non-Twin Mode" style="width:100%;background:rgba(15,23,36,.95);color:#e2e8f0;border:1px solid rgba(94,234,212,.36);border-radius:6px;padding:4px 7px;font:600 10.5px ui-monospace,Menlo,monospace;cursor:pointer">
+        <optgroup label="👯 Twin Brain">
+          <option value="twin">👯 Twin Brain vs Lily (Same Weights)</option>
+        </optgroup>
+        <optgroup label="🤝 Co-op &amp; Non-Twin">
+          <option value="nontwin_llm">🤖 Non-Twin LLM vs Lily (85M Independent)</option>
+          <option value="human">👤 Human Commander vs Lily (You Play West)</option>
+        </optgroup>
+      </select>
+    </div>
+  </div>
+  <div style="margin-bottom:10px;padding-bottom:9px;border-bottom:1px solid rgba(148,163,184,.18)">
+    <div style="font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#38bdf8;margin-bottom:6px">🔬 Physics, World &amp; View</div>
+    <label title="Solve 2D depth-varying Shallow-Water Wave PDE (∂tt η = ∇·(gh∇η) − γ∂t η + F) compiled directly from hair_trigger_ballistics.sel on a 256×256 WebGL2 GPU ping-pong grid with coastal shoaling, headland refraction, and warhead splash waves" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 8px;margin-bottom:6px;border-radius:7px;background:rgba(14,34,52,.65);border:1px solid rgba(56,189,248,.42);cursor:pointer;user-select:none">
+      <span style="font-size:10.5px;font-weight:700;color:#e0f2fe">🌊 Opt-In SEL 2D Wave PDE</span>
+      <input id="ht-pde-ocean-chk" type="checkbox" aria-label="Enable Pure-SEL 2D Shallow-Water Wave PDE Solver" style="accent-color:#38bdf8;cursor:pointer;margin:0;width:15px;height:15px" />
+    </label>
+    <div style="display:flex;gap:6px;margin-bottom:6px">
+      <label style="flex:1;display:flex;align-items:center;gap:5px;font-size:10px;color:#cbd5e1;cursor:pointer;user-select:none">
+        <input id="ht-show-eyes-chk" type="checkbox" checked style="accent-color:#2dd4bf;cursor:pointer;margin:0" />
+        <span>👁️ Dual Eyes</span>
+      </label>
+      <label style="flex:1;display:flex;align-items:center;gap:5px;font-size:10px;color:#cbd5e1;cursor:pointer;user-select:none">
+        <input id="ht-show-econ-chk" type="checkbox" checked style="accent-color:#fbbf24;cursor:pointer;margin:0" />
+        <span>📊 Economy Pill</span>
+      </label>
+    </div>
+    <div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:5px">
+      <button id="ht-hud-biome-btn" type="button" title="Randomize Island Seed, 3D Geometry &amp; Biome Style" style="flex:1;background:rgba(14,116,144,.45);border:1px solid rgba(56,189,248,.58);color:#e0f2fe;border-radius:6px;padding:4px 7px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">🎲 Biome &amp; Seed</button>
+      <button id="ht-hud-split-btn" type="button" title="Toggle Full-Screen vs 50/50 Transcript &amp; Neural Scanner Split" style="flex:1;background:rgba(15,118,110,.38);border:1px solid rgba(45,212,191,.55);color:#ccfbf1;border-radius:6px;padding:4px 7px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">◫ Split Pane</button>
+    </div>
+    <div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:5px">
+      <button id="ht-vr-btn" type="button" title="Pilot FPV Recon &amp; Strike Drone in Meta Quest WebXR VR" style="flex:1;background:rgba(88,28,135,.55);border:1px solid rgba(192,132,252,.65);color:#f3e8ff;border-radius:6px;padding:4px 7px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">🥽 Drone VR</button>
+      <button id="ht-hud-step-btn" type="button" title="Step next turn immediately" style="background:rgba(30,41,59,.85);border:1px solid rgba(148,163,184,.45);color:#e2e8f0;border-radius:6px;padding:4px 9px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">⏭ Step</button>
+    </div>
+    <div id="ht-gpu-banner" style="font-size:9.5px;color:#94a3b8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">2.8KM SUB-CONTINENT · SEL→WebGL2</div>
+    <details style="margin-top:6px;font-size:10px;color:#94a3b8">
+      <summary style="cursor:pointer;user-select:none;color:#cbd5e1;font-weight:600">🛠️ Sandbox Unit &amp; Defense Controls</summary>
+      <div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:5px">
+        <button id="ht-hud-mine-btn" type="button" title="Build new tracked C&amp;C Ore Harvester at East Refinery (-75 ore)" style="background:rgba(6,95,70,.5);border:1px solid rgba(52,211,153,.65);color:#d1fae5;border-radius:5px;padding:3px 6px;font:700 9.5px ui-monospace,Menlo,monospace;cursor:pointer">🚜+Harv</button>
+        <button id="ht-hud-troop-btn" type="button" title="Train +3 Ground Infantry Troopers at East Barracks (-45 ore)" style="background:rgba(30,64,175,.52);border:1px solid rgba(96,165,250,.68);color:#dbeafe;border-radius:5px;padding:3px 6px;font:700 9.5px ui-monospace,Menlo,monospace;cursor:pointer">🪖+Troop</button>
+        <button id="ht-hud-tank-btn" type="button" title="Deploy Heavy Battle Tank from East War Factory (-90 ore)" style="background:rgba(113,63,18,.55);border:1px solid rgba(250,204,21,.68);color:#fef9c3;border-radius:5px;padding:3px 6px;font:700 9.5px ui-monospace,Menlo,monospace;cursor:pointer">🛡️+Tank</button>
+        <button id="ht-hud-ammo-btn" type="button" title="Forge +2 ballistic warheads &amp; +1 ABM (-60 ore)" style="background:rgba(153,27,27,.5);border:1px solid rgba(248,113,113,.68);color:#fee2e2;border-radius:5px;padding:3px 6px;font:700 9.5px ui-monospace,Menlo,monospace;cursor:pointer">🏭 Ammo</button>
+        <button id="ht-hud-abm-btn" type="button" title="Launch Mid-Air ABM Missile Defense Interceptor" style="background:rgba(8,145,178,.42);border:1px solid rgba(34,211,238,.68);color:#cffafe;border-radius:5px;padding:3px 6px;font:700 9.5px ui-monospace,Menlo,monospace;cursor:pointer">🛡 ABM</button>
+        <button id="ht-hud-build-btn" type="button" title="Build civilian city district (-50 ore -> +2 ore/turn)" style="background:rgba(180,83,9,.42);border:1px solid rgba(251,191,36,.58);color:#fef3c7;border-radius:5px;padding:3px 6px;font:700 9.5px ui-monospace,Menlo,monospace;cursor:pointer">🏗 City</button>
+      </div>
+      <div id="lily-retina-pos" style="margin-top:4px;font-size:9.5px;color:#94a3b8">260m massif ready</div>
+      <div id="lily-retina-vis" style="font-size:9px;color:#64748b">SEL→WebGL2 3D Wind</div>
+    </details>
   </div>
   <div style="margin-bottom:10px">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px">
@@ -1578,7 +1597,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { VRMLoaderPlugin, VRMUtils } from "@pixiv/three-vrm";
-import { SelWebGLBallisticsEngine, SEL_GLSL_COMMON, SEL_WATER_GLSL, SEL_MAX_GRAD_TANK, SEL_MAX_GRAD_HARVESTER, SEL_MAX_GRAD_TROOP, sel_terrain_seeded_js, sel_terrain_grad_x_js, sel_terrain_grad_z_js, sel_terrain_js, sel_water_js, sel_wx_js, sel_wy_js, sel_wz_js } from "/sel_ballistics_webgl.js";
+import { SelWebGLBallisticsEngine, SEL_GLSL_COMMON, SEL_WATER_GLSL, SEL_WATER_PDE_GLSL, SEL_MAX_GRAD_TANK, SEL_MAX_GRAD_HARVESTER, SEL_MAX_GRAD_TROOP, sel_terrain_seeded_js, sel_terrain_grad_x_js, sel_terrain_grad_z_js, sel_terrain_js, sel_water_js, sel_wx_js, sel_wy_js, sel_wz_js } from "/sel_ballistics_webgl.js";
 
 // --- URL Query Routing (`?g=ht` or `?game=<mode>&s=<0..1>&v=brain`) & Tensor-First Default ---
 const _bootSearch = new URLSearchParams(window.location.search);
@@ -1630,21 +1649,35 @@ let splitRatio = 1.0;
 let initialPaneBooted = false;
 
 function applySplitRatio(nextRatio) {
-  splitRatio = 1.0;
+  if (window.__HT_HEADLESS_NO_WEBGL__) {
+    splitRatio = 0.0;
+    const totalW = Math.max(320, innerWidth);
+    document.documentElement.style.setProperty("--split-left", "0px");
+    document.documentElement.style.setProperty("--pane-width", totalW + "px");
+    document.documentElement.style.setProperty("--divider-left", "0px");
+    document.body.classList.add("left-collapsed");
+    document.body.classList.remove("right-collapsed");
+    syncRendererViewport();
+    return;
+  }
+  const clamped = typeof nextRatio === "number" && Number.isFinite(nextRatio)
+    ? Math.max(0.0, Math.min(1.0, nextRatio))
+    : 1.0;
+  splitRatio = clamped;
   const totalW = Math.max(320, innerWidth);
-  const leftPx = totalW;
-  const rightPx = 0;
-  const divPx = totalW - 14;
+  const leftPx = Math.round(totalW * splitRatio);
+  const rightPx = Math.max(0, totalW - leftPx);
+  const divPx = Math.max(0, Math.min(totalW - 14, leftPx - 7));
   document.documentElement.style.setProperty("--split-left", leftPx + "px");
   document.documentElement.style.setProperty("--pane-width", rightPx + "px");
   document.documentElement.style.setProperty("--divider-left", divPx + "px");
-  document.body.classList.remove("left-collapsed");
-  document.body.classList.add("right-collapsed");
+  document.body.classList.toggle("left-collapsed", leftPx < 40);
+  document.body.classList.toggle("right-collapsed", rightPx < 40);
   syncRendererViewport();
 }
 
 function avatarViewportWidth() {
-  return innerWidth;
+  return Math.max(0, Math.round(innerWidth * splitRatio));
 }
 function syncRendererViewport() {
   const w = avatarViewportWidth();
@@ -1655,16 +1688,58 @@ function syncRendererViewport() {
 }
 const camera = new THREE.PerspectiveCamera(38, innerWidth / innerHeight, 0.15, 28000);
 camera.position.set(0, 0, 4.2); // frames the built-in face; reframed to 85mm portrait FOV when VRM loads
-const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
+function createResilientWebGLRenderer() {
+  try {
+    return new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
+  } catch {}
+  try {
+    return new THREE.WebGLRenderer({ antialias: false, alpha: true });
+  } catch (err) {
+    console.warn("[HairTrigger] WebGL unavailable in headless/cloud browser; enabling 2D Tactical Command Console fallback:", err);
+    window.__HT_HEADLESS_NO_WEBGL__ = true;
+    const stubCanvas = document.createElement("canvas");
+    stubCanvas.width = Math.max(1, innerWidth);
+    stubCanvas.height = Math.max(1, innerHeight);
+    let animLoopFn = null;
+    let animTimer = null;
+    return {
+      isHeadlessStub: true,
+      domElement: stubCanvas,
+      outputColorSpace: "",
+      toneMapping: 0,
+      toneMappingExposure: 1.0,
+      shadowMap: { enabled: false, type: 0 },
+      xr: { enabled: false, isPresenting: false, setReferenceSpaceType() {}, getSession() { return null; } },
+      capabilities: { isWebGL2: false, maxTextures: 8 },
+      setSize(w, h) { stubCanvas.width = Math.max(1, w); stubCanvas.height = Math.max(1, h); },
+      setPixelRatio() {},
+      getRenderTarget() { return null; },
+      setRenderTarget() {},
+      readRenderTargetPixels() {},
+      render() {},
+      dispose() { if (animTimer) clearInterval(animTimer); },
+      setAnimationLoop(fn) {
+        if (animTimer) { clearInterval(animTimer); animTimer = null; }
+        animLoopFn = fn;
+        if (typeof fn === "function") {
+          animTimer = setInterval(() => { try { animLoopFn(performance.now()); } catch {} }, 250);
+        }
+      },
+    };
+  }
+}
+const renderer = createResilientWebGLRenderer();
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
-renderer.shadowMap.enabled = true;
+renderer.shadowMap.enabled = !renderer.isHeadlessStub;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.setSize(innerWidth, innerHeight);
 renderer.setPixelRatio(Math.min(2, devicePixelRatio));
-renderer.xr.enabled = true;
-renderer.xr.setReferenceSpaceType("local-floor");
+if (!renderer.isHeadlessStub) {
+  renderer.xr.enabled = true;
+  renderer.xr.setReferenceSpaceType("local-floor");
+}
 renderer.domElement.style.position = "fixed";
 renderer.domElement.style.left = "0";
 renderer.domElement.style.top = "0";
@@ -1771,7 +1846,7 @@ function buildStudioEnvironment(glRenderer) {
   pmrem.dispose();
   return rt.texture;
 }
-const studioEnvTexture = buildStudioEnvironment(renderer);
+const studioEnvTexture = renderer.isHeadlessStub ? null : buildStudioEnvironment(renderer);
 
 let cachedMicroDetailNormal = null;
 function getMicroDetailNormalMap() {
@@ -2773,6 +2848,10 @@ let hmRoomGroup = null;
 let hmTerrainMesh = null;
 let hmOceanMesh = null;
 let hmOceanUniforms = null;
+let hmOceanPdeState = null;
+let htShowDualEyes = localStorage.getItem("ht_show_dual_eyes") !== "0";
+let htShowEconomyPill = localStorage.getItem("ht_show_econ_pill") !== "0";
+let htUseOceanPde = localStorage.getItem("ht_use_pde_ocean") === "1";
 let hmCityState = {
   west: [],
   east: [],
@@ -3845,6 +3924,7 @@ function applyActiveBiomeAtmosphere() {
       }
     }
     window._htOceanHeightTex.needsUpdate = true;
+    if (hmOceanPdeState) hmOceanPdeState.needsSeed = true;
   }
   const gpuBan = document.getElementById("ht-gpu-banner");
   if (gpuBan) {
@@ -4346,6 +4426,169 @@ function ensureHeightMap3DRoomMounted() {
   window._htOceanHeightTex = oceanHeightTex;
   window._htOceanHeightData = oceanHeightData;
 
+  // Opt-In Pure-SEL 2D Depth-Varying Shallow-Water Wave PDE GPU Ping-Pong FBO Solver (256x256 over 3400m coastal domain)
+  const HT_PDE_N = 256;
+  const ensureHairTriggerOceanPde = () => {
+    if (hmOceanPdeState) return hmOceanPdeState;
+    const rtOpts = {
+      type: THREE.HalfFloatType,
+      format: THREE.RGBAFormat,
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+      wrapS: THREE.ClampToEdgeWrapping,
+      wrapT: THREE.ClampToEdgeWrapping,
+      depthBuffer: false,
+      stencilBuffer: false,
+    };
+    const rtA = new THREE.WebGLRenderTarget(HT_PDE_N, HT_PDE_N, rtOpts);
+    const rtB = new THREE.WebGLRenderTarget(HT_PDE_N, HT_PDE_N, rtOpts);
+    const pdeScene = new THREE.Scene();
+    const pdeCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    const pdeUniforms = {
+      u_stateTex: { value: rtA.texture },
+      u_heightTex: { value: oceanHeightTex },
+      u_texel: { value: 1.0 / HT_PDE_N },
+      u_invDx2: { value: 1.0 / ((HT_WORLD_SPAN / HT_PDE_N) * (HT_WORLD_SPAN / HT_PDE_N)) },
+      u_dtPde: { value: 0.22 },
+      u_damp: { value: 0.0045 },
+      u_seaLevel: { value: -8.5 + (initB.waterOffset ?? 0.0) },
+      u_time: { value: 0.0 },
+      u_wind: { value: new THREE.Vector2(hmWindParams[0], hmWindParams[1]) },
+      u_seedMode: { value: 1.0 },
+      u_splash: { value: new THREE.Vector4(0, 0, 0, 1) },
+    };
+    const pdeMat = new THREE.ShaderMaterial({
+      uniforms: pdeUniforms,
+      depthTest: false,
+      depthWrite: false,
+      vertexShader: `
+        varying vec2 v_uv;
+        void main() {
+          v_uv = uv;
+          gl_Position = vec4(position.xy, 0.0, 1.0);
+        }
+      `,
+      fragmentShader: `
+        precision highp float;
+        uniform sampler2D u_stateTex;
+        uniform sampler2D u_heightTex;
+        uniform float u_texel;
+        uniform float u_invDx2;
+        uniform float u_dtPde;
+        uniform float u_damp;
+        uniform float u_seaLevel;
+        uniform float u_time;
+        uniform vec2 u_wind;
+        uniform float u_seedMode;
+        uniform vec4 u_splash;
+        varying vec2 v_uv;
+        ${SEL_WATER_GLSL}
+        ${SEL_WATER_PDE_GLSL}
+        float depthAt(vec2 uv) {
+          vec2 cuv = clamp(uv, 0.002, 0.998);
+          float landH = texture2D(u_heightTex, cuv).r * 320.0 - 64.0;
+          return clamp(u_seaLevel - landH, 0.0, 22.0);
+        }
+        void main() {
+          vec2 wp = (v_uv - 0.5) * 3400.0;
+          float dC = depthAt(v_uv);
+          if (dC <= 0.10) {
+            gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+            return;
+          }
+          if (u_seedMode > 0.5) {
+            float eta0 = (sel_water(wp.x, wp.z, u_time, u_wind.x, u_wind.y) + 8.5) * smoothstep(0.10, 2.5, dC);
+            float etaPrev = (sel_water(wp.x, wp.z, u_time - u_dtPde * 0.32, u_wind.x, u_wind.y) + 8.5) * smoothstep(0.10, 2.5, dC);
+            gl_FragColor = vec4(clamp(eta0, -3.5, 3.5), clamp(etaPrev, -3.5, 3.5), dC, 1.0);
+            return;
+          }
+          vec2 stC = texture2D(u_stateTex, v_uv).rg;
+          float uC = stC.r;
+          float uPrev = stC.g;
+          float uN = texture2D(u_stateTex, v_uv + vec2(0.0, u_texel)).r;
+          float uS = texture2D(u_stateTex, v_uv - vec2(0.0, u_texel)).r;
+          float uE = texture2D(u_stateTex, v_uv + vec2(u_texel, 0.0)).r;
+          float uW = texture2D(u_stateTex, v_uv - vec2(u_texel, 0.0)).r;
+          float c2C = sel_pde_c2(dC);
+          float c2N = sel_pde_c2(depthAt(v_uv + vec2(0.0, u_texel)));
+          float c2S = sel_pde_c2(depthAt(v_uv - vec2(0.0, u_texel)));
+          float c2E = sel_pde_c2(depthAt(v_uv + vec2(u_texel, 0.0)));
+          float c2W = sel_pde_c2(depthAt(v_uv - vec2(u_texel, 0.0)));
+
+          // Wind-driven open-ocean swell forcing & boundary wave radiation + warhead/drone splash impulse
+          float edgeR = max(abs(wp.x), abs(wp.z));
+          float sponge = u_damp + smoothstep(1420.0, 1680.0, edgeR) * 0.085;
+          vec2 wDir = normalize(u_wind + vec2(0.001, 0.001));
+          float windPhase = dot(wp, wDir) * 0.024 - u_time * 1.15;
+          float crossPhase = (wp.x * wDir.y - wp.y * wDir.x) * 0.017 - u_time * 0.78;
+          float windAmp = clamp(length(u_wind) * 0.032, 0.05, 0.28);
+          float force = windAmp * (0.68 * sin(windPhase) + 0.32 * cos(crossPhase)) * smoothstep(1.2, 8.0, dC) * (0.28 + 0.72 * smoothstep(980.0, 1520.0, edgeR));
+          if (abs(u_splash.z) > 0.001) {
+            float dSplash = length(wp - u_splash.xy);
+            force += u_splash.z * exp(-(dSplash * dSplash) / max(16.0, u_splash.w * u_splash.w));
+          }
+          float uNext = sel_pde_wave_step(uC, uPrev, uN, uS, uE, uW, c2C, c2N, c2S, c2E, c2W, u_invDx2, u_dtPde, sponge, force);
+          if (edgeR > 1645.0) {
+            float bndEta = (sel_water(wp.x, wp.z, u_time, u_wind.x, u_wind.y) + 8.5) * smoothstep(0.10, 2.5, dC);
+            uNext = mix(uNext, bndEta, smoothstep(1645.0, 1695.0, edgeR));
+          }
+          uNext = clamp(uNext, -3.8, 3.8);
+          gl_FragColor = vec4(uNext, uC, dC, 1.0);
+        }
+      `,
+    });
+    const pdeQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), pdeMat);
+    pdeScene.add(pdeQuad);
+    hmOceanPdeState = { rtA, rtB, pdeScene, pdeCam, pdeUniforms, needsSeed: true, pendingSplash: null };
+    return hmOceanPdeState;
+  };
+
+  window.triggerHairTriggerOceanPdeSplash = (wx, wz, amp = -18.0, radius = 42.0) => {
+    if (!htUseOceanPde) return;
+    const st = ensureHairTriggerOceanPde();
+    st.pendingSplash = [wx, wz, amp, radius];
+  };
+
+  window.stepHairTriggerOceanPde = (timeSec, w0, wz0) => {
+    if (!htUseOceanPde || !hmOceanUniforms) {
+      if (hmOceanUniforms?.u_usePde) hmOceanUniforms.u_usePde.value = 0.0;
+      return;
+    }
+    const st = ensureHairTriggerOceanPde();
+    const prevTarget = renderer.getRenderTarget();
+    st.pdeUniforms.u_seaLevel.value = -8.5 + (hmOceanUniforms.u_waterOffset?.value ?? 0.0);
+    st.pdeUniforms.u_wind.value.set(w0, wz0);
+    st.pdeUniforms.u_time.value = timeSec;
+    if (st.needsSeed) {
+      st.pdeUniforms.u_seedMode.value = 1.0;
+      st.pdeUniforms.u_splash.value.set(0, 0, 0, 1);
+      renderer.setRenderTarget(st.rtA);
+      renderer.render(st.pdeScene, st.pdeCam);
+      renderer.setRenderTarget(st.rtB);
+      renderer.render(st.pdeScene, st.pdeCam);
+      st.pdeUniforms.u_seedMode.value = 0.0;
+      st.needsSeed = false;
+    } else {
+      for (let sub = 0; sub < 2; sub++) {
+        if (sub === 0 && st.pendingSplash) {
+          st.pdeUniforms.u_splash.value.set(...st.pendingSplash);
+          st.pendingSplash = null;
+        } else {
+          st.pdeUniforms.u_splash.value.set(0, 0, 0, 1);
+        }
+        st.pdeUniforms.u_stateTex.value = st.rtA.texture;
+        renderer.setRenderTarget(st.rtB);
+        renderer.render(st.pdeScene, st.pdeCam);
+        const tmp = st.rtA;
+        st.rtA = st.rtB;
+        st.rtB = tmp;
+      }
+    }
+    renderer.setRenderTarget(prevTarget);
+    hmOceanUniforms.u_pdeTex.value = st.rtA.texture;
+    hmOceanUniforms.u_usePde.value = 1.0;
+  };
+
   hmOceanUniforms = {
     u_time: { value: 0.0 },
     u_wind: { value: new THREE.Vector2(hmWindParams[0], hmWindParams[1]) },
@@ -4355,6 +4598,9 @@ function ensureHeightMap3DRoomMounted() {
     u_deepCol: { value: new THREE.Vector3(...initB.deepCol) },
     u_skyReflect: { value: new THREE.Vector3(...initB.skyReflect) },
     u_heightTex: { value: oceanHeightTex },
+    u_usePde: { value: htUseOceanPde ? 1.0 : 0.0 },
+    u_pdeTex: { value: oceanHeightTex },
+    u_pdeTexel: { value: 1.0 / HT_PDE_N },
   };
   const oceanMat = new THREE.ShaderMaterial({
     transparent: true,
@@ -4366,6 +4612,8 @@ function ensureHeightMap3DRoomMounted() {
       uniform float u_time;
       uniform vec2 u_wind;
       uniform float u_waterOffset;
+      uniform float u_usePde;
+      uniform sampler2D u_pdeTex;
       varying vec3 v_worldPos;
       ${SEL_WATER_GLSL}
       void main() {
@@ -4373,6 +4621,16 @@ function ensureHeightMap3DRoomMounted() {
         float swellAtten = 1.0 / (1.0 + 0.00045 * length(wp.xz));
         float baseSea = -8.5 + u_waterOffset;
         float rawWh = sel_water(wp.x, wp.z, u_time, u_wind.x, u_wind.y) + u_waterOffset;
+        if (u_usePde > 0.5) {
+          float boxR = max(abs(wp.x), abs(wp.z));
+          if (boxR < 1680.0) {
+            vec2 puv = clamp((wp.xz / 3400.0) + 0.5, 0.002, 0.998);
+            float pdeEta = texture2D(u_pdeTex, puv).r;
+            float pdeWh = baseSea + pdeEta;
+            float pdeBlend = 1.0 - smoothstep(1420.0, 1670.0, boxR);
+            rawWh = mix(rawWh, pdeWh, pdeBlend);
+          }
+        }
         wp.y = mix(baseSea, rawWh, swellAtten);
         v_worldPos = wp.xyz;
         gl_Position = projectionMatrix * viewMatrix * wp;
@@ -4387,20 +4645,40 @@ function ensureHeightMap3DRoomMounted() {
       uniform vec3 u_deepCol;
       uniform vec3 u_skyReflect;
       uniform sampler2D u_heightTex;
+      uniform float u_usePde;
+      uniform sampler2D u_pdeTex;
+      uniform float u_pdeTexel;
       varying vec3 v_worldPos;
       ${SEL_WATER_GLSL}
       void main() {
         float landH = -34.0;
-        if (u_noGroundDiscard < 0.5 && max(abs(v_worldPos.x), abs(v_worldPos.z)) < 1690.0) {
+        float boxR = max(abs(v_worldPos.x), abs(v_worldPos.z));
+        if (u_noGroundDiscard < 0.5 && boxR < 1690.0) {
           vec2 huv = clamp(vec2((v_worldPos.x / 3400.0) + 0.5, (v_worldPos.z / 3400.0) + 0.5), 0.002, 0.998);
           landH = texture2D(u_heightTex, huv).r * 320.0 - 64.0;
         }
         float dist = length(cameraPosition - v_worldPos);
         float gradAtten = 1.0 / (1.0 + dist * 0.00085);
+        float baseSea = -8.5 + u_waterOffset;
         float waveH = sel_water(v_worldPos.x, v_worldPos.z, u_time, u_wind.x, u_wind.y) + u_waterOffset;
         // Exact analytical partial derivatives ('[x] water, '[z] water) compiled directly from hair_trigger_ballistics.sel!
         float dhdx = sel_water_grad_x(v_worldPos.x, v_worldPos.z, u_time, u_wind.x, u_wind.y) * gradAtten;
         float dhdz = sel_water_grad_z(v_worldPos.x, v_worldPos.z, u_time, u_wind.x, u_wind.y) * gradAtten;
+        if (u_usePde > 0.5 && boxR < 1680.0) {
+          vec2 puv = clamp((v_worldPos.xz / 3400.0) + 0.5, 0.004, 0.996);
+          float pdeBlend = 1.0 - smoothstep(1420.0, 1670.0, boxR);
+          float pC = texture2D(u_pdeTex, puv).r;
+          float pE = texture2D(u_pdeTex, puv + vec2(u_pdeTexel, 0.0)).r;
+          float pW = texture2D(u_pdeTex, puv - vec2(u_pdeTexel, 0.0)).r;
+          float pN = texture2D(u_pdeTex, puv + vec2(0.0, u_pdeTexel)).r;
+          float pS = texture2D(u_pdeTex, puv - vec2(0.0, u_pdeTexel)).r;
+          float cellSpan = 2.0 * (3400.0 * u_pdeTexel);
+          float pdeGx = ((pE - pW) / cellSpan) * gradAtten + dhdx * 0.22;
+          float pdeGz = ((pN - pS) / cellSpan) * gradAtten + dhdz * 0.22;
+          waveH = mix(waveH, baseSea + pC, pdeBlend);
+          dhdx = mix(dhdx, pdeGx, pdeBlend);
+          dhdz = mix(dhdz, pdeGz, pdeBlend);
+        }
         vec3 nrm = normalize(vec3(-dhdx * 1.45, 1.0, -dhdz * 1.45));
         vec3 viewDir = normalize(cameraPosition - v_worldPos);
         float fresnel = pow(1.0 - max(0.0, dot(nrm, viewDir)), 3.2);
@@ -4804,7 +5082,9 @@ function syncHairTriggerWorldVisibility(wantVisible) {
   const roomBtn = document.getElementById("hm-room-btn");
   if (roomBtn) roomBtn.classList.toggle("active", nextVis);
   const retHud = document.getElementById("lily-retina-hud");
-  if (retHud) retHud.style.display = nextVis ? "block" : "none";
+  if (retHud) retHud.style.display = (nextVis && htShowDualEyes) ? "block" : "none";
+  const econHud = document.getElementById("ht-economy-hud");
+  if (econHud) econHud.style.display = htShowEconomyPill ? "block" : "none";
   const tacOv = document.getElementById("ht-tactical-overlay");
   if (tacOv) tacOv.style.display = nextVis ? "block" : "none";
 
@@ -6604,7 +6884,16 @@ async function handleYoutubePlayStart(e) {
   }
   if (e) e.stopPropagation();
   unlockVoice();
+  if (ytOverlay) {
+    ytOverlay.classList.add("hidden", "dismissed");
+    ytOverlay.style.display = "none";
+  }
   setGamePaneOpen(true);
+  if (window.__HT_HEADLESS_NO_WEBGL__) {
+    applySplitRatio(0.0);
+  }
+  // Yield two animation frames so the browser immediately paints the dismissed Start Card before running Turn 1!
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
   if (BOOT_TENSOR_DEFAULT && bootTensorLockActive) {
     applySplitRatio(0.0);
     setWorkspaceView("scanner");
@@ -8104,6 +8393,36 @@ function setWorkspaceView(view) {
     syncRefereeMuteUI(true);
     syncRefInSettings();
   });
+  const pdeChk = document.getElementById("ht-pde-ocean-chk");
+  if (pdeChk) {
+    pdeChk.checked = htUseOceanPde;
+    pdeChk.addEventListener("change", () => {
+      htUseOceanPde = Boolean(pdeChk.checked);
+      try { localStorage.setItem("ht_use_pde_ocean", htUseOceanPde ? "1" : "0"); } catch {}
+      if (htUseOceanPde && hmOceanPdeState) hmOceanPdeState.needsSeed = true;
+      if (!htUseOceanPde && hmOceanUniforms?.u_usePde) hmOceanUniforms.u_usePde.value = 0.0;
+    });
+  }
+  const eyesChk = document.getElementById("ht-show-eyes-chk");
+  if (eyesChk) {
+    eyesChk.checked = htShowDualEyes;
+    eyesChk.addEventListener("change", () => {
+      htShowDualEyes = Boolean(eyesChk.checked);
+      try { localStorage.setItem("ht_show_dual_eyes", htShowDualEyes ? "1" : "0"); } catch {}
+      const retHud = document.getElementById("lily-retina-hud");
+      if (retHud) retHud.style.display = (hmRoomVisible && htShowDualEyes) ? "block" : "none";
+    });
+  }
+  const econChk = document.getElementById("ht-show-econ-chk");
+  if (econChk) {
+    econChk.checked = htShowEconomyPill;
+    econChk.addEventListener("change", () => {
+      htShowEconomyPill = Boolean(econChk.checked);
+      try { localStorage.setItem("ht_show_econ_pill", htShowEconomyPill ? "1" : "0"); } catch {}
+      const econHud = document.getElementById("ht-economy-hud");
+      if (econHud) econHud.style.display = htShowEconomyPill ? "block" : "none";
+    });
+  }
   document.addEventListener("click", () => {
     if (sPop && sPop.style.display !== "none") toggleSettings(false);
   });
@@ -11554,6 +11873,9 @@ function frame() {
         hmCamShake = 2.85;
         renderer.toneMappingExposure = 2.75;
         htAudio.playDetonation();
+        if (typeof window.triggerHairTriggerOceanPdeSplash === "function") {
+          window.triggerHairTriggerOceanPdeSplash(impactPt.x, impactPt.z, -24.0, 52.0);
+        }
         if (Array.isArray(hmPendingCraters)) {
           hmAppliedCraterCount = hmPendingCraters.length;
           deformHairTriggerMeshWithCraters(hmPendingCraters);
@@ -12462,6 +12784,9 @@ function frame() {
     if (hmOceanUniforms) {
       hmOceanUniforms.u_time.value = t;
       hmOceanUniforms.u_wind.value.set(w0, wz0);
+      if (typeof window.stepHairTriggerOceanPde === "function") {
+        window.stepHairTriggerOceanPde(t, w0, wz0);
+      }
     }
     if (hmGrassUniforms) {
       hmGrassUniforms.u_grassTime.value = t;

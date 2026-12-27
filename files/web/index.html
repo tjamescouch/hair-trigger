@@ -39228,7 +39228,7 @@ class Sel2MetalWebGpuAccelerator {
     return buf;
   }
   async _initPipelinesAndBuffers(tensors, woFlatByLayer = null, onProgress = null) {
-    const { DM, NH, DK, DH, NL, V: V2 } = this.spec;
+    const { DM, NH, DK, DH, NL, V } = this.spec;
     const HD = NH * DK;
     this.hasFp16Trunk = Boolean(tensors["ffn0.W1"] instanceof Uint16Array || tensors["attn0.Wq"] instanceof Uint16Array);
     const putWeight = (key, arr, forceFp16 = false) => {
@@ -39357,8 +39357,8 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid
     };
     this.universalPipeFp16 = mkUniversalPipe(true);
     this.universalPipeF32 = mkUniversalPipe(false);
-    const maxVec = Math.max(3 * HD, DH, DM, V2, 16);
-    const readbackFloats = Math.max(maxVec, V2 + DM + DH);
+    const maxVec = Math.max(3 * HD, DH, DM, V, 16);
+    const readbackFloats = Math.max(maxVec, V + DM + DH);
     this.ioVecA = this.device.createBuffer({
       size: maxVec * 4,
       usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC
@@ -39386,7 +39386,7 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid
     this.hasFusedDecode = false;
     this.kvValidLen = 0;
     try {
-      const { DM, NH, DK, DH, NL, V: V2, L } = this.spec;
+      const { DM, NH, DK, DH, NL, V, L } = this.spec;
       const HD = NH * DK;
       const lCap = Math.max(64, Number(L) || 512);
       const PREFILL_BATCH = 8;
@@ -39419,7 +39419,7 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid
       const paramWoBuf = ownBuf(16, UN, new Uint32Array([DM, HD, 1, 0]));
       const paramW1Buf = ownBuf(16, UN, new Uint32Array([DH, DM, 2, 0]));
       const paramW2Buf = ownBuf(16, UN, new Uint32Array([DM, DH, 1, 0]));
-      const paramOutBuf = ownBuf(16, UN, new Uint32Array([V2, DM, 0, 0]));
+      const paramOutBuf = ownBuf(16, UN, new Uint32Array([V, DM, 0, 0]));
       const paramVecAddBuf = ownBuf(16, UN, new Uint32Array([DM, 0, 0, 0]));
       const lnMod = this.device.createShaderModule({
         code: `
@@ -39669,7 +39669,7 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid
     }
   }
   _encodeSingleFusedStep(enc, includeLogits = true) {
-    const { DM, NH, DK, DH, V: V2 } = this.spec;
+    const { DM, NH, DK, DH, V } = this.spec;
     const HD = NH * DK;
     const pass = enc.beginComputePass();
     for (let b = 0;b < this.fusedLayers.length; b++) {
@@ -39708,12 +39708,12 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid
       pass.dispatchWorkgroups(1);
       pass.setPipeline(this.fusedOutStep.pipe);
       pass.setBindGroup(0, this.fusedOutStep.bg);
-      pass.dispatchWorkgroups(Math.max(1, V2));
+      pass.dispatchWorkgroups(Math.max(1, V));
     }
     pass.end();
   }
   async runFusedTokensBatch(hInitBatchF32, startPos, count, readLogits = true) {
-    const { DM, NH, DK, DH, V: V2 } = this.spec;
+    const { DM, NH, DK, DH, V } = this.spec;
     const HD = NH * DK;
     this.device.queue.writeBuffer(this.prefillHInitBuf, 0, hInitBatchF32.buffer, hInitBatchF32.byteOffset, count * DM * 4);
     const posWords = new Uint32Array(count * 8);
@@ -39733,11 +39733,11 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid
       const isFinalWithLogits = readLogits && s === count - 1;
       this._encodeSingleFusedStep(enc, isFinalWithLogits);
     }
-    const totalFloats = V2 + DM + DH;
+    const totalFloats = V + DM + DH;
     if (readLogits) {
-      enc.copyBufferToBuffer(this.universalOutBuf, 0, this.readbackBuf, 0, V2 * 4);
-      enc.copyBufferToBuffer(this.gpuNormBuf, 0, this.readbackBuf, V2 * 4, DM * 4);
-      enc.copyBufferToBuffer(this.gpuFfnBuf, 0, this.readbackBuf, (V2 + DM) * 4, DH * 4);
+      enc.copyBufferToBuffer(this.universalOutBuf, 0, this.readbackBuf, 0, V * 4);
+      enc.copyBufferToBuffer(this.gpuNormBuf, 0, this.readbackBuf, V * 4, DM * 4);
+      enc.copyBufferToBuffer(this.gpuFfnBuf, 0, this.readbackBuf, (V + DM) * 4, DH * 4);
     }
     this.device.queue.submit([enc.finish()]);
     this.kvValidLen = startPos + count;
@@ -39745,9 +39745,9 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid
       return null;
     await this.readbackBuf.mapAsync(GPUMapMode.READ, 0, totalFloats * 4);
     const mapped = new Float32Array(this.readbackBuf.getMappedRange(0, totalFloats * 4));
-    const logits = mapped.slice(0, V2);
-    const lastNf = mapped.slice(V2, V2 + DM);
-    const topFfnAct = mapped.slice(V2 + DM, totalFloats);
+    const logits = mapped.slice(0, V);
+    const lastNf = mapped.slice(V, V + DM);
+    const topFfnAct = mapped.slice(V + DM, totalFloats);
     this.readbackBuf.unmap();
     return { logits, lastNf, topFfnAct };
   }
@@ -39900,7 +39900,7 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid
   }
 }
 function makeBootstrapMiniBrain(vocabSize = 4096, initSeed = 20261226) {
-  const L = 256, DM = 128, NH = 4, DK = 32, DH = 512, NL = 4, V2 = vocabSize;
+  const L = 256, DM = 128, NH = 4, DK = 32, DH = 512, NL = 4, V = vocabSize;
   let seed = (Number(initSeed) || 20261226) >>> 0;
   const randn = (scale) => {
     seed = seed * 1664525 + 1013904223 >>> 0;
@@ -39924,7 +39924,7 @@ function makeBootstrapMiniBrain(vocabSize = 4096, initSeed = 20261226) {
     tensors[k] = alloc2(sh, sc);
     shapes[k] = sh;
   };
-  put("embed0.Em", [V2, DM], 0.04);
+  put("embed0.Em", [V, DM], 0.04);
   put("posenc0.P", [L, DM], 0.02);
   for (let b = 0;b < NL; b++) {
     put(`attn${b}.Wq`, [NH, DK, DM], 0.04);
@@ -39936,7 +39936,7 @@ function makeBootstrapMiniBrain(vocabSize = 4096, initSeed = 20261226) {
     put(`ffn${b}.W2`, [DM, DH], 0.025);
     put(`ffn${b}.b2`, [DM], 0);
   }
-  put("out0.Wo", [V2, DM], 0.04);
+  put("out0.Wo", [V, DM], 0.04);
   return { tensors, shapes, isBootstrap: true, label: "Bootstrap-Mini-Lily" };
 }
 
@@ -40241,7 +40241,7 @@ class KinderaBrowserEngine {
     };
   }
   _initKvAndActivationBuffers() {
-    const { L, DM, NH, DK, DH, NL, V: V2 } = this.spec;
+    const { L, DM, NH, DK, DH, NL, V } = this.spec;
     const HD = NH * DK;
     this.kvK = Array.from({ length: NL }, () => new Float32Array(L * HD));
     this.kvV = Array.from({ length: NL }, () => new Float32Array(L * HD));
@@ -40249,7 +40249,7 @@ class KinderaBrowserEngine {
     const cap = MAX_ACT_SEQ_TOKENS;
     this.actBuffers = {
       "act0.embed": { data: new Float32Array(cap * DM), shape: [cap, DM] },
-      "act.logits": { data: new Float32Array(cap * V2), shape: [cap, V2] }
+      "act.logits": { data: new Float32Array(cap * V), shape: [cap, V] }
     };
     for (let b = 0;b < NL; b++) {
       this.actBuffers[`act${b}.attn`] = { data: new Float32Array(NH * cap * cap), shape: [NH, cap, cap] };
@@ -40356,13 +40356,13 @@ class KinderaBrowserEngine {
     return validL >= 512 ? specL : validL;
   }
   _stepSingleTokenCpu(tokenId, pos) {
-    const { DM, NH, DK, DH, NL, V: V2, L } = this.spec;
+    const { DM, NH, DK, DH, NL, V, L } = this.spec;
     const HD = NH * DK;
     const invSqrtDk = 1 / Math.sqrt(DK);
     const Em = this.tensors["embed0.Em"];
     const P = this.tensors["posenc0.P"];
     const h = new Float32Array(DM);
-    const emOff = tokenId % V2 * DM;
+    const emOff = tokenId % V * DM;
     const pOff = Math.min(pos, L - 1) * DM;
     for (let i2 = 0;i2 < DM; i2++)
       h[i2] = Em[emOff + i2] + P[pOff + i2];
@@ -40433,10 +40433,10 @@ class KinderaBrowserEngine {
     const nf = layerNormF32(h, 0, DM);
     this.lastNf = nf;
     this.lastFfnAct = topFfnAct;
-    return matVecF32(this.tensors["out0.Wo"], nf, V2, DM);
+    return matVecF32(this.tensors["out0.Wo"], nf, V, DM);
   }
   _buildTokenPosEmbedBatch(tokenIds, startPos) {
-    const { DM, V: V2, L } = this.spec;
+    const { DM, V, L } = this.spec;
     const Em = this.tensors["embed0.Em"];
     const P = this.tensors["posenc0.P"];
     const emFp16 = Em instanceof Uint16Array;
@@ -40444,7 +40444,7 @@ class KinderaBrowserEngine {
     const count = tokenIds.length;
     const out = new Float32Array(count * DM);
     for (let s = 0;s < count; s++) {
-      const emOff = tokenIds[s] % V2 * DM;
+      const emOff = tokenIds[s] % V * DM;
       const pOff = Math.min(startPos + s, L - 1) * DM;
       const dstOff = s * DM;
       for (let i2 = 0;i2 < DM; i2++) {
@@ -40495,13 +40495,13 @@ class KinderaBrowserEngine {
       return res.logits;
     }
     const useSelPlan = Boolean(this.gpu.selPlan && !this.gpu.hasFp16Trunk);
-    const { DM, NH, DK, DH, NL, V: V2, L } = this.spec;
+    const { DM, NH, DK, DH, NL, V, L } = this.spec;
     const HD = NH * DK;
     const invSqrtDk = 1 / Math.sqrt(DK);
     const Em = this.tensors["embed0.Em"];
     const P = this.tensors["posenc0.P"];
     let h = new Float32Array(DM);
-    const emOff = tokenId % V2 * DM;
+    const emOff = tokenId % V * DM;
     const pOff = Math.min(pos, L - 1) * DM;
     for (let i2 = 0;i2 < DM; i2++)
       h[i2] = Em[emOff + i2] + P[pOff + i2];
@@ -40628,9 +40628,9 @@ class KinderaBrowserEngine {
       return this.gpu.runSel2MetalTarget("logits_out", {
         h_in: h,
         Wo_out: this.gpu.weightBuffers.get("out0.Wo")
-      }, V2);
+      }, V);
     }
-    return this.gpu.runUniversalMatVec("out0.Wo", nf, V2, DM, 0);
+    return this.gpu.runUniversalMatVec("out0.Wo", nf, V, DM, 0);
   }
   _captureFastGpuMechSnapshot(logits, seqLen = 1) {
     const { NL, NH } = this.spec;
@@ -40642,11 +40642,17 @@ class KinderaBrowserEngine {
     return this._rebuildMechSnapshot(fm.actRows, fm.attnRows, fm.reluPct, logits, seqLen);
   }
   _captureProbe(promptStr) {
-    if (this.paramCount >= 20000000 && this.gpu && this.lastNf) {
+    if (this.paramCount >= 20000000 && this.lastNf) {
       const lg = matVecF32(this.tensors["out0.Wo"], this.lastNf, this.spec.V, this.spec.DM);
+      if (!this.gpu && this.lastFfnAct) {
+        this._updateFastMechFromReadout(this.lastNf, this.lastFfnAct);
+      }
       return this._captureFastGpuMechSnapshot(lg, Math.max(1, this.kvCachedIds.length));
     }
-    const { DM, NH, DK, DH, NL, V: V2, L } = this.spec;
+    if (!this.gpu && this.paramCount >= 20000000) {
+      return;
+    }
+    const { DM, NH, DK, DH, NL, V, L } = this.spec;
     const HD = NH * DK;
     const invSqrtDk = 1 / Math.sqrt(DK);
     const maxProbeTok = this.paramCount >= 50000000 ? 1 : MAX_ACT_SEQ_TOKENS;
@@ -40664,7 +40670,7 @@ class KinderaBrowserEngine {
     const P = this.tensors["posenc0.P"];
     const Hmat = new Float32Array(T * DM);
     for (let t = 0;t < T; t++) {
-      const eOff = ids[t] % V2 * DM;
+      const eOff = ids[t] % V * DM;
       const pOff = t * DM;
       for (let d = 0;d < DM; d++)
         Hmat[t * DM + d] = Em[eOff + d] + P[pOff + d];
@@ -40770,12 +40776,12 @@ class KinderaBrowserEngine {
     const WoOut = this.tensors["out0.Wo"];
     const logBuf = this.actBuffers["act.logits"].data;
     logBuf.fill(0);
-    let lastLogits = new Float32Array(V2);
+    let lastLogits = new Float32Array(V);
     let lastNf = new Float32Array(DM);
     for (let t = 0;t < T; t++) {
       const nf = layerNormF32(Hmat, t * DM, DM);
-      const lg = matVecF32(WoOut, nf, V2, DM);
-      logBuf.set(lg, t * V2);
+      const lg = matVecF32(WoOut, nf, V, DM);
+      logBuf.set(lg, t * V);
       if (t === T - 1) {
         lastNf = nf;
         lastLogits = lg;
@@ -40787,7 +40793,7 @@ class KinderaBrowserEngine {
     return lastLogits;
   }
   _rebuildMechSnapshot(actRows, attnRows, reluPct, logits, seqLen) {
-    const { DM, DH, NL, NH, V: V2 } = this.spec;
+    const { DM, DH, NL, NH, V } = this.spec;
     const curW2 = this.tensors[this.w2Key];
     const curWo = this.tensors["out0.Wo"];
     const wRows = Math.min(24, DM);
@@ -40864,18 +40870,18 @@ class KinderaBrowserEngine {
       };
     }
     let mx = -1000000000000000000000000000000;
-    for (let i2 = 0;i2 < V2; i2++)
+    for (let i2 = 0;i2 < V; i2++)
       if (logits[i2] > mx)
         mx = logits[i2];
     let sumExp = 0;
-    const probs = new Float32Array(V2);
-    for (let i2 = 0;i2 < V2; i2++) {
+    const probs = new Float32Array(V);
+    for (let i2 = 0;i2 < V; i2++) {
       probs[i2] = Math.exp(logits[i2] - mx);
       sumExp += probs[i2];
     }
     const topIdx = [0, 1, 2, 3, 4];
     topIdx.sort((a, b) => probs[b] - probs[a]);
-    for (let i2 = 5;i2 < V2; i2++) {
+    for (let i2 = 5;i2 < V; i2++) {
       if (probs[i2] > probs[topIdx[4]]) {
         topIdx[4] = i2;
         topIdx.sort((a, b) => probs[b] - probs[a]);
@@ -40990,7 +40996,7 @@ class KinderaBrowserEngine {
     return this.getMechInterp();
   }
   applyRewardWeightUpdate({ reward = 0, actionText = "", lr = 0.00035, resetWeights = false, targetText = "", factor = null } = {}) {
-    const { DM, DH, V: V2, NL } = this.spec;
+    const { DM, DH, V, NL } = this.spec;
     if (resetWeights) {
       this.tensors[this.w2Key].set(this.anchorW2);
       this.tensors["out0.Wo"].set(this.anchorWo);
@@ -41016,27 +41022,27 @@ class KinderaBrowserEngine {
     const ffnAct = this.lastFfnAct || new Float32Array(DH);
     const curWo = this.tensors["out0.Wo"];
     const curW2 = this.tensors[this.w2Key];
-    const logits = matVecF32(curWo, nf, V2, DM);
+    const logits = matVecF32(curWo, nf, V, DM);
     let mx = -1000000000000000000000000000000;
-    for (let i2 = 0;i2 < V2; i2++)
+    for (let i2 = 0;i2 < V; i2++)
       if (logits[i2] > mx)
         mx = logits[i2];
     let sumE = 0;
-    const probs = new Float32Array(V2);
-    for (let i2 = 0;i2 < V2; i2++) {
+    const probs = new Float32Array(V);
+    for (let i2 = 0;i2 < V; i2++) {
       probs[i2] = Math.exp(logits[i2] - mx);
       sumE += probs[i2];
     }
-    for (let i2 = 0;i2 < V2; i2++)
+    for (let i2 = 0;i2 < V; i2++)
       probs[i2] /= sumE;
-    const gradLogits = new Float32Array(V2);
+    const gradLogits = new Float32Array(V);
     const mag = Math.min(2.5, Math.max(0.15, Math.abs(rSigned) / 10));
     const sign = rSigned >= 0 ? 1 : -1;
     const useIds = rSigned < 0 && tgtIds.length > 0 ? tgtIds : actIds;
     const effSign = rSigned < 0 && tgtIds.length > 0 ? 1 : sign;
     for (const tid of useIds) {
-      const id = tid % V2;
-      for (let v = 0;v < V2; v++) {
+      const id = tid % V;
+      for (let v = 0;v < V; v++) {
         gradLogits[v] += effSign * mag * ((v === id ? 1 : 0) - probs[v]) / Math.max(1, useIds.length);
       }
     }
@@ -41044,7 +41050,7 @@ class KinderaBrowserEngine {
     const effLrW2 = lr * 0.65;
     let stepEnergy = 0;
     const dh = new Float32Array(DM);
-    for (let v = 0;v < V2; v++) {
+    for (let v = 0;v < V; v++) {
       const g = gradLogits[v];
       if (Math.abs(g) < 0.000000001)
         continue;
@@ -41115,7 +41121,7 @@ class KinderaBrowserEngine {
       const ids = this.tokenizer.encode(text).slice(-Math.min(this.calibratedContextL, 256));
       evictedTokens = ids.length;
       if (ids.length >= 4) {
-        const { DM, DH, NL, V: V2 } = this.spec;
+        const { DM, DH, NL, V } = this.spec;
         const S = ids.length - 1;
         const hPre = new Float32Array(S * DM);
         const ffnW = new Float32Array(S * DH);
@@ -41128,7 +41134,7 @@ class KinderaBrowserEngine {
         const P = this.tensors["posenc0.P"];
         for (let pos = 0;pos < S; pos++) {
           const h = new Float32Array(DM);
-          const eOff = ids[pos] % V2 * DM;
+          const eOff = ids[pos] % V * DM;
           const pOff = Math.min(pos, L - 1) * DM;
           for (let d = 0;d < DM; d++)
             h[d] = Em[eOff + d] + P[pOff + d];
@@ -41192,7 +41198,7 @@ class KinderaBrowserEngine {
         const normDiv = Math.max(2.5, Math.sqrt(S));
         for (let step = 0;step < 5; step++) {
           let nllSum = 0;
-          const accWo = new Float32Array(V2 * DM);
+          const accWo = new Float32Array(V * DM);
           const accW2 = new Float32Array(DM * DH);
           for (let pos = 0;pos < S; pos++) {
             const fSlice = ffnW.subarray(pos * DH, (pos + 1) * DH);
@@ -41201,21 +41207,21 @@ class KinderaBrowserEngine {
             for (let d = 0;d < DM; d++)
               resid[d] = hPre[pos * DM + d] + fDown[d] + b2Top[d];
             const nf = layerNormF32(resid, 0, DM);
-            const lg = matVecF32(curWo, nf, V2, DM);
+            const lg = matVecF32(curWo, nf, V, DM);
             let mx = -1000000000000000000000000000000;
-            for (let v = 0;v < V2; v++)
+            for (let v = 0;v < V; v++)
               if (lg[v] > mx)
                 mx = lg[v];
             let se = 0;
-            const pr = new Float32Array(V2);
-            for (let v = 0;v < V2; v++) {
+            const pr = new Float32Array(V);
+            for (let v = 0;v < V; v++) {
               pr[v] = Math.exp(lg[v] - mx);
               se += pr[v];
             }
-            const tgt = tgts[pos] % V2;
+            const tgt = tgts[pos] % V;
             nllSum += -Math.log(Math.max(0.000000000001, pr[tgt] / se));
             const dh = new Float32Array(DM);
-            for (let v = 0;v < V2; v++) {
+            for (let v = 0;v < V; v++) {
               const g = ((v === tgt ? 1 : 0) - pr[v] / se) / normDiv;
               const base = v * DM;
               for (let d = 0;d < DM; d++) {
@@ -41246,15 +41252,15 @@ class KinderaBrowserEngine {
           for (let d = 0;d < DM; d++)
             resid[d] = hPre[pos * DM + d] + fDown[d] + b2Top[d];
           const nf = layerNormF32(resid, 0, DM);
-          const lg = matVecF32(curWo, nf, V2, DM);
+          const lg = matVecF32(curWo, nf, V, DM);
           let mx = -1000000000000000000000000000000;
-          for (let v = 0;v < V2; v++)
+          for (let v = 0;v < V; v++)
             if (lg[v] > mx)
               mx = lg[v];
           let se = 0;
-          for (let v = 0;v < V2; v++)
+          for (let v = 0;v < V; v++)
             se += Math.exp(lg[v] - mx);
-          finNll += mx + Math.log(se) - lg[tgts[pos] % V2];
+          finNll += mx + Math.log(se) - lg[tgts[pos] % V];
         }
         sleepNllEnd = Number((finNll / S).toFixed(4));
         if (this.gpu)
@@ -41336,10 +41342,11 @@ class KinderaBrowserEngine {
 `) };
   }
   async generateReply(messages, { maxNewTokens = 44, temperature = 0.42, topP = 0.9, repPenalty = 1.16, skipCaptureProbe = false, onToken = null } = {}) {
-    const L = this.calibratedContextL;
-    const capNew = Math.max(12, Math.min(maxNewTokens, Math.floor(L / 3)));
+    const isHeavyCpu = !this.gpu && this.paramCount >= 20000000;
+    const L = isHeavyCpu ? Math.min(this.calibratedContextL, 96) : this.calibratedContextL;
+    const capNew = Math.max(isHeavyCpu ? 8 : 12, Math.min(isHeavyCpu ? Math.min(maxNewTokens, 18) : maxNewTokens, Math.floor(L / 3)));
     const { promptStr, evictedText } = this._formatMessages(messages, L, capNew);
-    if (evictedText && this.autoSleepEnabled && this.paramCount < 400000000) {
+    if (evictedText && this.autoSleepEnabled && this.paramCount < 400000000 && !isHeavyCpu) {
       await this.forceSleepConsolidate({ sleep: true, evictedText, reason: "kv_window_slide", flushKv: false });
       this.sleeping = false;
     }
@@ -41380,13 +41387,14 @@ class KinderaBrowserEngine {
       for (let pos = matchLen;pos < ctxIds.length; pos++) {
         logits = await this._stepSingleTokenAsync(ctxIds[pos], pos);
         const nowY = typeof performance !== "undefined" ? performance.now() : Date.now();
-        if (nowY - lastFrameYieldMs >= 10) {
+        if (isHeavyCpu || nowY - lastFrameYieldMs >= 10) {
           await yieldToBrowserUi();
           lastFrameYieldMs = typeof performance !== "undefined" ? performance.now() : Date.now();
         }
       }
     }
     this.kvCachedIds = ctxIds.slice();
+    const { V } = this.spec;
     const effTemp = this.temperatureOverride !== null ? this.temperatureOverride : temperature;
     const genIds = [];
     const pieces = [];
@@ -41501,7 +41509,7 @@ class KinderaBrowserEngine {
       this.kvCachedIds.push(nxt);
       curPos++;
       const nowStepY = typeof performance !== "undefined" ? performance.now() : Date.now();
-      if (nowStepY - lastFrameYieldMs >= 10) {
+      if (isHeavyCpu || nowStepY - lastFrameYieldMs >= 10) {
         await yieldToBrowserUi();
         lastFrameYieldMs = typeof performance !== "undefined" ? performance.now() : Date.now();
       }
@@ -41599,24 +41607,24 @@ class KinderaBrowserEngine {
   scoreCandidateOptions(cueText, options, temperature = 0.35) {
     if (!options || !options.length)
       return { bestIndex: 0, bestOption: "", scores: [] };
-    const { DM, V: V2 } = this.spec;
+    const { DM, V } = this.spec;
     const Em = this.tensors["embed0.Em"];
     const Wo = this.tensors["out0.Wo"];
     const cueIds = this.tokenizer.encode(" " + cueText).slice(-32);
     const h = new Float32Array(DM);
     for (const tid of cueIds) {
-      const off = tid % V2 * DM;
+      const off = tid % V * DM;
       for (let d = 0;d < DM; d++)
         h[d] += Em[off + d] / Math.max(1, cueIds.length);
     }
     const nf = this.lastNf ? Float32Array.from(this.lastNf, (v, i2) => 0.55 * v + 0.45 * h[i2]) : layerNormF32(h, 0, DM);
-    const logits = matVecF32(Wo, nf, V2, DM);
+    const logits = matVecF32(Wo, nf, V, DM);
     let mx = -1000000000000000000000000000000;
-    for (let v = 0;v < V2; v++)
+    for (let v = 0;v < V; v++)
       if (logits[v] > mx)
         mx = logits[v];
     let se = 0;
-    for (let v = 0;v < V2; v++)
+    for (let v = 0;v < V; v++)
       se += Math.exp(logits[v] - mx);
     const lse = mx + Math.log(se);
     const scores = options.map((opt) => {
@@ -41625,7 +41633,7 @@ class KinderaBrowserEngine {
         return -20;
       let lp = 0;
       for (const tid of oIds)
-        lp += logits[tid % V2] - lse;
+        lp += logits[tid % V] - lse;
       return lp / oIds.length;
     });
     let bestIndex = 0;
@@ -42332,7 +42340,7 @@ class KinderaBrowserEngine {
     return [lEarly, lMid, lLate];
   }
   _extractPremotorFeatureVector(cueText = "") {
-    const { DM, NH, DK, DH, NL, V: V2, L } = this.spec;
+    const { DM, NH, DK, DH, NL, V, L } = this.spec;
     const [lEarly, lMid, lLate] = this._premotorLayerTriplet();
     const HD = NH * DK;
     const invSqrtDk = 1 / Math.sqrt(DK);
@@ -42345,7 +42353,7 @@ class KinderaBrowserEngine {
         const Hmat = new Float32Array(T2 * DM);
         const hEmbedPool = new Float32Array(DM);
         for (let t = 0;t < T2; t++) {
-          const eOff = ids[t] % V2 * DM;
+          const eOff = ids[t] % V * DM;
           const pOff = t % L * DM;
           const wRec = 0.65 + 0.7 * (t / Math.max(1, T2 - 1));
           for (let d = 0;d < DM; d++) {
@@ -42981,7 +42989,7 @@ class KinderaBrowserEngine {
   extractSparseSubnetwork({ name = "", r = 0, c = 0, minSigma = 2 } = {}) {
     const Em = this.tensors["embed0.Em"];
     const Wo = this.tensors["out0.Wo"];
-    const { V: V2, DM } = this.spec;
+    const { V, DM } = this.spec;
     const raw = this.tensors[name];
     if (!raw || !Em || !Wo) {
       return { ok: false, error: `Unknown parameter tensor '${name}'` };
@@ -42996,14 +43004,14 @@ class KinderaBrowserEngine {
       if (dmCh < 0 || dmCh >= DM)
         return [];
       let sq = 0;
-      for (let v = 0;v < V2; v++) {
+      for (let v = 0;v < V; v++) {
         const val = matVDM[v * DM + dmCh];
         sq += val * val;
       }
-      const std = Math.sqrt(sq / Math.max(1, V2)) || 0.000001;
+      const std = Math.sqrt(sq / Math.max(1, V)) || 0.000001;
       const tau = Math.min(sig, 2.2) * std;
       const hits = [];
-      for (let v = 0;v < V2; v++) {
+      for (let v = 0;v < V; v++) {
         const val = matVDM[v * DM + dmCh];
         if (Math.abs(val) >= tau) {
           const txt = this.tokenizer.decode([v]).replace(/\n/g, "↵").trim();
@@ -43055,7 +43063,7 @@ class KinderaBrowserEngine {
     };
   }
   _traceConceptForward(rawText, { captureResidLayers = false } = {}) {
-    const { DM, DH, NL, NH, DK, V: V2, L } = this.spec;
+    const { DM, DH, NL, NH, DK, V, L } = this.spec;
     const HD = NH * DK;
     const clean = sanitizeText(rawText || "").replace(/"/g, "'").trim() || "Hello";
     const prefix = '"';
@@ -43075,7 +43083,7 @@ class KinderaBrowserEngine {
     const P = this.tensors["posenc0.P"];
     const Hmat = new Float32Array(T * DM);
     for (let t = 0;t < T; t++) {
-      const tid = ids[t] % V2;
+      const tid = ids[t] % V;
       const pPos = t % L;
       for (let d = 0;d < DM; d++)
         Hmat[t * DM + d] = Em[tid * DM + d] + P[pPos * DM + d];
@@ -43185,7 +43193,7 @@ class KinderaBrowserEngine {
       }
     }
     const nf = layerNormF32(Hmat, (T - 1) * DM, DM);
-    const logits = matVecF32(this.tensors["out0.Wo"], nf, V2, DM);
+    const logits = matVecF32(this.tensors["out0.Wo"], nf, V, DM);
     const tokenPieces = Array.from(ids, (tid, pos) => ({
       pos,
       id: tid,
@@ -43208,7 +43216,7 @@ class KinderaBrowserEngine {
     };
   }
   _logitLensWordsForDirection(dirVec, topK = 4) {
-    const { DM, V: V2 } = this.spec;
+    const { DM, V } = this.spec;
     const Wo = this.tensors["out0.Wo"];
     if (!Wo || !dirVec || dirVec.length !== DM)
       return [];
@@ -43222,9 +43230,9 @@ class KinderaBrowserEngine {
     const inv = 1 / norm;
     for (let d = 0;d < DM; d++)
       unit[d] = dirVec[d] * inv;
-    const proj = matVecF32(Wo, unit, V2, DM);
+    const proj = matVecF32(Wo, unit, V, DM);
     const best = [];
-    for (let v = 0;v < V2; v++) {
+    for (let v = 0;v < V; v++) {
       const sc = proj[v];
       if (best.length < topK * 5 || sc > best[best.length - 1].sc) {
         const rawDecoded = this.tokenizer.decode([v]).replace(/\n/g, " ");
@@ -43279,7 +43287,7 @@ class KinderaBrowserEngine {
     return sae;
   }
   _logitLensWordsForFfnNeuron(layerIdx, neuronIdx, topK = 4) {
-    const { DM, DH, V: V2 } = this.spec;
+    const { DM, DH, V } = this.spec;
     const W2 = this.tensors[`ffn${layerIdx}.W2`];
     const Wo = this.tensors["out0.Wo"];
     if (!W2 || !Wo || neuronIdx < 0 || neuronIdx >= DH)
@@ -43297,9 +43305,9 @@ class KinderaBrowserEngine {
     const inv = 1 / norm;
     for (let d = 0;d < DM; d++)
       col[d] *= inv;
-    const proj = matVecF32(Wo, col, V2, DM);
+    const proj = matVecF32(Wo, col, V, DM);
     const best = [];
-    for (let v = 0;v < V2; v++) {
+    for (let v = 0;v < V; v++) {
       const sc = proj[v];
       if (best.length < topK * 5 || sc > best[best.length - 1].sc) {
         const rawDecoded = this.tokenizer.decode([v]).replace(/\n/g, " ");
@@ -43335,7 +43343,7 @@ class KinderaBrowserEngine {
     basis = "ffn",
     saeLayer = null
   } = {}) {
-    const { DM, DH, NL, V: V2 } = this.spec;
+    const { DM, DH, NL, V } = this.spec;
     const useSae = String(basis || "ffn").toLowerCase() === "sae";
     const tau = Math.max(0.8, Math.min(5, Number(thresholdSigma) || 2.5));
     const perLayerCap = Math.max(4, Math.min(96, Math.round(Number(maxPerLayer) || 24)));
@@ -43438,17 +43446,17 @@ class KinderaBrowserEngine {
       };
     }
     let mxL = -1000000000000000000000000000000;
-    for (let v = 0;v < V2; v++)
+    for (let v = 0;v < V; v++)
       if (traceC.logits[v] > mxL)
         mxL = traceC.logits[v];
     let sumExp = 0;
-    const probs = new Float32Array(V2);
-    for (let v = 0;v < V2; v++) {
+    const probs = new Float32Array(V);
+    for (let v = 0;v < V; v++) {
       probs[v] = Math.exp(traceC.logits[v] - mxL);
       sumExp += probs[v];
     }
     const rankedVocab = [];
-    for (let v = 0;v < V2; v++) {
+    for (let v = 0;v < V; v++) {
       const rawDecoded = this.tokenizer.decode([v]).replace(/\n/g, " ");
       const isWordStart = rawDecoded.startsWith(" ") || /^[A-Z][A-Za-z]{1,}$/.test(rawDecoded);
       const txt = rawDecoded.trim();
@@ -43534,7 +43542,7 @@ class KinderaBrowserEngine {
     basis = "ffn",
     saeLayer = null
   } = {}) {
-    const { DM, DH, NL, V: V2 } = this.spec;
+    const { DM, DH, NL, V } = this.spec;
     const useSae = String(basis || "ffn").toLowerCase() === "sae";
     const g = Math.max(-1, Math.min(2, Number(gain ?? 0.65)));
     const capN = Math.max(1, Math.min(256, Math.round(Number(maxNeuronsPerLayer) || 32)));
@@ -43618,9 +43626,9 @@ class KinderaBrowserEngine {
           const inv = 1 / Math.sqrt(dSq);
           for (let d = 0;d < DM; d++)
             dir[d] *= inv;
-          const dots = new Float32Array(V2);
+          const dots = new Float32Array(V);
           let pSq = 0;
-          for (let v = 0;v < V2; v++) {
+          for (let v = 0;v < V; v++) {
             let s = 0;
             const off = v * DM;
             for (let d = 0;d < DM; d++)
@@ -43628,9 +43636,9 @@ class KinderaBrowserEngine {
             dots[v] = s;
             pSq += s * s;
           }
-          const stdP = Math.sqrt(pSq / Math.max(1, V2)) || 0.000001;
+          const stdP = Math.sqrt(pSq / Math.max(1, V)) || 0.000001;
           const cut = Math.min(before.thresholdSigma, 2.2) * stdP;
-          for (let v = 0;v < V2; v++) {
+          for (let v = 0;v < V; v++) {
             if (dots[v] >= cut) {
               const off = v * DM;
               const alpha = g * 0.28 * dots[v];
@@ -43901,6 +43909,20 @@ float sel_water_grad_z(float x, float z, float time, float w0, float wz0) {
   acc += (0.15 * (cos((((((-0.1338) * x) - (0.0742 * z)) + (0.28 * sin((0.013 * z)))) - (time * ((1.225 - (0.115 * w0)) - (0.064 * wz0))))) * ((-0.0742) + (0.28 * (cos((0.013 * z)) * 0.013)))));
   acc += (0.095 * (cos((((0.2415 * x) - (0.058 * z)) - (time * ((1.561 + (0.135 * w0)) - (0.032 * wz0))))) * (-0.058)));
   acc += (0.058 * (cos(((((-0.218) * x) + (0.3235 * z)) - (time * ((1.956 - (0.095 * w0)) + (0.142 * wz0))))) * 0.3235));
+  return acc;
+}
+
+float sel_pde_c2(float depth) {
+  return ((9.81 * 0.5) * (depth + sqrt(((depth * depth) + 0.01))));
+}
+
+float sel_pde_wave_step(float u_c, float u_prev, float u_n, float u_s, float u_e, float u_w, float c2_c, float c2_n, float c2_s, float c2_e, float c2_w, float inv_dx2, float dt_pde, float damp, float force) {
+  float acc = 0.0;
+  acc += (2.0 * u_c);
+  acc -= u_prev;
+  acc -= (damp * (u_c - u_prev));
+  acc += (((dt_pde * dt_pde) * inv_dx2) * (((((0.5 * (c2_c + c2_e)) * (u_e - u_c)) - ((0.5 * (c2_c + c2_w)) * (u_c - u_w))) + ((0.5 * (c2_c + c2_n)) * (u_n - u_c))) - ((0.5 * (c2_c + c2_s)) * (u_c - u_s))));
+  acc += ((dt_pde * dt_pde) * force);
   return acc;
 }
 
@@ -44490,6 +44512,8 @@ class BrowserGameCoordinator {
     this.autoFlushKvOnSleep = true;
     this.activeMode = "hair_trigger";
     this.coopPartner = "nontwin_llm";
+    this._arenaStepInFlight = false;
+    this._zorkStepInFlight = false;
     this.modeStats = {};
     this.bodyPostureKey = "hands_down";
     this.bodyPostureDesc = "hands resting down";
@@ -45556,6 +45580,19 @@ ${clean}` : clean) : null;
     return snap;
   }
   async stepArenaMatch(userOverrideHint = "", headless = false) {
+    if (!headless && this._arenaStepInFlight) {
+      return this._arenaSnapshot();
+    }
+    if (!headless)
+      this._arenaStepInFlight = true;
+    try {
+      return await this._stepArenaMatchImpl(userOverrideHint, headless);
+    } finally {
+      if (!headless)
+        this._arenaStepInFlight = false;
+    }
+  }
+  async _stepArenaMatchImpl(userOverrideHint = "", headless = false) {
     if (!this.currentMatch || this.currentMatch.done) {
       this.startArenaMatch(this.activeMode, false);
     }
@@ -45621,10 +45658,16 @@ ${clean}` : clean) : null;
           lilyThought = `Goal: answer concisely (≤${bBudget} words) -> "${lilyText}"`;
         }
       } else {
+        const isHeavyCpuFallback = !this.engine.gpu && this.engine.paramCount >= 20000000;
         const bBudget = baseKey === "sam_and_lily" ? 0 : CONCISE_WORD_BUDGETS[baseKey] ?? 10;
-        const gen = await this.engine.generateThoughtAndReply([{ role: "user", content: sc.partnerPrompt }], { conciseBudget: bBudget, maxThoughtTokens: 22, maxNewTokens: 28, temperature: 0.34 });
-        lilyThought = gen.thought;
-        lilyText = gen.reply;
+        if (isHeavyCpuFallback) {
+          lilyThought = "";
+          lilyText = await this.engine.generateReply([{ role: "user", content: sc.partnerPrompt }], { maxNewTokens: 16, temperature: 0.34, skipCaptureProbe: true });
+        } else {
+          const gen = await this.engine.generateThoughtAndReply([{ role: "user", content: sc.partnerPrompt }], { conciseBudget: bBudget, maxThoughtTokens: 22, maxNewTokens: 28, temperature: 0.34 });
+          lilyThought = gen.thought;
+          lilyText = gen.reply;
+        }
       }
     }
     const res = this._scoreUtterance(m.gameKey, sc, lilyText);
@@ -45744,19 +45787,43 @@ ${clean}` : clean) : null;
   }
   setAutoPlay(enabled) {
     if (this.autoTimer) {
+      clearTimeout(this.autoTimer);
       clearInterval(this.autoTimer);
       this.autoTimer = null;
     }
+    this._autoPlayEnabled = Boolean(enabled);
     if (this.currentMatch)
       this.currentMatch.autoPlay = Boolean(enabled);
-    if (enabled) {
-      this.autoTimer = setInterval(() => {
-        if (this.activeMode === "zork")
-          this.stepZork();
-        else if (!this.activeMode.startsWith("corpus_") && this.activeMode !== "chat") {
-          this.stepArenaMatch();
+    const scheduleNextAutoTick = (delayMs = 2600) => {
+      if (!this._autoPlayEnabled)
+        return;
+      this.autoTimer = setTimeout(async () => {
+        if (!this._autoPlayEnabled)
+          return;
+        try {
+          if (this.activeMode === "zork") {
+            if (!this._zorkStepInFlight) {
+              this._zorkStepInFlight = true;
+              try {
+                await this.stepZork();
+              } finally {
+                this._zorkStepInFlight = false;
+              }
+            }
+          } else if (!this.activeMode.startsWith("corpus_") && this.activeMode !== "chat") {
+            await this.stepArenaMatch();
+          }
+        } catch (err) {
+          console.warn("[autoPlay] step error:", err);
         }
-      }, 2600);
+        if (this._autoPlayEnabled) {
+          const nextDelay = !this.engine.gpu && this.engine.paramCount >= 20000000 ? 900 : 2400;
+          scheduleNextAutoTick(nextDelay);
+        }
+      }, delayMs);
+    };
+    if (enabled) {
+      scheduleNextAutoTick(120);
     }
     const st = this.getState();
     this.onGameEvent?.(st);
@@ -47651,49 +47718,35 @@ Proceed anyway?`);
             return info;
           }
         }
-        updateHudPill("Connecting to Hugging Face (84.29M)…");
+        updateHudPill("Connecting to Hugging Face (85.2M)…");
         syncMenuTriggerBadge("File · 0%");
         if (hfBtn)
-          hfBtn.textContent = "Streaming 84.29M (0%)…";
-        const resp = await nativeFetch(HF_GOLDEN_84M_URL, { mode: "cors", credentials: "omit" });
-        if (!resp.ok)
-          throw new Error(`HTTP ${resp.status} fetching Hugging Face checkpoint`);
-        const totalBytes = Number(resp.headers.get("content-length") || HF_GOLDEN_84M_BYTES);
-        let blob;
-        if (resp.body && typeof resp.body.getReader === "function") {
-          const reader = resp.body.getReader();
-          const chunks = [];
-          let received = 0;
-          let lastUiMs = 0;
-          while (true) {
-            const { done, value } = await reader.read();
-            if (done)
-              break;
-            chunks.push(value);
-            received += value.byteLength;
-            const now = performance.now();
-            if (now - lastUiMs > 90) {
-              lastUiMs = now;
-              const pct = totalBytes > 0 ? Math.min(100, Math.round(received / totalBytes * 100)) : 0;
-              const mb = (received / (1024 * 1024)).toFixed(0);
-              const totMb = (totalBytes / (1024 * 1024)).toFixed(0);
-              updateHudPill(`Streaming 84M: ${pct}% (${mb}/${totMb} MB)…`);
-              syncMenuTriggerBadge(`File · ${pct}%`);
-              if (hfBtn)
-                hfBtn.textContent = `Streaming 84.29M (${pct}%)…`;
-              if (startBtn84)
-                startBtn84.textContent = `▶ Enter Hair Trigger (Streaming 84M · ${pct}%)`;
-            }
-          }
-          blob = new Blob(chunks, { type: "application/octet-stream" });
-          chunks.length = 0;
-        } else {
-          blob = await resp.blob();
-        }
+          hfBtn.textContent = "Streaming 85.2M (0%)…";
+        const blob = await streamBlobChunked(HF_GOLDEN_84M_URL, HF_GOLDEN_84M_BYTES, (pct, received, totalBytes) => {
+          const mb = (received / (1024 * 1024)).toFixed(0);
+          const totMb = (totalBytes / (1024 * 1024)).toFixed(0);
+          updateHudPill(`Streaming 85.2M: ${pct}% (${mb}/${totMb} MB)…`);
+          syncMenuTriggerBadge(`File · ${pct}%`);
+          if (hfBtn)
+            hfBtn.textContent = `Streaming 85.2M (${pct}%)…`;
+          if (startBtn84)
+            startBtn84.textContent = `⬇ Streaming 85.2M (${pct}%)…`;
+        }, { label: "Gen-2 Sawtooth 85.2M", forceRedownload });
         if (hfBtn)
-          hfBtn.textContent = "Unpacking 84.29M tensors…";
+          hfBtn.textContent = "Unpacking 85.2M tensors…";
         syncMenuTriggerBadge("File · Unpacking");
+        showTopLoadProgress({
+          title: "\uD83E\uDDE0 Unpacking Gen-2 Sawtooth 85.2M Tensors…",
+          pct: 98,
+          sub: engine.gpu ? "Uploading tensors to WebGPU…" : "Preparing CPU-f32 tensors…"
+        });
         const loaded = await loadNpzBlobIntoRuntime(blob, "gen2_sawtooth_85m.npz", true, { skipMemoryConfirm: true });
+        showTopLoadProgress({
+          title: "✓ Gen-2 Sawtooth 85.2M Active",
+          pct: 100,
+          sub: loaded ? `${(loaded.parameters / 1e6).toFixed(2)}M params · ${engine.gpu ? "WebGPU" : "CPU-f32"}` : "Ready",
+          done: true
+        });
         syncMenuTriggerBadge();
         if (loaded)
           syncLiveHfSelectUi("84m");
@@ -47738,11 +47791,20 @@ Proceed anyway?`);
         oldBtn.style.display = "none";
       const card = document.createElement("div");
       card.id = "kw-compute-card";
+      const hasWebGpu = Boolean(engine.gpu);
       const dismissStartOverlay = () => {
-        if (oldBtn)
-          oldBtn.click();
-        else
-          playOverlay.classList.add("hidden", "dismissed");
+        playOverlay.classList.add("hidden", "dismissed");
+        playOverlay.style.display = "none";
+        if (oldBtn) {
+          try {
+            oldBtn.click();
+          } catch {}
+        }
+        setTimeout(() => {
+          if (window.__HT_HEADLESS_NO_WEBGL__ && !coordinator._autoPlayEnabled && coordinator.activeMode !== "chat") {
+            coordinator.setAutoPlay(true);
+          }
+        }, 60);
       };
       if (memStatus.lowMemory) {
         card.style.cssText = [
@@ -47806,18 +47868,37 @@ Proceed anyway?`);
             </div>
           </div>
         `;
-        const defaultTier = want16bDeepLink ? "1.6b" : wantGen1DeepLink ? "gen1" : want84mDeepLink ? "84m" : "tiny";
+        const explicitUrlModel = Boolean(rawModelParam);
+        const defaultTier = want16bDeepLink ? "1.6b" : wantGen1DeepLink ? "gen1" : want84mDeepLink && (hasWebGpu || explicitUrlModel) ? "84m" : "tiny";
+        const tierButtonLabel = (tier) => {
+          if (tier === "1.6b")
+            return "⬇ Download & Enter Hair Trigger (1.61B · 3.22 GB)";
+          if (tier === "gen1")
+            return "⬇ Download & Enter Hair Trigger (84.3M Gen-1)";
+          if (tier === "84m") {
+            const ready = !engine.isBootstrap && engine.paramCount >= 80000000 && engine.paramCount <= 90000000;
+            return ready ? "▶ Enter Hair Trigger (85.2M Ready)" : "⬇ Download & Enter Hair Trigger (85.2M · 338 MB)";
+          }
+          if (tier === "custom")
+            return "▶ Enter Hair Trigger & Pick Hugging Face Repo…";
+          return "▶ Enter Hair Trigger (1.87M Instant · 0 MB)";
+        };
+        const noWebGpuNoticeHtml = !hasWebGpu ? `
+          <div style="font-size:11px;color:#fde68a;background:rgba(120,53,15,0.42);border:1px solid rgba(251,191,36,0.48);padding:7px 10px;border-radius:8px;width:100%;text-align:left">
+            <b>⚠️ No WebGPU detected (CPU-f32 mode):</b> Defaulted to the <b>1.87M Instant Model</b> so CPU tabs stay fast. You can still select <b>85.2M Gen-2</b> below (runs time-sliced on CPU at ~2–3s/turn).
+          </div>
+        ` : "";
         const modelSelectorHtml = `
-          <details style="width:100%;text-align:left;background:rgba(15,23,42,0.72);border:1px solid rgba(94,234,212,0.24);padding:7px 10px;border-radius:9px">
+          <details ${!hasWebGpu ? "open" : ""} style="width:100%;text-align:left;background:rgba(15,23,42,0.72);border:1px solid rgba(94,234,212,0.24);padding:7px 10px;border-radius:9px">
             <summary style="cursor:pointer;font-size:10.5px;font-weight:700;letter-spacing:0.05em;color:#5eead4;user-select:none">
               ⚙️ Model Selection (also inside ⚙️ Settings)
             </summary>
             <div style="margin-top:6px">
               <select id="kw-model-tier-select" style="width:100%;padding:6px 8px;border-radius:6px;background:rgba(7,13,20,0.95);border:1px solid rgba(148,163,184,0.35);color:#f1f5f9;font:600 11.2px ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer">
-                <option value="84m" ${defaultTier === "84m" ? "selected" : ""}>⚡ 85.2M Gen-2 Sawtooth (main · 512 ctx · Default)</option>
+                <option value="84m" ${defaultTier === "84m" ? "selected" : ""}>⚡ 85.2M Gen-2 Sawtooth (338 MB · 512 ctx${hasWebGpu ? " · Default" : " · Slow on CPU"})</option>
                 <option value="gen1" ${defaultTier === "gen1" ? "selected" : ""}>\uD83D\uDD70️ 84.3M Gen-1 Baseline (v1.0-gen1 · 128 ctx · Compare)</option>
                 <option value="1.6b" ${defaultTier === "1.6b" ? "selected" : ""}>\uD83D\uDC51 1.61B Biggest-Lily Top-of-the-Line (3.22 GB fp16)</option>
-                <option value="tiny" ${defaultTier === "tiny" ? "selected" : ""}>\uD83E\uDEB6 1.87M Instant Scratch Model (0 MB · Offline)</option>
+                <option value="tiny" ${defaultTier === "tiny" ? "selected" : ""}>\uD83E\uDEB6 1.87M Instant Scratch Model (0 MB · Fast CPU/Offline)</option>
                 <option value="custom">\uD83D\uDD17 Custom Hugging Face Repo / .npz URL…</option>
               </select>
             </div>
@@ -47825,27 +47906,29 @@ Proceed anyway?`);
         `;
         card.innerHTML = want84mDeepLink || want16bDeepLink || wantGen1DeepLink ? `
           ${brandHeaderHtml}
+          ${noWebGpuNoticeHtml}
           ${modelSelectorHtml}
           <div id="kw-84m-boot-status" style="font-size:11.5px;font-weight:700;color:#fde68a;background:rgba(15,23,42,0.75);border:1px solid rgba(251,191,36,0.45);padding:8px 12px;border-radius:8px;width:100%">
-            ${want16bDeepLink ? "\uD83D\uDC51 Ready to stream 1.61B Biggest-Lily (3.22 GB fp16) from Hugging Face…" : "⏳ Auto-streaming Gen-2 Sawtooth 85.2M (338 MB) from Hugging Face…"}
+            ${defaultTier === "tiny" ? "\uD83E\uDEB6 1.87M Instant Model ready (0 MB · recommended for CPU-only browsers)" : want16bDeepLink ? "\uD83D\uDC51 One click enters & streams 1.61B Biggest-Lily (3.22 GB fp16)" : "⚡ One click enters immediately & streams 85.2M Gen-2 (338 MB)"}
           </div>
           <button id="kw-start-84m-btn" type="button" style="cursor:pointer;width:100%;padding:12px 18px;border-radius:10px;border:1px solid rgba(251,191,36,0.78);background:linear-gradient(180deg,rgba(180,83,9,0.52) 0%,rgba(15,118,110,0.42) 100%);color:#fef3c7;font:700 13px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:0.01em">
-            ▶ Enter Hair Trigger (${want16bDeepLink ? "1.61B Biggest-Lily" : "85.2M Gen-2"})
+            ${tierButtonLabel(defaultTier)}
           </button>
           <div style="font-size:10.5px;color:#5eead4;opacity:0.9">
-            Memory check passed (${memStatus.summary} ✓) — 1.61B stays optional so 8 GB machines load 85.2M fast.
+            Memory check passed (${memStatus.summary} · ${hasWebGpu ? "WebGPU ✓" : "CPU-f32"})
           </div>
         ` : `
           ${brandHeaderHtml}
+          ${noWebGpuNoticeHtml}
           ${modelSelectorHtml}
           <button id="kw-start-btn" type="button" style="cursor:pointer;width:100%;padding:12px 18px;border-radius:10px;border:1px solid rgba(45,212,191,0.62);background:linear-gradient(180deg,rgba(13,148,136,0.42) 0%,rgba(15,118,110,0.32) 100%);color:#ecfeff;font:700 13.5px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:0.02em">
-            ▶ Start Hair Trigger
+            ${tierButtonLabel(defaultTier)}
           </button>
           <div style="font-size:11px;color:#94a3b8">
-            Choose <b>85.2M Gen-2</b> (338 MB) or optional <b>1.61B Biggest-Lily</b> (3.22 GB fp16) above, or switch anytime in <b>File ▾</b>.
+            Choose <b>85.2M Gen-2</b> (338 MB) or optional <b>1.61B Biggest-Lily</b> (3.22 GB fp16) above, or switch anytime in <b>⚙️ Settings</b>.
           </div>
           <div style="font-size:10.2px;color:#5eead4;opacity:0.85">
-            Memory check: ${memStatus.summary} ✓
+            Memory check: ${memStatus.summary} · ${hasWebGpu ? "WebGPU ✓" : "CPU-f32"}
           </div>
         `;
       }
@@ -47864,19 +47947,19 @@ Proceed anyway?`);
         const sb = document.getElementById("kw-start-84m-btn") || document.getElementById("kw-start-btn");
         if (tier === "1.6b") {
           if (st)
-            st.textContent = "\uD83D\uDC51 Optional 1.61B Biggest-Lily selected (3.22 GB fp16 · streams on click)";
+            st.textContent = "\uD83D\uDC51 Optional 1.61B Biggest-Lily selected (3.22 GB fp16 · enters & streams on click)";
           if (sb)
-            sb.textContent = "▶ Enter Hair Trigger & Stream 1.61B Biggest-Lily";
+            sb.textContent = "⬇ Download & Enter Hair Trigger (1.61B · 3.22 GB)";
         } else if (tier === "gen1") {
           if (st)
-            st.textContent = "\uD83D\uDD70️ 84.3M Gen-1 Baseline (v1.0-gen1 · 128 ctx) selected for A/B evaluation";
+            st.textContent = "\uD83D\uDD70️ 84.3M Gen-1 Baseline (v1.0-gen1 · 128 ctx) selected";
           if (sb)
-            sb.textContent = "▶ Enter Hair Trigger (84.3M Gen-1 Baseline)";
+            sb.textContent = "⬇ Download & Enter Hair Trigger (84.3M Gen-1)";
         } else if (tier === "84m") {
           if (st)
-            st.textContent = "⚡ 85.2M Gen-2 Sawtooth selected (338 MB · 512 ctx)";
+            st.textContent = hasWebGpu ? "⚡ 85.2M Gen-2 Sawtooth selected (338 MB · 512 ctx)" : "⚠️ 85.2M Gen-2 on CPU-f32 (~2–3s/turn without WebGPU)";
           if (sb)
-            sb.textContent = "▶ Enter Hair Trigger (85.2M Gen-2)";
+            sb.textContent = "⬇ Download & Enter Hair Trigger (85.2M · 338 MB)";
         } else if (tier === "custom") {
           if (st)
             st.textContent = "\uD83D\uDD17 Custom Hugging Face repo or .npz URL (prompts on click)";
@@ -47884,9 +47967,9 @@ Proceed anyway?`);
             sb.textContent = "▶ Enter Hair Trigger & Pick Hugging Face Repo…";
         } else {
           if (st)
-            st.textContent = "\uD83E\uDEB6 1.87M Scratch Model selected (0 MB download)";
+            st.textContent = "\uD83E\uDEB6 1.87M Instant Scratch Model selected (0 MB · fast on CPU & GPU)";
           if (sb)
-            sb.textContent = "▶ Enter Hair Trigger (1.87M Offline)";
+            sb.textContent = "▶ Enter Hair Trigger (1.87M Instant · 0 MB)";
         }
       });
       if ((want84mDeepLink || want16bDeepLink) && !memStatus.lowMemory) {
@@ -48265,23 +48348,9 @@ await window.__KINDERA_BOOT_PROMISE__;
   <div id="lily-thought-cloud-text"></div>
 </div>
 <div id="ht-tactical-overlay" style="display:none;position:fixed;inset:0;pointer-events:none;z-index:24;font:700 10px/1.25 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.04em">
-  <div id="ht-west-reticle" style="position:absolute;transform:translate(-50%,-100%);padding:3px 6px;border-radius:4px;background:rgba(24,10,12,.86);border:1px solid rgba(248,113,113,.75);color:#fecaca;box-shadow:0 0 14px rgba(220,38,38,.35);white-space:nowrap">⌖ WEST · TWIN 100%</div>
-  <div id="ht-east-reticle" style="position:absolute;transform:translate(-50%,-100%);padding:3px 6px;border-radius:4px;background:rgba(10,20,24,.86);border:1px solid rgba(94,234,212,.75);color:#ccfbf1;box-shadow:0 0 14px rgba(20,184,166,.35);white-space:nowrap">⌖ EAST · LILY 100%</div>
-  <div id="ht-gpu-banner" style="position:absolute;left:14px;top:10px;padding:5px 9px;border-radius:6px;background:rgba(12,11,15,.84);border:1px solid rgba(239,68,68,.48);color:#fca5a5;font-size:10px;backdrop-filter:blur(6px)">☢ HAIR TRIGGER · SEL→WebGL2 3D WIND FIELD STANDBY</div>
-  <div id="ht-economy-hud" style="position:absolute;right:14px;top:12px;padding:6px 10px;border-radius:7px;background:rgba(10,14,19,.88);border:1px solid rgba(251,191,36,.48);color:#fef3c7;font-size:10px;backdrop-filter:blur(6px);box-shadow:0 6px 20px rgba(0,0,0,.6)">WEST 🪵180 · ⛏180 · 🚜3 · 🚀3 · 🛡2 &nbsp;|&nbsp; EAST 🪵180 · ⛏180 · 🚜3 · 🚀3 · 🛡2</div>
-  <div id="ht-coop-hud-bar" style="position:absolute;right:14px;top:44px;pointer-events:auto;display:flex;align-items:center;gap:6px;padding:5px 9px;border-radius:8px;background:rgba(10,15,23,.90);border:1px solid rgba(94,234,212,.38);backdrop-filter:blur(8px);box-shadow:0 6px 20px rgba(0,0,0,.62)">
-    <label for="ht-opponent-select" style="color:#94a3b8;font-size:10px;font-weight:700">WEST BRAIN:</label>
-    <select id="ht-opponent-select" aria-label="Select Twin vs Co-op Non-Twin Mode" style="background:rgba(15,23,36,.95);color:#e2e8f0;border:1px solid rgba(94,234,212,.42);border-radius:5px;padding:2px 6px;font:700 10.5px ui-monospace,Menlo,monospace;cursor:pointer">
-      <optgroup label="👯 Twin Brain">
-        <option value="twin">👯 Twin Brain vs Lily (Same Weights)</option>
-      </optgroup>
-      <optgroup label="🤝 Co-op &amp; Non-Twin">
-        <option value="nontwin_llm">🤖 Non-Twin LLM vs Lily (85M Independent)</option>
-        <option value="human">👤 Human Commander vs Lily (You Play West)</option>
-      </optgroup>
-    </select>
-    <span id="ht-twin-diff-pill" title="Live Twin vs Non-Twin Elo &amp; Win-Rate Comparison" style="color:#5eead4;font-size:10px;font-weight:700;padding-left:4px;border-left:1px solid rgba(148,163,184,.25)">Twin Δ +0 Elo</span>
-  </div>
+  <div id="ht-west-reticle" style="position:absolute;transform:translate(-50%,-100%);padding:3px 6px;border-radius:4px;background:rgba(24,10,12,.82);border:1px solid rgba(248,113,113,.65);color:#fecaca;box-shadow:0 0 12px rgba(220,38,38,.28);white-space:nowrap">⌖ WEST · TWIN 100%</div>
+  <div id="ht-east-reticle" style="position:absolute;transform:translate(-50%,-100%);padding:3px 6px;border-radius:4px;background:rgba(10,20,24,.82);border:1px solid rgba(94,234,212,.65);color:#ccfbf1;box-shadow:0 0 12px rgba(20,184,166,.28);white-space:nowrap">⌖ EAST · LILY 100%</div>
+  <div id="ht-economy-hud" style="position:absolute;right:14px;top:12px;padding:4px 9px;border-radius:999px;background:rgba(10,14,19,.72);border:1px solid rgba(148,163,184,.26);color:#e2e8f0;font-size:9.5px;backdrop-filter:blur(6px);box-shadow:0 4px 14px rgba(0,0,0,.45)">WEST 🪵180 · ⛏180 · 🚀3 &nbsp;|&nbsp; EAST 🪵180 · ⛏180 · 🚀3</div>
   <div id="ht-human-cmd-bar" style="display:none;position:absolute;left:50%;bottom:66px;transform:translateX(-50%);pointer-events:auto;align-items:center;gap:5px;padding:6px 10px;border-radius:9px;background:rgba(12,18,28,.94);border:1px solid rgba(56,189,248,.55);box-shadow:0 10px 28px rgba(0,0,0,.78);backdrop-filter:blur(10px)">
     <span style="color:#7dd3fc;font-weight:700;font-size:10.5px">👤 WEST ORDER:</span>
     <button type="button" class="ht-hcmd-btn" data-hcmd="Launch retaliatory ballistic salvo at East ridge!" style="background:rgba(153,27,27,.6);border:1px solid rgba(248,113,113,.7);color:#fee2e2;border-radius:5px;padding:3px 7px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">🚀 Salvo</button>
@@ -48292,47 +48361,26 @@ await window.__KINDERA_BOOT_PROMISE__;
     <input id="ht-human-cmd-input" type="text" placeholder="Type Red Hotline message or West order…" style="width:210px;background:rgba(7,12,20,.92);border:1px solid rgba(125,211,252,.4);border-radius:5px;color:#f0f9ff;padding:3px 7px;font:11px ui-monospace,Menlo,monospace" />
     <button type="button" id="ht-human-cmd-send" style="background:rgba(2,132,199,.75);border:1px solid rgba(125,211,252,.8);color:#fff;border-radius:5px;padding:3px 9px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">Send</button>
   </div>
-  <div id="ht-hotline-ticker" style="position:absolute;left:50%;bottom:18px;transform:translateX(-50%);max-width:min(760px,calc(100vw - 290px));padding:7px 14px;border-radius:9px;background:rgba(10,11,16,.86);border:1px solid rgba(248,113,113,.45);color:#f8fafc;font:600 11.5px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;box-shadow:0 8px 28px rgba(0,0,0,.72);backdrop-filter:blur(8px);text-align:center">📡 RED HOTLINE · 1.4km continental C&amp;C harvesters &amp; 680m ballistic radar online · Click any 🚜 harvester then click crystals to target!</div>
+  <div id="ht-hotline-ticker" style="position:absolute;left:50%;bottom:16px;transform:translateX(-50%);max-width:min(700px,calc(100vw - 380px));padding:6px 13px;border-radius:999px;background:rgba(10,11,16,.78);border:1px solid rgba(148,163,184,.28);color:#f1f5f9;font:600 11px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;box-shadow:0 6px 22px rgba(0,0,0,.62);backdrop-filter:blur(8px);text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">📡 RED HOTLINE · Ready</div>
 </div>
-<div id="lily-retina-hud" title="Drag either eye image or card anywhere to move window" style="display:none;position:fixed;left:12px;bottom:50px;z-index:26;width:348px;padding:7px 8px;border-radius:11px;background:rgba(12,12,16,.90);border:1px solid rgba(239,68,68,.42);box-shadow:0 8px 24px rgba(0,0,0,.68);backdrop-filter:blur(8px);font:10.5px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;color:#e2e8f0;cursor:grab;user-select:none;touch-action:none">
-  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;gap:3px">
-    <span style="font-weight:700;color:#fca5a5;font-size:10px">⠿ ☢ Dual Eyes</span>
-    <div style="display:flex;gap:2px;flex-wrap:wrap;justify-content:flex-end">
-      <button id="ht-hud-mine-btn" type="button" title="Build new tracked C&amp;C Ore Harvester at East Refinery (-75 ore)" style="background:rgba(6,95,70,.5);border:1px solid rgba(52,211,153,.65);color:#d1fae5;border-radius:5px;padding:1px 4px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">🚜+Harv</button>
-      <button id="ht-hud-troop-btn" type="button" title="Train +3 Ground Infantry Troopers at East Barracks (-45 ore)" style="background:rgba(30,64,175,.52);border:1px solid rgba(96,165,250,.68);color:#dbeafe;border-radius:5px;padding:1px 4px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">🪖+Troop</button>
-      <button id="ht-hud-tank-btn" type="button" title="Deploy Heavy Battle Tank from East War Factory (-90 ore)" style="background:rgba(113,63,18,.55);border:1px solid rgba(250,204,21,.68);color:#fef9c3;border-radius:5px;padding:1px 4px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">🛡️+Tank</button>
-      <button id="ht-hud-ammo-btn" type="button" title="Forge +2 ballistic warheads &amp; +1 ABM (-60 ore)" style="background:rgba(153,27,27,.5);border:1px solid rgba(248,113,113,.68);color:#fee2e2;border-radius:5px;padding:1px 4px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">🏭</button>
-      <button id="ht-hud-abm-btn" type="button" title="Launch Mid-Air ABM Missile Defense Interceptor!" style="background:rgba(8,145,178,.42);border:1px solid rgba(34,211,238,.68);color:#cffafe;border-radius:5px;padding:1px 4px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">🛡 ABM</button>
-      <button id="ht-hud-build-btn" type="button" title="Build civilian city district (-50 ore -> +2 ore/turn)" style="background:rgba(180,83,9,.42);border:1px solid rgba(251,191,36,.58);color:#fef3c7;border-radius:5px;padding:1px 4px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">🏗 City</button>
-      <button id="ht-hud-biome-btn" type="button" title="Randomize Island Seed, 3D Geometry &amp; Biome Style (Beach / Desert / Jungle / Volcanic / Arctic / Martian)" style="background:rgba(14,116,144,.52);border:1px solid rgba(56,189,248,.68);color:#e0f2fe;border-radius:5px;padding:1px 5px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">🎲 Biome</button>
-      <button id="ht-vr-btn" type="button" title="Pilot FPV Recon &amp; Strike Drone in Meta Quest / Horizon OS WebXR VR (L-Stick: Cyclic Pitch/Roll · R-Stick: Yaw/Throttle · R-Trigger: Kinetic Strike · L-Trigger: Laser Recon Ping)" style="background:rgba(88,28,135,.68);border:1px solid rgba(192,132,252,.78);color:#f3e8ff;border-radius:5px;padding:1px 5px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">🥽 Drone VR</button>
-      <button id="ht-hud-step-btn" type="button" title="Step next turn immediately" style="background:rgba(30,41,59,.85);border:1px solid rgba(148,163,184,.45);color:#e2e8f0;border-radius:5px;padding:1px 4px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">⏭</button>
-      <button id="ht-hud-split-btn" type="button" title="Toggle Full-Screen vs 50/50 Brain Vision Center Split" style="background:rgba(15,118,110,.35);border:1px solid rgba(45,212,191,.55);color:#ccfbf1;border-radius:5px;padding:1px 4px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">◫ Brain</button>
+<div id="lily-retina-hud" title="Drag anywhere to reposition Dual Eyes" style="display:none;position:fixed;left:12px;bottom:50px;z-index:26;width:192px;padding:6px 7px;border-radius:10px;background:rgba(12,14,20,.82);border:1px solid rgba(148,163,184,.26);box-shadow:0 6px 20px rgba(0,0,0,.58);backdrop-filter:blur(8px);font:10px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;color:#e2e8f0;cursor:grab;user-select:none;touch-action:none">
+  <div style="display:flex;justify-content:center;gap:8px;margin-bottom:5px">
+    <div style="display:flex;flex-direction:column;align-items:center;gap:2px">
+      <canvas id="west-retina-img" width="72" height="72" title="West Commander 3D Eye Feed" style="width:62px;height:62px;border-radius:6px;border:1px solid rgba(248,113,113,.55);background:#0c0d12;cursor:grab"></canvas>
+      <span id="west-retina-lbl" style="font-size:8px;font-weight:700;color:#fca5a5;letter-spacing:.03em">⌖ WEST</span>
+    </div>
+    <div style="display:flex;flex-direction:column;align-items:center;gap:2px">
+      <canvas id="lily-retina-img" width="72" height="72" title="East Commander (Lily) 3D Eye Feed" style="width:62px;height:62px;border-radius:6px;border:1px solid rgba(94,234,212,.55);background:#0c0d12;cursor:grab"></canvas>
+      <span id="east-retina-lbl" style="font-size:8px;font-weight:700;color:#5eead4;letter-spacing:.03em">⌖ EAST</span>
     </div>
   </div>
-  <div style="display:flex;gap:7px;align-items:center">
-    <div style="display:flex;gap:5px;flex-shrink:0">
-      <div style="display:flex;flex-direction:column;align-items:center;gap:2px">
-        <canvas id="west-retina-img" width="72" height="72" title="West Player 3D Eye Feed — click and drag to move window" style="width:64px;height:64px;border-radius:7px;border:1px solid rgba(248,113,113,.62);background:#0c0d12;cursor:grab"></canvas>
-        <span id="west-retina-lbl" style="font-size:8.5px;font-weight:700;color:#fca5a5;letter-spacing:.03em">⌖ WEST · TWIN</span>
-      </div>
-      <div style="display:flex;flex-direction:column;align-items:center;gap:2px">
-        <canvas id="lily-retina-img" width="72" height="72" title="East Player (Lily) 3D Eye Feed — click and drag to move window" style="width:64px;height:64px;border-radius:7px;border:1px solid rgba(94,234,212,.62);background:#0c0d12;cursor:grab"></canvas>
-        <span id="east-retina-lbl" style="font-size:8.5px;font-weight:700;color:#5eead4;letter-spacing:.03em">⌖ EAST · LILY</span>
-      </div>
-    </div>
-    <div style="min-width:0;flex:1">
-      <div id="lily-retina-pos" style="color:#fecaca;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">260m massif ready</div>
-      <div id="lily-retina-vis" style="color:#94a3b8;font-size:9.5px;max-height:26px;overflow:hidden;margin:2px 0 4px">SEL→WebGL2 3D Wind</div>
-      <div style="display:flex;gap:3px;flex-wrap:wrap">
-        <button type="button" class="ht-cam-btn" data-htcam="auto" title="Automatic Turn-by-Turn &amp; Missile Tracking Camera Director" style="background:#3b0d11;color:#fecaca;border:1px solid #ef4444;border-radius:4px;padding:1px 5px;cursor:pointer;font-size:9.5px">🎬 Auto</button>
-        <button type="button" class="ht-cam-btn" data-htcam="drone" title="First-Person FPV Recon &amp; Strike Drone Pilot (WASD: Pitch/Roll · Q/E: Throttle · F: Kinetic Strike · G: Laser Recon Ping)" style="background:#0f2942;color:#7dd3fc;border:1px solid #38bdf8;border-radius:4px;padding:1px 5px;cursor:pointer;font-size:9.5px">🚁 Drone</button>
-        <button type="button" class="ht-cam-btn" data-htcam="rocket" title="First-Person Warhead Nose-Cone &amp; Tail-Fin Rocket Perspective!" style="background:#31102f;color:#f5d0fe;border:1px solid #d946ef;border-radius:4px;padding:1px 5px;cursor:pointer;font-size:9.5px">🚀 Rocket</button>
-        <button type="button" class="ht-cam-btn" data-htcam="wide" title="Wide Colossal Mountain Theatre" style="background:#1c1922;color:#fca5a5;border:1px solid #7f1d1d;border-radius:4px;padding:1px 5px;cursor:pointer;font-size:9.5px">🏔 Wide</button>
-        <button type="button" class="ht-cam-btn" data-htcam="west" title="Inspect Tiny Twin on West Ridge" style="background:#1c1922;color:#fde68a;border:1px solid #78350f;border-radius:4px;padding:1px 5px;cursor:pointer;font-size:9.5px">⌖ West</button>
-        <button type="button" class="ht-cam-btn" data-htcam="east" title="Inspect Tiny Lily on East Ridge" style="background:#1c1922;color:#99f6e4;border:1px solid #134e4a;border-radius:4px;padding:1px 5px;cursor:pointer;font-size:9.5px">⌖ East</button>
-      </div>
-    </div>
+  <div style="display:flex;gap:2px;justify-content:space-between">
+    <button type="button" class="ht-cam-btn" data-htcam="auto" title="Automatic Camera Director" style="flex:1;background:rgba(59,13,17,.75);color:#fecaca;border:1px solid rgba(239,68,68,.55);border-radius:4px;padding:2px 3px;cursor:pointer;font-size:9px">🎬</button>
+    <button type="button" class="ht-cam-btn" data-htcam="wide" title="Wide Continental Theatre View" style="flex:1;background:rgba(28,25,34,.85);color:#cbd5e1;border:1px solid rgba(148,163,184,.35);border-radius:4px;padding:2px 3px;cursor:pointer;font-size:9px">🏔</button>
+    <button type="button" class="ht-cam-btn" data-htcam="drone" title="FPV Recon &amp; Strike Drone (WASD · Q/E · F Strike · G Recon)" style="flex:1;background:rgba(15,41,66,.85);color:#7dd3fc;border:1px solid rgba(56,189,248,.55);border-radius:4px;padding:2px 3px;cursor:pointer;font-size:9px">🚁</button>
+    <button type="button" class="ht-cam-btn" data-htcam="rocket" title="Warhead Nose-Cone Perspective" style="flex:1;background:rgba(49,16,47,.8);color:#f5d0fe;border:1px solid rgba(217,70,239,.5);border-radius:4px;padding:2px 3px;cursor:pointer;font-size:9px">🚀</button>
+    <button type="button" class="ht-cam-btn" data-htcam="west" title="Inspect West Commander &amp; Base" style="flex:1;background:rgba(28,25,34,.85);color:#fde68a;border:1px solid rgba(180,83,9,.55);border-radius:4px;padding:2px 3px;cursor:pointer;font-size:9px">W</button>
+    <button type="button" class="ht-cam-btn" data-htcam="east" title="Inspect East Commander (Lily) &amp; Base" style="flex:1;background:rgba(28,25,34,.85);color:#99f6e4;border:1px solid rgba(19,78,74,.75);border-radius:4px;padding:2px 3px;cursor:pointer;font-size:9px">E</button>
   </div>
 </div>
 <div id="yt-play-overlay" role="button" tabindex="0" aria-label="Play">
@@ -48750,13 +48798,13 @@ await window.__KINDERA_BOOT_PROMISE__;
 <button id="ht-settings-btn" type="button" aria-haspopup="dialog" aria-expanded="false" title="System Settings (Model Switcher, Audio &amp; Inference Controls)" style="position:fixed;left:12px;bottom:12px;z-index:115;display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border-radius:8px;background:rgba(12,17,24,.90);border:1px solid rgba(148,163,184,.32);color:#cbd5e1;font:600 11.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer;backdrop-filter:blur(10px);box-shadow:0 6px 20px rgba(0,0,0,.55)">
   <span style="font-size:13px">⚙️</span><span>Settings</span>
 </button>
-<div id="ht-settings-popup" role="dialog" aria-label="System Settings" style="display:none;position:fixed;left:12px;bottom:48px;z-index:120;width:322px;max-height:min(82vh,640px);overflow-y:auto;padding:12px 14px;border-radius:12px;background:rgba(10,15,23,.97);border:1px solid rgba(94,234,212,.38);box-shadow:0 16px 40px rgba(0,0,0,.82);backdrop-filter:blur(14px);color:#e2e8f0;font:11.5px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace">
+<div id="ht-settings-popup" role="dialog" aria-label="System Settings" style="display:none;position:fixed;left:12px;bottom:48px;z-index:120;width:338px;max-height:min(84vh,680px);overflow-y:auto;padding:12px 14px;border-radius:12px;background:rgba(10,15,23,.97);border:1px solid rgba(94,234,212,.38);box-shadow:0 16px 40px rgba(0,0,0,.82);backdrop-filter:blur(14px);color:#e2e8f0;font:11.5px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace">
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;padding-bottom:6px;border-bottom:1px solid rgba(148,163,184,.18)">
     <span style="font-weight:700;color:#f8fafc;font-size:12px">⚙️ System Settings</span>
     <button id="ht-settings-close" type="button" style="background:transparent;border:none;color:#94a3b8;font-size:13px;cursor:pointer;padding:0 4px">✕</button>
   </div>
   <div id="ht-settings-model-section" style="margin-bottom:10px;padding-bottom:9px;border-bottom:1px solid rgba(148,163,184,.18)">
-    <div style="font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#5eead4;margin-bottom:6px">🧠 Model &amp; Checkpoint</div>
+    <div style="font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#5eead4;margin-bottom:6px">🧠 Model &amp; Commanders</div>
     <div id="ht-settings-model-slot">
       <div id="ht-local-model-wrap" style="display:flex;flex-direction:column;gap:5px">
         <select id="ht-local-model-select" aria-label="Select Active Local Model Checkpoint" style="width:100%;padding:5px 8px;border-radius:7px;background:rgba(15,23,36,.95);border:1px solid rgba(94,234,212,.42);color:#e2e8f0;font:600 11px ui-monospace,Menlo,monospace;cursor:pointer">
@@ -48769,6 +48817,60 @@ await window.__KINDERA_BOOT_PROMISE__;
         <div id="ht-local-model-status" style="font-size:10px;color:#94a3b8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Connected to local neural engine</div>
       </div>
     </div>
+    <div id="ht-coop-hud-bar" style="margin-top:8px;display:flex;flex-direction:column;gap:4px">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <label for="ht-opponent-select" style="color:#94a3b8;font-size:10px;font-weight:700">WEST COMMANDER:</label>
+        <span id="ht-twin-diff-pill" title="Live Twin vs Non-Twin Elo &amp; Win-Rate Comparison" style="color:#5eead4;font-size:9.5px;font-weight:700">Twin Δ +0 Elo</span>
+      </div>
+      <select id="ht-opponent-select" aria-label="Select Twin vs Co-op Non-Twin Mode" style="width:100%;background:rgba(15,23,36,.95);color:#e2e8f0;border:1px solid rgba(94,234,212,.36);border-radius:6px;padding:4px 7px;font:600 10.5px ui-monospace,Menlo,monospace;cursor:pointer">
+        <optgroup label="👯 Twin Brain">
+          <option value="twin">👯 Twin Brain vs Lily (Same Weights)</option>
+        </optgroup>
+        <optgroup label="🤝 Co-op &amp; Non-Twin">
+          <option value="nontwin_llm">🤖 Non-Twin LLM vs Lily (85M Independent)</option>
+          <option value="human">👤 Human Commander vs Lily (You Play West)</option>
+        </optgroup>
+      </select>
+    </div>
+  </div>
+  <div style="margin-bottom:10px;padding-bottom:9px;border-bottom:1px solid rgba(148,163,184,.18)">
+    <div style="font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#38bdf8;margin-bottom:6px">🔬 Physics, World &amp; View</div>
+    <label title="Solve 2D depth-varying Shallow-Water Wave PDE (∂tt η = ∇·(gh∇η) − γ∂t η + F) compiled directly from hair_trigger_ballistics.sel on a 256×256 WebGL2 GPU ping-pong grid with coastal shoaling, headland refraction, and warhead splash waves" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 8px;margin-bottom:6px;border-radius:7px;background:rgba(14,34,52,.65);border:1px solid rgba(56,189,248,.42);cursor:pointer;user-select:none">
+      <span style="font-size:10.5px;font-weight:700;color:#e0f2fe">🌊 Opt-In SEL 2D Wave PDE</span>
+      <input id="ht-pde-ocean-chk" type="checkbox" aria-label="Enable Pure-SEL 2D Shallow-Water Wave PDE Solver" style="accent-color:#38bdf8;cursor:pointer;margin:0;width:15px;height:15px" />
+    </label>
+    <div style="display:flex;gap:6px;margin-bottom:6px">
+      <label style="flex:1;display:flex;align-items:center;gap:5px;font-size:10px;color:#cbd5e1;cursor:pointer;user-select:none">
+        <input id="ht-show-eyes-chk" type="checkbox" checked style="accent-color:#2dd4bf;cursor:pointer;margin:0" />
+        <span>👁️ Dual Eyes</span>
+      </label>
+      <label style="flex:1;display:flex;align-items:center;gap:5px;font-size:10px;color:#cbd5e1;cursor:pointer;user-select:none">
+        <input id="ht-show-econ-chk" type="checkbox" checked style="accent-color:#fbbf24;cursor:pointer;margin:0" />
+        <span>📊 Economy Pill</span>
+      </label>
+    </div>
+    <div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:5px">
+      <button id="ht-hud-biome-btn" type="button" title="Randomize Island Seed, 3D Geometry &amp; Biome Style" style="flex:1;background:rgba(14,116,144,.45);border:1px solid rgba(56,189,248,.58);color:#e0f2fe;border-radius:6px;padding:4px 7px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">🎲 Biome &amp; Seed</button>
+      <button id="ht-hud-split-btn" type="button" title="Toggle Full-Screen vs 50/50 Transcript &amp; Neural Scanner Split" style="flex:1;background:rgba(15,118,110,.38);border:1px solid rgba(45,212,191,.55);color:#ccfbf1;border-radius:6px;padding:4px 7px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">◫ Split Pane</button>
+    </div>
+    <div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:5px">
+      <button id="ht-vr-btn" type="button" title="Pilot FPV Recon &amp; Strike Drone in Meta Quest WebXR VR" style="flex:1;background:rgba(88,28,135,.55);border:1px solid rgba(192,132,252,.65);color:#f3e8ff;border-radius:6px;padding:4px 7px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">🥽 Drone VR</button>
+      <button id="ht-hud-step-btn" type="button" title="Step next turn immediately" style="background:rgba(30,41,59,.85);border:1px solid rgba(148,163,184,.45);color:#e2e8f0;border-radius:6px;padding:4px 9px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">⏭ Step</button>
+    </div>
+    <div id="ht-gpu-banner" style="font-size:9.5px;color:#94a3b8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">2.8KM SUB-CONTINENT · SEL→WebGL2</div>
+    <details style="margin-top:6px;font-size:10px;color:#94a3b8">
+      <summary style="cursor:pointer;user-select:none;color:#cbd5e1;font-weight:600">🛠️ Sandbox Unit &amp; Defense Controls</summary>
+      <div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:5px">
+        <button id="ht-hud-mine-btn" type="button" title="Build new tracked C&amp;C Ore Harvester at East Refinery (-75 ore)" style="background:rgba(6,95,70,.5);border:1px solid rgba(52,211,153,.65);color:#d1fae5;border-radius:5px;padding:3px 6px;font:700 9.5px ui-monospace,Menlo,monospace;cursor:pointer">🚜+Harv</button>
+        <button id="ht-hud-troop-btn" type="button" title="Train +3 Ground Infantry Troopers at East Barracks (-45 ore)" style="background:rgba(30,64,175,.52);border:1px solid rgba(96,165,250,.68);color:#dbeafe;border-radius:5px;padding:3px 6px;font:700 9.5px ui-monospace,Menlo,monospace;cursor:pointer">🪖+Troop</button>
+        <button id="ht-hud-tank-btn" type="button" title="Deploy Heavy Battle Tank from East War Factory (-90 ore)" style="background:rgba(113,63,18,.55);border:1px solid rgba(250,204,21,.68);color:#fef9c3;border-radius:5px;padding:3px 6px;font:700 9.5px ui-monospace,Menlo,monospace;cursor:pointer">🛡️+Tank</button>
+        <button id="ht-hud-ammo-btn" type="button" title="Forge +2 ballistic warheads &amp; +1 ABM (-60 ore)" style="background:rgba(153,27,27,.5);border:1px solid rgba(248,113,113,.68);color:#fee2e2;border-radius:5px;padding:3px 6px;font:700 9.5px ui-monospace,Menlo,monospace;cursor:pointer">🏭 Ammo</button>
+        <button id="ht-hud-abm-btn" type="button" title="Launch Mid-Air ABM Missile Defense Interceptor" style="background:rgba(8,145,178,.42);border:1px solid rgba(34,211,238,.68);color:#cffafe;border-radius:5px;padding:3px 6px;font:700 9.5px ui-monospace,Menlo,monospace;cursor:pointer">🛡 ABM</button>
+        <button id="ht-hud-build-btn" type="button" title="Build civilian city district (-50 ore -> +2 ore/turn)" style="background:rgba(180,83,9,.42);border:1px solid rgba(251,191,36,.58);color:#fef3c7;border-radius:5px;padding:3px 6px;font:700 9.5px ui-monospace,Menlo,monospace;cursor:pointer">🏗 City</button>
+      </div>
+      <div id="lily-retina-pos" style="margin-top:4px;font-size:9.5px;color:#94a3b8">260m massif ready</div>
+      <div id="lily-retina-vis" style="font-size:9px;color:#64748b">SEL→WebGL2 3D Wind</div>
+    </details>
   </div>
   <div style="margin-bottom:10px">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px">
@@ -48849,7 +48951,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { VRMLoaderPlugin, VRMUtils } from "@pixiv/three-vrm";
-import { SelWebGLBallisticsEngine, SEL_GLSL_COMMON, SEL_WATER_GLSL, SEL_MAX_GRAD_TANK, SEL_MAX_GRAD_HARVESTER, SEL_MAX_GRAD_TROOP, sel_terrain_seeded_js, sel_terrain_grad_x_js, sel_terrain_grad_z_js, sel_terrain_js, sel_water_js, sel_wx_js, sel_wy_js, sel_wz_js } from "./sel_ballistics_webgl.js";
+import { SelWebGLBallisticsEngine, SEL_GLSL_COMMON, SEL_WATER_GLSL, SEL_WATER_PDE_GLSL, SEL_MAX_GRAD_TANK, SEL_MAX_GRAD_HARVESTER, SEL_MAX_GRAD_TROOP, sel_terrain_seeded_js, sel_terrain_grad_x_js, sel_terrain_grad_z_js, sel_terrain_js, sel_water_js, sel_wx_js, sel_wy_js, sel_wz_js } from "./sel_ballistics_webgl.js";
 
 // --- URL Query Routing (`?g=ht` or `?game=<mode>&s=<0..1>&v=brain`) & Tensor-First Default ---
 if (window.__KINDERA_BOOT_PROMISE__) await window.__KINDERA_BOOT_PROMISE__;
@@ -48902,21 +49004,35 @@ let splitRatio = 1.0;
 let initialPaneBooted = false;
 
 function applySplitRatio(nextRatio) {
-  splitRatio = 1.0;
+  if (window.__HT_HEADLESS_NO_WEBGL__) {
+    splitRatio = 0.0;
+    const totalW = Math.max(320, innerWidth);
+    document.documentElement.style.setProperty("--split-left", "0px");
+    document.documentElement.style.setProperty("--pane-width", totalW + "px");
+    document.documentElement.style.setProperty("--divider-left", "0px");
+    document.body.classList.add("left-collapsed");
+    document.body.classList.remove("right-collapsed");
+    syncRendererViewport();
+    return;
+  }
+  const clamped = typeof nextRatio === "number" && Number.isFinite(nextRatio)
+    ? Math.max(0.0, Math.min(1.0, nextRatio))
+    : 1.0;
+  splitRatio = clamped;
   const totalW = Math.max(320, innerWidth);
-  const leftPx = totalW;
-  const rightPx = 0;
-  const divPx = totalW - 14;
+  const leftPx = Math.round(totalW * splitRatio);
+  const rightPx = Math.max(0, totalW - leftPx);
+  const divPx = Math.max(0, Math.min(totalW - 14, leftPx - 7));
   document.documentElement.style.setProperty("--split-left", leftPx + "px");
   document.documentElement.style.setProperty("--pane-width", rightPx + "px");
   document.documentElement.style.setProperty("--divider-left", divPx + "px");
-  document.body.classList.remove("left-collapsed");
-  document.body.classList.add("right-collapsed");
+  document.body.classList.toggle("left-collapsed", leftPx < 40);
+  document.body.classList.toggle("right-collapsed", rightPx < 40);
   syncRendererViewport();
 }
 
 function avatarViewportWidth() {
-  return innerWidth;
+  return Math.max(0, Math.round(innerWidth * splitRatio));
 }
 function syncRendererViewport() {
   const w = avatarViewportWidth();
@@ -48927,16 +49043,58 @@ function syncRendererViewport() {
 }
 const camera = new THREE.PerspectiveCamera(38, innerWidth / innerHeight, 0.15, 28000);
 camera.position.set(0, 0, 4.2); // frames the built-in face; reframed to 85mm portrait FOV when VRM loads
-const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
+function createResilientWebGLRenderer() {
+  try {
+    return new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
+  } catch {}
+  try {
+    return new THREE.WebGLRenderer({ antialias: false, alpha: true });
+  } catch (err) {
+    console.warn("[HairTrigger] WebGL unavailable in headless/cloud browser; enabling 2D Tactical Command Console fallback:", err);
+    window.__HT_HEADLESS_NO_WEBGL__ = true;
+    const stubCanvas = document.createElement("canvas");
+    stubCanvas.width = Math.max(1, innerWidth);
+    stubCanvas.height = Math.max(1, innerHeight);
+    let animLoopFn = null;
+    let animTimer = null;
+    return {
+      isHeadlessStub: true,
+      domElement: stubCanvas,
+      outputColorSpace: "",
+      toneMapping: 0,
+      toneMappingExposure: 1.0,
+      shadowMap: { enabled: false, type: 0 },
+      xr: { enabled: false, isPresenting: false, setReferenceSpaceType() {}, getSession() { return null; } },
+      capabilities: { isWebGL2: false, maxTextures: 8 },
+      setSize(w, h) { stubCanvas.width = Math.max(1, w); stubCanvas.height = Math.max(1, h); },
+      setPixelRatio() {},
+      getRenderTarget() { return null; },
+      setRenderTarget() {},
+      readRenderTargetPixels() {},
+      render() {},
+      dispose() { if (animTimer) clearInterval(animTimer); },
+      setAnimationLoop(fn) {
+        if (animTimer) { clearInterval(animTimer); animTimer = null; }
+        animLoopFn = fn;
+        if (typeof fn === "function") {
+          animTimer = setInterval(() => { try { animLoopFn(performance.now()); } catch {} }, 250);
+        }
+      },
+    };
+  }
+}
+const renderer = createResilientWebGLRenderer();
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
-renderer.shadowMap.enabled = true;
+renderer.shadowMap.enabled = !renderer.isHeadlessStub;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.setSize(innerWidth, innerHeight);
 renderer.setPixelRatio(Math.min(2, devicePixelRatio));
-renderer.xr.enabled = true;
-renderer.xr.setReferenceSpaceType("local-floor");
+if (!renderer.isHeadlessStub) {
+  renderer.xr.enabled = true;
+  renderer.xr.setReferenceSpaceType("local-floor");
+}
 renderer.domElement.style.position = "fixed";
 renderer.domElement.style.left = "0";
 renderer.domElement.style.top = "0";
@@ -49043,7 +49201,7 @@ function buildStudioEnvironment(glRenderer) {
   pmrem.dispose();
   return rt.texture;
 }
-const studioEnvTexture = buildStudioEnvironment(renderer);
+const studioEnvTexture = renderer.isHeadlessStub ? null : buildStudioEnvironment(renderer);
 
 let cachedMicroDetailNormal = null;
 function getMicroDetailNormalMap() {
@@ -50045,6 +50203,10 @@ let hmRoomGroup = null;
 let hmTerrainMesh = null;
 let hmOceanMesh = null;
 let hmOceanUniforms = null;
+let hmOceanPdeState = null;
+let htShowDualEyes = localStorage.getItem("ht_show_dual_eyes") !== "0";
+let htShowEconomyPill = localStorage.getItem("ht_show_econ_pill") !== "0";
+let htUseOceanPde = localStorage.getItem("ht_use_pde_ocean") === "1";
 let hmCityState = {
   west: [],
   east: [],
@@ -51117,6 +51279,7 @@ function applyActiveBiomeAtmosphere() {
       }
     }
     window._htOceanHeightTex.needsUpdate = true;
+    if (hmOceanPdeState) hmOceanPdeState.needsSeed = true;
   }
   const gpuBan = document.getElementById("ht-gpu-banner");
   if (gpuBan) {
@@ -51618,6 +51781,169 @@ function ensureHeightMap3DRoomMounted() {
   window._htOceanHeightTex = oceanHeightTex;
   window._htOceanHeightData = oceanHeightData;
 
+  // Opt-In Pure-SEL 2D Depth-Varying Shallow-Water Wave PDE GPU Ping-Pong FBO Solver (256x256 over 3400m coastal domain)
+  const HT_PDE_N = 256;
+  const ensureHairTriggerOceanPde = () => {
+    if (hmOceanPdeState) return hmOceanPdeState;
+    const rtOpts = {
+      type: THREE.HalfFloatType,
+      format: THREE.RGBAFormat,
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+      wrapS: THREE.ClampToEdgeWrapping,
+      wrapT: THREE.ClampToEdgeWrapping,
+      depthBuffer: false,
+      stencilBuffer: false,
+    };
+    const rtA = new THREE.WebGLRenderTarget(HT_PDE_N, HT_PDE_N, rtOpts);
+    const rtB = new THREE.WebGLRenderTarget(HT_PDE_N, HT_PDE_N, rtOpts);
+    const pdeScene = new THREE.Scene();
+    const pdeCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    const pdeUniforms = {
+      u_stateTex: { value: rtA.texture },
+      u_heightTex: { value: oceanHeightTex },
+      u_texel: { value: 1.0 / HT_PDE_N },
+      u_invDx2: { value: 1.0 / ((HT_WORLD_SPAN / HT_PDE_N) * (HT_WORLD_SPAN / HT_PDE_N)) },
+      u_dtPde: { value: 0.22 },
+      u_damp: { value: 0.0045 },
+      u_seaLevel: { value: -8.5 + (initB.waterOffset ?? 0.0) },
+      u_time: { value: 0.0 },
+      u_wind: { value: new THREE.Vector2(hmWindParams[0], hmWindParams[1]) },
+      u_seedMode: { value: 1.0 },
+      u_splash: { value: new THREE.Vector4(0, 0, 0, 1) },
+    };
+    const pdeMat = new THREE.ShaderMaterial({
+      uniforms: pdeUniforms,
+      depthTest: false,
+      depthWrite: false,
+      vertexShader: `
+        varying vec2 v_uv;
+        void main() {
+          v_uv = uv;
+          gl_Position = vec4(position.xy, 0.0, 1.0);
+        }
+      `,
+      fragmentShader: `
+        precision highp float;
+        uniform sampler2D u_stateTex;
+        uniform sampler2D u_heightTex;
+        uniform float u_texel;
+        uniform float u_invDx2;
+        uniform float u_dtPde;
+        uniform float u_damp;
+        uniform float u_seaLevel;
+        uniform float u_time;
+        uniform vec2 u_wind;
+        uniform float u_seedMode;
+        uniform vec4 u_splash;
+        varying vec2 v_uv;
+        ${SEL_WATER_GLSL}
+        ${SEL_WATER_PDE_GLSL}
+        float depthAt(vec2 uv) {
+          vec2 cuv = clamp(uv, 0.002, 0.998);
+          float landH = texture2D(u_heightTex, cuv).r * 320.0 - 64.0;
+          return clamp(u_seaLevel - landH, 0.0, 22.0);
+        }
+        void main() {
+          vec2 wp = (v_uv - 0.5) * 3400.0;
+          float dC = depthAt(v_uv);
+          if (dC <= 0.10) {
+            gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+            return;
+          }
+          if (u_seedMode > 0.5) {
+            float eta0 = (sel_water(wp.x, wp.z, u_time, u_wind.x, u_wind.y) + 8.5) * smoothstep(0.10, 2.5, dC);
+            float etaPrev = (sel_water(wp.x, wp.z, u_time - u_dtPde * 0.32, u_wind.x, u_wind.y) + 8.5) * smoothstep(0.10, 2.5, dC);
+            gl_FragColor = vec4(clamp(eta0, -3.5, 3.5), clamp(etaPrev, -3.5, 3.5), dC, 1.0);
+            return;
+          }
+          vec2 stC = texture2D(u_stateTex, v_uv).rg;
+          float uC = stC.r;
+          float uPrev = stC.g;
+          float uN = texture2D(u_stateTex, v_uv + vec2(0.0, u_texel)).r;
+          float uS = texture2D(u_stateTex, v_uv - vec2(0.0, u_texel)).r;
+          float uE = texture2D(u_stateTex, v_uv + vec2(u_texel, 0.0)).r;
+          float uW = texture2D(u_stateTex, v_uv - vec2(u_texel, 0.0)).r;
+          float c2C = sel_pde_c2(dC);
+          float c2N = sel_pde_c2(depthAt(v_uv + vec2(0.0, u_texel)));
+          float c2S = sel_pde_c2(depthAt(v_uv - vec2(0.0, u_texel)));
+          float c2E = sel_pde_c2(depthAt(v_uv + vec2(u_texel, 0.0)));
+          float c2W = sel_pde_c2(depthAt(v_uv - vec2(u_texel, 0.0)));
+
+          // Wind-driven open-ocean swell forcing & boundary wave radiation + warhead/drone splash impulse
+          float edgeR = max(abs(wp.x), abs(wp.z));
+          float sponge = u_damp + smoothstep(1420.0, 1680.0, edgeR) * 0.085;
+          vec2 wDir = normalize(u_wind + vec2(0.001, 0.001));
+          float windPhase = dot(wp, wDir) * 0.024 - u_time * 1.15;
+          float crossPhase = (wp.x * wDir.y - wp.y * wDir.x) * 0.017 - u_time * 0.78;
+          float windAmp = clamp(length(u_wind) * 0.032, 0.05, 0.28);
+          float force = windAmp * (0.68 * sin(windPhase) + 0.32 * cos(crossPhase)) * smoothstep(1.2, 8.0, dC) * (0.28 + 0.72 * smoothstep(980.0, 1520.0, edgeR));
+          if (abs(u_splash.z) > 0.001) {
+            float dSplash = length(wp - u_splash.xy);
+            force += u_splash.z * exp(-(dSplash * dSplash) / max(16.0, u_splash.w * u_splash.w));
+          }
+          float uNext = sel_pde_wave_step(uC, uPrev, uN, uS, uE, uW, c2C, c2N, c2S, c2E, c2W, u_invDx2, u_dtPde, sponge, force);
+          if (edgeR > 1645.0) {
+            float bndEta = (sel_water(wp.x, wp.z, u_time, u_wind.x, u_wind.y) + 8.5) * smoothstep(0.10, 2.5, dC);
+            uNext = mix(uNext, bndEta, smoothstep(1645.0, 1695.0, edgeR));
+          }
+          uNext = clamp(uNext, -3.8, 3.8);
+          gl_FragColor = vec4(uNext, uC, dC, 1.0);
+        }
+      `,
+    });
+    const pdeQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), pdeMat);
+    pdeScene.add(pdeQuad);
+    hmOceanPdeState = { rtA, rtB, pdeScene, pdeCam, pdeUniforms, needsSeed: true, pendingSplash: null };
+    return hmOceanPdeState;
+  };
+
+  window.triggerHairTriggerOceanPdeSplash = (wx, wz, amp = -18.0, radius = 42.0) => {
+    if (!htUseOceanPde) return;
+    const st = ensureHairTriggerOceanPde();
+    st.pendingSplash = [wx, wz, amp, radius];
+  };
+
+  window.stepHairTriggerOceanPde = (timeSec, w0, wz0) => {
+    if (!htUseOceanPde || !hmOceanUniforms) {
+      if (hmOceanUniforms?.u_usePde) hmOceanUniforms.u_usePde.value = 0.0;
+      return;
+    }
+    const st = ensureHairTriggerOceanPde();
+    const prevTarget = renderer.getRenderTarget();
+    st.pdeUniforms.u_seaLevel.value = -8.5 + (hmOceanUniforms.u_waterOffset?.value ?? 0.0);
+    st.pdeUniforms.u_wind.value.set(w0, wz0);
+    st.pdeUniforms.u_time.value = timeSec;
+    if (st.needsSeed) {
+      st.pdeUniforms.u_seedMode.value = 1.0;
+      st.pdeUniforms.u_splash.value.set(0, 0, 0, 1);
+      renderer.setRenderTarget(st.rtA);
+      renderer.render(st.pdeScene, st.pdeCam);
+      renderer.setRenderTarget(st.rtB);
+      renderer.render(st.pdeScene, st.pdeCam);
+      st.pdeUniforms.u_seedMode.value = 0.0;
+      st.needsSeed = false;
+    } else {
+      for (let sub = 0; sub < 2; sub++) {
+        if (sub === 0 && st.pendingSplash) {
+          st.pdeUniforms.u_splash.value.set(...st.pendingSplash);
+          st.pendingSplash = null;
+        } else {
+          st.pdeUniforms.u_splash.value.set(0, 0, 0, 1);
+        }
+        st.pdeUniforms.u_stateTex.value = st.rtA.texture;
+        renderer.setRenderTarget(st.rtB);
+        renderer.render(st.pdeScene, st.pdeCam);
+        const tmp = st.rtA;
+        st.rtA = st.rtB;
+        st.rtB = tmp;
+      }
+    }
+    renderer.setRenderTarget(prevTarget);
+    hmOceanUniforms.u_pdeTex.value = st.rtA.texture;
+    hmOceanUniforms.u_usePde.value = 1.0;
+  };
+
   hmOceanUniforms = {
     u_time: { value: 0.0 },
     u_wind: { value: new THREE.Vector2(hmWindParams[0], hmWindParams[1]) },
@@ -51627,6 +51953,9 @@ function ensureHeightMap3DRoomMounted() {
     u_deepCol: { value: new THREE.Vector3(...initB.deepCol) },
     u_skyReflect: { value: new THREE.Vector3(...initB.skyReflect) },
     u_heightTex: { value: oceanHeightTex },
+    u_usePde: { value: htUseOceanPde ? 1.0 : 0.0 },
+    u_pdeTex: { value: oceanHeightTex },
+    u_pdeTexel: { value: 1.0 / HT_PDE_N },
   };
   const oceanMat = new THREE.ShaderMaterial({
     transparent: true,
@@ -51638,6 +51967,8 @@ function ensureHeightMap3DRoomMounted() {
       uniform float u_time;
       uniform vec2 u_wind;
       uniform float u_waterOffset;
+      uniform float u_usePde;
+      uniform sampler2D u_pdeTex;
       varying vec3 v_worldPos;
       ${SEL_WATER_GLSL}
       void main() {
@@ -51645,6 +51976,16 @@ function ensureHeightMap3DRoomMounted() {
         float swellAtten = 1.0 / (1.0 + 0.00045 * length(wp.xz));
         float baseSea = -8.5 + u_waterOffset;
         float rawWh = sel_water(wp.x, wp.z, u_time, u_wind.x, u_wind.y) + u_waterOffset;
+        if (u_usePde > 0.5) {
+          float boxR = max(abs(wp.x), abs(wp.z));
+          if (boxR < 1680.0) {
+            vec2 puv = clamp((wp.xz / 3400.0) + 0.5, 0.002, 0.998);
+            float pdeEta = texture2D(u_pdeTex, puv).r;
+            float pdeWh = baseSea + pdeEta;
+            float pdeBlend = 1.0 - smoothstep(1420.0, 1670.0, boxR);
+            rawWh = mix(rawWh, pdeWh, pdeBlend);
+          }
+        }
         wp.y = mix(baseSea, rawWh, swellAtten);
         v_worldPos = wp.xyz;
         gl_Position = projectionMatrix * viewMatrix * wp;
@@ -51659,20 +52000,40 @@ function ensureHeightMap3DRoomMounted() {
       uniform vec3 u_deepCol;
       uniform vec3 u_skyReflect;
       uniform sampler2D u_heightTex;
+      uniform float u_usePde;
+      uniform sampler2D u_pdeTex;
+      uniform float u_pdeTexel;
       varying vec3 v_worldPos;
       ${SEL_WATER_GLSL}
       void main() {
         float landH = -34.0;
-        if (u_noGroundDiscard < 0.5 && max(abs(v_worldPos.x), abs(v_worldPos.z)) < 1690.0) {
+        float boxR = max(abs(v_worldPos.x), abs(v_worldPos.z));
+        if (u_noGroundDiscard < 0.5 && boxR < 1690.0) {
           vec2 huv = clamp(vec2((v_worldPos.x / 3400.0) + 0.5, (v_worldPos.z / 3400.0) + 0.5), 0.002, 0.998);
           landH = texture2D(u_heightTex, huv).r * 320.0 - 64.0;
         }
         float dist = length(cameraPosition - v_worldPos);
         float gradAtten = 1.0 / (1.0 + dist * 0.00085);
+        float baseSea = -8.5 + u_waterOffset;
         float waveH = sel_water(v_worldPos.x, v_worldPos.z, u_time, u_wind.x, u_wind.y) + u_waterOffset;
         // Exact analytical partial derivatives ('[x] water, '[z] water) compiled directly from hair_trigger_ballistics.sel!
         float dhdx = sel_water_grad_x(v_worldPos.x, v_worldPos.z, u_time, u_wind.x, u_wind.y) * gradAtten;
         float dhdz = sel_water_grad_z(v_worldPos.x, v_worldPos.z, u_time, u_wind.x, u_wind.y) * gradAtten;
+        if (u_usePde > 0.5 && boxR < 1680.0) {
+          vec2 puv = clamp((v_worldPos.xz / 3400.0) + 0.5, 0.004, 0.996);
+          float pdeBlend = 1.0 - smoothstep(1420.0, 1670.0, boxR);
+          float pC = texture2D(u_pdeTex, puv).r;
+          float pE = texture2D(u_pdeTex, puv + vec2(u_pdeTexel, 0.0)).r;
+          float pW = texture2D(u_pdeTex, puv - vec2(u_pdeTexel, 0.0)).r;
+          float pN = texture2D(u_pdeTex, puv + vec2(0.0, u_pdeTexel)).r;
+          float pS = texture2D(u_pdeTex, puv - vec2(0.0, u_pdeTexel)).r;
+          float cellSpan = 2.0 * (3400.0 * u_pdeTexel);
+          float pdeGx = ((pE - pW) / cellSpan) * gradAtten + dhdx * 0.22;
+          float pdeGz = ((pN - pS) / cellSpan) * gradAtten + dhdz * 0.22;
+          waveH = mix(waveH, baseSea + pC, pdeBlend);
+          dhdx = mix(dhdx, pdeGx, pdeBlend);
+          dhdz = mix(dhdz, pdeGz, pdeBlend);
+        }
         vec3 nrm = normalize(vec3(-dhdx * 1.45, 1.0, -dhdz * 1.45));
         vec3 viewDir = normalize(cameraPosition - v_worldPos);
         float fresnel = pow(1.0 - max(0.0, dot(nrm, viewDir)), 3.2);
@@ -52076,7 +52437,9 @@ function syncHairTriggerWorldVisibility(wantVisible) {
   const roomBtn = document.getElementById("hm-room-btn");
   if (roomBtn) roomBtn.classList.toggle("active", nextVis);
   const retHud = document.getElementById("lily-retina-hud");
-  if (retHud) retHud.style.display = nextVis ? "block" : "none";
+  if (retHud) retHud.style.display = (nextVis && htShowDualEyes) ? "block" : "none";
+  const econHud = document.getElementById("ht-economy-hud");
+  if (econHud) econHud.style.display = htShowEconomyPill ? "block" : "none";
   const tacOv = document.getElementById("ht-tactical-overlay");
   if (tacOv) tacOv.style.display = nextVis ? "block" : "none";
 
@@ -53876,7 +54239,16 @@ async function handleYoutubePlayStart(e) {
   }
   if (e) e.stopPropagation();
   unlockVoice();
+  if (ytOverlay) {
+    ytOverlay.classList.add("hidden", "dismissed");
+    ytOverlay.style.display = "none";
+  }
   setGamePaneOpen(true);
+  if (window.__HT_HEADLESS_NO_WEBGL__) {
+    applySplitRatio(0.0);
+  }
+  // Yield two animation frames so the browser immediately paints the dismissed Start Card before running Turn 1!
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
   if (BOOT_TENSOR_DEFAULT && bootTensorLockActive) {
     applySplitRatio(0.0);
     setWorkspaceView("scanner");
@@ -55376,6 +55748,36 @@ function setWorkspaceView(view) {
     syncRefereeMuteUI(true);
     syncRefInSettings();
   });
+  const pdeChk = document.getElementById("ht-pde-ocean-chk");
+  if (pdeChk) {
+    pdeChk.checked = htUseOceanPde;
+    pdeChk.addEventListener("change", () => {
+      htUseOceanPde = Boolean(pdeChk.checked);
+      try { localStorage.setItem("ht_use_pde_ocean", htUseOceanPde ? "1" : "0"); } catch {}
+      if (htUseOceanPde && hmOceanPdeState) hmOceanPdeState.needsSeed = true;
+      if (!htUseOceanPde && hmOceanUniforms?.u_usePde) hmOceanUniforms.u_usePde.value = 0.0;
+    });
+  }
+  const eyesChk = document.getElementById("ht-show-eyes-chk");
+  if (eyesChk) {
+    eyesChk.checked = htShowDualEyes;
+    eyesChk.addEventListener("change", () => {
+      htShowDualEyes = Boolean(eyesChk.checked);
+      try { localStorage.setItem("ht_show_dual_eyes", htShowDualEyes ? "1" : "0"); } catch {}
+      const retHud = document.getElementById("lily-retina-hud");
+      if (retHud) retHud.style.display = (hmRoomVisible && htShowDualEyes) ? "block" : "none";
+    });
+  }
+  const econChk = document.getElementById("ht-show-econ-chk");
+  if (econChk) {
+    econChk.checked = htShowEconomyPill;
+    econChk.addEventListener("change", () => {
+      htShowEconomyPill = Boolean(econChk.checked);
+      try { localStorage.setItem("ht_show_econ_pill", htShowEconomyPill ? "1" : "0"); } catch {}
+      const econHud = document.getElementById("ht-economy-hud");
+      if (econHud) econHud.style.display = htShowEconomyPill ? "block" : "none";
+    });
+  }
   document.addEventListener("click", () => {
     if (sPop && sPop.style.display !== "none") toggleSettings(false);
   });
@@ -58826,6 +59228,9 @@ function frame() {
         hmCamShake = 2.85;
         renderer.toneMappingExposure = 2.75;
         htAudio.playDetonation();
+        if (typeof window.triggerHairTriggerOceanPdeSplash === "function") {
+          window.triggerHairTriggerOceanPdeSplash(impactPt.x, impactPt.z, -24.0, 52.0);
+        }
         if (Array.isArray(hmPendingCraters)) {
           hmAppliedCraterCount = hmPendingCraters.length;
           deformHairTriggerMeshWithCraters(hmPendingCraters);
@@ -59734,6 +60139,9 @@ function frame() {
     if (hmOceanUniforms) {
       hmOceanUniforms.u_time.value = t;
       hmOceanUniforms.u_wind.value.set(w0, wz0);
+      if (typeof window.stepHairTriggerOceanPde === "function") {
+        window.stepHairTriggerOceanPde(t, w0, wz0);
+      }
     }
     if (hmGrassUniforms) {
       hmGrassUniforms.u_grassTime.value = t;
