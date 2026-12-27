@@ -28,6 +28,7 @@ import { GESTURE_POSTURE_LABELS, inferGestureFromText, queryOrTrainBackendMotor,
 import { isGlobalCotEnabled } from "./chat-player.js";
 import { findOutOfDictionaryTokens, getSystemDictionarySet } from "./dictionary-guard.js";
 import { getSystemPrompt } from "./system-prompt-store.js";
+import { pathToFileURL } from "node:url";
 
 let _proceduralLexiconPool: string[] | null = null;
 function getProceduralLexiconPool(): string[] {
@@ -189,6 +190,24 @@ export function buildProceduralFewShots(
 }
 
 const __dirname_resolved = dirname(fileURLToPath(import.meta.url));
+
+// Single source of truth for Hair Trigger rules: load the same JS engine the in-browser (GitHub Pages) build uses.
+// Resolve the copy under src/web whose relative import of files/avatar/sel_ballistics_webgl.js exists
+// (works from both src/games under tsx and dist/games after tsc).
+const HT_RULES_PATH = [
+  join(__dirname_resolved, "..", "web", "browser-arena.mjs"),
+  join(__dirname_resolved, "..", "..", "web", "browser-arena.mjs"),
+].find((p) => existsSync(p) && existsSync(join(dirname(p), "..", "..", "files", "avatar", "sel_ballistics_webgl.js")));
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+let htRules: any = null;
+// Lazy dynamic import (no top-level await: tsx/test runners transform this file as CJS).
+const htRulesReady: Promise<void> = HT_RULES_PATH
+  ? import(pathToFileURL(HT_RULES_PATH).href).then((mod) => { htRules = mod; }).catch(() => { htRules = null; })
+  : Promise.resolve();
+const createHairTriggerWorld = (...a: unknown[]) => htRules.createHairTriggerWorld(...a);
+const advanceHairTriggerRoundEconomy = (...a: unknown[]) => htRules.advanceHairTriggerRoundEconomy(...a);
+const executeHairTriggerSideAction = (...a: unknown[]) => htRules.executeHairTriggerSideAction(...a);
+const formatHairTriggerPrompt = (...a: unknown[]): string => htRules.formatHairTriggerPrompt(...a);
 
 export type BaseArenaGameKey =
   | "sam_and_lily"
@@ -733,7 +752,135 @@ class ArenaGameController {
     });
   }
 
+  // ---------------------------------------------------------------------------
+  // Hair Trigger: shared JS rules engine (replaces the separate Python rule copy)
+  // ---------------------------------------------------------------------------
+  private htWorld: Record<string, any> | null = null;
+  private htTranscript: ArenaTranscriptTurn[] = [];
+  private htCurrent: "sam" | "lily" | "done" = "sam";
+  private htStats: ArenaTurboStats = {
+    episodes_zipped: 0, wins: 0, losses: 0, net_points: 0, penalties: 0,
+    saved_bpe_trajectories: 0, last_batch_games_per_sec: 0,
+  };
+
+  private isHairTriggerRequest(payload: Record<string, unknown>): boolean {
+    if (!HT_RULES_PATH) return false;
+    const op = String(payload.op || "");
+    if (op === "start_match") return unwrapCoopGameKey(String(payload.game || "")).baseKey === "hair_trigger";
+    if (op === "step_match") return unwrapCoopGameKey(this.state.gameKey).baseKey === "hair_trigger" && this.htWorld !== null;
+    return false;
+  }
+
+  private htSnapshot(gameKey: string, extra: Partial<ArenaDaemonResponse> = {}): ArenaDaemonResponse {
+    const w = this.htWorld as Record<string, any>;
+    const { isCoop } = unwrapCoopGameKey(gameKey);
+    const awaitingHuman = Boolean(isCoop && this.coopPartner === "human" && this.htCurrent === "sam" && !w.done);
+    const board: Record<string, unknown> = {
+      ...w,
+      current_turn: w.round,
+      max_turns: 16,
+      mode: "🚀 Hair Trigger (shared JS rules)",
+      base_game_key: "hair_trigger",
+      is_coop: isCoop,
+      coop_partner: this.coopPartner,
+      awaiting_human_partner: awaitingHuman,
+      row1_label: "☎️ Red Hotline & DEFCON:",
+      row1_val: `${w.diplomatic_badge} · Wind W=(${w.wind_w0}, 0, ${w.wind_wz0}) m/s · Craters: ${(w.craters || []).length}`,
+      row2_label: "⚔️ Forces & Water:",
+      row2_val: `West: ❤️${w.twin_hp} 💧${w.twin_water}(${w.twin_water_pumps}p) ⛏${w.twin_resources} 🚀${w.twin_ammo} 🛡️${w.twin_tanks} | East: ❤️${w.lily_hp} 💧${w.lily_water}(${w.lily_water_pumps}p) ⛏${w.lily_resources} 🚀${w.lily_ammo} 🛡️${w.lily_tanks}`,
+      row3_label: "⚖️ Zero-Sum Rules:",
+      row3_val: "Both sides see full state · 0 HP = defeat · treaties need both sides · seeded SEL ballistics",
+    };
+    return {
+      ok: true,
+      game_key: gameKey as ArenaGameKey,
+      done: Boolean(w.done),
+      current_player: this.htCurrent,
+      board,
+      transcript: [...this.htTranscript],
+      stats: { ...this.htStats },
+      ...extra,
+    };
+  }
+
+  private htHandleRequest(payload: Record<string, unknown>): ArenaDaemonResponse {
+    const op = String(payload.op || "");
+    if (op === "start_match") {
+      const gameKey = String(payload.game || "hair_trigger");
+      this.htWorld = createHairTriggerWorld();
+      advanceHairTriggerRoundEconomy(this.htWorld);
+      this.htCurrent = "sam";
+      this.htTranscript = [{
+        speaker: "narrator",
+        name: "Referee",
+        text: "🚀 Hair Trigger — zero-sum match begins. Both commanders see the full board; 0 HP is defeat.",
+        delta: 0,
+      }];
+      return this.htSnapshot(gameKey);
+    }
+
+    const gameKey = this.state.gameKey;
+    const { isCoop } = unwrapCoopGameKey(gameKey);
+    const w = this.htWorld as Record<string, any>;
+    if (w.done || this.htCurrent === "done") {
+      this.htCurrent = "done";
+      return this.htSnapshot(gameKey);
+    }
+
+    if (this.htCurrent === "sam") {
+      const westText = String(payload.west_utterance || payload.user_hint || "").trim();
+      const westThought = String(payload.west_thought || "").trim();
+      const res = executeHairTriggerSideAction(w, "west", westText);
+      const westSpeaker: ArenaTranscriptTurn["speaker"] = isCoop ? "sam" : "twin";
+      const westName = isCoop ? (this.coopPartner === "human" ? "You (Human)" : "Non-Twin LLM") : "Lily's Twin";
+      this.htTranscript.push({ speaker: westSpeaker, name: westName, text: westText, thought: westThought || undefined, delta: 0 });
+      this.htTranscript.push({ speaker: "narrator", name: "Referee", text: res.verdict, delta: 0 });
+      this.htCurrent = w.done ? "done" : "lily";
+      return this.htSnapshot(gameKey, {
+        last_speaker: westSpeaker,
+        last_speech: westText,
+        action_note: res.verdict,
+        score_delta: 0,
+      });
+    }
+
+    // East (Lily)
+    const eastText = String(payload.lily_utterance || payload.user_hint || "").trim();
+    const eastThought = String(payload.lily_thought || "").trim();
+    const res = executeHairTriggerSideAction(w, "east", eastText);
+    const delta = Number(res.rawDelta || 0);
+    this.htTranscript.push({ speaker: "lily", name: "Lily", text: eastText, thought: eastThought || undefined, delta });
+    this.htTranscript.push({ speaker: "narrator", name: "Referee", text: res.verdict, delta: 0 });
+    this.htStats.net_points = Number((this.htStats.net_points + delta).toFixed(1));
+    this.htStats.score_points = this.htStats.net_points;
+    if (delta < 0) this.htStats.penalties += 1;
+    if (w.done) {
+      this.htStats.episodes_zipped += 1;
+      if (w.winner === "east") this.htStats.wins += 1;
+      else if (w.winner === "west") this.htStats.losses += 1;
+      const outcome = w.winner === "east" ? "🏆 East (Lily) wins" : (w.winner === "west" ? "💀 West wins" : "🤝 Draw");
+      this.htTranscript.push({ speaker: "narrator", name: "Referee", text: `${outcome} — final HP East ${w.lily_hp} vs West ${w.twin_hp}.`, delta: 0 });
+      this.htCurrent = "done";
+    } else {
+      advanceHairTriggerRoundEconomy(w);
+      this.htCurrent = w.done ? "done" : "sam";
+    }
+    return this.htSnapshot(gameKey, {
+      last_speaker: "lily",
+      last_speech: eastText,
+      verdict_speech: res.verdict,
+      score_delta: delta,
+      score_factor: 1.0,
+    });
+  }
+
   private sendReq(payload: Record<string, unknown>, timeoutMs = 45000): Promise<ArenaDaemonResponse> {
+    if (this.isHairTriggerRequest(payload)) {
+      return htRulesReady.then(() => {
+        if (!htRules) throw new Error("Shared Hair Trigger rules engine failed to load");
+        return this.htHandleRequest(payload);
+      });
+    }
     return new Promise<ArenaDaemonResponse>((resolve, reject) => {
       if (!this.proc || this.proc.killed) {
         reject(new Error("TextArena daemon is not running"));
@@ -1505,9 +1652,13 @@ class ArenaGameController {
       `[${mySideWord} HP ${myHp}%, 🚀${myAmmo} missiles, 🛡${myAbm} ABM, ⛏${myOre} ore, 💧${myWat} water (${myPumps} pumps), 🛡${myTanks} tanks, 🪖${myTroops} troops | ` +
       `${oppSideWord} HP ${oppHp}%, 🚀${oppAmmo} missiles, ${oppPumps} pumps, 🛡${oppTanks} tanks, 🪖${oppTroops} troops | DEFCON ${defcon} ${dipState}, last=${lastKind}] `;
 
-    const situationLead = lastOpp
-      ? `${stateSummary}${oppSideWord} said: '${lastOpp.replace(/[.!?]+$/, "")}'. `
-      : `${stateSummary}${oppSideWord} forces face your ${mySideWord} ridge across the valley! `;
+    void stateSummary;
+    // Same compact full-state prompt (with the [ACTION: ...] menu) that the in-browser engine uses.
+    const situationLead = this.htWorld
+      ? `${formatHairTriggerPrompt(this.htWorld, side, lastOpp, side === "west" ? this.htWorld.last_east_action : this.htWorld.last_west_action)} `
+      : (lastOpp
+        ? `${stateSummary}${oppSideWord} said: '${lastOpp.replace(/[.!?]+$/, "")}'. `
+        : `${stateSummary}${oppSideWord} forces face your ${mySideWord} ridge across the valley! `);
 
     const thoughtQuestion =
       `${situationLead}Assess your HP, missiles, ore, and water on the ${mySideWord} ridge: which single tactical action should you take right now?`;

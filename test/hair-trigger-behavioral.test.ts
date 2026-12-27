@@ -463,4 +463,23 @@ describe("Hair Trigger — Behavioral Physics, Strict Command Evaluation & Unpat
     assert.ok(wgslSrc.includes("SEL2METAL_AIM_WGSL") && wgslSrc.includes("@compute @workgroup_size"));
     assert.ok(selProgSrc.includes("def aim_solve(") && selProgSrc.includes("def terrain_grad_x("));
   });
+
+  it("routes localhost (arena-player) Hair Trigger turns through the same shared JS rules engine as the browser build", async () => {
+    process.env.KINDERA_MUTE = "1";
+    const apMod = await import(pathToFileURL(join(repoRoot, "src", "games", "arena-player.ts")).href);
+    const p = apMod.arenaPlayer as any;
+    assert.equal(p.isHairTriggerRequest({ op: "start_match", game: "hair_trigger" }), true);
+    assert.equal(p.isHairTriggerRequest({ op: "start_match", game: "zork" }), false);
+    const s0 = await p.sendReq({ op: "start_match", game: "hair_trigger" });
+    p.state.gameKey = "hair_trigger";
+    assert.equal(s0.current_player, "sam");
+    assert.equal(s0.board.lily_hp, 100);
+    const w1 = await p.sendReq({ op: "step_match", west_utterance: "Do not launch the missile." });
+    assert.match(String(w1.action_note), /held fire/);
+    assert.equal(w1.current_player, "lily");
+    const e1 = await p.sendReq({ op: "step_match", lily_utterance: "I reject your ceasefire treaty." });
+    assert.equal(e1.last_speaker, "lily");
+    assert.ok(Number(e1.score_delta) < 0, "Rejecting a treaty without an order must not score positively");
+    assert.equal(e1.current_player, "sam");
+  });
 });
