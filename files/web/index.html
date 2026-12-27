@@ -4084,13 +4084,13 @@ function ensureHeightMap3DRoomMounted() {
     u_seed: { value: htTerrainParams.seed },
     u_tconsts: { value: new THREE.Vector3(htTerrainParams.c0, htTerrainParams.c1, htTerrainParams.c2) },
     u_waterOffset: { value: initB.waterOffset ?? 0.0 },
+    u_noGroundDiscard: { value: new URLSearchParams(location.search).get("noground") === "1" ? 1.0 : 0.0 },
     u_shallowCol: { value: new THREE.Vector3(...initB.shallowCol) },
     u_deepCol: { value: new THREE.Vector3(...initB.deepCol) },
     u_skyReflect: { value: new THREE.Vector3(...initB.skyReflect) },
   };
   const selFnBody = SEL_GLSL_COMMON.replace(/^#version 300 es\s*/m, "").replace(/^precision highp float;\s*/m, "");
   const oceanMat = new THREE.ShaderMaterial({
-    glslVersion: THREE.GLSL3,
     transparent: true,
     depthWrite: true,
     depthTest: true,
@@ -4102,9 +4102,9 @@ function ensureHeightMap3DRoomMounted() {
       uniform float u_seed;
       uniform vec3 u_tconsts;
       uniform float u_waterOffset;
-      out vec3 v_worldPos;
-      out float v_waveH;
-      out float v_landH;
+      varying vec3 v_worldPos;
+      varying float v_waveH;
+      varying float v_landH;
       ${selFnBody}
       void main() {
         vec4 wp = modelMatrix * vec4(position, 1.0);
@@ -4126,26 +4126,25 @@ function ensureHeightMap3DRoomMounted() {
       uniform float u_seed;
       uniform vec3 u_tconsts;
       uniform float u_waterOffset;
+      uniform float u_noGroundDiscard;
       uniform vec3 u_shallowCol;
       uniform vec3 u_deepCol;
       uniform vec3 u_skyReflect;
-      in vec3 v_worldPos;
-      in float v_waveH;
-      in float v_landH;
-      out vec4 outColor;
+      varying vec3 v_worldPos;
+      varying float v_waveH;
+      varying float v_landH;
       ${selFnBody}
       void main() {
         float edgeBox = max(abs(v_worldPos.x), abs(v_worldPos.z));
         float exactLandH = (edgeBox > 1685.0)
           ? -34.0
           : sel_terrain_seeded(v_worldPos.x, v_worldPos.z, u_seed, u_tconsts.x, u_tconsts.y, u_tconsts.z);
-        if (exactLandH > v_waveH + 0.12) discard;
+        if (u_noGroundDiscard < 0.5 && exactLandH > v_waveH + 0.12) discard;
         float eps = 1.15;
         float hL = sel_water(v_worldPos.x - eps, v_worldPos.z, u_time, u_wind.x, u_wind.y) + u_waterOffset;
         float hR = sel_water(v_worldPos.x + eps, v_worldPos.z, u_time, u_wind.x, u_wind.y) + u_waterOffset;
         float hD = sel_water(v_worldPos.x, v_worldPos.z - eps, u_time, u_wind.x, u_wind.y) + u_waterOffset;
         float hU = sel_water(v_worldPos.x, v_worldPos.z + eps, u_time, u_wind.x, u_wind.y) + u_waterOffset;
-        // Fine wind-ripple normal detail so waves visibly shimmer even from 350m Wide camera altitude!
         float ripX = 0.24 * cos(v_worldPos.x * 0.22 + v_worldPos.z * 0.09 - u_time * 3.1);
         float ripZ = 0.24 * sin(v_worldPos.z * 0.24 - v_worldPos.x * 0.08 - u_time * 2.7);
         vec3 nrm = normalize(vec3((hL - hR) * 1.65 + ripX, 2.0 * eps, (hD - hU) * 1.65 + ripZ));
@@ -4165,12 +4164,21 @@ function ensureHeightMap3DRoomMounted() {
         float dist = length(cameraPosition - v_worldPos);
         float distFog = 1.0 - exp(-pow(dist * 0.000095, 2.0));
         col = mix(col, u_skyReflect * 0.72, clamp(distFog, 0.0, 0.82));
-        outColor = vec4(col, mix(0.88, 0.99, clamp(depthM + dist * 0.00025, 0.0, 1.0)));
+        gl_FragColor = vec4(col, mix(0.88, 0.99, clamp(depthM + dist * 0.00025, 0.0, 1.0)));
       }
     `,
   });
   hmOceanMesh = new THREE.Mesh(oceanGeo, oceanMat);
   hmRoomGroup.add(hmOceanMesh);
+  window.setHairTriggerGroundVisible = (vis) => {
+    const show = !!vis;
+    if (hmTerrainMesh) hmTerrainMesh.visible = show;
+    if (hmGrassMesh) hmGrassMesh.visible = show;
+    if (hmOceanUniforms?.u_noGroundDiscard) hmOceanUniforms.u_noGroundDiscard.value = show ? 0.0 : 1.0;
+  };
+  if (new URLSearchParams(location.search).get("noground") === "1") {
+    window.setHairTriggerGroundVisible(false);
+  }
 
   // 2c. Sprawling Miniature Procedural Metropolises Around West Leader (-580m) & East Leader (+580m) — 42 varied architectural towers per side!
   const cityRng = htMakeSeededRng(htTerrainParams.seed + 7919);
