@@ -2366,7 +2366,7 @@ export class KinderaBrowserEngine {
   /**
    * Format chat messages into BigBabyTalk native storybook dialogue (`"..." said Sam.\n"..." said Lily.\n"`).
    */
-  _formatMessages(messages, contextLimit, reserveNew) {
+  _formatMessages(messages, contextLimit, reserveNew, { promptOpenPrefix = '"' } = {}) {
     const budget = Math.max(32, contextLimit - reserveNew - 4);
     const userSpeaker = (!this.isBootstrap && Number(this.spec?.L || 0) >= 512) ? "James" : "Sam";
     const turns = [];
@@ -2377,6 +2377,11 @@ export class KinderaBrowserEngine {
       if (role === "system") {
         const cleanSys = content.replace(/"/g, "'").slice(0, 480);
         turns.push(`"${cleanSys}" said ${userSpeaker}.\n"Okay, I understand." said Lily.`);
+        continue;
+      }
+      if (role === "thought") {
+        const clean = content.replace(/"/g, "'");
+        turns.push(`Lily thought, "${clean}"`);
         continue;
       }
       if (role === "user") {
@@ -2400,14 +2405,15 @@ export class KinderaBrowserEngine {
         used += tLen;
       }
     }
-    const promptStr = (kept.length ? kept.join("\n") + "\n\"" : `"Hello Lily!" said ${userSpeaker}.\n"`);
+    const openPfx = typeof promptOpenPrefix === "string" ? promptOpenPrefix : '"';
+    const promptStr = (kept.length ? kept.join("\n") + "\n" + openPfx : `"Hello Lily!" said ${userSpeaker}.\n` + openPfx);
     return { promptStr, evictedText: evicted.join("\n") };
   }
 
   /**
    * Generate spoken reply tokens in-browser via incremental KV cache + WebGPU / TypedArray CPU!
    */
-  async generateReply(messages, { maxNewTokens = 44, temperature = 0.42, topP = 0.90, repPenalty = 1.16, skipCaptureProbe = false, onToken = null } = {}) {
+  async generateReply(messages, { maxNewTokens = 44, temperature = 0.42, topP = 0.90, repPenalty = 1.16, skipCaptureProbe = false, promptOpenPrefix = '"', rawBootstrapWeights = false, onToken = null } = {}) {
     if (this._worker && !this._isInsideWorker && !this.isBootstrap) {
       const wOut = await this._callWorker(
         "generateReply",
@@ -2416,7 +2422,7 @@ export class KinderaBrowserEngine {
           cotEnabled: this.cotEnabled,
           temperatureOverride: this.temperatureOverride,
           systemPrompt: this.systemPrompt,
-          opts: { maxNewTokens, temperature, topP, repPenalty, skipCaptureProbe },
+          opts: { maxNewTokens, temperature, topP, repPenalty, skipCaptureProbe, promptOpenPrefix, rawBootstrapWeights },
         },
         {
           onStreamMsg: (d) => {
@@ -2438,7 +2444,7 @@ export class KinderaBrowserEngine {
     const gpuFramePaceMs = this.paramCount >= 300_000_000 ? 16 : (this.paramCount >= 20_000_000 ? 9 : 0);
     const L = isHeavyCpu ? Math.min(this.calibratedContextL, 96) : this.calibratedContextL;
     const capNew = Math.max(isHeavyCpu ? 8 : 12, Math.min(isHeavyCpu ? Math.min(maxNewTokens, 18) : maxNewTokens, Math.floor(L / 3)));
-    const { promptStr, evictedText } = this._formatMessages(messages, L, capNew);
+    const { promptStr, evictedText } = this._formatMessages(messages, L, capNew, { promptOpenPrefix });
     if (evictedText && this.autoSleepEnabled && this.paramCount < 400_000_000 && !isHeavyCpu) {
       await this.forceSleepConsolidate({ sleep: true, evictedText, reason: "kv_window_slide", flushKv: false });
       this.sleeping = false;
@@ -2587,7 +2593,7 @@ export class KinderaBrowserEngine {
     }
 
     let reply = pieces.join("").trim();
-    if (this.isBootstrap) {
+    if (this.isBootstrap && !rawBootstrapWeights) {
       const lastU = String((messages || []).filter((m) => m.role === "user").pop()?.content || "");
       if (lastU.toLowerCase().includes("simon says") || !reply || !/[A-Za-z]{3,}\s+[A-Za-z]{2,}/.test(reply)) {
         // Helpful spoken fallback ONLY when running on the untrained random-init bootstrap mini-brain before an .npz is loaded!
@@ -2618,7 +2624,7 @@ export class KinderaBrowserEngine {
    */
   async generateThoughtAndReply(
     messages,
-    { maxThoughtTokens = 22, maxNewTokens = 36, conciseBudget = 0, temperature = 0.42, topP = 0.92, onStream = null } = {},
+    { maxThoughtTokens = 22, maxNewTokens = 36, conciseBudget = 0, temperature = 0.42, topP = 0.92, overrideThought = null, rawBootstrapWeights = false, onStream = null } = {},
   ) {
     if (this._worker && !this._isInsideWorker && !this.isBootstrap) {
       const wOut = await this._callWorker(
@@ -2628,7 +2634,7 @@ export class KinderaBrowserEngine {
           cotEnabled: this.cotEnabled,
           temperatureOverride: this.temperatureOverride,
           systemPrompt: this.systemPrompt,
-          opts: { maxThoughtTokens, maxNewTokens, conciseBudget, temperature, topP },
+          opts: { maxThoughtTokens, maxNewTokens, conciseBudget, temperature, topP, overrideThought, rawBootstrapWeights },
         },
         {
           onStreamMsg: (d) => {
@@ -2649,42 +2655,39 @@ export class KinderaBrowserEngine {
         maxNewTokens,
         temperature,
         topP,
+        rawBootstrapWeights,
         onToken: typeof onStream === "function" ? (_piece, partial) => onStream({ phase: "reply", thought: "", reply: partial }) : null,
       });
       return { thought: "", reply };
     }
-    const lastUser = String((messages || []).filter((m) => m.role === "user").pop()?.content || "").trim();
-    if (this.isBootstrap) {
-      const budgetNote = conciseBudget > 0 ? ` (≤${conciseBudget} words)` : "";
-      const thought = `Cue: "${lastUser.slice(0, 68)}${lastUser.length > 68 ? "…" : ""}" -> plan concise spoken reply${budgetNote}.`;
-      if (typeof onStream === "function") onStream({ phase: "thought", thought, reply: "" });
-      const reply = await this.generateReply(messages, {
-        maxNewTokens,
-        temperature,
-        topP,
-        onToken: typeof onStream === "function" ? (_piece, partial) => onStream({ phase: "reply", thought, reply: partial }) : null,
-      });
-      return { thought, reply };
-    }
     const baseMsgs = Array.isArray(messages) ? messages.map((m) => ({ ...m })) : [];
 
-    let thought = (await this.generateReply(baseMsgs, {
-      maxNewTokens: Math.min(20, maxThoughtTokens),
-      temperature: 0.16,
-      topP: 0.82,
-      skipCaptureProbe: true,
-      onToken: typeof onStream === "function" ? (_piece, partial) => onStream({ phase: "thought", thought: partial, reply: "" }) : null,
-    })).trim();
-    if (!thought) {
-      thought = conciseBudget > 0
-        ? `Plan concise answer in ≤${conciseBudget} words.`
-        : "Formulate direct, natural response.";
-      if (typeof onStream === "function") onStream({ phase: "thought", thought, reply: "" });
+    let thought = "";
+    if (typeof overrideThought === "string") {
+      thought = overrideThought.trim();
+      if (thought && typeof onStream === "function") {
+        onStream({ phase: "thought", thought, reply: "" });
+      }
+    } else if (!this.isBootstrap || rawBootstrapWeights) {
+      thought = (await this.generateReply(baseMsgs, {
+        maxNewTokens: Math.min(20, maxThoughtTokens),
+        temperature: 0.16,
+        topP: 0.82,
+        skipCaptureProbe: true,
+        promptOpenPrefix: 'Lily thought, "',
+        rawBootstrapWeights: true,
+        onToken: typeof onStream === "function" ? (_piece, partial) => onStream({ phase: "thought", thought: partial, reply: "" }) : null,
+      })).trim();
     }
-    const reply = await this.generateReply(baseMsgs, {
+    // Zero pre-written fallback templates: an empty decoded thought stays "" and Stage 2 conditions directly on any non-empty thought via `{ role: "thought" }`.
+    const replyMsgs = thought
+      ? [...baseMsgs, { role: "thought", content: thought }]
+      : baseMsgs;
+    const reply = await this.generateReply(replyMsgs, {
       maxNewTokens,
-      temperature: Math.max(0.20, Math.min(temperature, 0.38)),
+      temperature: temperature <= 1e-4 ? 0 : Math.max(0.20, Math.min(temperature, 0.38)),
       topP: Math.min(topP, 0.88),
+      rawBootstrapWeights,
       onToken: typeof onStream === "function" ? (_piece, partial) => onStream({ phase: "reply", thought, reply: partial }) : null,
     });
     return { thought, reply };

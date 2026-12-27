@@ -15,8 +15,8 @@
 ## What Works Today (Selection Calculus, Opt-In Physics & WebGPU Worker)
 
 - **Compiled Selection Calculus Physics ([`src/sel/hair_trigger_ballistics.sel`](src/sel/hair_trigger_ballistics.sel)):**
-  - Single `.sel` math specification compiled ahead-of-time via [`src/scripts/compile_sel_to_webgl.py`](src/scripts/compile_sel_to_webgl.py) into WebGL2 `#version 300 es` shaders, JavaScript, and Python.
-  - **Non-Parabolic 3D Wind-Field Ballistics & `argmin` Firing Solver:** Coupled 3D RK4 projectile integration through altitude-sheared, swirling valley crosswinds (`wx, wy, wz`) bends ballistic trajectories visibly out of a flat vertical parabola; valid missile orders solve crosswind lead & elevation via `solvePureSelArgminAim` (`< 6 m` miss across `1.16 km` vs. `> 250 m` naive `atan2` miss).
+  - Single `.sel` math specification compiled through the native **`sel2metal`** C++20 compiler (`sel2metal ir`, `autodiff.cpp`, `emit --target wgsl`, `run`) and **`python -m sel compile`** (`sel.compiler.compile_file`) via [`src/scripts/compile_sel_to_webgl.py`](src/scripts/compile_sel_to_webgl.py) into WebGPU WGSL ([`src/web/shaders/sel2metal-ballistics-wgsl.mjs`](src/web/shaders/sel2metal-ballistics-wgsl.mjs)), WebGL2 `#version 300 es` flat SSA shaders, JavaScript, and Python ([`src/python/textarena/hair_trigger_sel_program.py`](src/python/textarena/hair_trigger_sel_program.py)).
+  - **Non-Parabolic 3D Wind-Field Ballistics & `argmin` Firing Solver:** Coupled 3D Euler projectile integration (`dt = 0.058 s`, `H = 440`) through altitude-sheared, swirling valley crosswinds (`wx, wy, wz`) bends ballistic trajectories visibly out of a flat vertical parabola; valid missile orders solve crosswind lead & elevation via `solvePureSelArgminAim` (`1.2 m` miss across `1.16 km` under `W = (3.5, 0, -2.5) m/s, swirl = 2.2`, vs. **`99.1 m` miss** for an identical full-range solver that ignores wind).
   - **ABM Mid-Air Intercepts with Wind-Drifted Shrapnel Fallout:** Intercepting an inbound warhead shatters it aloft into **32 superheated shrapnel fragments** advected through the live 3D `.sel` wind vector field (`simulateAbmInterceptShrapnelFallout`), sparing a direct thermobaric crater while still raining downwind collateral damage onto city blocks, tanks, harvesters, and water pumps underneath.
   - **Analytical Terrain Slope Gradients (`'[x]`, `'[z]`):** Symbolic partial derivatives enforce per-unit climb caps so Heavy Battle Tanks (`0.44` max grade) contour around valley passes, Tracked Harvesters (`0.60`) skirt cliffs, and Infantry Troopers (`1.15`) climb steep ridges.
   - **7-Mode Dispersive Ocean (`ω = √(gk)`) & Opt-In 2D Shallow-Water Wave PDE:** 26 km radially graded ocean obeying deep-water dispersion `ω(k) = √(g|k|) + k · U_wind`, encircled by **360° single-sheet wispy horizon mountain panoramas (`6.4 km` & `11.2 km`) and three wind-drifted atmospheric sea-mist curtains**, plus an opt-in `256 × 256` WebGL2 ping-pong **2D Shallow-Water Wave PDE** (`∂_tt η = ∇·(gh∇η) − γ∂_t η + F`) compiled directly from `.sel`.
@@ -33,8 +33,16 @@
 
 The items below are **documented honestly** and remain under active work:
 
-1. **Keyword Command Parsing vs. End-to-End RL Policy Head (`src/web/browser-arena.mjs`):**
-   - Unmatched text/gibberish never auto-fires (`invalid_order`, `-10 pts`, `0` missiles launched) and zero pre-written fallback lines exist anywhere in the loop, so raw model drift visibly forfeits turns (`sitting_duck`). However, valid tactical orders are still recognized from raw generated English via keyword matching rather than a dedicated discrete action head trained end-to-end on zero-sum match outcomes.
+1. **Symmetric State-Grounded Zero-Sum Loop & Baseline Probe (`src/web/browser-arena.mjs`, `src/web/webgpu-bpe-engine.mjs`):**
+   - Both West and East now receive full compact board state (`HP, ammo, ABM, ore, water, pumps, tanks, troops, DEFCON, last enemy move`), West's words drive West's physical actions on seeded terrain, `generateThoughtAndReply` causally conditions Stage-2 speech on Stage-1 thought with zero canned empty-thought fallbacks, command parsing is negation-aware (`[ACTION: ...]` + clause negation), HP floors are removed (`0 HP` = genuine defeat), `cut_water` requires ammo + `<24 m` ballistic hit, and treaties require bilateral reciprocity.
+   - **40-Episode Zero-Sum Policy Probe (`runHairTriggerPolicyProbe` vs. State-Aware West):**
+     | East Policy | Win Rate | Loss Rate | Avg HP Diff | Avg Reward | KO For / Against |
+     |---|---:|---:|---:|---:|---:|
+     | State-Aware Reference | 100.0% | 0.0% | +30.9 | +80.0 | 40 / 0 |
+     | Shuffled-State Ablation | 30.0% | 70.0% | -31.9 | +55.5 | 12 / 28 |
+     | Uniform Random | 0.0% | 100.0% | -88.7 | +28.3 | 0 / 40 |
+     | Always-Treaty | 0.0% | 100.0% | -100.0 | -16.0 | 0 / 40 |
+   - *Remaining Work:* Calibrated multi-episode win-rate evaluation of the trained Gen-3 Lily checkpoints against these four baselines will be published once Gen-3 Zigzag RL completes.
 2. **Ongoing Gen-3 Conversational & Tactical Weight Alignment:**
    - All hardcoded `-30` (`cry/tears/sob`) and `-22` (`who/why`) sampler logit masks and live `hair_trigger` online weight mutations have been removed. We also fixed a `141%` stride-vs-block-half downscale indexing bug in the HyperClone Zigzag distillation script; clean Gen-3 Zigzag (`85M → 382M → 1.61B → 382M → 85M`) checkpoints are currently training before updating the Hugging Face repositories.
 3. **Near-Zero Visual Projection Weights (`vision0.Wv`):**

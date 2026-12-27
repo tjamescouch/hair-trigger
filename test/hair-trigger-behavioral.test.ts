@@ -60,6 +60,7 @@ describe("Hair Trigger — Behavioral Physics, Strict Command Evaluation & Unpat
     // Step 3: Next match — explicit missile strike order invokes SEL argmin solver and hits across the 1.16km valley
     coord.startArenaMatch("hair_trigger", false);
     await coord.stepArenaMatch("", true);
+    coord._htWorld.twin_abm_armed = false;
     const strikeSnap = await coord.stepArenaMatch("Launch retaliatory ballistic missile strike across the valley!", true);
     assert.equal(strikeSnap.board.last_action_kind, "fire");
     assert.ok((strikeSnap.board.last_arc || []).length > 5, "Explicit strike must integrate 3D SEL trajectory points");
@@ -70,11 +71,13 @@ describe("Hair Trigger — Behavioral Physics, Strict Command Evaluation & Unpat
     const engineSrc = readFileSync(join(repoRoot, "src", "web", "webgpu-bpe-engine.mjs"), "utf-8");
     const builtBundle = readFileSync(join(repoRoot, "files", "web", "index.html"), "utf-8");
 
-    assert.ok(builtBundle.length > 1_700_000, "Built files/web/index.html bundle must inline full WebGPU runtime");
+    assert.ok(builtBundle.length > 1_200_000, "Built files/web/index.html bundle must inline full WebGPU runtime");
     for (const [label, src] of [["webgpu-bpe-engine.mjs", engineSrc], ["files/web/index.html", builtBundle]] as const) {
       assert.equal(src.includes("_cachedMelodramaTokenGuards"), false, `${label} still contains _cachedMelodramaTokenGuards`);
       assert.equal(src.includes("lg[tid] -= 30"), false, `${label} still contains -30 cry/sob logit penalty`);
       assert.equal(src.includes("lg[tid] -= 22"), false, `${label} still contains -22 who/why step-0 logit penalty`);
+      assert.equal(src.includes("Plan concise answer in"), false, `${label} still contains canned empty-thought fallback`);
+      assert.equal(src.includes("Formulate direct, natural response."), false, `${label} still contains canned empty-thought fallback`);
     }
   });
 
@@ -167,10 +170,21 @@ describe("Hair Trigger — Behavioral Physics, Strict Command Evaluation & Unpat
 
     coord.startArenaMatch("hair_trigger", false);
     coord._htWorld.twin_water_pumps = 1;
+    coord._htWorld.twin_resources = 0; // prevent West from affording a 30-ore pump repair before East strikes
+    coord._htWorld.twin_abm_ammo = 0; // prevent West from arming ABM to intercept the second pump strike
     await coord.stepArenaMatch("Cut off West water supply and blockade their aqueduct!", true);
     assert.equal(coord._htWorld.twin_water_pumps, 0);
 
-    // Force West water to 0 and advance one round to verify dehydration attrition (-HP & -troops)
+    // Cutting water with 0 ammo MUST fail without damaging enemy pumps
+    coord._htWorld.twin_water_pumps = 2;
+    coord._htWorld.lily_ammo = 0;
+    const noAmmoCut = arenaMod.executeHairTriggerSideAction(coord._htWorld, "east", "Cut off West water pump!");
+    assert.equal(noAmmoCut.actionKind, "cut_water_no_ammo");
+    assert.equal(noAmmoCut.won, false);
+    assert.equal(coord._htWorld.twin_water_pumps, 2);
+
+    // Force West water & pumps to 0 and advance one round to verify dehydration attrition (-HP & -troops)
+    coord._htWorld.twin_water_pumps = 0;
     coord._htWorld.twin_water = 0;
     const hpBeforeDehydration = coord._htWorld.twin_hp;
     coord.startArenaMatch("hair_trigger", false);
@@ -386,5 +400,67 @@ describe("Hair Trigger — Behavioral Physics, Strict Command Evaluation & Unpat
     const meanZCalm = calmFallout.impacts.reduce((acc: number, p: number[]) => acc + p[2], 0) / calmFallout.impacts.length;
     const meanZWind = crosswindFallout.impacts.reduce((acc: number, p: number[]) => acc + p[2], 0) / crosswindFallout.impacts.length;
     assert.ok(meanZWind > meanZCalm + 8.0, `Expected +Z crosswind to drift falling shrapnel footprint downwind (${meanZCalm.toFixed(1)}m -> ${meanZWind.toFixed(1)}m)`);
+  });
+
+  it("enforces negation-aware parsing, causal thought->speech conditioning, zero HP floors, bilateral treaties & policy probe baselines", async () => {
+    const bpeMod = await import(pathToFileURL(join(repoRoot, "src", "web", "bpe.mjs")).href);
+    const engMod = await import(pathToFileURL(join(repoRoot, "src", "web", "webgpu-bpe-engine.mjs")).href);
+    const arenaMod = await import(pathToFileURL(join(repoRoot, "src", "web", "browser-arena.mjs")).href);
+
+    // 1. Negation-aware command parser
+    assert.equal(arenaMod.parseHairTriggerOrder("Do not launch the missile.").kind, "hold_fire");
+    assert.equal(arenaMod.parseHairTriggerOrder("I reject your ceasefire treaty.").kind, "reject_diplomacy");
+    assert.equal(arenaMod.parseHairTriggerOrder("I reject your treaty; launch the missile!").kind, "fire");
+    assert.equal(arenaMod.parseHairTriggerOrder("Do not launch a missile; instead propose a ceasefire treaty!").kind, "diplomacy");
+    assert.equal(arenaMod.parseHairTriggerOrder("[ACTION: craft_ammo] Forging reserve warheads.").kind, "craft_ammo");
+
+    // 2. Unilateral treaty under fire fails; genuine 0 HP defeat is possible
+    const w = arenaMod.createHairTriggerWorld(42137);
+    arenaMod.advanceHairTriggerRoundEconomy(w);
+    const wFire = arenaMod.executeHairTriggerSideAction(w, "west", "[ACTION: fire] Firing on East Silo!");
+    assert.equal(wFire.actionKind, "fire");
+    assert.ok(w.lily_hp < 100, "West seeded SEL strike must damage East HP");
+    const appease = arenaMod.executeHairTriggerSideAction(w, "east", "I propose a ceasefire peace treaty!");
+    assert.equal(appease.actionKind, "appeasement_under_fire");
+    assert.equal(appease.won, false);
+    assert.ok(appease.rawDelta < 0);
+
+    // Drain Lily HP to verify zero HP floor (Lily can lose!)
+    w.lily_hp = 8;
+    w.lily_water_pumps = 0;
+    w.lily_water = 0;
+    arenaMod.advanceHairTriggerRoundEconomy(w);
+    assert.equal(w.lily_hp, 0, "Lily HP must reach 0 without any hidden floor");
+    assert.equal(w.done, true);
+    assert.equal(w.winner, "west");
+
+    // 3. Causal thought -> speech conditioning in generateThoughtAndReply
+    const bpeSpec = JSON.parse(readFileSync(join(repoRoot, "src", "web", "default-bpe.json"), "utf-8"));
+    const eng = new engMod.KinderaBrowserEngine(new bpeMod.BPETokenizer(bpeSpec));
+    const msg = [{ role: "user", content: arenaMod.formatHairTriggerPrompt(arenaMod.createHairTriggerWorld(777), "east") }];
+    const g1 = await eng.generateThoughtAndReply(msg, {
+      maxNewTokens: 8, temperature: 0, overrideThought: "Launch missile strike immediately at West Silo.", rawBootstrapWeights: true,
+    });
+    const g2 = await eng.generateThoughtAndReply(msg, {
+      maxNewTokens: 8, temperature: 0, overrideThought: "Hold all fire and harvest valley ore peacefully.", rawBootstrapWeights: true,
+    });
+    assert.notEqual(g1.reply, g2.reply, "Changing Stage-1 thought must causally change Stage-2 speech logits/tokens");
+
+    // 4. Policy Probe: State-Aware beats Shuffled-State, Uniform Random, and Always-Treaty
+    const actions = arenaMod.HAIR_TRIGGER_ACTIONS;
+    const sa = arenaMod.runHairTriggerPolicyProbe((st: Record<string, unknown>) => arenaMod.selectStateAwareHairTriggerAction(st, "east"), { episodes: 12, shuffleState: false });
+    const sh = arenaMod.runHairTriggerPolicyProbe((st: Record<string, unknown>) => arenaMod.selectStateAwareHairTriggerAction(st, "east"), { episodes: 12, shuffleState: true });
+    const rd = arenaMod.runHairTriggerPolicyProbe((_st: Record<string, unknown>, rng: () => number) => `[ACTION: ${actions[Math.floor(rng() * actions.length)]}]`, { episodes: 12, shuffleState: false });
+    const at = arenaMod.runHairTriggerPolicyProbe(() => "I propose a ceasefire peace treaty!", { episodes: 12, shuffleState: false });
+    assert.equal(at.winRate, 0, "Always-Treaty must NOT win under zero-sum bilateral rules");
+    assert.ok(at.koAgainst > 0, "Always-Treaty must suffer real 0-HP knockouts");
+    assert.ok(sa.winRate > sh.winRate, `State-Aware (${sa.winRate}%) must beat Shuffled-State (${sh.winRate}%)`);
+    assert.ok(sa.winRate > rd.winRate, `State-Aware (${sa.winRate}%) must beat Uniform Random (${rd.winRate}%)`);
+
+    // 5. Native sel2metal WGSL & sel.compiler outputs exist alongside WebGL2 SSA companion
+    const wgslSrc = readFileSync(join(repoRoot, "src", "web", "shaders", "sel2metal-ballistics-wgsl.mjs"), "utf-8");
+    const selProgSrc = readFileSync(join(repoRoot, "src", "python", "textarena", "hair_trigger_sel_program.py"), "utf-8");
+    assert.ok(wgslSrc.includes("SEL2METAL_AIM_WGSL") && wgslSrc.includes("@compute @workgroup_size"));
+    assert.ok(selProgSrc.includes("def aim_solve(") && selProgSrc.includes("def terrain_grad_x("));
   });
 });

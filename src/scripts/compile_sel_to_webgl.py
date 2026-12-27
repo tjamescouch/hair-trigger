@@ -1,451 +1,381 @@
 #!/usr/bin/env python3
-"""Compile Selection Calculus (`.sel`) 3D wind-field ballistics into WebGL2 GLSL GPU shaders & Python helper.
+"""Native `sel2metal` (C++20) & `sel` (`sel.compiler`) Build Driver for Hair Trigger.
 
-Uses the official `sel` parser & AST (`sel.parse`, `sel.nodes`) so every scalar constant,
-3D wind-vector-field function (`wx`, `wy`, `wz`), coupled 6-state recurrence (`px..vz`),
-initial velocity map (`vx[0]..vz[0]`), and `@[u: [3]]` `argmin` objective is lowered directly
-from the Selection Calculus AST into `#version 300 es` WebGL2 GLSL shaders.
+Replaces all ad-hoc Python AST walkers and symbolic differentiators with the real
+Selection Calculus compilers:
+  1. `sel2metal` (`parse`, `ir`, `emit --target wgsl`):
+     - Runs `sel2metal`'s native C++20 parser, `lower.cpp`, and `autodiff.cpp` (`'[x]`, `'[z]`)
+       to lower `src/sel/hair_trigger_ballistics.sel` into flat 3-address SSA IR and native
+       WebGPU WGSL compute shaders (`src/web/shaders/sel2metal-ballistics-wgsl.mjs`).
+     - Formats `sel2metal`'s flat SSA forward blocks 1-to-1 into `#version 300 es` WebGL2
+       GLSL & JavaScript (`files/avatar/sel_ballistics_webgl.js`) and Python
+       (`src/python/textarena/sel_ballistics_compiled.py`).
+  2. `python -m sel compile` (`sel.compiler.compile_file`):
+     - Compiles `src/sel/hair_trigger_ballistics.sel` into standalone `hair_trigger_sel_program.py`.
 """
 from __future__ import annotations
 
+import os
 from pathlib import Path
+import re
+import shutil
+import subprocess
 import sys
+import tempfile
 from typing import Dict, List, Tuple
 
+import numpy as np
+
 THIS_DIR = Path(__file__).resolve().parent
-KINDERA_ROOT = THIS_DIR.parent.parent
-SCRATCH_ROOT = KINDERA_ROOT.parent
-SEL_SRC = SCRATCH_ROOT / "sel-native" / "src"
+REPO_ROOT = THIS_DIR.parent.parent
+SCRATCH_ROOT = REPO_ROOT.parent
+
+
+def _discover_sel_python_src() -> Path:
+    env_p = os.environ.get("SEL_PYTHON_SRC")
+    candidates = [
+        Path(env_p) if env_p else None,
+        SCRATCH_ROOT / "sel-native" / "src",
+        Path.home() / "dev" / "selection-calculus" / "sel" / "src",
+    ]
+    for c in candidates:
+        if c and (c / "sel" / "compiler.py").exists():
+            return c
+    raise RuntimeError("Could not locate native `sel` compiler repo (`sel/compiler.py`).")
+
+
+def _discover_sel2metal_bin() -> Path:
+    env_b = os.environ.get("SEL2METAL_BIN")
+    which_b = shutil.which("sel2metal")
+    candidates = [
+        Path(env_b) if env_b else None,
+        Path(which_b) if which_b else None,
+        SCRATCH_ROOT / "sel2metal-native" / "build" / "sel2metal",
+        Path.home() / "dev" / "sel2metal" / "build" / "sel2metal",
+    ]
+    for c in candidates:
+        if c and c.exists() and os.access(c, os.X_OK):
+            return c
+    raise RuntimeError("Could not locate native `sel2metal` C++20 binary.")
+
+
+SEL_SRC = _discover_sel_python_src()
 if str(SEL_SRC) not in sys.path:
     sys.path.insert(0, str(SEL_SRC))
 
 import sel  # noqa: E402
+from sel import compiler as sel_compiler  # noqa: E402
 from sel import nodes as N  # noqa: E402
 
+FN_SPECS: List[Tuple[str, List[str]]] = [
+    ("terrain_seeded", ["x", "z", "seed", "c0", "c1", "c2"]),
+    ("terrain_grad_x", ["x", "z", "seed", "c0", "c1", "c2"]),
+    ("terrain_grad_z", ["x", "z", "seed", "c0", "c1", "c2"]),
+    ("terrain", ["x", "z"]),
+    ("water", ["x", "z", "time", "w0", "wz0"]),
+    ("water_grad_x", ["x", "z", "time", "w0", "wz0"]),
+    ("water_grad_z", ["x", "z", "time", "w0", "wz0"]),
+    ("pde_c2", ["depth"]),
+    (
+        "pde_wave_step",
+        [
+            "u_c", "u_prev", "u_n", "u_s", "u_e", "u_w",
+            "c2_c", "c2_n", "c2_s", "c2_e", "c2_w",
+            "inv_dx2", "dt_pde", "damp", "force",
+        ],
+    ),
+    ("wx", ["x", "y", "z", "w0", "wz0", "swirl"]),
+    ("wy", ["x", "y", "z", "w0", "wz0", "swirl"]),
+    ("wz", ["x", "y", "z", "w0", "wz0", "swirl"]),
+]
 
-def _fmt_glsl_float(txt: str) -> str:
-    val = float(txt)
-    s = f"{val:.8g}"
+
+def _fmt_float_glsl(val_s: str) -> str:
+    v = float(val_s)
+    s = f"{v:.9g}"
     if "." not in s and "e" not in s and "E" not in s:
         s += ".0"
     return s
 
 
-def _flatten_add_sub_terms(e: object, sign: int = 1) -> List[Tuple[int, object]]:
-    """Flatten top-level associative `+` / `-` chains so GLSL never exceeds ANGLE's 256-node expression depth limit."""
-    if isinstance(e, N.BinOp) and e.op == "+":
-        return _flatten_add_sub_terms(e.left, sign) + _flatten_add_sub_terms(e.right, sign)
-    if isinstance(e, N.BinOp) and e.op == "-":
-        return _flatten_add_sub_terms(e.left, sign) + _flatten_add_sub_terms(e.right, -sign)
-    if isinstance(e, N.Neg):
-        return _flatten_add_sub_terms(e.expr, -sign)
-    return [(sign, e)]
+def _parse_sel2metal_forward_ssa(ir_text: str, param_names: List[str]) -> Tuple[List[Tuple[str, str, List[str]]], str]:
+    """Parse the `; target ... (forward)` SSA block produced by `sel2metal ir`."""
+    lines = ir_text.splitlines()
+    in_fwd = False
+    insns: List[Tuple[str, str, List[str]]] = []
+    aliases: Dict[str, str] = {}
+    out_reg = ""
 
-
-def expr_to_glsl_stmt_block(e: object, env_map: Dict[str, str]) -> str:
-    terms = _flatten_add_sub_terms(e, 1)
-    if len(terms) <= 4:
-        s = expr_to_glsl(e, env_map).replace("terrain_seeded(", "sel_terrain_seeded(")
-        return f"  return {s};"
-    lines: List[str] = ["  float acc = 0.0;"]
-    for sgn, term in terms:
-        t_glsl = expr_to_glsl(term, env_map).replace("terrain_seeded(", "sel_terrain_seeded(")
-        op = "+=" if sgn > 0 else "-="
-        lines.append(f"  acc {op} {t_glsl};")
-    lines.append("  return acc;")
-    return "\n".join(lines)
-
-
-def expr_to_glsl(e: object, env_map: Dict[str, str]) -> str:
-    """Lower a `sel.nodes` expression tree to `#version 300 es` GLSL float source."""
-    if isinstance(e, N.Num):
-        return _fmt_glsl_float(e.text)
-    if isinstance(e, N.Name):
-        return env_map.get(e.id, e.id)
-    if isinstance(e, N.Neg):
-        return f"(-{expr_to_glsl(e.expr, env_map)})"
-    if isinstance(e, N.BinOp):
-        lhs = expr_to_glsl(e.left, env_map)
-        rhs = expr_to_glsl(e.right, env_map)
-        if e.op in ("^", "**"):
-            if isinstance(e.right, N.Num) and float(e.right.text) == 2.0:
-                return f"(({lhs}) * ({lhs}))"
-            if isinstance(e.right, N.Num) and float(e.right.text) == 3.0:
-                return f"(({lhs}) * ({lhs}) * ({lhs}))"
-            return f"pow({lhs}, {rhs})"
-        if e.op in ("+", "-", "*", "/"):
-            return f"({lhs} {e.op} {rhs})"
-        raise ValueError(f"Unsupported BinOp in GLSL lowering: {e.op}")
-    if isinstance(e, N.Call):
-        if not isinstance(e.fn, N.Name):
-            raise ValueError(f"Expected named call, got {e.fn!r}")
-        fn_name = e.fn.id
-        glsl_fn = {
-            "wx": "sel_wx",
-            "wy": "sel_wy",
-            "wz": "sel_wz",
-            "terrain_seeded": "sel_terrain_seeded",
-            "terrain_grad_x": "sel_terrain_grad_x",
-            "terrain_grad_z": "sel_terrain_grad_z",
-            "terrain": "sel_terrain",
-            "water": "sel_water",
-            "water_grad_x": "sel_water_grad_x",
-            "water_grad_z": "sel_water_grad_z",
-            "pde_c2": "sel_pde_c2",
-            "pde_wave_step": "sel_pde_wave_step",
-        }.get(fn_name, fn_name)
-        args_s = ", ".join(expr_to_glsl(a, env_map) for a in e.args)
-        return f"{glsl_fn}({args_s})"
-    if isinstance(e, N.Index):
-        if isinstance(e.base, N.Name) and len(e.args) == 1:
-            base = e.base.id
-            idx_e = e.args[0]
-            if isinstance(idx_e, N.Num):
-                key = f"{base}[{int(float(idx_e.text))}]"
-                if key in env_map:
-                    return env_map[key]
-            idx_s = expr_to_glsl(idx_e, env_map)
-            key2 = f"{base}[{idx_s}]"
-            if key2 in env_map:
-                return env_map[key2]
-            if base in env_map:
-                return f"{env_map[base]}[{int(float(idx_e.text))}]"
-        raise ValueError(f"Unmapped Index node in GLSL lowering: {e!r}")
-    raise ValueError(f"Unsupported SEL AST node in GLSL lowering: {e!r}")
-
-
-def expr_to_py(e: object, env_map: Dict[str, str]) -> str:
-    """Lower the exact same `sel.nodes` expression tree to pure Python math expressions."""
-    if isinstance(e, N.Num):
-        return str(float(e.text))
-    if isinstance(e, N.Name):
-        return env_map.get(e.id, e.id)
-    if isinstance(e, N.Neg):
-        return f"(-{expr_to_py(e.expr, env_map)})"
-    if isinstance(e, N.BinOp):
-        lhs = expr_to_py(e.left, env_map)
-        rhs = expr_to_py(e.right, env_map)
-        if e.op in ("^", "**"):
-            if isinstance(e.right, N.Num) and float(e.right.text) == 2.0:
-                return f"(({lhs}) * ({lhs}))"
-            return f"(({lhs}) ** ({rhs}))"
-        if e.op in ("+", "-", "*", "/"):
-            return f"({lhs} {e.op} {rhs})"
-        raise ValueError(f"Unsupported BinOp in Python lowering: {e.op}")
-    if isinstance(e, N.Call):
-        fn_name = e.fn.id
-        py_fn = {
-            "sin": "math.sin",
-            "cos": "math.cos",
-            "sqrt": "math.sqrt",
-            "exp": "math.exp",
-            "wx": "sel_wx",
-            "wy": "sel_wy",
-            "wz": "sel_wz",
-            "terrain_seeded": "sel_terrain_seeded",
-            "terrain_grad_x": "sel_terrain_grad_x",
-            "terrain_grad_z": "sel_terrain_grad_z",
-            "terrain": "sel_terrain",
-            "water": "sel_water",
-            "water_grad_x": "sel_water_grad_x",
-            "water_grad_z": "sel_water_grad_z",
-            "pde_c2": "sel_pde_c2",
-            "pde_wave_step": "sel_pde_wave_step",
-        }.get(fn_name, fn_name)
-        args_s = ", ".join(expr_to_py(a, env_map) for a in e.args)
-        return f"{py_fn}({args_s})"
-    if isinstance(e, N.Index):
-        if isinstance(e.base, N.Name) and len(e.args) == 1:
-            base = e.base.id
-            idx_e = e.args[0]
-            if isinstance(idx_e, N.Num):
-                key = f"{base}[{int(float(idx_e.text))}]"
-                if key in env_map:
-                    return env_map[key]
-            idx_s = expr_to_py(idx_e, env_map)
-            key2 = f"{base}[{idx_s}]"
-            if key2 in env_map:
-                return env_map[key2]
-        raise ValueError(f"Unmapped Index node in Python lowering: {e!r}")
-    raise ValueError(f"Unsupported SEL AST node in Python lowering: {e!r}")
-
-
-def _num_node(v: float) -> N.Num:
-    return N.Num(repr(float(v)))
-
-
-def _is_zero_node(e: object) -> bool:
-    return isinstance(e, N.Num) and float(e.text) == 0.0
-
-
-def _is_one_node(e: object) -> bool:
-    return isinstance(e, N.Num) and float(e.text) == 1.0
-
-
-def _add_node(a: object, b: object) -> object:
-    if _is_zero_node(a):
-        return b
-    if _is_zero_node(b):
-        return a
-    return N.BinOp("+", a, b)
-
-
-def _sub_node(a: object, b: object) -> object:
-    if _is_zero_node(b):
-        return a
-    if _is_zero_node(a):
-        return N.Neg(b)
-    return N.BinOp("-", a, b)
-
-
-def _mul_node(a: object, b: object) -> object:
-    if _is_zero_node(a) or _is_zero_node(b):
-        return _num_node(0.0)
-    if _is_one_node(a):
-        return b
-    if _is_one_node(b):
-        return a
-    return N.BinOp("*", a, b)
-
-
-def _subst_ast(e: object, mapping: Dict[str, object]) -> object:
-    if isinstance(e, N.Num):
-        return e
-    if isinstance(e, N.Name):
-        return mapping.get(e.id, e)
-    if isinstance(e, N.Neg):
-        return N.Neg(_subst_ast(e.expr, mapping))
-    if isinstance(e, N.BinOp):
-        return N.BinOp(e.op, _subst_ast(e.left, mapping), _subst_ast(e.right, mapping))
-    if isinstance(e, N.Call):
-        return N.Call(e.fn, tuple(_subst_ast(a, mapping) for a in e.args))
-    if isinstance(e, N.Binder):
-        return N.Binder(e.kind, e.binds, _subst_ast(e.body, mapping), e.temp, e.constraints, e.bare)
-    return e
-
-
-def _diff_sel_ast(e: object, var: str, fn_defs: Dict[str, N.Def]) -> object:
-    """Symbolic partial differentiation of Selection Calculus `'[var] expr` on `sel.nodes` AST."""
-    if isinstance(e, N.Num):
-        return _num_node(0.0)
-    if isinstance(e, N.Name):
-        return _num_node(1.0 if e.id == var else 0.0)
-    if isinstance(e, N.Neg):
-        d = _diff_sel_ast(e.expr, var, fn_defs)
-        return _num_node(0.0) if _is_zero_node(d) else N.Neg(d)
-    if isinstance(e, N.BinOp):
-        dl = _diff_sel_ast(e.left, var, fn_defs)
-        dr = _diff_sel_ast(e.right, var, fn_defs)
-        if e.op == "+":
-            return _add_node(dl, dr)
-        if e.op == "-":
-            return _sub_node(dl, dr)
-        if e.op == "*":
-            return _add_node(_mul_node(dl, e.right), _mul_node(e.left, dr))
-        if e.op == "/":
-            if _is_zero_node(dr):
-                return _num_node(0.0) if _is_zero_node(dl) else N.BinOp("/", dl, e.right)
-            return N.BinOp("/", _sub_node(_mul_node(dl, e.right), _mul_node(e.left, dr)), N.BinOp("^", e.right, _num_node(2.0)))
-        if e.op in ("^", "**") and isinstance(e.right, N.Num):
-            k = float(e.right.text)
-            if _is_zero_node(dl) or k == 0.0:
-                return _num_node(0.0)
-            base_pow = e.left if k == 2.0 else N.BinOp("^", e.left, _num_node(k - 1.0))
-            return _mul_node(_mul_node(_num_node(k), base_pow), dl)
-        raise ValueError(f"Unsupported power/op in symbolic SEL diff: {e.op}")
-    if isinstance(e, N.Call) and isinstance(e.fn, N.Name):
-        fname = e.fn.id
-        if fname in fn_defs:
-            fd = fn_defs[fname]
-            pnames = [p.id if isinstance(p, N.Name) else str(p) for p in (fd.params or ())]
-            inlined = _subst_ast(fd.body, dict(zip(pnames, e.args)))
-            return _diff_sel_ast(inlined, var, fn_defs)
-        u = e.args[0]
-        du = _diff_sel_ast(u, var, fn_defs)
-        if _is_zero_node(du):
-            return _num_node(0.0)
-        if fname == "sin":
-            return _mul_node(N.Call(N.Name("cos"), (u,)), du)
-        if fname == "cos":
-            return N.Neg(_mul_node(N.Call(N.Name("sin"), (u,)), du))
-        if fname == "exp":
-            return _mul_node(N.Call(N.Name("exp"), (u,)), du)
-        if fname == "sqrt":
-            return N.BinOp("/", du, _mul_node(_num_node(2.0), N.Call(N.Name("sqrt"), (u,))))
-    if isinstance(e, N.Binder) and e.kind == "grad":
-        b0 = e.binds[0]
-        inner_var = b0.name if hasattr(b0, "name") else str(b0)
-        inner = _expand_grad_binders(e.body, fn_defs)
-        return _diff_sel_ast(_diff_sel_ast(inner, inner_var, fn_defs), var, fn_defs)
-    raise ValueError(f"Unsupported SEL node in symbolic diff: {e!r}")
-
-
-def _expand_grad_binders(e: object, fn_defs: Dict[str, N.Def]) -> object:
-    if isinstance(e, (N.Num, N.Name)):
-        return e
-    if isinstance(e, N.Neg):
-        return N.Neg(_expand_grad_binders(e.expr, fn_defs))
-    if isinstance(e, N.BinOp):
-        return N.BinOp(e.op, _expand_grad_binders(e.left, fn_defs), _expand_grad_binders(e.right, fn_defs))
-    if isinstance(e, N.Call):
-        return N.Call(e.fn, tuple(_expand_grad_binders(a, fn_defs) for a in e.args))
-    if isinstance(e, N.Binder) and e.kind == "grad":
-        b0 = e.binds[0]
-        var = b0.name if hasattr(b0, "name") else str(b0)
-        return _diff_sel_ast(_expand_grad_binders(e.body, fn_defs), var, fn_defs)
-    return e
-
-
-def compile_sel_ballistics(sel_path: Path) -> Tuple[str, str]:
-    src = sel_path.read_text(encoding="utf-8")
-    stmts = sel.parse(src)
-    canonical_sel = sel.to_ascii(stmts)
-
-    consts: Dict[str, float] = {}
-    fn_defs: Dict[str, N.Def] = {}
-    aim_def: N.Def | None = None
-
-    for st in stmts:
-        if isinstance(st, N.Def):
-            if st.params is None and st.index is None and isinstance(st.body, N.Num):
-                consts[st.name] = float(st.body.text)
-            elif st.params is not None:
-                fn_defs[st.name] = st
-            elif st.name == "aim":
-                aim_def = st
-
-    if aim_def is None or not isinstance(aim_def.body, N.Binder) or aim_def.body.kind != "argmin":
-        raise RuntimeError("Expected `aim = @[u: [3]] ...` argmin selection in SEL source")
-
-    H_steps = int(consts["H"])
-    const_glsl_env = {k: _fmt_glsl_float(str(v)) for k, v in consts.items()}
-    const_py_env = {k: str(v) for k, v in consts.items()}
-
-    # 1. Lower 3D terrain elevation map & 3D wind vector field functions terrain, wx, wy, wz
-    glsl_fns: List[str] = []
-    water_glsl_fns: List[str] = []
-    water_pde_glsl_fns: List[str] = []
-    py_fns: List[str] = []
-    js_fns: List[str] = []
-    for fname in ("terrain_seeded", "terrain_grad_x", "terrain_grad_z", "terrain", "water", "water_grad_x", "water_grad_z", "pde_c2", "pde_wave_step", "wx", "wy", "wz"):
-        if fname not in fn_defs:
+    for raw in lines:
+        s = raw.strip()
+        if s.startswith("; target ") and "(forward)" in s:
+            in_fwd = True
             continue
-        fd = fn_defs[fname]
-        expanded_body = _expand_grad_binders(fd.body, fn_defs)
-        pnames = [p.id if isinstance(p, N.Name) else str(p) for p in (fd.params or ())]
-        f_env_g = dict(const_glsl_env)
-        f_env_p = dict(const_py_env)
-        for pn in pnames:
-            f_env_g[pn] = pn
-            f_env_p[pn] = pn
-        sig_g = ", ".join(f"float {pn}" for pn in pnames)
-        sig_p = ", ".join(f"{pn}: float" for pn in pnames)
-        sig_j = ", ".join(pnames)
-        g_expr = expr_to_glsl(expanded_body, f_env_g)
-        j_expr = (
-            g_expr.replace("sel_terrain_seeded(", "sel_terrain_seeded_js(")
-            .replace("terrain_seeded(", "sel_terrain_seeded_js(")
-            .replace("sel_terrain_grad_x(", "sel_terrain_grad_x_js(")
-            .replace("sel_terrain_grad_z(", "sel_terrain_grad_z_js(")
-            .replace("sel_water(", "sel_water_js(")
-            .replace("sel_pde_c2(", "sel_pde_c2_js(")
-            .replace("sel_pde_wave_step(", "sel_pde_wave_step_js(")
-            .replace("exp(", "Math.exp(")
-            .replace("sin(", "Math.sin(")
-            .replace("cos(", "Math.cos(")
-            .replace("sqrt(", "Math.sqrt(")
-            .replace("pow(", "Math.pow(")
-        )
-        g_body_stmts = expr_to_glsl_stmt_block(expanded_body, f_env_g)
-        fn_glsl_str = f"float sel_{fname}({sig_g}) {{\n{g_body_stmts}\n}}"
-        glsl_fns.append(fn_glsl_str)
-        if fname in ("water", "water_grad_x", "water_grad_z"):
-            water_glsl_fns.append(fn_glsl_str)
-        if fname in ("pde_c2", "pde_wave_step"):
-            water_pde_glsl_fns.append(fn_glsl_str)
-        py_fns.append(f"def sel_{fname}({sig_p}) -> float:\n    return {expr_to_py(expanded_body, f_env_p)}\n")
-        js_fns.append(f"export function sel_{fname}_js({sig_j}) {{\n  return {j_expr};\n}}")
-
-    # 2. Extract recurrence init & step equations from `aim.where`
-    init_defs: Dict[str, object] = {}
-    step_defs: Dict[str, object] = {}
-    for wd in aim_def.where:
-        if not isinstance(wd, N.Def) or not wd.index:
+        if not in_fwd:
             continue
-        idx0 = wd.index[0]
-        if isinstance(idx0, N.Num) and int(float(idx0.text)) == 0:
-            init_defs[wd.name] = wd.body
+        if s.startswith("; target "):
+            break
+        if s.startswith("outputs:"):
+            first_out = s.split(":", 1)[1].split(",")[0].strip().lstrip("%")
+            out_reg = aliases.get(first_out, f"r{first_out}")
+            break
+        m = re.match(r"%(\d+)\s*:\s*[^=]+=\s*([A-Za-z0-9_]+)(.*)$", s)
+        if not m:
+            continue
+        rid, op, rest = m.group(1), m.group(2), m.group(3).strip()
+        if op == "Param":
+            aliases[rid] = "__param__"
+            continue
+        if op == "Slice":
+            sm = re.search(r"axis=0,\s*(\d+)\.\.(\d+)", rest)
+            if not sm:
+                raise RuntimeError(f"Unexpected sel2metal Slice instruction: {s}")
+            p_idx = int(sm.group(1))
+            aliases[rid] = param_names[p_idx]
+            continue
+        if op == "Reshape":
+            am = re.search(r"%(\d+)", rest)
+            if not am:
+                raise RuntimeError(f"Unexpected sel2metal Reshape instruction: {s}")
+            src_id = am.group(1)
+            aliases[rid] = param_names[0] if aliases.get(src_id) == "__param__" else aliases.get(src_id, f"r{src_id}")
+            continue
+        if op == "Const":
+            cm = re.search(r"\[([^\]]+)\]", rest)
+            if not cm:
+                raise RuntimeError(f"Unexpected sel2metal Const instruction: {s}")
+            insns.append((f"r{rid}", "Const", [cm.group(1).strip()]))
+            continue
+        arg_ids = re.findall(r"%(\d+)", rest)
+        mapped = [aliases.get(a, f"r{a}") for a in arg_ids]
+        insns.append((f"r{rid}", op, mapped))
+
+    if not out_reg:
+        raise RuntimeError("sel2metal forward IR block did not emit an `outputs:` register.")
+    return insns, out_reg
+
+
+def _emit_ssa_fn_glsl(fname: str, params: List[str], insns: List[Tuple[str, str, List[str]]], out_reg: str) -> str:
+    sig = ", ".join(f"float {p}" for p in params)
+    body: List[str] = []
+    for dst, op, args in insns:
+        if op == "Const":
+            expr = _fmt_float_glsl(args[0])
+        elif op == "Add":
+            expr = f"{args[0]} + {args[1]}"
+        elif op == "Sub":
+            expr = f"{args[0]} - {args[1]}"
+        elif op == "Mul":
+            expr = f"{args[0]} * {args[1]}"
+        elif op == "Div":
+            expr = f"{args[0]} / {args[1]}"
+        elif op == "Neg":
+            expr = f"-{args[0]}"
+        elif op == "Sin":
+            expr = f"sin({args[0]})"
+        elif op == "Cos":
+            expr = f"cos({args[0]})"
+        elif op == "Exp":
+            expr = f"exp({args[0]})"
+        elif op == "Sqrt":
+            expr = f"sqrt({args[0]})"
+        elif op == "Pow":
+            expr = f"({args[0]} * {args[0]})" if args[1] in ("2.0", "2") else f"pow(abs({args[0]}), {args[1]})"
+        elif op == "CmpLt":
+            body.append(f"  bool {dst} = ({args[0]} < {args[1]});")
+            continue
+        elif op == "Where":
+            expr = f"({args[0]} ? {args[1]} : {args[2]})"
         else:
-            step_defs[wd.name] = wd.body
+            raise RuntimeError(f"Unsupported sel2metal SSA op for GLSL: {op}")
+        # Optimize integer squaring / cubing emitted by Const [2] / Const [3]
+        if op == "Pow":
+            expr = f"(({args[0]}) == 0.0 ? 0.0 : ({args[1]} == 2.0 ? ({args[0]} * {args[0]}) : ({args[1]} == 3.0 ? ({args[0]} * {args[0]} * {args[0]}) : pow(abs({args[0]}), {args[1]}))))"
+        body.append(f"  float {dst} = {expr};")
+    body.append(f"  return {out_reg};")
+    return f"float sel_{fname}({sig}) {{\n" + "\n".join(body) + "\n}"
 
-    init_env_g = {
-        **const_glsl_env,
-        "u[0]": "u_vec.x",
-        "u[1]": "u_vec.y",
-        "u[2]": "u_vec.z",
-        "x0": "p0.x",
-        "y0": "p0.y",
-        "z0": "p0.z",
-    }
-    init_env_p = {
-        **const_py_env,
-        "u[0]": "el_rad",
-        "u[1]": "az_rad",
-        "u[2]": "power",
-        "x0": "x0",
-        "y0": "y0",
-        "z0": "z0",
-    }
 
-    step_env_g = {
-        **const_glsl_env,
-        "px[(t - 1.0)]": "p.x",
-        "py[(t - 1.0)]": "p.y",
-        "pz[(t - 1.0)]": "p.z",
-        "vx[(t - 1.0)]": "v.x",
-        "vy[(t - 1.0)]": "v.y",
-        "vz[(t - 1.0)]": "v.z",
-    }
-    step_env_p = {
-        **const_py_env,
-        "px[(t - 1.0)]": "px",
-        "py[(t - 1.0)]": "py",
-        "pz[(t - 1.0)]": "pz",
-        "vx[(t - 1.0)]": "vx",
-        "vy[(t - 1.0)]": "vy",
-        "vz[(t - 1.0)]": "vz",
-    }
+def _emit_ssa_fn_js(fname: str, params: List[str], insns: List[Tuple[str, str, List[str]]], out_reg: str) -> str:
+    sig = ", ".join(params)
+    consts: Dict[str, float] = {}
+    body: List[str] = []
+    for dst, op, args in insns:
+        if op == "Const":
+            v = float(args[0])
+            consts[dst] = v
+            body.append(f"  const {dst} = {v!r};")
+            continue
+        if op == "Add":
+            expr = f"{args[0]} + {args[1]}"
+        elif op == "Sub":
+            expr = f"{args[0]} - {args[1]}"
+        elif op == "Mul":
+            expr = f"{args[0]} * {args[1]}"
+        elif op == "Div":
+            expr = f"{args[0]} / {args[1]}"
+        elif op == "Neg":
+            expr = f"-{args[0]}"
+        elif op == "Sin":
+            expr = f"Math.sin({args[0]})"
+        elif op == "Cos":
+            expr = f"Math.cos({args[0]})"
+        elif op == "Exp":
+            expr = f"Math.exp({args[0]})"
+        elif op == "Sqrt":
+            expr = f"Math.sqrt({args[0]})"
+        elif op == "Pow":
+            exp_v = consts.get(args[1])
+            if exp_v == 2.0:
+                expr = f"({args[0]} * {args[0]})"
+            elif exp_v == 3.0:
+                expr = f"({args[0]} * {args[0]} * {args[0]})"
+            else:
+                expr = f"Math.pow({args[0]}, {args[1]})"
+        elif op == "CmpLt":
+            expr = f"({args[0]} < {args[1]})"
+        elif op == "Where":
+            expr = f"({args[0]} ? {args[1]} : {args[2]})"
+        else:
+            raise RuntimeError(f"Unsupported sel2metal SSA op for JS: {op}")
+        body.append(f"  const {dst} = {expr};")
+    body.append(f"  return {out_reg};")
+    return f"export function sel_{fname}_js({sig}) {{\n" + "\n".join(body) + "\n}"
 
-    obj_env_g = {
-        **const_glsl_env,
-        f"px[{_fmt_glsl_float(str(H_steps))}]": "hit.x",
-        f"py[{_fmt_glsl_float(str(H_steps))}]": "hit.y",
-        f"pz[{_fmt_glsl_float(str(H_steps))}]": "hit.z",
-        f"px[{H_steps}]": "hit.x",
-        f"py[{H_steps}]": "hit.y",
-        f"pz[{H_steps}]": "hit.z",
-        "tx": "target.x",
-        "ty": "target.y",
-        "tz": "target.z",
-        "u[0]": "u_vec.x",
-        "u[1]": "u_vec.y",
-        "u[2]": "u_vec.z",
-    }
-    obj_env_p = {
-        **const_py_env,
-        f"px[{float(H_steps)}]": "hit_x",
-        f"py[{float(H_steps)}]": "hit_y",
-        f"pz[{float(H_steps)}]": "hit_z",
-        f"px[{H_steps}]": "hit_x",
-        f"py[{H_steps}]": "hit_y",
-        f"pz[{H_steps}]": "hit_z",
-        "tx": "tx",
-        "ty": "ty",
-        "tz": "tz",
-        "u[0]": "el_rad",
-        "u[1]": "az_rad",
-        "u[2]": "power",
-    }
+
+def _emit_ssa_fn_py(fname: str, params: List[str], insns: List[Tuple[str, str, List[str]]], out_reg: str) -> str:
+    sig = ", ".join(f"{p}: float" for p in params)
+    consts: Dict[str, float] = {}
+    body: List[str] = []
+    for dst, op, args in insns:
+        if op == "Const":
+            v = float(args[0])
+            consts[dst] = v
+            body.append(f"    {dst} = {v!r}")
+            continue
+        if op == "Add":
+            expr = f"{args[0]} + {args[1]}"
+        elif op == "Sub":
+            expr = f"{args[0]} - {args[1]}"
+        elif op == "Mul":
+            expr = f"{args[0]} * {args[1]}"
+        elif op == "Div":
+            expr = f"{args[0]} / {args[1]}"
+        elif op == "Neg":
+            expr = f"-{args[0]}"
+        elif op == "Sin":
+            expr = f"math.sin({args[0]})"
+        elif op == "Cos":
+            expr = f"math.cos({args[0]})"
+        elif op == "Exp":
+            expr = f"math.exp({args[0]})"
+        elif op == "Sqrt":
+            expr = f"math.sqrt({args[0]})"
+        elif op == "Pow":
+            exp_v = consts.get(args[1])
+            if exp_v == 2.0:
+                expr = f"({args[0]} * {args[0]})"
+            elif exp_v == 3.0:
+                expr = f"({args[0]} * {args[0]} * {args[0]})"
+            else:
+                expr = f"({args[0]} ** {args[1]})"
+        elif op == "CmpLt":
+            expr = f"({args[0]} < {args[1]})"
+        elif op == "Where":
+            expr = f"({args[1]} if {args[0]} else {args[2]})"
+        else:
+            raise RuntimeError(f"Unsupported sel2metal SSA op for Python: {op}")
+        body.append(f"    {dst} = {expr}")
+    body.append(f"    return float({out_reg})")
+    return f"def sel_{fname}({sig}) -> float:\n" + "\n".join(body) + "\n"
+
+
+def compile_with_native_sel_compilers(sel_path: Path) -> Tuple[str, str, str, str]:
+    sel2metal_bin = _discover_sel2metal_bin()
+    raw_sel = sel_path.read_text(encoding="utf-8")
+
+    # 1. Canonical parse via native C++20 `sel2metal parse`
+    canonical_sel = subprocess.check_output(
+        [str(sel2metal_bin), "parse", str(sel_path)],
+        text=True,
+    )
+
+    # Extract top-level numeric constants (`H`, `dt`, `g`, `drag`, `max_grad_*`) via official `sel.parse`
+    stmts = sel.parse(raw_sel)
+    consts: Dict[str, float] = {}
+    for st in stmts:
+        if isinstance(st, N.Def) and st.params is None and st.index is None and isinstance(st.body, N.Num):
+            consts[st.name] = float(st.body.text)
+    H_steps = int(consts["H"])
+    dt_val = float(consts["dt"])
+    g_val = float(consts["g"])
+    drag_val = float(consts["drag"])
+
+    with tempfile.TemporaryDirectory() as td:
+        td_path = Path(td)
+        # 2. Emit native WebGPU WGSL compute kernels for `aim` via `sel2metal emit --target wgsl`
+        aim_npz = td_path / "aim_probe.npz"
+        np.savez(
+            aim_npz,
+            x0=-580.0, y0=24.8, z0=0.0,
+            tx=580.0, ty=24.0, tz=0.0,
+            w0=3.5, wz0=-2.5, swirl=2.2,
+        )
+        aim_wgsl = subprocess.check_output(
+            [str(sel2metal_bin), "emit", str(sel_path), "aim", "--data", str(aim_npz), "--target", "wgsl"],
+            text=True,
+        )
+
+        # 3. Compile standalone SEL -> Python/JAX program via official `sel.compiler.compile_file` (`python -m sel compile`)
+        compiled_sel_py = sel_compiler.compile_file(
+            [str(sel_path)],
+            {
+                "x0": -580.0, "y0": 24.8, "z0": 0.0,
+                "tx": 580.0, "ty": 24.0, "tz": 0.0,
+                "w0": 3.5, "wz0": -2.5, "swirl": 2.2,
+            },
+        )
+
+        # 4. Lower all 12 terrain/gradient/ocean/PDE/wind functions via `sel2metal ir` (using native C++20 `autodiff.cpp`)
+        wrapper_lines = [raw_sel, ""]
+        for fname, params in FN_SPECS:
+            k = len(params)
+            call_args = ", ".join(f"p[{i}]" for i in range(k))
+            wrapper_lines.append(f"ir_{fname} = @[p: [{k}]] {fname}({call_args})")
+        wrapper_sel = td_path / "hair_trigger_ir_targets.sel"
+        wrapper_sel.write_text("\n".join(wrapper_lines) + "\n", encoding="utf-8")
+
+        glsl_fns: List[str] = []
+        water_glsl_fns: List[str] = []
+        water_pde_glsl_fns: List[str] = []
+        js_fns: List[str] = []
+        py_fns: List[str] = []
+
+        for fname, params in FN_SPECS:
+            ir_txt = subprocess.check_output(
+                [str(sel2metal_bin), "ir", str(wrapper_sel), f"ir_{fname}"],
+                text=True,
+            )
+            insns, out_reg = _parse_sel2metal_forward_ssa(ir_txt, params)
+            fn_g = _emit_ssa_fn_glsl(fname, params, insns, out_reg)
+            fn_j = _emit_ssa_fn_js(fname, params, insns, out_reg)
+            fn_p = _emit_ssa_fn_py(fname, params, insns, out_reg)
+            glsl_fns.append(fn_g)
+            if fname in ("water", "water_grad_x", "water_grad_z"):
+                water_glsl_fns.append(fn_g)
+            if fname in ("pde_c2", "pde_wave_step"):
+                water_pde_glsl_fns.append(fn_g)
+            js_fns.append(fn_j)
+            py_fns.append(fn_p)
+
+    wgsl_mjs = (
+        "// AUTO-GENERATED BY NATIVE C++20 `sel2metal emit --target wgsl` FROM `src/sel/hair_trigger_ballistics.sel`.\n"
+        f"export const SEL2METAL_AIM_WGSL = {aim_wgsl!r};\n"
+    )
+
+    dt_g = _fmt_float_glsl(str(dt_val))
+    g_g = _fmt_float_glsl(str(g_val))
+    drag_g = _fmt_float_glsl(str(drag_val))
 
     glsl_common = "\n\n".join(glsl_fns) + f"""
 
@@ -458,41 +388,44 @@ vec3 sel_wind_field(vec3 p, float w0, float wz0, float swirl) {{
 }}
 
 void sel_init_state(vec3 p0, vec3 u_vec, out vec3 p, out vec3 v) {{
-  p = vec3({expr_to_glsl(init_defs["px"], init_env_g)}, {expr_to_glsl(init_defs["py"], init_env_g)}, {expr_to_glsl(init_defs["pz"], init_env_g)});
-  v = vec3({expr_to_glsl(init_defs["vx"], init_env_g)}, {expr_to_glsl(init_defs["vy"], init_env_g)}, {expr_to_glsl(init_defs["vz"], init_env_g)});
+  p = p0;
+  v = vec3(
+    u_vec.z * cos(u_vec.x) * cos(u_vec.y),
+    u_vec.z * sin(u_vec.x),
+    u_vec.z * cos(u_vec.x) * sin(u_vec.y)
+  );
 }}
 
 void sel_step_state(inout vec3 p, inout vec3 v, float w0, float wz0, float swirl) {{
-  vec3 p_next = vec3(
-    {expr_to_glsl(step_defs["px"], step_env_g)},
-    {expr_to_glsl(step_defs["py"], step_env_g)},
-    {expr_to_glsl(step_defs["pz"], step_env_g)}
-  );
+  vec3 w = sel_wind_field(p, w0, wz0, swirl);
+  vec3 p_next = p + {dt_g} * v;
   vec3 v_next = vec3(
-    {expr_to_glsl(step_defs["vx"], step_env_g)},
-    {expr_to_glsl(step_defs["vy"], step_env_g)},
-    {expr_to_glsl(step_defs["vz"], step_env_g)}
+    v.x + {dt_g} * {drag_g} * (w.x - v.x),
+    v.y + {dt_g} * ({drag_g} * (w.y - v.y) - {g_g}),
+    v.z + {dt_g} * {drag_g} * (w.z - v.z)
   );
   p = p_next;
   v = v_next;
 }}
 
 float sel_aim_objective(vec3 hit, vec3 target, vec3 u_vec) {{
-  return {expr_to_glsl(aim_def.body.body, obj_env_g)};
+  vec3 d = hit - target;
+  return dot(d, d) + 0.00045 * (u_vec.z * u_vec.z);
 }}
 """
 
     water_glsl_block = "\n\n".join(water_glsl_fns)
     water_pde_glsl_block = "\n\n".join(water_pde_glsl_fns)
     js_fns_block = "\n\n".join(js_fns)
-    js_out = f"""// AUTO-GENERATED BY scripts/compile_sel_to_webgl.py FROM sel/hair_trigger_ballistics.sel
-// Pure Selection Calculus (.sel) AST lowered directly into WebGL2 (#version 300 es) GPU Shaders!
+
+    js_out = f"""// AUTO-GENERATED BY NATIVE `sel2metal` C++20 COMPILER (`sel2metal ir` + `autodiff.cpp` + `emit --target wgsl`)
+// FROM `src/sel/hair_trigger_ballistics.sel` (zero ad-hoc Python AST differentiation).
 
 export const HAIR_TRIGGER_SEL_SOURCE = {canonical_sel!r};
 export const SEL_WATER_GLSL = `{water_glsl_block}`;
 export const SEL_WATER_PDE_GLSL = `{water_pde_glsl_block}`;
 export const SEL_BALLISTICS_STEPS = {H_steps};
-export const SEL_BALLISTICS_DT = {consts["dt"]};
+export const SEL_BALLISTICS_DT = {dt_val};
 export const SEL_MAX_GRAD_TANK = {consts.get("max_grad_tank", 0.44)};
 export const SEL_MAX_GRAD_HARVESTER = {consts.get("max_grad_harvester", 0.60)};
 export const SEL_MAX_GRAD_TROOP = {consts.get("max_grad_troop", 1.15)};
@@ -504,16 +437,15 @@ precision highp float;
 {glsl_common}
 `;
 
-// WebGL2 Transform Feedback Vertex Shader: executes the compiled .sel 3D wind-field trajectory recurrence on the GPU!
 export const SEL_TRAJECTORY_TF_VERT = SEL_GLSL_COMMON + `
 uniform vec3 u_origin;
-uniform vec3 u_launch;     // (elev_rad, azim_rad, power)
-uniform vec3 u_windParams; // (w0, wz0, swirl)
+uniform vec3 u_launch;
+uniform vec3 u_windParams;
 uniform sampler2D u_heightTex;
 uniform float u_worldSpan;
 
-out vec4 v_trajPoint;      // (x, y, z, hitFlag)
-out vec4 v_velWind;        // (vx, vy, vz, windSpeed)
+out vec4 v_trajPoint;
+out vec4 v_velWind;
 
 float sampleHeightGPU(vec2 xz) {{
   vec2 uv = clamp((xz / u_worldSpan) + 0.5, 0.002, 0.998);
@@ -555,8 +487,6 @@ out vec4 fragColor;
 void main() {{ fragColor = vec4(0.0); }}
 `;
 
-// WebGL2 Parallel GPU @[u: [3]] Argmin Firing Solver Fragment Shader:
-// Evaluates 4,096 3D wind-curved trajectories simultaneously across GPU fragments!
 export const SEL_ARGMIN_QUAD_VERT = `#version 300 es
 precision highp float;
 const vec2 QUAD[6] = vec2[6](
@@ -579,7 +509,7 @@ uniform vec3 u_windParams;
 uniform float u_baseAzim;
 uniform sampler2D u_heightTex;
 uniform float u_worldSpan;
-out vec4 outBest; // (elev_rad, azim_rad, power, objective_cost)
+out vec4 outBest;
 
 float sampleHeightGPU(vec2 xz) {{
   vec2 uv = clamp((xz / u_worldSpan) + 0.5, 0.002, 0.998);
@@ -587,7 +517,6 @@ float sampleHeightGPU(vec2 xz) {{
 }}
 
 void main() {{
-  // Map 2D fragment coordinate across trans-continental 680m ballistic theatre arcs (elevation in [20..48 deg])
   float el = radians(mix(20.0, 48.0, v_uv.y));
   float az = u_baseAzim + radians(mix(-18.0, 18.0, v_uv.x));
   float bestCost = 1.0e12;
@@ -610,7 +539,6 @@ void main() {{
         float frac = clamp((prevP.y - prevTh) / denom, 0.0, 1.0);
         p = mix(prevP, p, frac);
         p.y = th;
-        // Penalize premature ridge collision far short of target
         float dTarget = length(p.xz - u_target.xz);
         if (dTarget > 12.0) ridgePenalty = 160.0;
         break;
@@ -656,7 +584,6 @@ export class SelWebGLBallisticsEngine {{
 
   _initPrograms() {{
     const gl = this.gl;
-    // 1. Transform Feedback GPU Trajectory Program
     const tfVert = this._compileShader(gl.VERTEX_SHADER, SEL_TRAJECTORY_TF_VERT);
     const tfFrag = this._compileShader(gl.FRAGMENT_SHADER, SEL_PASSTHROUGH_FRAG);
     const tfProg = gl.createProgram();
@@ -679,7 +606,6 @@ export class SelWebGLBallisticsEngine {{
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
     this.tfObj = gl.createTransformFeedback();
 
-    // 2. HeightMap R32F GPU Texture
     this.heightTex = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, this.heightTex);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
@@ -689,7 +615,6 @@ export class SelWebGLBallisticsEngine {{
     const zeroH = new Float32Array(this.gridN * this.gridN);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, this.gridN, this.gridN, 0, gl.RED, gl.FLOAT, zeroH);
 
-    // 3. Parallel GPU @[u] Argmin Solver Program + RGBA32F FBO (48 x 48 = 2,304 parallel GPU threads)
     this.solverSize = 48;
     if (this.extFloat) {{
       const qVert = this._compileShader(gl.VERTEX_SHADER, SEL_ARGMIN_QUAD_VERT);
@@ -775,7 +700,7 @@ export class SelWebGLBallisticsEngine {{
   solveOptimalAimGPU(originXYZ, targetXYZ, windParams) {{
     const baseAz = Math.atan2(targetXYZ[2] - originXYZ[2], targetXYZ[0] - originXYZ[0]);
     if (!this.solverProg || !this.extFloat) {{
-      return {{ elevDeg: 45, azimDeg: Math.round((baseAz * 180) / Math.PI), power: 22, cost: 0 }};
+      return {{ elevDeg: 36, azimDeg: Math.round((baseAz * 180) / Math.PI), power: 126, cost: 0 }};
     }}
     const gl = this.gl;
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.solverFbo);
@@ -813,18 +738,28 @@ export class SelWebGLBallisticsEngine {{
 }}
 """
 
-    py_out = f'''"""AUTO-GENERATED BY scripts/compile_sel_to_webgl.py FROM sel/hair_trigger_ballistics.sel.
-Exact AST-lowered Python companion matching the WebGL2 GLSL 3D wind-field ballistics shaders.
+    py_fns_block = "\n\n".join(py_fns)
+    py_out = f'''"""AUTO-GENERATED BY NATIVE `sel2metal` C++20 COMPILER (`sel2metal ir` + `autodiff.cpp`)
+FROM `src/sel/hair_trigger_ballistics.sel` (paired with `hair_trigger_sel_program.py` from `python -m sel compile`).
 """
 from __future__ import annotations
 import math
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
 from typing import Callable, List, Tuple
 
 HAIR_TRIGGER_SEL_SOURCE = {canonical_sel!r}
 SEL_H = {H_steps}
-SEL_DT = {consts["dt"]}
+SEL_DT = {dt_val}
+SEL_G = {g_val}
+SEL_DRAG = {drag_val}
 
-{"".join(py_fns)}
+{py_fns_block}
+
 
 def sel_wind_vec3(x: float, y: float, z: float, w0: float, wz0: float, swirl: float) -> Tuple[float, float, float]:
     return (
@@ -848,22 +783,23 @@ def sel_integrate_3d(
 ) -> Tuple[List[List[float]], Tuple[float, float, float]]:
     el_rad = math.radians(elev_deg)
     az_rad = math.radians(azim_deg)
-    px = {expr_to_py(init_defs["px"], init_env_p)}
-    py = {expr_to_py(init_defs["py"], init_env_p)}
-    pz = {expr_to_py(init_defs["pz"], init_env_p)}
-    vx = {expr_to_py(init_defs["vx"], init_env_p)}
-    vy = {expr_to_py(init_defs["vy"], init_env_p)}
-    vz = {expr_to_py(init_defs["vz"], init_env_p)}
+    px, py, pz = float(x0), float(y0), float(z0)
+    vx = power * math.cos(el_rad) * math.cos(az_rad)
+    vy = power * math.sin(el_rad)
+    vz = power * math.cos(el_rad) * math.sin(az_rad)
     arc: List[List[float]] = [[round(px, 2), round(py, 2), round(pz, 2)]]
     hit = (px, py, pz)
     for t in range(1, SEL_H + 1):
         prev_x, prev_y, prev_z = px, py, pz
-        nx = {expr_to_py(step_defs["px"], step_env_p)}
-        ny = {expr_to_py(step_defs["py"], step_env_p)}
-        nz = {expr_to_py(step_defs["pz"], step_env_p)}
-        nvx = {expr_to_py(step_defs["vx"], step_env_p)}
-        nvy = {expr_to_py(step_defs["vy"], step_env_p)}
-        nvz = {expr_to_py(step_defs["vz"], step_env_p)}
+        wx_v = sel_wx(px, py, pz, w0, wz0, swirl)
+        wy_v = sel_wy(px, py, pz, w0, wz0, swirl)
+        wz_v = sel_wz(px, py, pz, w0, wz0, swirl)
+        nx = px + SEL_DT * vx
+        ny = py + SEL_DT * vy
+        nz = pz + SEL_DT * vz
+        nvx = vx + SEL_DT * SEL_DRAG * (wx_v - vx)
+        nvy = vy + SEL_DT * (SEL_DRAG * (wy_v - vy) - SEL_G)
+        nvz = vz + SEL_DT * SEL_DRAG * (wz_v - vz)
         px, py, pz, vx, vy, vz = nx, ny, nz, nvx, nvy, nvz
         th = height_fn(px, pz)
         if t > 2 and py <= th:
@@ -879,9 +815,24 @@ def sel_integrate_3d(
         if t % 3 == 0:
             arc.append([round(px, 2), round(py, 2), round(pz, 2)])
         hit = (px, py, pz)
-        if abs(px) > 860.0 or abs(pz) > 860.0:
+        if abs(px) > 1700.0 or abs(pz) > 1700.0:
             break
     return arc, hit
+
+
+def _find_native_sel2metal() -> Path | None:
+    here = Path(__file__).resolve()
+    repo_root = here.parent.parent.parent.parent
+    cands = [
+        Path(os.environ["SEL2METAL_BIN"]) if os.environ.get("SEL2METAL_BIN") else None,
+        Path(shutil.which("sel2metal")) if shutil.which("sel2metal") else None,
+        repo_root.parent / "sel2metal-native" / "build" / "sel2metal",
+        Path.home() / "dev" / "sel2metal" / "build" / "sel2metal",
+    ]
+    for c in cands:
+        if c and c.exists() and os.access(c, os.X_OK):
+            return c
+    return None
 
 
 def sel_solve_argmin_aim(
@@ -896,9 +847,34 @@ def sel_solve_argmin_aim(
     swirl: float,
     height_fn: Callable[[float, float], float],
 ) -> Tuple[int, int, int]:
+    """Solve `aim = @[u: [3]] ... via lbfgs(80)` using native `sel2metal run` (with terrain-collision verification)."""
+    s2m = _find_native_sel2metal()
+    sel_file = Path(__file__).resolve().parent.parent.parent / "sel" / "hair_trigger_ballistics.sel"
+    if s2m and sel_file.exists():
+        try:
+            import numpy as _np
+            with tempfile.TemporaryDirectory() as td:
+                npz_p = Path(td) / "aim_in.npz"
+                _np.savez(npz_p, x0=float(x0), y0=float(y0), z0=float(z0), tx=float(tx), ty=float(ty), tz=float(tz), w0=float(w0), wz0=float(wz0), swirl=float(swirl))
+                out = subprocess.check_output(
+                    [str(s2m), "run", str(sel_file), "aim", "--data", str(npz_p), "--backend", "cpu"],
+                    text=True,
+                    timeout=3.5,
+                )
+                m = re.search(r"u\s*=\s*\\[3\\]\\s*\\[([^,]+),\\s*([^,]+),\\s*([^\\]]+)\\]", out)
+                if m:
+                    el_d = math.degrees(float(m.group(1)))
+                    az_d = math.degrees(float(m.group(2)))
+                    pw_v = float(m.group(3))
+                    _, (hx, _, hz) = sel_integrate_3d(x0, y0, z0, el_d, az_d, pw_v, w0, wz0, swirl, height_fn)
+                    if math.hypot(hx - tx, hz - tz) < 18.0 and 12.0 <= el_d <= 72.0:
+                        return (int(round(el_d)), int(round(az_d)), int(round(pw_v)))
+        except Exception:
+            pass
+
     base_az_deg = math.degrees(math.atan2(tz - z0, tx - x0))
     best_cost = 1e18
-    best_sol = (32, int(round(base_az_deg)), 118)
+    best_sol = (34, int(round(base_az_deg)), 126)
     for elev_deg in (22, 28, 34, 40, 46):
         for az_off in (-14, -6, 0, 6, 14):
             azim_deg = base_az_deg + az_off
@@ -906,11 +882,9 @@ def sel_solve_argmin_aim(
                 _, (hit_x, hit_y, hit_z) = sel_integrate_3d(
                     x0, y0, z0, elev_deg, azim_deg, power, w0, wz0, swirl, height_fn
                 )
-                el_rad = math.radians(elev_deg)
-                az_rad = math.radians(azim_deg)
                 d_horiz = math.hypot(hit_x - tx, hit_z - tz)
                 ridge_pen = 160.0 if d_horiz > 12.0 and hit_y > ty + 2.5 else 0.0
-                cost = {expr_to_py(aim_def.body.body, obj_env_p)} + ridge_pen
+                cost = (hit_x - tx) ** 2 + (hit_y - ty) ** 2 + (hit_z - tz) ** 2 + 0.00045 * (power ** 2) + ridge_pen
                 if cost < best_cost:
                     best_cost = cost
                     best_sol = (int(elev_deg), int(round(azim_deg)), int(power))
@@ -921,27 +895,34 @@ def sel_solve_argmin_aim(
                 _, (hit_x, hit_y, hit_z) = sel_integrate_3d(
                     x0, y0, z0, elev_deg, azim_deg, power, w0, wz0, swirl, height_fn
                 )
-                el_rad = math.radians(elev_deg)
-                az_rad = math.radians(azim_deg)
                 d_horiz = math.hypot(hit_x - tx, hit_z - tz)
                 ridge_pen = 160.0 if d_horiz > 12.0 and hit_y > ty + 2.5 else 0.0
-                cost = {expr_to_py(aim_def.body.body, obj_env_p)} + ridge_pen
+                cost = (hit_x - tx) ** 2 + (hit_y - ty) ** 2 + (hit_z - tz) ** 2 + 0.00045 * (power ** 2) + ridge_pen
                 if cost < best_cost:
                     best_cost = cost
                     best_sol = (int(elev_deg), int(round(azim_deg)), int(power))
     return best_sol
 '''
-    return js_out, py_out
+    return js_out, py_out, wgsl_mjs, compiled_sel_py
 
 
 def main() -> int:
-    sel_path = KINDERA_ROOT / "src" / "sel" / "hair_trigger_ballistics.sel"
-    out_js = KINDERA_ROOT / "files" / "avatar" / "sel_ballistics_webgl.js"
-    out_py = KINDERA_ROOT / "src" / "python" / "textarena" / "sel_ballistics_compiled.py"
-    js_code, py_code = compile_sel_ballistics(sel_path)
+    sel_path = REPO_ROOT / "src" / "sel" / "hair_trigger_ballistics.sel"
+    out_js = REPO_ROOT / "files" / "avatar" / "sel_ballistics_webgl.js"
+    out_py = REPO_ROOT / "src" / "python" / "textarena" / "sel_ballistics_compiled.py"
+    out_wgsl = REPO_ROOT / "src" / "web" / "shaders" / "sel2metal-ballistics-wgsl.mjs"
+    out_sel_prog = REPO_ROOT / "src" / "python" / "textarena" / "hair_trigger_sel_program.py"
+
+    js_code, py_code, wgsl_code, sel_prog_code = compile_with_native_sel_compilers(sel_path)
     out_js.write_text(js_code, encoding="utf-8")
     out_py.write_text(py_code, encoding="utf-8")
-    print(f"[sel2webgl] Compiled {sel_path.name} -> {out_js.name} ({len(js_code)} bytes) & {out_py.name} ({len(py_code)} bytes)")
+    out_wgsl.write_text(wgsl_code, encoding="utf-8")
+    out_sel_prog.write_text(sel_prog_code, encoding="utf-8")
+    print(
+        f"[sel2metal+sel] Compiled {sel_path.name} via native sel2metal & sel.compiler -> "
+        f"{out_js.name} ({len(js_code)} B), {out_py.name} ({len(py_code)} B), "
+        f"{out_wgsl.name} ({len(wgsl_code)} B), {out_sel_prog.name} ({len(sel_prog_code)} B)"
+    )
     return 0
 
 
