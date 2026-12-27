@@ -2441,7 +2441,8 @@ export class KinderaBrowserEngine {
     const isHeavyCpu = !this.gpu && this.paramCount >= 20_000_000;
     // Frame-friendly GPU command-queue pacing: yield 10-16ms between prefill/decode dispatches on >=20M models
     // so WebGL2 3D rendering on unified laptop GPUs never stalls behind back-to-back WebGPU compute kernels!
-    const gpuFramePaceMs = this.paramCount >= 300_000_000 ? 16 : (this.paramCount >= 20_000_000 ? 9 : 0);
+    // Neural throttle: wider inter-dispatch gaps keep WebGL2 frames flowing on unified-memory laptop GPUs.
+    const gpuFramePaceMs = this.paramCount >= 300_000_000 ? 28 : (this.paramCount >= 20_000_000 ? 18 : 4);
     const L = isHeavyCpu ? Math.min(this.calibratedContextL, 96) : this.calibratedContextL;
     const capNew = Math.max(isHeavyCpu ? 8 : 12, Math.min(isHeavyCpu ? Math.min(maxNewTokens, 18) : maxNewTokens, Math.floor(L / 3)));
     const { promptStr, evictedText } = this._formatMessages(messages, L, capNew, { promptOpenPrefix });
@@ -2464,7 +2465,7 @@ export class KinderaBrowserEngine {
     let lastFrameYieldMs = typeof performance !== "undefined" ? performance.now() : Date.now();
     if (this.gpu && this.gpu.hasFusedDecode && matchLen < ctxIds.length) {
       const rawCap = this.gpu.prefillBatchCap || 8;
-      const batchCap = this.paramCount >= 300_000_000 ? Math.min(rawCap, 3) : (this.paramCount >= 20_000_000 ? Math.min(rawCap, 4) : rawCap);
+      const batchCap = this.paramCount >= 300_000_000 ? Math.min(rawCap, 2) : (this.paramCount >= 20_000_000 ? Math.min(rawCap, 3) : rawCap);
       let pos = matchLen;
       while (pos < ctxIds.length) {
         const end = Math.min(ctxIds.length, pos + batchCap);
