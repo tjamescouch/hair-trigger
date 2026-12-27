@@ -1,0 +1,23 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
+
+describe("Hair Trigger — Meta Quest / Horizon OS WebXR Immersive VR Mode", () => {
+  it("enables Three.js WebXR stereo loop, Meta Quest Touch locomotion, 4 VR vantages, and 3D world-space HUD", () => {
+    const html = readFileSync(join(repoRoot, "files", "avatar", "index.html"), "utf8");
+    assert.ok(html.includes("renderer.xr.enabled = true;"));
+    assert.ok(html.includes('renderer.xr.setReferenceSpaceType("local-floor");'));
+    assert.ok(html.includes("renderer.setAnimationLoop(frame);"));
+    assert.ok(!html.includes("requestAnimationFrame(frame);"));
+    assert.ok(html.includes('id="ht-vr-btn"'));
+    assert.ok(html.includes('pill.id = "ht-quest-vr-pill";'));
+    assert.ok(html.includes("window.toggleMetaQuestVR = toggleMetaQuestVR;"));
+    assert.ok(html.includes("XR_VANTAGE_PRESETS"));
+    assert.ok(html.includes("xrWorldHudSprite"));
+    assert.ok(html.includes('isSessionSupported("immersive-vr")'));
+  });
+});

@@ -1012,6 +1012,7 @@
       <button id="ht-hud-abm-btn" type="button" title="Launch Mid-Air ABM Missile Defense Interceptor!" style="background:rgba(8,145,178,.42);border:1px solid rgba(34,211,238,.68);color:#cffafe;border-radius:5px;padding:1px 4px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">🛡 ABM</button>
       <button id="ht-hud-build-btn" type="button" title="Build civilian city district (-50 ore -> +2 ore/turn)" style="background:rgba(180,83,9,.42);border:1px solid rgba(251,191,36,.58);color:#fef3c7;border-radius:5px;padding:1px 4px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">🏗 City</button>
       <button id="ht-hud-biome-btn" type="button" title="Randomize Island Seed, 3D Geometry &amp; Biome Style (Beach / Desert / Jungle / Volcanic / Arctic / Martian)" style="background:rgba(14,116,144,.52);border:1px solid rgba(56,189,248,.68);color:#e0f2fe;border-radius:5px;padding:1px 5px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">🎲 Biome</button>
+      <button id="ht-vr-btn" type="button" title="Enter Immersive 3D VR on Meta Quest / Horizon OS WebXR Browser (Left Stick: Fly · Right Stick: Turn/Altitude · A/X: Vantage · B/Y: Biome)" style="background:rgba(88,28,135,.68);border:1px solid rgba(192,132,252,.78);color:#f3e8ff;border-radius:5px;padding:1px 5px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">🥽 VR</button>
       <button id="ht-hud-step-btn" type="button" title="Step next turn immediately" style="background:rgba(30,41,59,.85);border:1px solid rgba(148,163,184,.45);color:#e2e8f0;border-radius:5px;padding:1px 4px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">⏭</button>
       <button id="ht-hud-split-btn" type="button" title="Toggle Full-Screen vs 50/50 Brain Vision Center Split" style="background:rgba(15,118,110,.35);border:1px solid rgba(45,212,191,.55);color:#ccfbf1;border-radius:5px;padding:1px 4px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">◫ Brain</button>
     </div>
@@ -1595,6 +1596,8 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.setSize(innerWidth, innerHeight);
 renderer.setPixelRatio(Math.min(2, devicePixelRatio));
+renderer.xr.enabled = true;
+renderer.xr.setReferenceSpaceType("local-floor");
 renderer.domElement.style.position = "fixed";
 renderer.domElement.style.left = "0";
 renderer.domElement.style.top = "0";
@@ -4692,7 +4695,7 @@ function blitRetinaBufferToCanvas(srcBuf, scratchCv, outCv) {
 function captureLilyFirstPersonRetina() {
   const outCv = document.getElementById("lily-retina-img");
   const westOutCv = document.getElementById("west-retina-img");
-  if (!hmRoomVisible || !renderer || !scene || !outCv) return;
+  if (!hmRoomVisible || !renderer || !scene || !outCv || renderer.xr?.isPresenting) return;
   if (!lilyEyeCam) {
     lilyEyeCam = new THREE.PerspectiveCamera(62, 1.0, 0.5, 4200.0);
     lilyEyeRT = new THREE.WebGLRenderTarget(96, 96, {
@@ -6161,6 +6164,7 @@ async function giveToEye(fileOrBlob) {
 }
 
 function captureEyeViewfinderAfterRender(nowMs) {
+  if (renderer?.xr?.isPresenting) return;
   if (!eyeVfEl || hmRoomVisible || eyeVfEl.style.display === "none") return;
   if (!eyeState.dirtyImmediate && nowMs - eyeState.lastCaptureDrawMs < 110) return;
   eyeState.lastCaptureDrawMs = nowMs;
@@ -9958,12 +9962,232 @@ addEventListener("keyup", (e) => {
 });
 addEventListener("blur", () => htKeysDown.clear());
 
+// --- Meta Quest / Horizon OS WebXR VR Rig, Touch Controllers & 3D World HUD ---
+const xrRig = new THREE.Group();
+xrRig.name = "meta-quest-xr-rig";
+scene.add(xrRig);
+
+const XR_VANTAGE_PRESETS = [
+  { id: "overlook", label: "War-Room Overlook", pos: (gy) => [0, Math.max(260, gy + 220), 640], yaw: 0 },
+  { id: "west_parapet", label: "West Fortress Parapet", pos: (gy) => [-492, gy + 12.5, 18], yaw: -Math.PI * 0.48 },
+  { id: "east_parapet", label: "East Lily Parapet", pos: (gy) => [492, gy + 12.5, 18], yaw: Math.PI * 0.48 },
+  { id: "central_pass", label: "Central Valley Pass", pos: (gy) => [0, gy + 16.0, 92], yaw: 0 },
+];
+let xrVantageIdx = 0;
+let xrSavedCamPos = new THREE.Vector3();
+let xrSavedCamQuat = new THREE.Quaternion();
+let xrSavedOrbitTarget = new THREE.Vector3();
+let xrBtnLatchA = false;
+let xrBtnLatchB = false;
+let xrBtnLatchTrig = false;
+let xrLastHudPaintMs = 0;
+
+// Headset-visible 3D World-Space Tactical & Dual-Soliloquy Billboard (DOM overlays hide during immersive-vr)
+const xrHudCanvas = document.createElement("canvas");
+xrHudCanvas.width = 640;
+xrHudCanvas.height = 240;
+const xrHudTex = new THREE.CanvasTexture(xrHudCanvas);
+xrHudTex.colorSpace = THREE.SRGBColorSpace;
+const xrWorldHudSprite = new THREE.Sprite(
+  new THREE.SpriteMaterial({ map: xrHudTex, transparent: true, depthTest: false, depthWrite: false }),
+);
+xrWorldHudSprite.scale.set(3.4, 1.275, 1);
+xrWorldHudSprite.position.set(0, 2.35, -3.8);
+xrWorldHudSprite.visible = false;
+xrWorldHudSprite.renderOrder = 999;
+xrRig.add(xrWorldHudSprite);
+
+// Dual Meta Quest Touch Laser Rays
+for (let ci = 0; ci < 2; ci++) {
+  const ctrl = renderer.xr.getController(ci);
+  const rayGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, -6.0)]);
+  const rayMat = new THREE.LineBasicMaterial({ color: ci === 0 ? 0x38bdf8 : 0xfbbf24, transparent: true, opacity: 0.78 });
+  ctrl.add(new THREE.Line(rayGeo, rayMat));
+  xrRig.add(ctrl);
+}
+
+function applyXrVantagePreset(idx) {
+  xrVantageIdx = ((idx % XR_VANTAGE_PRESETS.length) + XR_VANTAGE_PRESETS.length) % XR_VANTAGE_PRESETS.length;
+  const p = XR_VANTAGE_PRESETS[xrVantageIdx];
+  const probeX = p.id === "west_parapet" ? -492 : (p.id === "east_parapet" ? 492 : 0);
+  const gy = typeof evalHairTriggerMeters === "function" ? evalHairTriggerMeters(probeX, 0) : 18.0;
+  const [px, py, pz] = p.pos(gy);
+  xrRig.position.set(px, py, pz);
+  xrRig.rotation.set(0, p.yaw, 0);
+}
+window.applyHairTriggerXrVantage = applyXrVantagePreset;
+
+function paintXrWorldHud(nowMs) {
+  if (!xrWorldHudSprite.visible || nowMs - xrLastHudPaintMs < 420) return;
+  xrLastHudPaintMs = nowMs;
+  const ctx = xrHudCanvas.getContext("2d");
+  if (!ctx) return;
+  ctx.clearRect(0, 0, 640, 240);
+  ctx.fillStyle = "rgba(8, 13, 22, 0.86)";
+  ctx.strokeStyle = "rgba(168, 85, 247, 0.75)";
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.roundRect(6, 6, 628, 228, 18);
+  ctx.fill();
+  ctx.stroke();
+
+  const vant = XR_VANTAGE_PRESETS[xrVantageIdx]?.label || "VR";
+  const tickerTxt = (document.getElementById("ht-hotline-ticker")?.textContent || "HAIR TRIGGER · META QUEST WEBXR").slice(0, 74);
+  const westSpeech = (document.getElementById("west-thought-text")?.textContent || document.getElementById("west-speech-text")?.textContent || "West scanning valley...").slice(0, 76);
+  const eastSpeech = (document.getElementById("lily-thought-text")?.textContent || document.getElementById("lily-speech-text")?.textContent || "Lily computing wind arc...").slice(0, 76);
+
+  ctx.fillStyle = "#e9d5ff";
+  ctx.font = "bold 20px ui-monospace, SFMono-Regular, Menlo, monospace";
+  ctx.fillText(`🥽 META QUEST VR · ${vant}`, 24, 38);
+
+  ctx.fillStyle = "#fcd34d";
+  ctx.font = "600 15px ui-monospace, SFMono-Regular, Menlo, monospace";
+  ctx.fillText(tickerTxt, 24, 70);
+
+  ctx.fillStyle = "#fca5a5";
+  ctx.font = "600 14px ui-monospace, SFMono-Regular, Menlo, monospace";
+  ctx.fillText(`WEST: ${westSpeech}`, 24, 112);
+
+  ctx.fillStyle = "#5eead4";
+  ctx.fillText(`EAST: ${eastSpeech}`, 24, 146);
+
+  ctx.fillStyle = "#cbd5e1";
+  ctx.font = "500 13px ui-monospace, SFMono-Regular, Menlo, monospace";
+  ctx.fillText("L-Stick: Fly · R-Stick: Turn/Altitude · A/X: Vantage · B/Y: Biome · Trigger: Step", 24, 206);
+  xrHudTex.needsUpdate = true;
+}
+
+function updateMetaQuestWebXR(dt, nowMs) {
+  if (!renderer.xr?.isPresenting) return;
+  const session = renderer.xr.getSession();
+  if (session && session.inputSources) {
+    let moveX = 0, moveZ = 0, turnYaw = 0, climbY = 0;
+    let aDown = false, bDown = false, trigDown = false;
+    for (const src of session.inputSources) {
+      const gp = src.gamepad;
+      if (!gp) continue;
+      const axX = gp.axes.length >= 4 ? gp.axes[2] : (gp.axes[0] || 0);
+      const axY = gp.axes.length >= 4 ? gp.axes[3] : (gp.axes[1] || 0);
+      if (src.handedness === "left") {
+        if (Math.abs(axX) > 0.14) moveX += axX;
+        if (Math.abs(axY) > 0.14) moveZ += axY;
+        if (gp.buttons[4]?.pressed) aDown = true;
+        if (gp.buttons[5]?.pressed) bDown = true;
+      } else {
+        if (Math.abs(axX) > 0.16) turnYaw -= axX;
+        if (Math.abs(axY) > 0.16) climbY -= axY;
+        if (gp.buttons[0]?.pressed) trigDown = true;
+        if (gp.buttons[4]?.pressed || gp.buttons[1]?.pressed) aDown = true;
+        if (gp.buttons[5]?.pressed) bDown = true;
+      }
+    }
+    if (Math.abs(turnYaw) > 0.01) xrRig.rotation.y += turnYaw * dt * 1.65;
+    const altScale = clamp(xrRig.position.y / 45.0, 0.45, 5.5);
+    const speed = 38.0 * altScale;
+    if (Math.abs(moveX) > 0.01 || Math.abs(moveZ) > 0.01) {
+      const sinY = Math.sin(xrRig.rotation.y), cosY = Math.cos(xrRig.rotation.y);
+      xrRig.position.x += (moveX * cosY + moveZ * sinY) * speed * dt;
+      xrRig.position.z += (-moveX * sinY + moveZ * cosY) * speed * dt;
+    }
+    if (Math.abs(climbY) > 0.01) {
+      xrRig.position.y = clamp(xrRig.position.y + climbY * speed * 0.75 * dt, -4.0, 950.0);
+    }
+    if (aDown && !xrBtnLatchA) applyXrVantagePreset(xrVantageIdx + 1);
+    if (bDown && !xrBtnLatchB) document.getElementById("ht-hud-biome-btn")?.click();
+    if (trigDown && !xrBtnLatchTrig) document.getElementById("ht-hud-step-btn")?.click();
+    xrBtnLatchA = aDown;
+    xrBtnLatchB = bDown;
+    xrBtnLatchTrig = trigDown;
+  }
+  paintXrWorldHud(nowMs);
+}
+
+renderer.xr.addEventListener("sessionstart", () => {
+  xrSavedCamPos.copy(camera.position);
+  xrSavedCamQuat.copy(camera.quaternion);
+  xrSavedOrbitTarget.copy(orbitControls.target);
+  orbitControls.enabled = false;
+  xrRig.add(camera);
+  camera.position.set(0, 0, 0);
+  camera.quaternion.identity();
+  applyXrVantagePreset(xrVantageIdx);
+  xrWorldHudSprite.visible = true;
+  const pill = document.getElementById("ht-quest-vr-pill");
+  if (pill) pill.textContent = "🥽 Exit Quest VR";
+  const sm = document.getElementById("ht-vr-btn");
+  if (sm) sm.textContent = "🥽 Exit";
+});
+
+renderer.xr.addEventListener("sessionend", () => {
+  xrWorldHudSprite.visible = false;
+  scene.add(camera);
+  camera.position.copy(xrSavedCamPos);
+  camera.quaternion.copy(xrSavedCamQuat);
+  orbitControls.target.copy(xrSavedOrbitTarget);
+  orbitControls.enabled = true;
+  syncRendererViewport();
+  const pill = document.getElementById("ht-quest-vr-pill");
+  if (pill) pill.textContent = "🥽 Enter Meta Quest VR";
+  const sm = document.getElementById("ht-vr-btn");
+  if (sm) sm.textContent = "🥽 VR";
+});
+
+async function toggleMetaQuestVR() {
+  const cur = renderer.xr.getSession();
+  if (cur) {
+    await cur.end();
+    return;
+  }
+  if (!navigator.xr) {
+    const ticker = document.getElementById("ht-hotline-ticker");
+    if (ticker) ticker.textContent = "🥽 Meta Quest WebXR requires HTTPS on Horizon OS Browser -> open https://tjamescouch.github.io/hair-trigger/ inside your Meta Quest!";
+    return;
+  }
+  const vrOk = await navigator.xr.isSessionSupported("immersive-vr").catch(() => false);
+  const arOk = !vrOk && (await navigator.xr.isSessionSupported("immersive-ar").catch(() => false));
+  const mode = vrOk ? "immersive-vr" : (arOk ? "immersive-ar" : null);
+  if (!mode) {
+    const ticker = document.getElementById("ht-hotline-ticker");
+    if (ticker) ticker.textContent = "🥽 No active VR headset detected on this browser · Open https://tjamescouch.github.io/hair-trigger/ on your Meta Quest Horizon Browser!";
+    return;
+  }
+  const session = await navigator.xr.requestSession(mode, {
+    optionalFeatures: ["local-floor", "bounded-floor", "hand-tracking", "layers"],
+  });
+  await renderer.xr.setSession(session);
+}
+window.toggleMetaQuestVR = toggleMetaQuestVR;
+
+// Large headset-laser-friendly floating pill on Meta Quest Horizon Browser (or ?vr=1 preview)
+(async () => {
+  const pill = document.createElement("button");
+  pill.id = "ht-quest-vr-pill";
+  pill.type = "button";
+  pill.textContent = "🥽 Enter Meta Quest VR";
+  pill.title = "Launch Immersive 3D WebXR Session on Meta Quest / Horizon OS";
+  pill.style.cssText = "position:fixed;right:14px;bottom:12px;z-index:116;display:none;align-items:center;gap:7px;padding:9px 15px;border-radius:10px;background:linear-gradient(135deg,rgba(88,28,135,.92),rgba(30,58,138,.92));border:1.5px solid rgba(216,180,254,.85);color:#faf5ff;font:700 12.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer;box-shadow:0 8px 26px rgba(0,0,0,.68);backdrop-filter:blur(10px)";
+  pill.addEventListener("click", () => { toggleMetaQuestVR().catch((e) => console.warn("[quest-xr]", e)); });
+  document.body.appendChild(pill);
+  document.getElementById("ht-vr-btn")?.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    toggleMetaQuestVR().catch((e) => console.warn("[quest-xr]", e));
+  });
+  const isQuestUA = /OculusBrowser|Quest|MetaQuest|Pacific|VR/i.test(navigator.userAgent || "");
+  const forceVrPill = new URLSearchParams(location.search).get("vr") === "1";
+  let xrSupported = false;
+  if (navigator.xr?.isSessionSupported) {
+    xrSupported = await navigator.xr.isSessionSupported("immersive-vr").catch(() => false);
+  }
+  if (xrSupported || isQuestUA || forceVrPill) {
+    pill.style.display = "inline-flex";
+  }
+})();
+
 // --- animate -------------------------------------------------------------
 const hudState = document.getElementById("hud-state");
 const clock = new THREE.Clock();
 let tPrev = 0;
 function frame() {
-  requestAnimationFrame(frame);
   const t = clock.getElapsedTime();
   const rawDt = clamp(t - tPrev, 0.001, 0.04);
   tPrev = t;
@@ -11189,11 +11413,15 @@ function frame() {
     + `<br><span style="opacity:.7">in: ${aff}</span>`
     + `<br><span style="opacity:.55">expr: ${EXPR_NAMES.map(n => `${n} ${curExpr[n].toFixed(2)}`).join(" · ")}${vrm ? "" : (vrmConfigured ? " (loading custom mesh…)" : " (built-in face)")}</span>`
     + `<br><span style="opacity:.4">drag=orbit · right-drag/shift-drag=pan · scroll=zoom · dblclick=reset</span>`;
-  orbitControls.update();
+  if (!renderer.xr?.isPresenting) {
+    orbitControls.update();
+  } else {
+    updateMetaQuestWebXR(dt, performance.now());
+  }
   renderer.render(scene, camera);
   captureEyeViewfinderAfterRender(performance.now());
 }
-frame();
+renderer.setAnimationLoop(frame);
 </script>
 </body>
 </html>
