@@ -65,41 +65,54 @@ if (existsSync(vrmSrc) && !existsSync(vrmDst)) {
   copyFileSync(vrmSrc, vrmDst);
 }
 
-// Create a single self-contained inlineable ESM bundle (`web/inbrowser-bundle.mjs`) if `bun` is available,
-// falling back to `./inbrowser-host.mjs` if building in a Node-only environment without `bun`.
+// Create self-contained inlineable ESM bundles for BOTH the Dedicated LLM Web Worker (`llm-worker.mjs`)
+// and the main host runtime (`inbrowser-host.mjs`), marking `node:zlib` external for browser builds!
+const workerEntryPath = join(webSrcDir, "llm-worker.mjs");
+const workerBundlePath = join(webDir, "llm-worker-bundle.mjs");
 const entryPath = join(webSrcDir, "inbrowser-host.mjs");
 const bundlePath = join(webDir, "inbrowser-bundle.mjs");
-let inlineBundleCode = "";
-try {
-  execFileSync("bun", ["build", entryPath, "--outfile", bundlePath, "--format", "esm", "--target", "browser"], {
-    cwd: join(root, "src"),
-    stdio: "pipe",
-  });
-  inlineBundleCode = readFileSync(bundlePath, "utf-8");
-  unlinkSync(bundlePath);
-} catch {
+
+function bundleBrowserEsm(inFile, outFile) {
+  const esbuildBin = join(root, "src", "node_modules", ".bin", "esbuild");
   try {
-    const esbuildBin = join(root, "src", "node_modules", ".bin", "esbuild");
-    execFileSync(esbuildBin, [entryPath, "--bundle", `--outfile=${bundlePath}`, "--format=esm", "--platform=browser", "--target=es2022"], {
-      cwd: join(root, "src"),
-      stdio: "pipe",
-    });
-    inlineBundleCode = readFileSync(bundlePath, "utf-8");
-    unlinkSync(bundlePath);
+    execFileSync(
+      esbuildBin,
+      [inFile, "--bundle", `--outfile=${outFile}`, "--format=esm", "--platform=browser", "--target=es2022", "--external:node:zlib"],
+      { cwd: join(root, "src"), stdio: "pipe" },
+    );
+    const code = readFileSync(outFile, "utf-8");
+    unlinkSync(outFile);
+    return code;
   } catch {
-    if (existsSync(bundlePath)) {
-      inlineBundleCode = readFileSync(bundlePath, "utf-8");
+    try {
+      const bunBin = existsSync("/Users/jamescouch/.bun/bin/bun") ? "/Users/jamescouch/.bun/bin/bun" : "bun";
+      execFileSync(bunBin, ["build", inFile, "--outfile", outFile, "--format", "esm", "--target", "browser", "--external", "node:zlib"], {
+        cwd: join(root, "src"),
+        stdio: "pipe",
+      });
+      const code = readFileSync(outFile, "utf-8");
+      unlinkSync(outFile);
+      return code;
+    } catch {
+      if (existsSync(outFile)) return readFileSync(outFile, "utf-8");
+      return "";
     }
   }
 }
+
+const inlineWorkerCode = bundleBrowserEsm(workerEntryPath, workerBundlePath);
+const inlineBundleCode = bundleBrowserEsm(entryPath, bundlePath);
 
 // Escape `</script` inside string literals (e.g. BPE vocab tokens or WGSL comments) so inline `<script>` never terminates early!
 const safeInlineJs = inlineBundleCode
   ? inlineBundleCode.replace(/<\/script/gi, "<\\/script").replace(/\bexport\s*\{[^}]*\}\s*;?/g, "")
   : "";
+const safeWorkerJson = inlineWorkerCode
+  ? JSON.stringify(inlineWorkerCode).replace(/<\/script/gi, "<\\/script")
+  : '""';
 
 const BOOT_SNIPPET = safeInlineJs
-  ? `<script type="module">\n${safeInlineJs}\nwindow.__KINDERA_BOOT_PROMISE__ = bootKinderaInBrowser();\nawait window.__KINDERA_BOOT_PROMISE__;\n</script>`
+  ? `<script type="module">\nwindow.__HT_LLM_WORKER_CODE__ = ${safeWorkerJson};\n${safeInlineJs}\nwindow.__KINDERA_BOOT_PROMISE__ = bootKinderaInBrowser();\nawait window.__KINDERA_BOOT_PROMISE__;\n</script>`
   : `<script type="module">\nimport { bootKinderaInBrowser } from "./inbrowser-host.mjs";\nwindow.__KINDERA_BOOT_PROMISE__ = bootKinderaInBrowser();\nawait window.__KINDERA_BOOT_PROMISE__;\n</script>`;
 
 function transformHtmlForStaticWeb(rawHtml, isIndex) {

@@ -964,6 +964,100 @@
     color: rgba(196, 181, 253, 0.72);
     letter-spacing: 2px;
   }
+  .ht-cmd-bubble {
+    position: absolute;
+    top: 42px;
+    width: min(356px, calc(50vw - 22px));
+    padding: 9px 11px;
+    border-radius: 14px;
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.62);
+    pointer-events: auto;
+    font: 11.5px/1.4 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    letter-spacing: normal;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  }
+  #ht-west-chat-bubble {
+    left: 12px;
+    background: rgba(24, 12, 16, 0.88);
+    border: 1.5px solid rgba(251, 146, 60, 0.62);
+    color: #fff7ed;
+  }
+  #ht-east-chat-bubble {
+    right: 12px;
+    background: rgba(11, 22, 32, 0.88);
+    border: 1.5px solid rgba(45, 212, 191, 0.64);
+    color: #f0fdfa;
+  }
+  .ht-cmd-bubble.is-thinking {
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.68), 0 0 20px rgba(167, 139, 250, 0.45);
+    border-color: rgba(196, 181, 253, 0.92) !important;
+  }
+  .ht-cb-hdr {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin-bottom: 6px;
+    font: 700 10px/1.15 ui-monospace, SFMono-Regular, Menlo, monospace;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+  }
+  .ht-cb-badge {
+    padding: 2px 6px;
+    border-radius: 999px;
+    font-size: 9px;
+    font-weight: 700;
+    background: rgba(15, 23, 42, 0.78);
+    border: 1px solid rgba(148, 163, 184, 0.35);
+    color: #e2e8f0;
+    white-space: nowrap;
+    max-width: 165px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .ht-cb-thought {
+    position: relative;
+    margin-bottom: 6px;
+    padding: 6px 9px;
+    border-radius: 10px;
+    background: rgba(46, 26, 71, 0.48);
+    border: 1px dashed rgba(196, 181, 253, 0.46);
+    color: #e9d5ff;
+    font-style: italic;
+    font-size: 11px;
+    line-height: 1.36;
+    max-height: 64px;
+    overflow-y: auto;
+  }
+  #ht-west-chat-bubble .ht-cb-thought {
+    background: rgba(67, 24, 18, 0.52);
+    border-color: rgba(253, 186, 116, 0.46);
+    color: #fed7aa;
+  }
+  .ht-cb-speech {
+    position: relative;
+    padding: 7px 10px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    color: #ffffff;
+    font-weight: 500;
+    font-size: 12px;
+    line-height: 1.38;
+    max-height: 76px;
+    overflow-y: auto;
+  }
+  .ht-cb-tag {
+    display: inline-block;
+    font: 700 9px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-style: normal;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    opacity: 0.86;
+    margin-right: 5px;
+  }
   body.dragging::after {
     content: "drop it into her eye"; position: fixed; inset: 0;
     display: flex; align-items: center; justify-content: center;
@@ -994,6 +1088,34 @@
   <div id="lily-thought-cloud-text"></div>
 </div>
 <div id="ht-tactical-overlay" style="display:none;position:fixed;inset:0;pointer-events:none;z-index:24;font:700 10px/1.25 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.04em">
+  <svg id="ht-bubble-tethers" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible">
+    <line id="ht-west-tether-line" x1="140" y1="170" x2="240" y2="320" stroke="rgba(251,146,60,0.48)" stroke-width="1.6" stroke-dasharray="4 4" />
+    <line id="ht-east-tether-line" x1="900" y1="170" x2="780" y2="320" stroke="rgba(45,212,191,0.48)" stroke-width="1.6" stroke-dasharray="4 4" />
+  </svg>
+  <div id="ht-west-chat-bubble" class="ht-cmd-bubble" aria-live="polite">
+    <div class="ht-cb-hdr" style="color:#fdba74">
+      <span id="ht-west-bubble-title">👯‍♀️ WEST · LILY'S TWIN</span>
+      <span id="ht-west-bubble-badge" class="ht-cb-badge">DEFCON 2</span>
+    </div>
+    <div class="ht-cb-thought">
+      <span class="ht-cb-tag" style="color:#fdba74">💭 THINKING:</span><span id="ht-west-bubble-thought">Awaiting West Commander neural thought…</span>
+    </div>
+    <div class="ht-cb-speech">
+      <span class="ht-cb-tag" style="color:#fca5a5">💬 SAYING:</span><span id="ht-west-bubble-speech">"Standing by on West Ridge."</span>
+    </div>
+  </div>
+  <div id="ht-east-chat-bubble" class="ht-cmd-bubble" aria-live="polite">
+    <div class="ht-cb-hdr" style="color:#5eead4">
+      <span id="ht-east-bubble-title">👧 EAST · LILY</span>
+      <span id="ht-east-bubble-badge" class="ht-cb-badge">DEFCON 2</span>
+    </div>
+    <div class="ht-cb-thought">
+      <span class="ht-cb-tag" style="color:#c4b5fd">💭 THINKING:</span><span id="ht-east-bubble-thought">Awaiting Lily neural thought…</span>
+    </div>
+    <div class="ht-cb-speech">
+      <span class="ht-cb-tag" style="color:#5eead4">💬 SAYING:</span><span id="ht-east-bubble-speech">"Standing by on East Ridge."</span>
+    </div>
+  </div>
   <div id="ht-west-reticle" style="position:absolute;transform:translate(-50%,-100%);padding:3px 6px;border-radius:4px;background:rgba(24,10,12,.82);border:1px solid rgba(248,113,113,.65);color:#fecaca;box-shadow:0 0 12px rgba(220,38,38,.28);white-space:nowrap">⌖ WEST · TWIN 100%</div>
   <div id="ht-east-reticle" style="position:absolute;transform:translate(-50%,-100%);padding:3px 6px;border-radius:4px;background:rgba(10,20,24,.82);border:1px solid rgba(94,234,212,.65);color:#ccfbf1;box-shadow:0 0 12px rgba(20,184,166,.28);white-space:nowrap">⌖ EAST · LILY 100%</div>
   <div id="ht-economy-hud" style="position:absolute;right:14px;top:12px;padding:4px 9px;border-radius:999px;background:rgba(10,14,19,.72);border:1px solid rgba(148,163,184,.26);color:#e2e8f0;font-size:9.5px;backdrop-filter:blur(6px);box-shadow:0 4px 14px rgba(0,0,0,.45)">WEST 🪵180 · ⛏180 · 🚀3 &nbsp;|&nbsp; EAST 🪵180 · ⛏180 · 🚀3</div>
@@ -1494,14 +1616,18 @@
         <option value="129">65→129 Fast Laptop</option>
       </select>
     </div>
-    <div style="display:flex;gap:6px;margin-bottom:6px">
+    <div style="display:flex;gap:6px;margin-bottom:6px;flex-wrap:wrap">
+      <label style="flex:1;display:flex;align-items:center;gap:5px;font-size:10px;color:#cbd5e1;cursor:pointer;user-select:none">
+        <input id="ht-chat-bubbles-chk" type="checkbox" checked style="accent-color:#a78bfa;cursor:pointer;margin:0" />
+        <span>💬 Chat Bubbles</span>
+      </label>
       <label style="flex:1;display:flex;align-items:center;gap:5px;font-size:10px;color:#cbd5e1;cursor:pointer;user-select:none">
         <input id="ht-show-eyes-chk" type="checkbox" checked style="accent-color:#2dd4bf;cursor:pointer;margin:0" />
         <span>👁️ Dual Eyes</span>
       </label>
       <label style="flex:1;display:flex;align-items:center;gap:5px;font-size:10px;color:#cbd5e1;cursor:pointer;user-select:none">
         <input id="ht-show-econ-chk" type="checkbox" checked style="accent-color:#fbbf24;cursor:pointer;margin:0" />
-        <span>📊 Economy Pill</span>
+        <span>📊 Economy</span>
       </label>
     </div>
     <div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:5px">
@@ -5556,25 +5682,76 @@ function captureLilyFirstPersonRetina(forceBoth = false) {
   }
   lilyEyeCam.updateMatrixWorld();
 
+  // Non-blocking WebGL2 Asynchronous PIXEL_PACK_BUFFER + fenceSync readback so Dual-Eye 96x96 offscreen captures NEVER stall Three.js requestAnimationFrame!
+  if (!window._htAsyncEyePbos) window._htAsyncEyePbos = { east: null, west: null };
+  function triggerOrPollAsyncEyeReadback(slot, rt, dstBuf, cv96, outHudCv) {
+    const gl = typeof renderer.getContext === "function" ? renderer.getContext() : null;
+    const isGl2 = Boolean(gl && typeof WebGL2RenderingContext !== "undefined" && gl instanceof WebGL2RenderingContext && renderer.properties);
+    if (!isGl2) {
+      renderer.setRenderTarget(rt);
+      renderer.render(scene, slot === "east" ? lilyEyeCam : westEyeCam);
+      renderer.readRenderTargetPixels(rt, 0, 0, 96, 96, dstBuf);
+      renderer.setRenderTarget(prevTarget);
+      blitRetinaBufferToCanvas(dstBuf, cv96, outHudCv);
+      return;
+    }
+    let st = window._htAsyncEyePbos[slot];
+    if (!st) {
+      const pbo = gl.createBuffer();
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo);
+      gl.bufferData(gl.PIXEL_PACK_BUFFER, 96 * 96 * 4, gl.STREAM_READ);
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+      st = window._htAsyncEyePbos[slot] = { pbo, sync: null, pending: false };
+    }
+    if (st.pending && st.sync) {
+      const waitRes = gl.clientWaitSync(st.sync, 0, 0);
+      if (waitRes === gl.ALREADY_SIGNALED || waitRes === gl.CONDITION_SATISFIED) {
+        gl.deleteSync(st.sync);
+        st.sync = null;
+        st.pending = false;
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, st.pbo);
+        gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, dstBuf);
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+        blitRetinaBufferToCanvas(dstBuf, cv96, outHudCv);
+      } else if (waitRes === gl.WAIT_FAILED) {
+        gl.deleteSync(st.sync);
+        st.sync = null;
+        st.pending = false;
+      } else {
+        // Still DMA-transferring on GPU; skip blocking and check next frame!
+        return;
+      }
+    }
+    renderer.setRenderTarget(rt);
+    renderer.render(scene, slot === "east" ? lilyEyeCam : westEyeCam);
+    const rtProps = renderer.properties.get(rt);
+    if (rtProps && rtProps.__webglFramebuffer) {
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, rtProps.__webglFramebuffer);
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, st.pbo);
+      gl.readPixels(0, 0, 96, 96, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+      st.sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      st.pending = true;
+    }
+    renderer.setRenderTarget(prevTarget);
+  }
+
   const prevTarget = renderer.getRenderTarget();
   const prevGrassVis = hmGrassMesh ? hmGrassMesh.visible : false;
   if (hmGrassMesh) hmGrassMesh.visible = false;
-  if (doEast) {
+  if (doEast && htShowDualEyes) {
     const prevLilyVis = vrm ? vrm.scene.visible : true;
     if (vrm) vrm.scene.visible = false;
     try {
-      renderer.setRenderTarget(lilyEyeRT);
-      renderer.render(scene, lilyEyeCam);
-      renderer.readRenderTargetPixels(lilyEyeRT, 0, 0, 96, 96, lilyEyeBuf);
+      triggerOrPollAsyncEyeReadback("east", lilyEyeRT, lilyEyeBuf, lilyEyeCv, outCv);
     } finally {
       if (vrm) vrm.scene.visible = prevLilyVis;
       renderer.setRenderTarget(prevTarget);
     }
-    blitRetinaBufferToCanvas(lilyEyeBuf, lilyEyeCv, outCv);
   }
 
   // Render West Player's 62-deg 3D perspective eye from West Command Parapet looking East across the valley!
-  if (doWest && westEyeCam && westOutCv) {
+  if (doWest && htShowDualEyes && westEyeCam && westOutCv) {
     const _westHeadVec = new THREE.Vector3();
     let hasWestHead = false;
     if (vrmTwin && vrmTwin.humanoid) {
@@ -5601,14 +5778,11 @@ function captureLilyFirstPersonRetina(forceBoth = false) {
     const prevTwinVis = vrmTwin ? vrmTwin.scene.visible : true;
     if (vrmTwin) vrmTwin.scene.visible = false;
     try {
-      renderer.setRenderTarget(westEyeRT);
-      renderer.render(scene, westEyeCam);
-      renderer.readRenderTargetPixels(westEyeRT, 0, 0, 96, 96, westEyeBuf);
+      triggerOrPollAsyncEyeReadback("west", westEyeRT, westEyeBuf, westEyeCv, westOutCv);
     } finally {
       if (vrmTwin) vrmTwin.scene.visible = prevTwinVis;
       renderer.setRenderTarget(prevTarget);
     }
-    blitRetinaBufferToCanvas(westEyeBuf, westEyeCv, westOutCv);
     const westLbl = document.getElementById("west-retina-lbl");
     if (westLbl) {
       const isCoopNow = String(currentMode || "").startsWith("coop_");
@@ -5629,14 +5803,22 @@ function captureLilyFirstPersonRetina(forceBoth = false) {
     visEl.textContent = hmLastGpuAimSummary || "96×96 Pixels -> vision0.Wv Layer 0";
   }
   const nowMs = performance.now();
-  if (nowMs - lilyLastVisionPostMs > 1800) {
+  if (nowMs - lilyLastVisionPostMs > 2400 && typeof lilyEyeCv.toBlob === "function") {
     lilyLastVisionPostMs = nowMs;
-    const dataUrl = lilyEyeCv.toDataURL("image/jpeg", 0.80);
-    fetch("/vision/frame", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ image: dataUrl }),
-    }).catch(() => {});
+    lilyEyeCv.toBlob((blob) => {
+      if (!blob) return;
+      const fr = new FileReader();
+      fr.onloadend = () => {
+        if (typeof fr.result === "string") {
+          fetch("/vision/frame", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ image: fr.result }),
+          }).catch(() => {});
+        }
+      };
+      fr.readAsDataURL(blob);
+    }, "image/jpeg", 0.78);
   }
 }
 
@@ -6263,7 +6445,44 @@ const lilyThoughtCloudEl = document.getElementById("lily-thought-cloud");
 const lilyThoughtCloudTextEl = document.getElementById("lily-thought-cloud-text");
 const westThoughtCloudEl = document.getElementById("west-thought-cloud");
 const westThoughtCloudTextEl = document.getElementById("west-thought-cloud-text");
+let htShowChatBubbles = (() => {
+  try { return localStorage.getItem("ht_show_chat_bubbles") !== "0"; } catch { return true; }
+})();
 function setSilentThoughtOverlay(active, text, durationMs, side = "lily") {
+  // In Hair Trigger mode with persistent Commander Chat Bubbles active, pipe live thoughts straight into the bubble!
+  if (typeof isHairTriggerMode === "function" && isHairTriggerMode(currentMode) && htShowChatBubbles) {
+    const bubbleEl = document.getElementById(side === "west" ? "ht-west-chat-bubble" : "ht-east-chat-bubble");
+    const thoughtEl = document.getElementById(side === "west" ? "ht-west-bubble-thought" : "ht-east-bubble-thought");
+    const badgeEl = document.getElementById(side === "west" ? "ht-west-bubble-badge" : "ht-east-bubble-badge");
+    if (westThoughtCloudEl) westThoughtCloudEl.classList.remove("visible");
+    if (lilyThoughtCloudEl) lilyThoughtCloudEl.classList.remove("visible");
+    if (active && text) {
+      if (side !== "west") {
+        lilyThinkingSilent = true;
+        speaking = false;
+        mouthDrive = 0;
+      }
+      if (thoughtEl) thoughtEl.textContent = text;
+      if (bubbleEl) bubbleEl.classList.add("is-thinking");
+      if (badgeEl) badgeEl.textContent = "💭 THINKING…";
+      const hold = Math.max(1200, Math.min(9000, Number(durationMs) || 3200));
+      const clearFn = () => {
+        if (side !== "west") lilyThinkingSilent = false;
+        if (bubbleEl) bubbleEl.classList.remove("is-thinking");
+      };
+      if (side === "west") {
+        if (westThoughtHideTimer) clearTimeout(westThoughtHideTimer);
+        westThoughtHideTimer = setTimeout(clearFn, hold);
+      } else {
+        if (lilyThoughtHideTimer) clearTimeout(lilyThoughtHideTimer);
+        lilyThoughtHideTimer = setTimeout(clearFn, hold);
+      }
+    } else {
+      if (side !== "west") lilyThinkingSilent = false;
+      if (bubbleEl) bubbleEl.classList.remove("is-thinking");
+    }
+    return;
+  }
   if (side === "west") {
     if (westThoughtHideTimer) {
       clearTimeout(westThoughtHideTimer);
@@ -8470,6 +8689,21 @@ function setWorkspaceView(view) {
       if (!htUseOceanPde && hmOceanUniforms?.u_usePde) hmOceanUniforms.u_usePde.value = 0.0;
     });
   }
+  const bubblesChk = document.getElementById("ht-chat-bubbles-chk");
+  if (bubblesChk) {
+    bubblesChk.checked = htShowChatBubbles;
+    bubblesChk.addEventListener("change", () => {
+      htShowChatBubbles = Boolean(bubblesChk.checked);
+      try { localStorage.setItem("ht_show_chat_bubbles", htShowChatBubbles ? "1" : "0"); } catch {}
+      const wb = document.getElementById("ht-west-chat-bubble");
+      const eb = document.getElementById("ht-east-chat-bubble");
+      const svgT = document.getElementById("ht-bubble-tethers");
+      const disp = htShowChatBubbles ? "block" : "none";
+      if (wb) wb.style.display = disp;
+      if (eb) eb.style.display = disp;
+      if (svgT) svgT.style.display = disp;
+    });
+  }
   const eyesChk = document.getElementById("ht-show-eyes-chk");
   if (eyesChk) {
     eyesChk.checked = htShowDualEyes;
@@ -10481,6 +10715,106 @@ function renderArenaState(st) {
         : (st.thinking ? ` · 🧠 ${(st.currentPlayer || "lily").toUpperCase()} COMPUTING…` : "");
       tickerEl.textContent = `${whoBadge}: "${msgTxt}"${statusSuffix}`;
     }
+    // Sync persistent West (Twin) & East (Lily) Chat + Thought Bubbles so both commanders' internal reasoning & raw speech are unmistakable!
+    (() => {
+      const wb = document.getElementById("ht-west-chat-bubble");
+      const eb = document.getElementById("ht-east-chat-bubble");
+      const svgT = document.getElementById("ht-bubble-tethers");
+      if (!wb || !eb) return;
+      const showB = Boolean(htShowChatBubbles);
+      wb.style.display = showB ? "block" : "none";
+      eb.style.display = showB ? "block" : "none";
+      if (svgT) svgT.style.display = showB ? "block" : "none";
+      if (!showB) return;
+
+      const rawTr = Array.isArray(st.transcript) ? st.transcript : [];
+      const wTitleEl = document.getElementById("ht-west-bubble-title");
+      if (wTitleEl) {
+        wTitleEl.textContent = gkIsCoop
+          ? (activeCoopPartner === "human" ? "👤 WEST · YOU (HUMAN)" : "🤖 WEST · 85M NON-TWIN")
+          : "👯‍♀️ WEST · LILY'S TWIN";
+      }
+      let lastWest = null, lastWestRef = "";
+      let lastEast = null, lastEastRef = "";
+      for (let i = 0; i < rawTr.length; i++) {
+        const ti = rawTr[i];
+        if (!ti || ti.name === "Round Divider") continue;
+        if (ti.speaker === "twin" || ti.speaker === "sam") {
+          lastWest = ti;
+          lastWestRef = "";
+          if (rawTr[i + 1] && rawTr[i + 1].speaker === "narrator") {
+            lastWestRef = String(rawTr[i + 1].text || "");
+          }
+        } else if (ti.speaker === "lily") {
+          lastEast = ti;
+          lastEastRef = "";
+          if (rawTr[i + 1] && rawTr[i + 1].speaker === "narrator") {
+            lastEastRef = String(rawTr[i + 1].text || "");
+          }
+        }
+      }
+
+      const splitSpeechAndTag = (rawTxt) => {
+        const s = String(rawTxt || "").trim();
+        const mTag = s.match(/^(.*?)\s*\[([^\]]+)\]\s*$/);
+        return mTag ? { clean: mTag[1].trim() || s, bracket: mTag[2].trim() } : { clean: s, bracket: "" };
+      };
+      const inferBadge = (refTxt, bracketTag, isPending) => {
+        if (isPending) return "⚡ GENERATING…";
+        if (bracketTag) return bracketTag.slice(0, 24);
+        const r = String(refTxt || "");
+        if (/DIRECT STRIKE|launched|missile|warhead|ballistic/i.test(r)) return "🚀 MISSILE LAUNCH";
+        if (/Water|desalination|aqueduct|💧|🚱/i.test(r)) return /severed|struck|Cut/i.test(r) ? "🚱 CUT WATER" : "💧 PUMP WATER";
+        if (/Tank/i.test(r)) return "🛡️ +HEAVY TANK";
+        if (/Trooper|Infantry|Barracks/i.test(r)) return "🪖 +TROOPS";
+        if (/Harvester/i.test(r)) return "🚜 +HARVESTER";
+        if (/Harvest|ore/i.test(r)) return "⛏ HARVEST";
+        if (/Foundry|forged|Munitions/i.test(r)) return "🏭 +WARHEADS";
+        if (/ABM/i.test(r)) return "🛡 ABM ARMED";
+        if (/CEASEFIRE|TREATY|hotline|peace/i.test(r)) return "🕊️ CEASEFIRE";
+        if (/relocated|Ridge/i.test(r)) return "🏃 RELOCATED";
+        if (/Sitting Duck|EXPOSED|uncommitted|Invalid/i.test(r)) return "🦆 UNCOMMITTED";
+        return `DEFCON ${b.defcon ?? 2}`;
+      };
+
+      const westThinkingNow = Boolean((st.thinking && st.currentPlayer === "sam") || (lastWest && lastWest.streaming && !lastWest.text));
+      const eastThinkingNow = Boolean((st.thinking && st.currentPlayer === "lily") || (lastEast && lastEast.streaming && !lastEast.text));
+      wb.classList.toggle("is-thinking", westThinkingNow);
+      eb.classList.toggle("is-thinking", eastThinkingNow);
+
+      const wSp = splitSpeechAndTag(lastWest?.text || "");
+      const eSp = splitSpeechAndTag(lastEast?.text || "");
+
+      const wThoughtEl = document.getElementById("ht-west-bubble-thought");
+      const wSpeechEl = document.getElementById("ht-west-bubble-speech");
+      const wBadgeEl = document.getElementById("ht-west-bubble-badge");
+      if (wThoughtEl) {
+        wThoughtEl.textContent = lastWest?.thought
+          ? String(lastWest.thought)
+          : (westThinkingNow ? "Generating raw tactical thought…" : "(no separate scratchpad emitted on last turn)");
+      }
+      if (wSpeechEl) {
+        wSpeechEl.textContent = wSp.clean
+          ? `"${wSp.clean}"`
+          : (westThinkingNow ? "Formulating spoken Red Hotline transmission…" : `"Standing by on West Ridge."`);
+      }
+      if (wBadgeEl) wBadgeEl.textContent = inferBadge(lastWestRef, wSp.bracket, westThinkingNow);
+
+      const eThoughtEl = document.getElementById("ht-east-bubble-thought");
+      const eSpeechEl = document.getElementById("ht-east-bubble-speech");
+      const eBadgeEl = document.getElementById("ht-east-bubble-badge");
+      if (eThoughtEl) {
+        eThoughtEl.textContent = lastEast?.thought
+          ? String(lastEast.thought)
+          : (eastThinkingNow ? "Generating raw tactical thought…" : "(no separate scratchpad emitted on last turn)");
+      }
+      if (eSpeechEl) {
+        eSpeechEl.textContent = eSp.clean
+          ? `"${eSp.clean}"`
+          : (eastThinkingNow ? "Formulating spoken Red Hotline transmission…" : `"Standing by on East Ridge."`);
+      }
+      if (eBadgeEl) eBadgeEl.textContent = inferBadge(lastEastRef, eSp.bracket, eastThinkingNow);
+    })();
     if (typeof window.__syncHtCoopHud === "function") window.__syncHtCoopHud(st);
   }
   renderChessBoardCard(gkBase === "whisper_chess" ? b : null);
@@ -10558,11 +10892,20 @@ function renderArenaState(st) {
       return `<div class="z-entry">${cotHtml}${spokenHtml}</div>`;
     }
     if (t.speaker === "twin") {
-      return `<div class="z-entry"><div class="z-sam" style="margin:0;border-left-color:#c084fc;color:#e9d5ff">👯‍♀️🔊 <b>${escapeHtml(t.name || "Lily's Twin")}:</b> "${escapeHtml(t.text)}"${badge}</div></div>`;
+      const twinCotHtml = t.thought
+        ? `<div class="z-cot" style="margin:0 0 4px 0;padding:5px 9px;border-left:2px solid rgba(251,146,60,.75);background:rgba(56,24,18,.48);border-radius:4px;font-size:11.3px;line-height:1.42;color:#fed7aa;font-style:italic"><span style="font-style:normal;opacity:.9">💭</span> ${escapeHtml(t.thought)}</div>`
+        : "";
+      const twinSpokenHtml = t.text
+        ? `<div class="z-sam" style="margin:0;border-left-color:#fb923c;color:#ffedd5">👯‍♀️🔊 <b>${escapeHtml(t.name || "Lily's Twin")}:</b> "${escapeHtml(t.text)}"${badge}</div>`
+        : `<div class="z-sam" style="margin:0;opacity:.78;font-style:italic;border-left-color:#fb923c;color:#ffedd5">👯‍♀️💭 <b>${escapeHtml(t.name || "Lily's Twin")}</b> (streaming neural response…)</div>`;
+      return `<div class="z-entry">${twinCotHtml}${twinSpokenHtml}</div>`;
     }
     if (t.speaker === "sam") {
+      const samCotHtml = t.thought
+        ? `<div class="z-cot" style="margin:0 0 4px 0;padding:5px 9px;border-left:2px solid rgba(56,189,248,.72);background:rgba(15,35,56,.48);border-radius:4px;font-size:11.3px;line-height:1.42;color:#bae6fd;font-style:italic"><span style="font-style:normal;opacity:.9">💭</span> ${escapeHtml(t.thought)}</div>`
+        : "";
       const spkIcon = String(t.name || "").includes("Twin") ? "👯‍♀️🔊" : "🕵️🔊";
-      return `<div class="z-entry"><div class="z-sam" style="margin:0">${spkIcon} <b>${escapeHtml(t.name || "Sam")}:</b> "${escapeHtml(t.text)}"${badge}</div></div>`;
+      return `<div class="z-entry">${samCotHtml}<div class="z-sam" style="margin:0">${spkIcon} <b>${escapeHtml(t.name || "Sam")}:</b> "${escapeHtml(t.text)}"${badge}</div></div>`;
     }
     return `<div class="z-entry"><div class="z-ref">⚖️ <b>Referee:</b> ${escapeHtml(t.text)}${badge}</div></div>`;
   }).join("");
@@ -12576,6 +12919,31 @@ function frame() {
         `⌖ WEST · TWIN ${Math.round(hmWorldAgentTarget.twinHp)}% · ⛏${Math.round(hmWorldAgentTarget.twinResources ?? 180)} · 🚜${hmWorldAgentTarget.twinHarvesters ?? 3} · 🪖${hmWorldAgentTarget.twinTroops ?? 3} · 🛡️${hmWorldAgentTarget.twinTanks ?? 1}`);
       projLabel("ht-east-reticle", hmWorldAgentTarget.lily.x, hmWorldAgentTarget.lily.y, hmWorldAgentTarget.lily.z,
         `⌖ EAST · LILY ${Math.round(hmWorldAgentTarget.lilyHp)}% · ⛏${Math.round(hmWorldAgentTarget.lilyResources ?? 180)} · 🚜${hmWorldAgentTarget.lilyHarvesters ?? 3} · 🪖${hmWorldAgentTarget.lilyTroops ?? 3} · 🛡️${hmWorldAgentTarget.lilyTanks ?? 1}${duckWarn}`);
+      if (htShowChatBubbles) {
+        const updateTether = (bubbleId, retId, lineId) => {
+          const bEl = document.getElementById(bubbleId);
+          const rEl = document.getElementById(retId);
+          const lEl = document.getElementById(lineId);
+          if (!bEl || !rEl || !lEl) return;
+          if (rEl.style.display === "none" || bEl.style.display === "none") {
+            lEl.setAttribute("visibility", "hidden");
+            return;
+          }
+          const br = bEl.getBoundingClientRect();
+          const rr = rEl.getBoundingClientRect();
+          if (br.width < 4 || rr.width < 4) {
+            lEl.setAttribute("visibility", "hidden");
+            return;
+          }
+          lEl.setAttribute("visibility", "visible");
+          lEl.setAttribute("x1", String(Math.round(br.left + br.width * 0.5)));
+          lEl.setAttribute("y1", String(Math.round(br.bottom)));
+          lEl.setAttribute("x2", String(Math.round(rr.left + rr.width * 0.5)));
+          lEl.setAttribute("y2", String(Math.round(rr.top)));
+        };
+        updateTether("ht-west-chat-bubble", "ht-west-reticle", "ht-west-tether-line");
+        updateTether("ht-east-chat-bubble", "ht-east-reticle", "ht-east-tether-line");
+      }
 
       // FPV Recon & Strike Drone Update (Autonomous Orbit in 3rd-Person, Keyboard FPV Pilot in `🚁 Drone` Mode!)
       if (!renderer.xr?.isPresenting && hmRoomVisible) {

@@ -212,17 +212,21 @@ async function _bootKinderaInBrowserImpl() {
   }
   const tokenizer = new BPETokenizer(bpeSpec);
 
-  // 2. Initialize Selection Calculus Engine + Game Coordinator immediately (zero-wait boot!)
+  // 2. Initialize Selection Calculus Engine on a Dedicated Web Worker thread (fallbacks cleanly if Workers unavailable)
   const engine = new KinderaBrowserEngine(tokenizer, {
     onCheckpointConsolidated: (plastic) => savePlasticityTensorsToIdb(plastic),
   });
-  await engine.initWebGpu();
+  const workerOk = await engine.enableOffThreadWorker({ bpeSpec });
+  if (!workerOk) {
+    await engine.initWebGpu();
+  }
   engine.recordBootContextProbe();
 
   const nonTwinEngine = new KinderaBrowserEngine(tokenizer, {
     bootstrapSeed: 91827319,
     checkpointLabel: "nontwin-partner-1.9m.npz",
   });
+  await nonTwinEngine.enableOffThreadWorker({ bpeSpec }).catch(() => false);
 
   const coordinator = new BrowserGameCoordinator(engine, {
     nonTwinEngine,
