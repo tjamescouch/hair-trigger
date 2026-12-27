@@ -939,7 +939,9 @@
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;gap:3px">
     <span style="font-weight:700;color:#fca5a5;font-size:10px">⠿ ☢ Hair Trigger</span>
     <div style="display:flex;gap:2px;flex-wrap:wrap;justify-content:flex-end">
-      <button id="ht-hud-mine-btn" type="button" title="Build new tracked C&amp;C Ore Harvester at East Refinery (-75 ore -> +1 autonomous mining truck!)" style="background:rgba(6,95,70,.5);border:1px solid rgba(52,211,153,.65);color:#d1fae5;border-radius:5px;padding:1px 4px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">🚜+Harv</button>
+      <button id="ht-hud-mine-btn" type="button" title="Build new tracked C&amp;C Ore Harvester at East Refinery (-75 ore)" style="background:rgba(6,95,70,.5);border:1px solid rgba(52,211,153,.65);color:#d1fae5;border-radius:5px;padding:1px 4px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">🚜+Harv</button>
+      <button id="ht-hud-troop-btn" type="button" title="Train +3 Ground Infantry Troopers at East Barracks (-45 ore)" style="background:rgba(30,64,175,.52);border:1px solid rgba(96,165,250,.68);color:#dbeafe;border-radius:5px;padding:1px 4px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">🪖+Troop</button>
+      <button id="ht-hud-tank-btn" type="button" title="Deploy Heavy Battle Tank from East War Factory (-90 ore)" style="background:rgba(113,63,18,.55);border:1px solid rgba(250,204,21,.68);color:#fef9c3;border-radius:5px;padding:1px 4px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">🛡️+Tank</button>
       <button id="ht-hud-ammo-btn" type="button" title="Forge +2 ballistic warheads &amp; +1 ABM (-60 ore)" style="background:rgba(153,27,27,.5);border:1px solid rgba(248,113,113,.68);color:#fee2e2;border-radius:5px;padding:1px 4px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">🏭</button>
       <button id="ht-hud-abm-btn" type="button" title="Launch Mid-Air ABM Missile Defense Interceptor!" style="background:rgba(8,145,178,.42);border:1px solid rgba(34,211,238,.68);color:#cffafe;border-radius:5px;padding:1px 4px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">🛡 ABM</button>
       <button id="ht-hud-build-btn" type="button" title="Build civilian city district (-50 ore -> +2 ore/turn)" style="background:rgba(180,83,9,.42);border:1px solid rgba(251,191,36,.58);color:#fef3c7;border-radius:5px;padding:1px 4px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">🏗 City</button>
@@ -2625,10 +2627,18 @@ let hmWorldAgentTarget = {
   twinAbmAmmo: 2,
   lilyHarvesters: 3,
   twinHarvesters: 3,
+  lilyTroops: 3,
+  twinTroops: 3,
+  lilyTanks: 1,
+  twinTanks: 1,
+  lilyDoctrine: "advance",
+  twinDoctrine: "advance",
   sittingDuck: 0,
 };
 let htSelectedHarvester = null;
+let htSelectedCombatUnit = null;
 let htRefineries = { west: null, east: null };
+let htWarFactories = { west: null, east: null };
 let lilyWalkCycle = 0, twinWalkCycle = 0;
 let htTerrainParams = {
   seed: Math.floor(10000 + Math.random() * 89999),
@@ -2646,11 +2656,170 @@ function syncHairTriggerEconomyHud() {
   const eHarv = Array.isArray(window._htHarvesters)
     ? window._htHarvesters.filter((h) => h.side === "east" && h.alive).length
     : (hmWorldAgentTarget.lilyHarvesters ?? 3);
+  const wTroops = Array.isArray(window._htCombatUnits)
+    ? window._htCombatUnits.filter((u) => u.side === "west" && u.alive && u.kind === "troop").length
+    : (hmWorldAgentTarget.twinTroops ?? 3);
+  const eTroops = Array.isArray(window._htCombatUnits)
+    ? window._htCombatUnits.filter((u) => u.side === "east" && u.alive && u.kind === "troop").length
+    : (hmWorldAgentTarget.lilyTroops ?? 3);
+  const wTanks = Array.isArray(window._htCombatUnits)
+    ? window._htCombatUnits.filter((u) => u.side === "west" && u.alive && u.kind === "tank").length
+    : (hmWorldAgentTarget.twinTanks ?? 1);
+  const eTanks = Array.isArray(window._htCombatUnits)
+    ? window._htCombatUnits.filter((u) => u.side === "east" && u.alive && u.kind === "tank").length
+    : (hmWorldAgentTarget.lilyTanks ?? 1);
   hmWorldAgentTarget.twinHarvesters = wHarv;
   hmWorldAgentTarget.lilyHarvesters = eHarv;
+  hmWorldAgentTarget.twinTroops = wTroops;
+  hmWorldAgentTarget.lilyTroops = eTroops;
+  hmWorldAgentTarget.twinTanks = wTanks;
+  hmWorldAgentTarget.lilyTanks = eTanks;
   econHud.textContent =
-    `WEST ⛏${Math.round(hmWorldAgentTarget.twinResources ?? 150)} · 🚜${wHarv} · 🚀${hmWorldAgentTarget.twinAmmo ?? 3} · 🛡${hmWorldAgentTarget.twinAbmAmmo ?? 2}  |  ` +
-    `EAST ⛏${Math.round(hmWorldAgentTarget.lilyResources ?? 150)} · 🚜${eHarv} · 🚀${hmWorldAgentTarget.lilyAmmo ?? 3} · 🛡${hmWorldAgentTarget.lilyAbmAmmo ?? 2}`;
+    `WEST ⛏${Math.round(hmWorldAgentTarget.twinResources ?? 180)} · 🚜${wHarv} · 🪖${wTroops} · 🛡️${wTanks} · 🚀${hmWorldAgentTarget.twinAmmo ?? 3} · 🛡${hmWorldAgentTarget.twinAbmAmmo ?? 2}  |  ` +
+    `EAST ⛏${Math.round(hmWorldAgentTarget.lilyResources ?? 180)} · 🚜${eHarv} · 🪖${eTroops} · 🛡️${eTanks} · 🚀${hmWorldAgentTarget.lilyAmmo ?? 3} · 🛡${hmWorldAgentTarget.lilyAbmAmmo ?? 2}`;
+}
+
+function createCnCWarFactoryMesh(side) {
+  const isWest = side === "west";
+  const accent = isWest ? 0xf87171 : 0x38bdf8;
+  const wx = isWest ? -292.0 : 292.0;
+  const wz = isWest ? 26.0 : -26.0;
+  const wy = evalHairTriggerMeters(wx, wz);
+  const grp = new THREE.Group();
+  grp.position.set(wx, wy, wz);
+
+  const bunker = new THREE.Mesh(
+    new THREE.BoxGeometry(13.0, 5.8, 10.2),
+    new THREE.MeshStandardMaterial({ color: isWest ? 0x2f2527 : 0x1e2c38, roughness: 0.68, metalness: 0.45 })
+  );
+  bunker.position.y = 2.6;
+  grp.add(bunker);
+
+  const bayDoor = new THREE.Mesh(
+    new THREE.BoxGeometry(0.6, 3.8, 5.6),
+    new THREE.MeshStandardMaterial({ color: accent, emissive: accent, emissiveIntensity: 0.55, roughness: 0.35, metalness: 0.6 })
+  );
+  bayDoor.position.set(isWest ? 6.55 : -6.55, 2.0, 0);
+  grp.add(bayDoor);
+
+  const radarMast = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.35, 0.55, 7.5, 8),
+    new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.5, metalness: 0.6 })
+  );
+  radarMast.position.set(0, 7.8, 0);
+  grp.add(radarMast);
+
+  const radarDish = new THREE.Mesh(
+    new THREE.ConeGeometry(2.2, 1.1, 10, 1, true),
+    new THREE.MeshStandardMaterial({ color: accent, emissive: accent, emissiveIntensity: 0.4, side: THREE.DoubleSide })
+  );
+  radarDish.rotation.z = isWest ? -0.6 : 0.6;
+  radarDish.position.set(0, 11.4, 0);
+  grp.add(radarDish);
+
+  const rallyOffX = isWest ? 11.0 : -11.0;
+  return { side, group: grp, radarDish, x: wx, z: wz, spawnX: wx + rallyOffX, spawnZ: wz };
+}
+
+function createCnCCombatUnit(side, kind, idx) {
+  const isWest = side === "west";
+  const bodyHex = isWest ? 0x991b1b : 0x0e7490;
+  const visorHex = isWest ? 0xfca5a5 : 0x67e8f9;
+  const grp = new THREE.Group();
+  let turretGrp = null;
+
+  if (kind === "tank") {
+    const treadGeo = new THREE.BoxGeometry(5.2, 1.1, 0.92);
+    const treadMat = new THREE.MeshStandardMaterial({ color: 0x15171c, roughness: 0.9, metalness: 0.4 });
+    const tl = new THREE.Mesh(treadGeo, treadMat); tl.position.set(0, 0.55, -1.55);
+    const tr = new THREE.Mesh(treadGeo, treadMat); tr.position.set(0, 0.55, 1.55);
+    grp.add(tl, tr);
+
+    const hull = new THREE.Mesh(
+      new THREE.BoxGeometry(4.6, 1.15, 2.35),
+      new THREE.MeshStandardMaterial({ color: bodyHex, roughness: 0.52, metalness: 0.52 })
+    );
+    hull.position.set(0, 1.15, 0);
+    grp.add(hull);
+
+    turretGrp = new THREE.Group();
+    turretGrp.position.set(-0.15, 1.95, 0);
+    const turMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(2.35, 0.92, 1.95),
+      new THREE.MeshStandardMaterial({ color: isWest ? 0x7f1d1d : 0x155e75, emissive: visorHex, emissiveIntensity: 0.14, roughness: 0.45, metalness: 0.58 })
+    );
+    turretGrp.add(turMesh);
+    const barrel = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.18, 0.22, 3.6, 8),
+      new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.35, metalness: 0.78 })
+    );
+    barrel.rotation.z = -Math.PI * 0.5;
+    barrel.position.set(2.35, 0.1, 0);
+    turretGrp.add(barrel);
+    grp.add(turretGrp);
+  } else {
+    // Ground Infantry Trooper (`kind === "troop"`)
+    const legs = new THREE.Mesh(
+      new THREE.BoxGeometry(0.65, 1.05, 0.75),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 })
+    );
+    legs.position.y = 0.52;
+    const armor = new THREE.Mesh(
+      new THREE.BoxGeometry(0.88, 1.15, 0.98),
+      new THREE.MeshStandardMaterial({ color: bodyHex, roughness: 0.55, metalness: 0.35 })
+    );
+    armor.position.y = 1.55;
+    const helmet = new THREE.Mesh(
+      new THREE.SphereGeometry(0.46, 10, 8),
+      new THREE.MeshStandardMaterial({ color: bodyHex, emissive: visorHex, emissiveIntensity: 0.35, roughness: 0.4 })
+    );
+    helmet.position.y = 2.42;
+    const rifle = new THREE.Mesh(
+      new THREE.BoxGeometry(1.45, 0.18, 0.18),
+      new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.75, roughness: 0.3 })
+    );
+    rifle.position.set(0.75, 1.62, 0.38);
+    grp.add(legs, armor, helmet, rifle);
+  }
+
+  const ringR = kind === "tank" ? 3.2 : 1.55;
+  const selGeo = new THREE.RingGeometry(ringR * 0.84, ringR, 24);
+  selGeo.rotateX(-Math.PI * 0.5);
+  const selRing = new THREE.Mesh(
+    selGeo,
+    new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.92, fog: false })
+  );
+  selRing.position.y = 0.24;
+  selRing.visible = false;
+  grp.add(selRing);
+
+  const wf = htWarFactories[side];
+  const sx = (wf ? wf.spawnX : (isWest ? -280 : 280)) + ((idx % 3) - 1) * 5.2;
+  const sz = (wf ? wf.spawnZ : 24) + (Math.floor(idx / 3) - 1) * 5.8 + (Math.random() - 0.5) * 4.0;
+  const sy = evalHairTriggerMeters(sx, sz);
+  grp.position.set(sx, sy, sz);
+  grp.rotation.y = isWest ? 0 : Math.PI;
+
+  const unit = {
+    id: `${side}_${kind}_${idx}_${Math.floor(Math.random() * 99999)}`,
+    side,
+    kind, // "troop" | "tank"
+    group: grp,
+    turretGrp,
+    selRing,
+    alive: true,
+    hp: kind === "tank" ? 180 : 55,
+    maxHp: kind === "tank" ? 180 : 55,
+    speed: kind === "tank" ? 19.5 : 23.0,
+    range: kind === "tank" ? 84.0 : 48.0,
+    damage: kind === "tank" ? 28.0 : 8.5,
+    fireInterval: kind === "tank" ? 1.45 : 0.55,
+    cooldown: Math.random() * 0.6,
+    waypoint: null,
+    spreadZ: ((idx * 17) % 9 - 4) * 11.5,
+  };
+  grp.traverse((ch) => { ch.userData.combatUnit = unit; });
+  return unit;
 }
 
 function createCnCRefineryMesh(side) {
@@ -2832,6 +3001,9 @@ function rebuildSeededHairTriggerTerrain(cratersList = []) {
     }
     if (htRefineries[side]?.group) {
       htRefineries[side].group.position.y = evalHairTriggerMeters(htRefineries[side].x, htRefineries[side].z);
+    }
+    if (htWarFactories[side]?.group) {
+      htWarFactories[side].group.position.y = evalHairTriggerMeters(htWarFactories[side].x, htWarFactories[side].z);
     }
   }
   if (hmOceanUniforms) {
@@ -3336,10 +3508,25 @@ function ensureHeightMap3DRoomMounted() {
     twin: { active: false, vx: 0, vy: 0, vz: 0, rx: 0, rz: 0, rvx: 0, rvz: 0, toppled: false },
   };
 
-  // 6. Command & Conquer 3D Ore Refineries, 5 Volcanic Crystal Fields & Autonomous Tracked Harvester Fleet!
+  // 6. Command & Conquer 3D Ore Refineries, Barracks/War Factories, 5 Crystal Fields, Harvesters, Troops & Battle Tanks!
   htRefineries.west = createCnCRefineryMesh("west");
   htRefineries.east = createCnCRefineryMesh("east");
-  hmRoomGroup.add(htRefineries.west.group, htRefineries.east.group);
+  htWarFactories.west = createCnCWarFactoryMesh("west");
+  htWarFactories.east = createCnCWarFactoryMesh("east");
+  hmRoomGroup.add(htRefineries.west.group, htRefineries.east.group, htWarFactories.west.group, htWarFactories.east.group);
+
+  window._htCombatUnits = [];
+  window._htTracers = [];
+  for (let ti = 0; ti < 48; ti++) {
+    const tGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 1, 0)]);
+    const tLine = new THREE.Line(
+      tGeo,
+      new THREE.LineBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.95, fog: false })
+    );
+    tLine.visible = false;
+    hmRoomGroup.add(tLine);
+    window._htTracers.push({ line: tLine, age: 0, maxAge: 0.16, active: false });
+  }
 
   window._htResourceNodes = [];
   window._htHarvesters = [];
@@ -3396,6 +3583,14 @@ function ensureHeightMap3DRoomMounted() {
       hmRoomGroup.add(hv.group, hv.beamLine);
       window._htHarvesters.push(hv);
     }
+    for (let ti = 0; ti < 3; ti++) {
+      const trp = createCnCCombatUnit(side, "troop", ti);
+      hmRoomGroup.add(trp.group);
+      window._htCombatUnits.push(trp);
+    }
+    const tnk = createCnCCombatUnit(side, "tank", 0);
+    hmRoomGroup.add(tnk.group);
+    window._htCombatUnits.push(tnk);
   }
 
   scene.add(hmRoomGroup);
@@ -3596,6 +3791,36 @@ function applyHairTriggerBoard(board, curPlayer = "sam") {
   hmWorldAgentTarget.twinAmmo = Number(board.twin_ammo ?? hmWorldAgentTarget.twinAmmo ?? 3);
   hmWorldAgentTarget.lilyAbmAmmo = Number(board.lily_abm_ammo ?? hmWorldAgentTarget.lilyAbmAmmo ?? 2);
   hmWorldAgentTarget.twinAbmAmmo = Number(board.twin_abm_ammo ?? hmWorldAgentTarget.twinAbmAmmo ?? 2);
+  hmWorldAgentTarget.lilyDoctrine = String(board.lily_doctrine || hmWorldAgentTarget.lilyDoctrine || "advance");
+  hmWorldAgentTarget.twinDoctrine = String(board.twin_doctrine || hmWorldAgentTarget.twinDoctrine || "advance");
+  if (hmRoomGroup && Array.isArray(window._htHarvesters) && Array.isArray(window._htCombatUnits)) {
+    for (const [side, hKey, trKey, tkKey] of [
+      ["west", "twin_harvesters", "twin_troops", "twin_tanks"],
+      ["east", "lily_harvesters", "lily_troops", "lily_tanks"],
+    ]) {
+      const wantH = Number(board[hKey] ?? 0);
+      let curH = window._htHarvesters.filter((h) => h.side === side && h.alive).length;
+      while (curH < wantH && curH < 7) {
+        const nh = createCnCHarvesterVehicle(side, curH++);
+        hmRoomGroup.add(nh.group, nh.beamLine);
+        window._htHarvesters.push(nh);
+      }
+      const wantTr = Number(board[trKey] ?? 0);
+      let curTr = window._htCombatUnits.filter((u) => u.side === side && u.alive && u.kind === "troop").length;
+      while (curTr < wantTr && curTr < 21) {
+        const nt = createCnCCombatUnit(side, "troop", curTr++);
+        hmRoomGroup.add(nt.group);
+        window._htCombatUnits.push(nt);
+      }
+      const wantTk = Number(board[tkKey] ?? 0);
+      let curTk = window._htCombatUnits.filter((u) => u.side === side && u.alive && u.kind === "tank").length;
+      while (curTk < wantTk && curTk < 8) {
+        const nk = createCnCCombatUnit(side, "tank", curTk++);
+        hmRoomGroup.add(nk.group);
+        window._htCombatUnits.push(nk);
+      }
+    }
+  }
   syncHairTriggerEconomyHud();
 
   const craters = Array.isArray(board.craters) ? board.craters : [];
@@ -3901,7 +4126,48 @@ setTimeout(() => {
     });
   }
 
-  // C&C RTS 3D Click Selection: click an East Harvester truck to select it, then click any crystal node to assign its mining target!
+  const hudTroopBtn = document.getElementById("ht-hud-troop-btn");
+  if (hudTroopBtn) {
+    hudTroopBtn.addEventListener("click", () => {
+      unlockVoice();
+      const curTr = Array.isArray(window._htCombatUnits)
+        ? window._htCombatUnits.filter((u) => u.side === "east" && u.alive && u.kind === "troop").length
+        : 3;
+      if ((hmWorldAgentTarget.lilyResources ?? 180) >= 45 && curTr < 21 && hmRoomGroup) {
+        hmWorldAgentTarget.lilyResources -= 45;
+        for (let s = 0; s < 3; s++) {
+          const trp = createCnCCombatUnit("east", "troop", curTr + s);
+          hmRoomGroup.add(trp.group);
+          window._htCombatUnits.push(trp);
+        }
+        syncHairTriggerEconomyHud();
+        const tickerEl = document.getElementById("ht-hotline-ticker");
+        if (tickerEl) tickerEl.textContent = `🪖 EAST BARRACKS DEPLOYED +3 GROUND TROOPERS (🪖${curTr + 3})! Marching across the 1.4km valley!`;
+      }
+      void sendGameAction("step", "Train a ground infantry squad at East Barracks to raid enemy harvesters!");
+    });
+  }
+  const hudTankBtn = document.getElementById("ht-hud-tank-btn");
+  if (hudTankBtn) {
+    hudTankBtn.addEventListener("click", () => {
+      unlockVoice();
+      const curTk = Array.isArray(window._htCombatUnits)
+        ? window._htCombatUnits.filter((u) => u.side === "east" && u.alive && u.kind === "tank").length
+        : 1;
+      if ((hmWorldAgentTarget.lilyResources ?? 180) >= 90 && curTk < 8 && hmRoomGroup) {
+        hmWorldAgentTarget.lilyResources -= 90;
+        const tnk = createCnCCombatUnit("east", "tank", curTk);
+        hmRoomGroup.add(tnk.group);
+        window._htCombatUnits.push(tnk);
+        syncHairTriggerEconomyHud();
+        const tickerEl = document.getElementById("ht-hotline-ticker");
+        if (tickerEl) tickerEl.textContent = `🛡️ EAST WAR FACTORY ROLLED OUT HEAVY BATTLE TANK #${curTk + 1}!`;
+      }
+      void sendGameAction("step", "Deploy a heavy battle tank from the East War Factory and advance across the valley!");
+    });
+  }
+
+  // C&C RTS 3D Click Selection: select any Harvester, Trooper, or Battle Tank, then click terrain/crystals to direct!
   renderer.domElement.addEventListener("click", (ev) => {
     if (!hmRoomVisible || !Array.isArray(window._htHarvesters)) return;
     const rect = renderer.domElement.getBoundingClientRect();
@@ -3911,17 +4177,46 @@ setTimeout(() => {
       -((ev.clientY - rect.top) / rect.height) * 2 + 1
     );
     htRaycaster.setFromCamera(ndc, camera);
+    if (Array.isArray(window._htCombatUnits)) {
+      const combatRoots = window._htCombatUnits.filter((u) => u.alive).map((u) => u.group);
+      const hitU = htRaycaster.intersectObjects(combatRoots, true);
+      if (hitU.length > 0 && hitU[0].object?.userData?.combatUnit) {
+        const pickedU = hitU[0].object.userData.combatUnit;
+        for (const h of window._htHarvesters) h.selRing.visible = false;
+        for (const u of window._htCombatUnits) u.selRing.visible = (u === pickedU);
+        htSelectedHarvester = null;
+        htSelectedCombatUnit = pickedU;
+        const tickerEl = document.getElementById("ht-hotline-ticker");
+        if (tickerEl) {
+          tickerEl.textContent = `⚔️ SELECTED ${pickedU.side.toUpperCase()} ${pickedU.kind.toUpperCase()} (${Math.round(pickedU.hp)}/${pickedU.maxHp} HP) — click anywhere on the 1.4km terrain to issue attack-move waypoint!`;
+        }
+        return;
+      }
+    }
     const harvRoots = window._htHarvesters.filter((h) => h.alive).map((h) => h.group);
     const hitH = htRaycaster.intersectObjects(harvRoots, true);
     if (hitH.length > 0 && hitH[0].object?.userData?.harvester) {
       const picked = hitH[0].object.userData.harvester;
       for (const h of window._htHarvesters) h.selRing.visible = (h === picked);
+      if (Array.isArray(window._htCombatUnits)) for (const u of window._htCombatUnits) u.selRing.visible = false;
+      htSelectedCombatUnit = null;
       htSelectedHarvester = picked;
       const tickerEl = document.getElementById("ht-hotline-ticker");
       if (tickerEl) {
         tickerEl.textContent = `🚜 SELECTED ${picked.side.toUpperCase()} HARVESTER (${Math.round(picked.cargo)}/${picked.maxCargo} ⛏ · ${picked.state}) — click any glowing crystal cluster to direct it!`;
       }
       return;
+    }
+    if (htSelectedCombatUnit && htSelectedCombatUnit.alive && hmTerrainMesh) {
+      const hitT = htRaycaster.intersectObject(hmTerrainMesh, false);
+      if (hitT.length > 0) {
+        htSelectedCombatUnit.waypoint = hitT[0].point.clone();
+        const tickerEl = document.getElementById("ht-hotline-ticker");
+        if (tickerEl) {
+          tickerEl.textContent = `⚔️ ${htSelectedCombatUnit.kind.toUpperCase()} MOVING TO (${hitT[0].point.x.toFixed(0)}m, ${hitT[0].point.z.toFixed(0)}m)!`;
+        }
+        return;
+      }
     }
     if (htSelectedHarvester && htSelectedHarvester.alive && Array.isArray(window._htResourceNodes)) {
       const nodeMeshes = window._htResourceNodes.filter((n) => n.amount > 5).map((n) => n.mesh);
@@ -9020,6 +9315,21 @@ function frame() {
             }
           }
         }
+        if (Array.isArray(window._htCombatUnits)) {
+          for (const cu of window._htCombatUnits) {
+            if (!cu.alive) continue;
+            const dCu = Math.hypot(cu.group.position.x - impactPt.x, cu.group.position.z - impactPt.z);
+            if (dCu < 32.0) {
+              cu.hp -= (1.0 - dCu / 34.0) * 195.0;
+              if (cu.hp <= 0) {
+                cu.alive = false;
+                cu.selRing.visible = false;
+                cu.group.visible = false;
+                syncHairTriggerEconomyHud();
+              }
+            }
+          }
+        }
         // Violently blast 96 jagged rock boulders & glowing molten slag chunks outward into the air!
         if (Array.isArray(window._htDebrisPool)) {
           for (let di = 0; di < window._htDebrisPool.length; di++) {
@@ -9363,11 +9673,156 @@ function frame() {
           }
         }
       }
+      // 60 FPS Combined-Arms Ground Combat: Troopers & Battle Tanks maneuver by LLM General Doctrine & exchange tracer fire!
+      for (const side of ["west", "east"]) {
+        if (htWarFactories[side]?.radarDish) htWarFactories[side].radarDish.rotation.y += dt * 1.4;
+      }
+      if (hmRoomVisible && Array.isArray(window._htTracers)) {
+        for (const tr of window._htTracers) {
+          if (!tr.active) continue;
+          tr.age += dt;
+          if (tr.age >= tr.maxAge) {
+            tr.active = false;
+            tr.line.visible = false;
+          } else {
+            tr.line.material.opacity = Math.max(0, 1 - tr.age / tr.maxAge);
+          }
+        }
+      }
+      if (hmRoomVisible && Array.isArray(window._htCombatUnits)) {
+        const spawnTracer = (x0, y0, z0, x1, y1, z1, hex) => {
+          const slot = (window._htTracers || []).find((s) => !s.active);
+          if (!slot) return;
+          const attr = slot.line.geometry.attributes.position;
+          attr.setXYZ(0, x0, y0, z0);
+          attr.setXYZ(1, x1, y1, z1);
+          attr.needsUpdate = true;
+          slot.line.material.color.setHex(hex);
+          slot.line.material.opacity = 0.95;
+          slot.line.visible = true;
+          slot.age = 0;
+          slot.active = true;
+        };
+
+        for (const u of window._htCombatUnits) {
+          if (!u.alive) continue;
+          const isWest = u.side === "west";
+          const enemySide = isWest ? "east" : "west";
+          const doc = isWest ? (hmWorldAgentTarget.twinDoctrine || "advance") : (hmWorldAgentTarget.lilyDoctrine || "advance");
+          const posU = u.group.position;
+          u.cooldown = Math.max(0, u.cooldown - dt);
+
+          // 1. Acquire nearest enemy combat unit or enemy harvester within engagement range!
+          let bestTarget = null, bestDist = Infinity, targetKind = "";
+          if (doc !== "regroup") {
+            for (const eu of window._htCombatUnits) {
+              if (!eu.alive || eu.side === u.side) continue;
+              const d = Math.hypot(eu.group.position.x - posU.x, eu.group.position.z - posU.z);
+              if (d < bestDist) { bestDist = d; bestTarget = eu; targetKind = "unit"; }
+            }
+            for (const eh of (window._htHarvesters || [])) {
+              if (!eh.alive || eh.side === u.side) continue;
+              const d = Math.hypot(eh.group.position.x - posU.x, eh.group.position.z - posU.z);
+              const effD = doc === "raid_harvesters" ? d * 0.55 : d;
+              if (effD < bestDist) { bestDist = d; bestTarget = eh; targetKind = "harvester"; }
+            }
+          }
+
+          // 2. Engage with turret / rifle tracer fire if inside weapon range!
+          const inRange = bestTarget && bestDist <= u.range;
+          if (bestTarget && u.turretGrp) {
+            const tp = bestTarget.group.position;
+            const worldAimYaw = Math.atan2(-(tp.z - posU.z), tp.x - posU.x);
+            u.turretGrp.rotation.y = worldAimYaw - u.group.rotation.y;
+          }
+          if (inRange) {
+            const tp = bestTarget.group.position;
+            if (!u.turretGrp) {
+              u.group.rotation.y = Math.atan2(-(tp.z - posU.z), tp.x - posU.x);
+            }
+            if (u.cooldown <= 0) {
+              u.cooldown = u.fireInterval;
+              const muzzleY = posU.y + (u.kind === "tank" ? 2.1 : 1.65);
+              spawnTracer(
+                posU.x, muzzleY, posU.z,
+                tp.x + (Math.random() - 0.5) * 1.4, tp.y + 1.2, tp.z + (Math.random() - 0.5) * 1.4,
+                isWest ? (u.kind === "tank" ? 0xfb923c : 0xf87171) : (u.kind === "tank" ? 0x38bdf8 : 0x5eead4)
+              );
+              if (targetKind === "unit") {
+                bestTarget.hp -= u.damage;
+                if (bestTarget.hp <= 0) {
+                  bestTarget.alive = false;
+                  bestTarget.selRing.visible = false;
+                  bestTarget.group.visible = false;
+                  syncHairTriggerEconomyHud();
+                }
+              } else if (targetKind === "harvester") {
+                bestTarget.hp = (bestTarget.hp ?? 140) - u.damage;
+                if (bestTarget.hp <= 0) {
+                  bestTarget.alive = false;
+                  bestTarget.beamLine.visible = false;
+                  bestTarget.selRing.visible = false;
+                  bestTarget.group.scale.set(1.15, 0.32, 1.15);
+                  syncHairTriggerEconomyHud();
+                }
+              }
+            }
+          }
+
+          // 3. Tactical Ground Maneuver toward player waypoint or LLM General Doctrine objective!
+          let goalX = posU.x, goalZ = posU.z;
+          if (u.waypoint) {
+            goalX = u.waypoint.x;
+            goalZ = u.waypoint.z;
+            if (Math.hypot(goalX - posU.x, goalZ - posU.z) < 4.5) u.waypoint = null;
+          } else if (bestTarget && bestDist < 185.0 && doc !== "defend") {
+            goalX = bestTarget.group.position.x;
+            goalZ = bestTarget.group.position.z;
+          } else if (doc === "defend" || doc === "regroup") {
+            goalX = isWest ? -235.0 : 235.0;
+            goalZ = u.spreadZ;
+          } else if (doc === "raid_harvesters") {
+            goalX = isWest ? 195.0 : -195.0;
+            goalZ = (isWest ? 95.0 : -95.0) + u.spreadZ * 0.6;
+          } else {
+            // "advance": push across Central Caldera toward enemy Fortress!
+            goalX = isWest ? 305.0 : -305.0;
+            goalZ = u.spreadZ;
+          }
+
+          const stopDist = inRange ? u.range * 0.68 : 3.5;
+          const dx = goalX - posU.x, dz = goalZ - posU.z;
+          const distG = Math.hypot(dx, dz);
+          if (distG > stopDist) {
+            const stepM = Math.min(distG - stopDist, u.speed * dt);
+            posU.x += (dx / distG) * stepM;
+            posU.z += (dz / distG) * stepM;
+            u.group.rotation.y = Math.atan2(-dz, dx);
+          }
+          const gyU = evalHairTriggerMeters(posU.x, posU.z);
+          posU.y = gyU;
+          if (u.kind === "tank") {
+            const fx = Math.cos(-u.group.rotation.y) * 2.0;
+            const fz = Math.sin(-u.group.rotation.y) * 2.0;
+            u.group.rotation.z = clamp(Math.atan2(evalHairTriggerMeters(posU.x + fx, posU.z + fz) - gyU, 2.0), -0.4, 0.4);
+          } else if (distG > stopDist) {
+            posU.y = gyU + Math.abs(Math.sin(t * 9.5 + u.spreadZ)) * 0.22;
+          }
+
+          // Siege damage when ground troops or battle tanks breach enemy Fortress (< 46m)!
+          const enemyLeader = enemySide === "east" ? hmWorldAgentTarget.lily : hmWorldAgentTarget.twin;
+          if (doc !== "regroup" && Math.hypot(posU.x - enemyLeader.x, posU.z - enemyLeader.z) < 46.0 && u.cooldown <= 0.05) {
+            if (enemySide === "east") hmWorldAgentTarget.lilyHp = Math.max(0, hmWorldAgentTarget.lilyHp - (u.kind === "tank" ? 1.2 : 0.35));
+            else hmWorldAgentTarget.twinHp = Math.max(0, hmWorldAgentTarget.twinHp - (u.kind === "tank" ? 1.2 : 0.35));
+          }
+        }
+      }
+
       const duckWarn = hmWorldAgentTarget.sittingDuck >= 1 ? " · ⚠ DUCK" : "";
       projLabel("ht-west-reticle", hmWorldAgentTarget.twin.x, hmWorldAgentTarget.twin.y, hmWorldAgentTarget.twin.z,
-        `⌖ WEST · TWIN ${hmWorldAgentTarget.twinHp}% · ⛏${Math.round(hmWorldAgentTarget.twinResources ?? 150)} · 🚜${hmWorldAgentTarget.twinHarvesters ?? 3} · 🚀${hmWorldAgentTarget.twinAmmo ?? 3}`);
+        `⌖ WEST · TWIN ${Math.round(hmWorldAgentTarget.twinHp)}% · ⛏${Math.round(hmWorldAgentTarget.twinResources ?? 180)} · 🚜${hmWorldAgentTarget.twinHarvesters ?? 3} · 🪖${hmWorldAgentTarget.twinTroops ?? 3} · 🛡️${hmWorldAgentTarget.twinTanks ?? 1}`);
       projLabel("ht-east-reticle", hmWorldAgentTarget.lily.x, hmWorldAgentTarget.lily.y, hmWorldAgentTarget.lily.z,
-        `⌖ EAST · LILY ${hmWorldAgentTarget.lilyHp}% · ⛏${Math.round(hmWorldAgentTarget.lilyResources ?? 150)} · 🚜${hmWorldAgentTarget.lilyHarvesters ?? 3} · 🚀${hmWorldAgentTarget.lilyAmmo ?? 3}${duckWarn}`);
+        `⌖ EAST · LILY ${Math.round(hmWorldAgentTarget.lilyHp)}% · ⛏${Math.round(hmWorldAgentTarget.lilyResources ?? 180)} · 🚜${hmWorldAgentTarget.lilyHarvesters ?? 3} · 🪖${hmWorldAgentTarget.lilyTroops ?? 3} · 🛡️${hmWorldAgentTarget.lilyTanks ?? 1}${duckWarn}`);
 
       // Smooth WASD / Arrow-Key / Q-E Free-Flight Camera Navigation + Non-Intrusive Turn Transition Director!
       if (htKeysDown.size > 0) {

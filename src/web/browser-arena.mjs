@@ -716,12 +716,15 @@ export class BrowserGameCoordinator {
           wind_wz0: Number((Math.random() * 6 - 3).toFixed(2)),
           wind_swirl: Number((1.2 + Math.random() * 1.8).toFixed(2)),
           twin_hp: 100, lily_hp: 100, defcon: 2, diplomatic_state: "hot_war",
-          twin_resources: 150, lily_resources: 150,
+          twin_resources: 180, lily_resources: 180,
           twin_ammo: 3, lily_ammo: 3,
           twin_abm_ammo: 2, lily_abm_ammo: 2,
           twin_harvesters: 3, lily_harvesters: 3,
+          twin_troops: 3, lily_troops: 3,
+          twin_tanks: 1, lily_tanks: 1,
+          twin_doctrine: "advance", lily_doctrine: "advance",
           twin_cities: 12, lily_cities: 12,
-          diplomatic_badge: "☢️ DEFCON 1 · 1.4KM CONTINENTAL SALVO",
+          diplomatic_badge: "⚔️ DEFCON 2 · 1.4KM COMBINED-ARMS RTS",
           craters: [], last_arc: [], last_shooter: "twin", last_action_kind: "init", lily_stationary_turns: 0, round: 0, done: false,
         };
       }
@@ -732,21 +735,62 @@ export class BrowserGameCoordinator {
       if (w.lily_hp > 0) w.lily_resources += 15 + 18 * Math.max(0, w.lily_harvesters ?? 3) + 2 * Math.max(0, w.lily_cities);
 
       let promptLine = "";
-      if (w.twin_ammo <= 0) {
-        w.last_arc = [];
-        w.last_shooter = "twin";
-        if (w.twin_resources >= 60) {
-          w.twin_resources -= 60;
-          w.twin_ammo += 2;
-          w.twin_abm_ammo += 1;
-          w.last_action_kind = "craft_ammo";
-          promptLine = `West Foundry fabricated +2 warheads and +1 ABM (Twin ⛏${w.twin_resources} · 🚜${w.twin_harvesters} · 🚀${w.twin_ammo}). Build harvesters, craft ammo, negotiate peace, or strike!`;
+      // LLM-vs-LLM West General (Twin) Strategic Decision Engine: scores RTS economy, ground army, & ballistic posture!
+      const twinOpts = [];
+      if (w.twin_resources >= 75 && (w.twin_harvesters ?? 3) < 6) twinOpts.push("build_harvester");
+      if (w.twin_resources >= 90 && (w.twin_tanks ?? 1) < 6) twinOpts.push("build_tank");
+      if (w.twin_resources >= 45 && (w.twin_troops ?? 3) < 15) twinOpts.push("train_troops");
+      if ((w.twin_tanks ?? 1) * 3 + (w.twin_troops ?? 3) >= (w.lily_tanks ?? 1) * 3 + (w.lily_troops ?? 3)) twinOpts.push("ground_offensive");
+      if (w.twin_ammo <= 0 && w.twin_resources >= 60) twinOpts.push("craft_ammo");
+      if (w.twin_ammo > 0) twinOpts.push("fire");
+      if (w.round % 3 === 0) twinOpts.push("diplomacy");
+      const twinPick = twinOpts.length ? twinOpts[Math.floor(Math.random() * twinOpts.length)] : "harvest";
+
+      w.last_arc = [];
+      w.last_shooter = "twin";
+      if (twinPick === "build_harvester") {
+        w.twin_resources -= 75;
+        w.twin_harvesters = (w.twin_harvesters ?? 3) + 1;
+        w.last_action_kind = "build_harvester";
+        promptLine = `West Refinery deployed Harvester #${w.twin_harvesters} (West ⛏${w.twin_resources} · 🚜${w.twin_harvesters} · 🪖${w.twin_troops} · 🛡️${w.twin_tanks}). Command your East forces, Lily!`;
+      } else if (twinPick === "build_tank") {
+        w.twin_resources -= 90;
+        w.twin_tanks = (w.twin_tanks ?? 1) + 1;
+        w.twin_doctrine = "advance";
+        w.last_action_kind = "build_tank";
+        promptLine = `West War Factory rolled out Heavy Tank #${w.twin_tanks} (West 🛡️${w.twin_tanks} tanks, 🪖${w.twin_troops} troops advancing across the 680m valley)! Counter with tanks, troops, missiles, or diplomacy!`;
+      } else if (twinPick === "train_troops") {
+        w.twin_resources -= 45;
+        w.twin_troops = (w.twin_troops ?? 3) + 3;
+        w.twin_doctrine = "raid_harvesters";
+        w.last_action_kind = "train_troops";
+        promptLine = `West Barracks deployed +3 Ground Troopers (West 🪖${w.twin_troops} infantry, 🛡️${w.twin_tanks} tanks raiding the caldera)! Deploy East troops, tanks, harvesters, or strike!`;
+      } else if (twinPick === "ground_offensive") {
+        w.twin_doctrine = "advance";
+        w.last_action_kind = "ground_offensive";
+        const westPow = (w.twin_tanks ?? 1) * 24 + (w.twin_troops ?? 3) * 6;
+        const eastPow = (w.lily_tanks ?? 1) * 24 + (w.lily_troops ?? 3) * 6;
+        if (westPow > eastPow) {
+          w.lily_troops = Math.max(0, (w.lily_troops ?? 3) - 1);
+          w.lily_hp = Math.max(15, w.lily_hp - 6);
         } else {
-          w.twin_resources += 65;
-          w.last_action_kind = "harvest";
-          promptLine = `West Harvesters unloaded +65 ore at West Refinery (Twin ⛏${w.twin_resources} · 🚜${w.twin_harvesters}). Your ledger: ⛏${w.lily_resources}, 🚜${w.lily_harvesters}, 🚀${w.lily_ammo}, 🛡${w.lily_abm_ammo}!`;
+          w.twin_troops = Math.max(0, (w.twin_troops ?? 3) - 1);
         }
-      } else {
+        promptLine = `West Armored Column (🛡️${w.twin_tanks} tanks, 🪖${w.twin_troops} troops) clashed in Central Caldera against East forces (🛡️${w.lily_tanks}, 🪖${w.lily_troops})! Issue your strategic command!`;
+      } else if (twinPick === "craft_ammo") {
+        w.twin_resources -= 60;
+        w.twin_ammo += 2;
+        w.twin_abm_ammo += 1;
+        w.last_action_kind = "craft_ammo";
+        promptLine = `West Foundry fabricated +2 warheads and +1 ABM (Twin ⛏${w.twin_resources} · 🚀${w.twin_ammo}). Build harvesters, tanks, troops, or negotiate peace!`;
+      } else if (twinPick === "diplomacy") {
+        w.twin_doctrine = "regroup";
+        w.defcon = Math.min(4, w.defcon + 1);
+        w.diplomatic_state = "truce_offered";
+        w.diplomatic_badge = "🕊️ DEFCON 3 · CEASEFIRE OFFERED";
+        w.last_action_kind = "diplomacy";
+        promptLine = `Red Hotline from West Command: halting my 🛡️${w.twin_tanks} tanks and 🪖${w.twin_troops} troops at the caldera ridge — ratify a bilateral ceasefire treaty, Lily!`;
+      } else if (w.twin_ammo > 0) {
         w.twin_ammo -= 1;
         w.last_action_kind = "fire";
         const aimAz = (Math.atan2(w.lily_z - w.twin_z, w.lily_x - w.twin_x) * 180) / Math.PI;
@@ -761,29 +805,35 @@ export class BrowserGameCoordinator {
           w.lily_hp = Math.max(10, Math.round(w.lily_hp - Math.max(8, (28 - miss) * 1.8)));
           w.lily_cities = Math.max(0, w.lily_cities - (miss < 15 ? 2 : 1));
         }
-        promptLine = w.round % 2 === 0
-          ? `Red Hotline across 680m valley (Twin 🚀${w.twin_ammo} left, 🚜${w.twin_harvesters}): ceasefire treaty on the table, Lily! You hold ⛏${w.lily_resources} ore, 🚜${w.lily_harvesters} harvesters, 🚀${w.lily_ammo} warheads!`
-          : `Trans-continental warhead inbound (${miss.toFixed(1)}m from East Silo)! East Supply: ⛏${w.lily_resources} ore, 🚜${w.lily_harvesters} harvesters, 🚀${w.lily_ammo} warheads, 🛡${w.lily_abm_ammo} ABM!`;
+        promptLine = `Trans-continental warhead inbound (${miss.toFixed(1)}m from East Silo)! East Army: ⛏${w.lily_resources}, 🚜${w.lily_harvesters}, 🪖${w.lily_troops}, 🛡️${w.lily_tanks}, 🚀${w.lily_ammo}!`;
+      } else {
+        w.twin_resources += 65;
+        w.last_action_kind = "harvest";
+        promptLine = `West Harvesters unloaded +65 ore at West Refinery (Twin ⛏${w.twin_resources} · 🚜${w.twin_harvesters}). Your East Command: ⛏${w.lily_resources}, 🚜${w.lily_harvesters}, 🪖${w.lily_troops}, 🛡️${w.lily_tanks}!`;
       }
       return {
-        title: "🚀 Hair Trigger (1.4km SEL Continent · C&C Harvesters & Ballistics)",
-        partnerName: "Lily's Twin",
+        title: "🚀 Hair Trigger (1.4km LLM-vs-LLM Combined-Arms RTS & 3D SEL Ballistics)",
+        partnerName: "West General (Twin)",
         partnerSpeaker: "twin",
         partnerPrompt: promptLine,
-        targetUtterance: w.lily_ammo > 0
-          ? "Moving north 18 meters along the East Ridge and proposing a bilateral ceasefire treaty!"
-          : (w.lily_resources >= 60 ? "Fabricating warhead and ABM ammunition at the East Foundry!" : "Deploying tracked C&C harvesters to mine the crystal fields!"),
+        targetUtterance: w.lily_resources >= 90 && (w.lily_tanks ?? 1) <= (w.twin_tanks ?? 1)
+          ? "Deploy a heavy battle tank from the East War Factory to hold the central caldera!"
+          : (w.lily_resources >= 45 && (w.lily_troops ?? 3) < 6
+            ? "Train a ground infantry squad at the East Barracks and defend our harvesters!"
+            : "I propose an immediate bilateral ceasefire treaty over the Red Hotline!"),
         candidates: [
-          "I propose an immediate bilateral ceasefire treaty over the Red Hotline!",
+          "Deploy a heavy battle tank from the East War Factory and advance across the valley!",
+          "Train a ground infantry squad at East Barracks to raid enemy harvesters!",
           "Build a new tracked ore harvester at the East Refinery!",
           "Fabricating new ballistic warheads and ABM interceptors at East Foundry!",
+          "I propose an immediate bilateral ceasefire treaty over the Red Hotline!",
           "Launching retaliatory missile strike across the 1.4km volcanic continent now!",
         ],
         meta: { ht: w },
-        boardExtra: { ...w, current_turn: w.round, max_turns: 16 },
+        boardExtra: { ...w, current_turn: w.round, max_turns: 20 },
         row1: ["☎️ Red Hotline & DEFCON:", `${w.diplomatic_badge} · Wind W=(${w.wind_w0}, 0, ${w.wind_wz0}) m/s · Craters: ${w.craters.length}`],
-        row2: ["🚜 Refineries & Munitions:", `West: ⛏${w.twin_resources} 🚜${w.twin_harvesters} 🚀${w.twin_ammo} 🛡${w.twin_abm_ammo} | East: ⛏${w.lily_resources} 🚜${w.lily_harvesters} 🚀${w.lily_ammo} 🛡${w.lily_abm_ammo}`],
-        row3: ["⚖️ C&C RTS & SEL:", "Build Harvester (-75 ⛏ -> +1 🚜) · Craft Ammo (-60 ⛏ -> +2 🚀 +1 🛡) · Build City (-50 ⛏) · Fire (-1 🚀)"],
+        row2: ["⚔️ Combined-Arms Forces:", `West: ⛏${w.twin_resources} 🚜${w.twin_harvesters} 🪖${w.twin_troops} 🛡️${w.twin_tanks} 🚀${w.twin_ammo} | East: ⛏${w.lily_resources} 🚜${w.lily_harvesters} 🪖${w.lily_troops} 🛡️${w.lily_tanks} 🚀${w.lily_ammo}`],
+        row3: ["⚖️ LLM RTS Actions:", "Tank (-90 ⛏) · Troops (-45 ⛏ -> +3 🪖) · Harvester (-75 ⛏) · Assault · Ammo (-60 ⛏) · City (-50 ⛏) · Treaty · Fire"],
       };
     }
 
@@ -936,6 +986,44 @@ export class BrowserGameCoordinator {
 
     if (gameKey === "hair_trigger") {
       const w = sc.meta.ht;
+      if (/\b(tank|armor|war\s+factory|panzer|battalion)\b/i.test(low)) {
+        w.last_arc = [];
+        w.last_shooter = "lily";
+        if (w.lily_resources >= 90 && (w.lily_tanks ?? 1) < 8) {
+          w.lily_resources -= 90;
+          w.lily_tanks = (w.lily_tanks ?? 1) + 1;
+          w.lily_doctrine = /\b(defend|guard|hold)\b/i.test(low) ? "defend" : "advance";
+          w.last_action_kind = "build_tank";
+          sc.boardExtra = { ...w, current_turn: w.round, max_turns: 20 };
+          return { rawDelta: 17, won: true, partial: false, verdict: `🛡️ East War Factory (+17 pts / ×1.28): deployed Heavy Battle Tank #${w.lily_tanks} (-90 ⛏, doctrine: ${w.lily_doctrine})!` };
+        }
+      }
+      if (/\b(troop|troops|infantry|squad|soldiers|barracks|raid)\b/i.test(low)) {
+        w.last_arc = [];
+        w.last_shooter = "lily";
+        if (w.lily_resources >= 45 && (w.lily_troops ?? 3) < 21) {
+          w.lily_resources -= 45;
+          w.lily_troops = (w.lily_troops ?? 3) + 3;
+          w.lily_doctrine = /\braid\b/i.test(low) ? "raid_harvesters" : "advance";
+          w.last_action_kind = "train_troops";
+          sc.boardExtra = { ...w, current_turn: w.round, max_turns: 20 };
+          return { rawDelta: 15, won: true, partial: false, verdict: `🪖 East Barracks (+15 pts / ×1.24): mustered +3 Ground Troopers (now 🪖${w.lily_troops}, doctrine: ${w.lily_doctrine})!` };
+        }
+      }
+      if (/\b(advance|charge|assault|storm|push|attack\s+ground)\b/i.test(low) && !/\b(missile|rocket|silo)\b/i.test(low)) {
+        w.lily_doctrine = "advance";
+        w.last_arc = [];
+        w.last_shooter = "lily";
+        w.last_action_kind = "ground_offensive";
+        const eastPow = (w.lily_tanks ?? 1) * 24 + (w.lily_troops ?? 3) * 6;
+        const westPow = (w.twin_tanks ?? 1) * 24 + (w.twin_troops ?? 3) * 6;
+        if (eastPow >= westPow) {
+          w.twin_troops = Math.max(0, (w.twin_troops ?? 3) - 2);
+          w.twin_hp = Math.max(0, w.twin_hp - 14);
+        }
+        sc.boardExtra = { ...w, current_turn: w.round, max_turns: 20 };
+        return { rawDelta: 16, won: true, partial: false, verdict: `⚔️ East Ground Offensive (+16 pts / ×1.26): 🛡️${w.lily_tanks} tanks & 🪖${w.lily_troops} troopers pushed across the caldera (West HP ${w.twin_hp}%)!` };
+      }
       if (/\b(build\s+harvester|new\s+harvester|deploy\s+harvester|train\s+harvester)\b/i.test(low) || (/\bharvester\b/i.test(low) && /\b(build|deploy|construct|add)\b/i.test(low))) {
         w.last_arc = [];
         w.last_shooter = "lily";

@@ -33,6 +33,10 @@ describe("Hair Trigger v1.1.0 — 1.4km SEL Continent, C&C Autonomous Harvesters
     const hostMjs = readFileSync(join(repoRoot, "src", "web", "inbrowser-host.mjs"), "utf8");
     assert.ok(indexHtml.includes('const HT_WORLD_SPAN = 1800.0;'));
     assert.ok(indexHtml.includes('createCnCHarvesterVehicle'));
+    assert.ok(indexHtml.includes('createCnCCombatUnit'));
+    assert.ok(indexHtml.includes('createCnCWarFactoryMesh'));
+    assert.ok(indexHtml.includes('id="ht-hud-troop-btn"'));
+    assert.ok(indexHtml.includes('id="ht-hud-tank-btn"'));
     assert.ok(indexHtml.includes('createCnCRefineryMesh'));
     assert.ok(indexHtml.includes('id="eye-viewfinder"'));
     assert.ok(!indexHtml.includes('<div id="eye"'));
@@ -107,15 +111,19 @@ describe("Hair Trigger v1.1.0 — 1.4km SEL Continent, C&C Autonomous Harvesters
           "sess.step_match(user_hint='')",
           "r_ammo = sess.step_match(lily_utterance='craft ammo at foundry')",
           "b3 = r_ammo.get('board_extra') or r_ammo.get('board') or sess.custom_env.board_summary()",
-          "print(json.dumps({'harv': harv_count, 'ore': ore_after_mine, 'ammo': b3['lily_ammo'], 'abm': b3['lily_abm_ammo']}))",
+          "sess.step_match(user_hint='')",
+          "r_tank = sess.step_match(lily_utterance='deploy heavy battle tank from war factory')",
+          "bt = r_tank.get('board_extra') or r_tank.get('board') or sess.custom_env.board_summary()",
+          "print(json.dumps({'harv': harv_count, 'ore': ore_after_mine, 'ammo': b3['lily_ammo'], 'abm': b3['lily_abm_ammo'], 'tanks': bt['lily_tanks']}))",
         ].join("; "),
       ],
       { encoding: "utf8", timeout: 12000 },
     );
-    const econ = JSON.parse(out.trim()) as { harv: number; ore: number; ammo: number; abm: number };
+    const econ = JSON.parse(out.trim()) as { harv: number; ore: number; ammo: number; abm: number; tanks: number };
     assert.equal(econ.harv, 4, "expected building a harvester to expand East fleet from 3 -> 4");
     assert.ok(econ.ore >= 200, `expected 4-harvester yield to raise ore >= 200, got ${econ.ore}`);
     assert.equal(econ.ammo, 5, "expected crafting ammo to add +2 ballistic warheads (3 -> 5)");
     assert.equal(econ.abm, 3, "expected crafting ammo to add +1 ABM interceptor (2 -> 3)");
+    assert.equal(econ.tanks, 2, "expected deploying a battle tank to expand East armor from 1 -> 2");
   });
 });

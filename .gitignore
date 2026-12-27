@@ -15,3 +15,6 @@ files/web/models/*.vrm
 files/web/checkpoints/
 src/python/textarena/*_state.json
 src/python/textarena/*_ladder.json
+
+src/node_modules
+node_modules

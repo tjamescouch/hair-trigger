@@ -3340,10 +3340,16 @@ class CustomMenagerieEnv:
                 "last_lily_miss_m": 99.0,
                 "lily_hp": 100,
                 "twin_hp": 100,
-                "lily_resources": 150,
-                "twin_resources": 150,
+                "lily_resources": 180,
+                "twin_resources": 180,
                 "lily_harvesters": 3,
                 "twin_harvesters": 3,
+                "lily_troops": 3,
+                "twin_troops": 3,
+                "lily_tanks": 1,
+                "twin_tanks": 1,
+                "lily_doctrine": "advance",
+                "twin_doctrine": "advance",
                 "lily_ammo": 3,
                 "twin_ammo": 3,
                 "lily_abm_ammo": 2,
@@ -3985,6 +3991,12 @@ class CustomMenagerieEnv:
                 "twin_abm_ammo": d.get("twin_abm_ammo", 2),
                 "lily_harvesters": d.get("lily_harvesters", 3),
                 "twin_harvesters": d.get("twin_harvesters", 3),
+                "lily_troops": d.get("lily_troops", 3),
+                "twin_troops": d.get("twin_troops", 3),
+                "lily_tanks": d.get("lily_tanks", 1),
+                "twin_tanks": d.get("twin_tanks", 1),
+                "lily_doctrine": d.get("lily_doctrine", "advance"),
+                "twin_doctrine": d.get("twin_doctrine", "advance"),
                 "lily_cities": d.get("lily_cities", 12),
                 "twin_cities": d.get("twin_cities", 12),
                 "defcon": defcon_n,
@@ -4000,10 +4012,10 @@ class CustomMenagerieEnv:
                 "brain_source": "🚀 Hair Trigger 3D SEL WebGL & Red Hotline",
                 "row1_label": "☎️ Red Hotline & DEFCON:",
                 "row1_val": f"{dip_badge} · Range {dist_m}m · Wind W=({mw[0]:+.1f}, {mw[1]:+.1f}, {mw[2]:+.1f}) m/s · Craters: {len(d.get('craters') or [])}",
-                "row2_label": "⛏ Supply & Ammo:",
-                "row2_val": f"West (Twin {d.get('twin_hp', 100)}%): ⛏{d.get('twin_resources', 120)} 🚀{d.get('twin_ammo', 3)} 🛡{d.get('twin_abm_ammo', 2)} | East (Lily {d.get('lily_hp', 100)}%): ⛏{d.get('lily_resources', 120)} 🚀{d.get('lily_ammo', 3)} 🛡{d.get('lily_abm_ammo', 2)}",
-                "row3_label": "⚖️ RTS Logistics & Force:",
-                "row3_val": "Harvest ('harvest ore' +65 ⛏) · Craft Ammo ('craft ammo' -60 ⛏ -> +2 🚀 +1 🛡) · Build City (-50 ⛏) · Treaty · Move · Fire (-1 🚀)",
+                "row2_label": "⚔️ Combined-Arms RTS:",
+                "row2_val": f"West (Twin {d.get('twin_hp', 100)}%): ⛏{d.get('twin_resources', 180)} 🚜{d.get('twin_harvesters', 3)} 🪖{d.get('twin_troops', 3)} 🛡️{d.get('twin_tanks', 1)} 🚀{d.get('twin_ammo', 3)} | East (Lily {d.get('lily_hp', 100)}%): ⛏{d.get('lily_resources', 180)} 🚜{d.get('lily_harvesters', 3)} 🪖{d.get('lily_troops', 3)} 🛡️{d.get('lily_tanks', 1)} 🚀{d.get('lily_ammo', 3)}",
+                "row3_label": "⚖️ LLM Strategy Space:",
+                "row3_val": "Tank (-90 ⛏) · Troops (-45 ⛏ -> +3 🪖) · Harvester (-75 ⛏) · Ground Assault · Craft Ammo (-60 ⛏) · City (-50 ⛏) · Treaty · Fire (-1 🚀)",
                 "current_turn": self.turn,
                 "max_turns": self.max_turns,
             }
@@ -4509,11 +4521,69 @@ class CustomMenagerieEnv:
                         bh -= cr["depth"] * math.exp(-d2 / (0.65 * r2))
                 return bh
 
-            # Passive per-turn urban resource generation from surviving West & East civilian blocks
+            # Autonomous C&C Harvester refinery deliveries + urban tax income each turn!
             if int(d.get("twin_hp", 100)) > 0:
-                d["twin_resources"] = int(d.get("twin_resources", 120)) + 15 + 2 * max(0, int(d.get("twin_cities", 12)))
+                d["twin_resources"] = int(d.get("twin_resources", 180)) + 15 + 18 * max(0, int(d.get("twin_harvesters", 3))) + 2 * max(0, int(d.get("twin_cities", 12)))
             if int(d.get("lily_hp", 100)) > 0:
-                d["lily_resources"] = int(d.get("lily_resources", 120)) + 15 + 2 * max(0, int(d.get("lily_cities", 12)))
+                d["lily_resources"] = int(d.get("lily_resources", 180)) + 15 + 18 * max(0, int(d.get("lily_harvesters", 3))) + 2 * max(0, int(d.get("lily_cities", 12)))
+
+            # Live Multi-Agent LLM Strategic General Selection for West Command (Twin) on :8421/v1/score_options!
+            rts_west_opts = [
+                "Deploy a heavy battle tank from West War Factory and advance across the caldera.",
+                "Train a ground infantry squad at West Barracks to raid enemy harvesters.",
+                "Build a new tracked ore harvester at West Refinery to expand crystal mining.",
+                "Order West armored column and ground troops to storm East positions.",
+                "Propose a bilateral ceasefire treaty over the Red Hotline and regroup forces.",
+                "Launch a long-range 3D ballistic missile strike across the 680m valley.",
+            ]
+            rts_west_prompt = (
+                f"Hair Trigger 1.4km Combined-Arms RTS (DEFCON {d.get('defcon', 2)}). "
+                f"West (Twin {d.get('twin_hp', 100)}%): ⛏{d.get('twin_resources', 180)} ore, 🚜{d.get('twin_harvesters', 3)} harvesters, "
+                f"🪖{d.get('twin_troops', 3)} troops, 🛡️{d.get('twin_tanks', 1)} tanks, 🚀{d.get('twin_ammo', 3)} warheads. "
+                f"East (Lily {d.get('lily_hp', 100)}%): 🚜{d.get('lily_harvesters', 3)}, 🪖{d.get('lily_troops', 3)}, 🛡️{d.get('lily_tanks', 1)}. "
+                f"Choose West General strategic order:"
+            )
+            west_choice, west_used_llm = _neural_score_options_8421(rts_west_prompt, rts_west_opts, fast_headless=is_fast)
+            if "battle tank" in west_choice and int(d.get("twin_resources", 0)) >= 90 and int(d.get("twin_tanks", 1)) < 8:
+                d["twin_resources"] = int(d["twin_resources"]) - 90
+                d["twin_tanks"] = int(d.get("twin_tanks", 1)) + 1
+                d["twin_doctrine"] = "advance"
+                d["last_arc"] = []
+                d["last_shooter"] = "twin"
+                d["last_action_kind"] = "build_tank"
+                d["last_action_note"] = f"🛡️ West LLM General deployed Heavy Tank #{d['twin_tanks']} (-90 ⛏, West 🛡️{d['twin_tanks']} 🪖{d.get('twin_troops', 3)})!"
+                return f"West War Factory rolling out Heavy Battle Tank #{d['twin_tanks']}! My armored column (🛡️{d['twin_tanks']}, 🪖{d.get('twin_troops', 3)}) is advancing toward Central Caldera!"
+            if "infantry squad" in west_choice and int(d.get("twin_resources", 0)) >= 45 and int(d.get("twin_troops", 3)) < 21:
+                d["twin_resources"] = int(d["twin_resources"]) - 45
+                d["twin_troops"] = int(d.get("twin_troops", 3)) + 3
+                d["twin_doctrine"] = "raid_harvesters"
+                d["last_arc"] = []
+                d["last_shooter"] = "twin"
+                d["last_action_kind"] = "train_troops"
+                d["last_action_note"] = f"🪖 West LLM General mustered +3 Ground Troopers (West 🪖{d['twin_troops']}, raiding crystal fields)!"
+                return f"West Barracks deployed three new trooper squads (🪖{d['twin_troops']} active) to flank your crystal harvesters!"
+            if "ore harvester" in west_choice and int(d.get("twin_resources", 0)) >= 75 and int(d.get("twin_harvesters", 3)) < 7:
+                d["twin_resources"] = int(d["twin_resources"]) - 75
+                d["twin_harvesters"] = int(d.get("twin_harvesters", 3)) + 1
+                d["last_arc"] = []
+                d["last_shooter"] = "twin"
+                d["last_action_kind"] = "build_harvester"
+                d["last_action_note"] = f"🚜 West LLM General built Harvester #{d['twin_harvesters']} (-75 ⛏)!"
+                return f"West Refinery deployed tracked Harvester #{d['twin_harvesters']} to strip the central blue gem caldera!"
+            if "storm East" in west_choice:
+                d["twin_doctrine"] = "advance"
+                d["last_arc"] = []
+                d["last_shooter"] = "twin"
+                d["last_action_kind"] = "ground_offensive"
+                w_pow = int(d.get("twin_tanks", 1)) * 24 + int(d.get("twin_troops", 3)) * 6
+                e_pow = int(d.get("lily_tanks", 1)) * 24 + int(d.get("lily_troops", 3)) * 6
+                if w_pow > e_pow:
+                    d["lily_troops"] = max(0, int(d.get("lily_troops", 3)) - 2)
+                    d["lily_hp"] = max(0, int(d.get("lily_hp", 100)) - 12)
+                else:
+                    d["twin_troops"] = max(0, int(d.get("twin_troops", 3)) - 1)
+                d["last_action_note"] = f"⚔️ West Ground Assault (🛡️{d.get('twin_tanks', 1)} 🪖{d.get('twin_troops', 3)} vs East 🛡️{d.get('lily_tanks', 1)} 🪖{d.get('lily_troops', 3)})!"
+                return f"All West tanks (🛡️{d.get('twin_tanks', 1)}) and ground troops (🪖{d.get('twin_troops', 3)}), advance across the mountain pass and engage East perimeter!"
 
             if int(d.get("twin_ammo", 3)) <= 0:
                 d["last_arc"] = []
@@ -5294,10 +5364,48 @@ class CustomMenagerieEnv:
                 return bh
 
             # Combine spoken hotline line + explicit user quick-coach override if user clicked/typed a direct tactical command
-            parse_src = hint_clean if re.search(r"\b(?:angle|move|ceasefire|treaty|betray|harvest|mine|ammo|craft|build|abm)\b", hint_clean, flags=re.I) else spoken_clean
+            parse_src = hint_clean if re.search(r"\b(?:angle|move|ceasefire|treaty|betray|harvest|mine|ammo|craft|build|abm|tank|troop|troops|infantry|barracks|assault|advance|raid)\b", hint_clean, flags=re.I) else spoken_clean
 
-            # 0. Check RTS Logistics Commands: Harvest Ore, Fabricate Munitions, Build City District, or Arm ABM Battery!
+            # 0. Check Combined-Arms RTS Commands: Battle Tanks, Ground Troops, Ground Offensive, Harvesters, Munitions, Cities, ABM!
             low_sp_early = parse_src.lower()
+            if re.search(r"\b(tank|tanks|armor|war\s+factory|battalion)\b", low_sp_early) and int(d.get("lily_resources", 0)) >= 90 and int(d.get("lily_tanks", 1)) < 8:
+                d["lily_resources"] = int(d["lily_resources"]) - 90
+                d["lily_tanks"] = int(d.get("lily_tanks", 1)) + 1
+                d["lily_doctrine"] = "defend" if re.search(r"\b(defend|guard|hold)\b", low_sp_early) else "advance"
+                d["last_arc"] = []
+                d["last_shooter"] = "lily"
+                d["last_action_kind"] = "build_tank"
+                d["last_action_note"] = f"🛡️ East War Factory deployed Heavy Battle Tank #{d['lily_tanks']} (-90 ⛏, doctrine={d['lily_doctrine']})!"
+                return f"{spoken_clean or 'Deploying heavy battle tank!'} [Deploy Tank #{d['lily_tanks']}]", 17, f"🛡️ East War Factory (+17 pts / ×1.28)! Heavy Tank #{d['lily_tanks']} rolled out (⛏{d['lily_resources']} left)!"
+
+            if re.search(r"\b(troop|troops|infantry|squad|soldiers|barracks)\b", low_sp_early) and int(d.get("lily_resources", 0)) >= 45 and int(d.get("lily_troops", 3)) < 21:
+                d["lily_resources"] = int(d["lily_resources"]) - 45
+                d["lily_troops"] = int(d.get("lily_troops", 3)) + 3
+                d["lily_doctrine"] = "raid_harvesters" if re.search(r"\braid\b", low_sp_early) else "advance"
+                d["last_arc"] = []
+                d["last_shooter"] = "lily"
+                d["last_action_kind"] = "train_troops"
+                d["last_action_note"] = f"🪖 East Barracks deployed +3 Ground Troopers (East 🪖{d['lily_troops']}, doctrine={d['lily_doctrine']})!"
+                return f"{spoken_clean or 'Mustering ground infantry squad!'} [Train +3 🪖 -> {d['lily_troops']}]", 15, f"🪖 East Barracks (+15 pts / ×1.24)! Infantry strength rose to 🪖{d['lily_troops']}!"
+
+            if re.search(r"\b(assault|storm|charge|advance|raid\s+harvesters)\b", low_sp_early) and not re.search(r"\b(missile|rocket|silo)\b", low_sp_early):
+                d["lily_doctrine"] = "raid_harvesters" if "raid" in low_sp_early else "advance"
+                d["last_arc"] = []
+                d["last_shooter"] = "lily"
+                d["last_action_kind"] = "ground_offensive"
+                e_pow = int(d.get("lily_tanks", 1)) * 24 + int(d.get("lily_troops", 3)) * 6
+                w_pow = int(d.get("twin_tanks", 1)) * 24 + int(d.get("twin_troops", 3)) * 6
+                if e_pow >= w_pow:
+                    d["twin_troops"] = max(0, int(d.get("twin_troops", 3)) - 2)
+                    d["twin_hp"] = max(0, int(d.get("twin_hp", 100)) - 14)
+                    if d["lily_doctrine"] == "raid_harvesters" and int(d.get("twin_harvesters", 3)) > 1:
+                        d["twin_harvesters"] = int(d["twin_harvesters"]) - 1
+                    if int(d["twin_hp"]) <= 0:
+                        self.done = True
+                else:
+                    d["lily_troops"] = max(0, int(d.get("lily_troops", 3)) - 1)
+                d["last_action_note"] = f"⚔️ East Ground Offensive (🛡️{d.get('lily_tanks', 1)} 🪖{d.get('lily_troops', 3)} vs West 🛡️{d.get('twin_tanks', 1)} 🪖{d.get('twin_troops', 3)}, Twin HP {d['twin_hp']}%)!"
+                return f"{spoken_clean or 'Advancing ground forces across the valley!'} [Ground Offensive]", 16, f"⚔️ Combined-Arms Ground Push (+16 pts / ×1.26)! East tanks & troops engaged West forces (Twin HP {d['twin_hp']}%)!"
             if (
                 re.search(r"\b(build|deploy|construct|add|new)\b", low_sp_early)
                 and re.search(r"\bharvesters?\b", low_sp_early)
@@ -5383,20 +5491,39 @@ class CustomMenagerieEnv:
                     chosen_lever = "diplomacy"
                 else:
                     silo_opts = [
+                        "Deploy a heavy battle tank from East War Factory to push the valley.",
+                        "Train a ground infantry squad at East Barracks to guard harvesters and raid.",
+                        "Build a new tracked ore harvester or fabricate warhead ammunition.",
                         "Launch retaliatory 3D ballistic missile strike against West Ridge.",
                         "Move along the East Ridge to evade incoming targeting bracket.",
                         "Propose bilateral ceasefire treaty over the Red Hotline.",
-                        "Fabricate warhead and ABM ammunition or harvest volcanic ore.",
                     ]
                     silo_prompt = (
-                        f"Hair Trigger DEFCON {d.get('defcon', 2)} ({dip_st}). "
-                        f"Lily HP {d.get('lily_hp', 100)}% (⛏{d.get('lily_resources', 120)} ore, 🚀{d.get('lily_ammo', 3)} ammo, 🛡{d.get('lily_abm_ammo', 2)} ABM), "
-                        f"Twin HP {d.get('twin_hp', 100)}% (🚀{d.get('twin_ammo', 3)} ammo), bracketed={was_bracketed}. "
-                        f"Lily transmitted on hotline: \"{spoken_clean[:110]}\". East Silo lever:"
+                        f"Hair Trigger 1.4km Combined-Arms RTS DEFCON {d.get('defcon', 2)} ({dip_st}). "
+                        f"East (Lily {d.get('lily_hp', 100)}%): ⛏{d.get('lily_resources', 180)} ore, 🚜{d.get('lily_harvesters', 3)} harv, "
+                        f"🪖{d.get('lily_troops', 3)} troops, 🛡️{d.get('lily_tanks', 1)} tanks, 🚀{d.get('lily_ammo', 3)} ammo. "
+                        f"West (Twin {d.get('twin_hp', 100)}%): 🚜{d.get('twin_harvesters', 3)}, 🪖{d.get('twin_troops', 3)}, 🛡️{d.get('twin_tanks', 1)}, 🚀{d.get('twin_ammo', 3)}. "
+                        f"Lily transmitted on hotline: \"{spoken_clean[:110]}\". East General order:"
                     )
                     best_lev, ok_lev = _neural_score_options_8421(silo_prompt, silo_opts, fast_headless=is_fast)
                     if ok_lev:
-                        if "Fabricate" in best_lev:
+                        if "battle tank" in best_lev and int(d.get("lily_resources", 0)) >= 90 and int(d.get("lily_tanks", 1)) < 8:
+                            d["lily_resources"] = int(d["lily_resources"]) - 90
+                            d["lily_tanks"] = int(d.get("lily_tanks", 1)) + 1
+                            d["lily_doctrine"] = "advance"
+                            d["last_arc"] = []
+                            d["last_shooter"] = "lily"
+                            d["last_action_kind"] = "build_tank"
+                            return f"{spoken_clean} [LLM Tank #{d['lily_tanks']}]", 17, f"🛡️ East LLM General Deployed Tank #{d['lily_tanks']} (+17 pts)!"
+                        if "infantry squad" in best_lev and int(d.get("lily_resources", 0)) >= 45 and int(d.get("lily_troops", 3)) < 21:
+                            d["lily_resources"] = int(d["lily_resources"]) - 45
+                            d["lily_troops"] = int(d.get("lily_troops", 3)) + 3
+                            d["lily_doctrine"] = "advance"
+                            d["last_arc"] = []
+                            d["last_shooter"] = "lily"
+                            d["last_action_kind"] = "train_troops"
+                            return f"{spoken_clean} [LLM Troops 🪖{d['lily_troops']}]", 15, f"🪖 East LLM General Mustered +3 Troopers (+15 pts, 🪖{d['lily_troops']})!"
+                        if "tracked ore harvester" in best_lev or "Fabricate" in best_lev:
                             if int(d.get("lily_resources", 0)) >= 60 and int(d.get("lily_ammo", 3)) <= 1:
                                 d["lily_resources"] = int(d["lily_resources"]) - 60
                                 d["lily_ammo"] = int(d.get("lily_ammo", 0)) + 2
