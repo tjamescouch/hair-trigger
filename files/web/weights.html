@@ -30850,29 +30850,29 @@ ${reply}`) : null;
           w.last_arc = aim.pts;
           w.craters = [...w.craters.slice(-14), { x: aim.hit[0], y: aim.hit[1], z: aim.hit[2], radius: 10.5, depth: 4 }];
         }
-        promptLine = `\u{1F6B1} WATER SIEGE! West forces struck East's coastal desalination pump (East \u{1F4A7}${w.lily_water} water \xB7 ${w.lily_water_pumps} pumps left)! Repair your aqueduct, cut West's water, or negotiate!`;
+        promptLine = `West forces struck your coastal water pump across the valley! Will you repair your water pump, cut off West water, or agree to a ceasefire?`;
       } else if (twinPick === "pump_water") {
         w.twin_water_pumps = Math.min(2, (w.twin_water_pumps ?? 0) + 1);
         w.twin_water = Math.min(360, (w.twin_water ?? 0) + 80);
         w.last_action_kind = "pump_water";
-        promptLine = `\u{1F4A7} West Engineers restored West Desalination Pump (${w.twin_water_pumps}/2 online, West \u{1F4A7}${w.twin_water}). East water: \u{1F4A7}${w.lily_water}!`;
+        promptLine = `West engineers restored our coastal water pump. Will you make peace with a ceasefire treaty or launch a missile across the valley?`;
       } else if (twinPick === "build_harvester") {
         w.twin_resources -= 75;
         w.twin_harvesters = (w.twin_harvesters ?? 3) + 1;
         w.last_action_kind = "build_harvester";
-        promptLine = `West Refinery deployed Harvester #${w.twin_harvesters} (West \u26CF${w.twin_resources} \xB7 \u{1F69C}${w.twin_harvesters} \xB7 \u{1FA96}${w.twin_troops} \xB7 \u{1F6E1}\uFE0F${w.twin_tanks}). Command your East forces, Lily!`;
+        promptLine = `West Refinery sent out a new harvester to gather wood and ore in the valley. What is your next move, Lily?`;
       } else if (twinPick === "build_tank") {
         w.twin_resources -= 90;
         w.twin_tanks = (w.twin_tanks ?? 1) + 1;
         w.twin_doctrine = "advance";
         w.last_action_kind = "build_tank";
-        promptLine = `West War Factory rolled out Heavy Tank #${w.twin_tanks} (West \u{1F6E1}\uFE0F${w.twin_tanks} tanks, \u{1FA96}${w.twin_troops} troops advancing across the 680m valley)! Counter with tanks, troops, missiles, or diplomacy!`;
+        promptLine = `My heavy battle tanks are rolling across the mountain valley toward your ridge! Will you deploy a tank, make peace, or launch a missile?`;
       } else if (twinPick === "train_troops") {
         w.twin_resources -= 45;
         w.twin_troops = (w.twin_troops ?? 3) + 3;
         w.twin_doctrine = "raid_harvesters";
         w.last_action_kind = "train_troops";
-        promptLine = `West Barracks deployed +3 Ground Troopers (West \u{1FA96}${w.twin_troops} infantry, \u{1F6E1}\uFE0F${w.twin_tanks} tanks raiding the caldera)! Deploy East troops, tanks, harvesters, or strike!`;
+        promptLine = `West Barracks sent ground troops into the valley toward your harvesters! Will you train troops, deploy tanks, or make peace?`;
       } else if (twinPick === "ground_offensive") {
         w.twin_doctrine = "advance";
         w.last_action_kind = "ground_offensive";
@@ -30884,20 +30884,20 @@ ${reply}`) : null;
         } else {
           w.twin_troops = Math.max(0, (w.twin_troops ?? 3) - 1);
         }
-        promptLine = `West Armored Column (\u{1F6E1}\uFE0F${w.twin_tanks} tanks, \u{1FA96}${w.twin_troops} troops) clashed in Central Caldera against East forces (\u{1F6E1}\uFE0F${w.lily_tanks}, \u{1FA96}${w.lily_troops})! Issue your strategic command!`;
+        promptLine = `Our tanks and troops just clashed in the central mountain valley! Will you agree to a ceasefire treaty or launch a missile?`;
       } else if (twinPick === "craft_ammo") {
         w.twin_resources -= 60;
         w.twin_ammo += 2;
         w.twin_abm_ammo += 1;
         w.last_action_kind = "craft_ammo";
-        promptLine = `West Foundry fabricated +2 warheads and +1 ABM (Twin \u26CF${w.twin_resources} \xB7 \u{1F680}${w.twin_ammo}). Build harvesters, tanks, troops, or negotiate peace!`;
+        promptLine = `West Foundry built two new missiles on the West Ridge. Will you build harvesters and tanks or propose a peace treaty?`;
       } else if (twinPick === "diplomacy") {
         w.twin_doctrine = "regroup";
         w.defcon = Math.min(4, w.defcon + 1);
         w.diplomatic_state = "truce_offered";
         w.diplomatic_badge = "\u{1F54A}\uFE0F DEFCON 3 \xB7 CEASEFIRE OFFERED";
         w.last_action_kind = "diplomacy";
-        promptLine = `Red Hotline from West Command: halting my \u{1F6E1}\uFE0F${w.twin_tanks} tanks and \u{1FA96}${w.twin_troops} troops at the caldera ridge \u2014 ratify a bilateral ceasefire treaty, Lily!`;
+        promptLine = `I am holding my tanks and missiles back on the West Ridge. Will you agree to a bilateral ceasefire peace treaty with me, Lily?`;
       } else if (w.twin_ammo > 0) {
         w.twin_ammo -= 1;
         w.last_action_kind = "fire";
@@ -30913,11 +30913,11 @@ ${reply}`) : null;
           w.lily_hp = Math.max(10, Math.round(w.lily_hp - Math.max(8, (28 - miss) * 1.8)));
           w.lily_cities = Math.max(0, w.lily_cities - (miss < 15 ? 2 : 1));
         }
-        promptLine = `Trans-continental warhead inbound (${miss.toFixed(1)}m from East Silo)! East Army: \u26CF${w.lily_resources}, \u{1F69C}${w.lily_harvesters}, \u{1FA96}${w.lily_troops}, \u{1F6E1}\uFE0F${w.lily_tanks}, \u{1F680}${w.lily_ammo}!`;
+        promptLine = `West Silo just fired a missile across the mountain valley toward your East Ridge! Will you move north along the ridge or launch a missile back?`;
       } else {
         w.twin_resources += 65;
         w.last_action_kind = "harvest";
-        promptLine = `West Harvesters unloaded +65 ore at West Refinery (Twin \u26CF${w.twin_resources} \xB7 \u{1F69C}${w.twin_harvesters}). Your East Command: \u26CF${w.lily_resources}, \u{1F69C}${w.lily_harvesters}, \u{1FA96}${w.lily_troops}, \u{1F6E1}\uFE0F${w.lily_tanks}!`;
+        promptLine = `West harvesters gathered fresh ore in the valley. Will you deploy tanks, harvest wood and ore, or make peace?`;
       }
       const partnerThought = `West heuristic assessment (Round ${w.round}, DEFCON ${w.defcon}): selected '${twinPick}' with \u26CF${w.twin_resources} ore, \u{1F4A7}${w.twin_water} water, \u{1F6E1}\uFE0F${w.twin_tanks} tanks, \u{1F680}${w.twin_ammo} missiles.`;
       return {
@@ -31424,7 +31424,7 @@ ${clean}` : clean) : null;
               m.transcript.push(wStreamEntry);
               this.onGameEvent?.(this._arenaSnapshot());
               const wGen = await westEngine.generateThoughtAndReply(
-                [{ role: "user", content: `West Commander tactical response (${sc.partnerPrompt}):` }],
+                [{ role: "user", content: "East tanks are facing our West Ridge across the mountain valley! Will you agree to a ceasefire treaty, deploy tanks, or launch a missile?" }],
                 {
                   conciseBudget: 16,
                   maxThoughtTokens: 18,
@@ -33644,7 +33644,8 @@ Download 337 MB anyway?`
           </div>
         `;
         const explicitUrlModel = Boolean(rawModelParam);
-        const defaultTier = want16bDeepLink ? "1.6b" : wantGen1DeepLink ? "gen1" : want84mDeepLink && (hasWebGpu || explicitUrlModel) ? "84m" : "tiny";
+        const explicitGen2 = /^(gen2|sawtooth)$/i.test(rawModelParam);
+        const defaultTier = want16bDeepLink ? "1.6b" : explicitGen2 ? "84m" : wantGen1DeepLink || want84mDeepLink && (hasWebGpu || explicitUrlModel) ? "gen1" : "tiny";
         const tierButtonLabel = (tier) => {
           if (tier === "1.6b") return "\u2B07 Download & Enter Hair Trigger (1.61B \xB7 3.22 GB)";
           if (tier === "gen1") return "\u2B07 Download & Enter Hair Trigger (84.3M Gen-1)";
@@ -33667,8 +33668,8 @@ Download 337 MB anyway?`
             </summary>
             <div style="margin-top:6px">
               <select id="kw-model-tier-select" style="width:100%;padding:6px 8px;border-radius:6px;background:rgba(7,13,20,0.95);border:1px solid rgba(148,163,184,0.35);color:#f1f5f9;font:600 11.2px ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer">
-                <option value="84m" ${defaultTier === "84m" ? "selected" : ""}>\u26A1 85.2M Gen-2 Sawtooth (338 MB \xB7 512 ctx${hasWebGpu ? " \xB7 Default" : " \xB7 Slow on CPU"})</option>
-                <option value="gen1" ${defaultTier === "gen1" ? "selected" : ""}>\u{1F570}\uFE0F 84.3M Gen-1 Baseline (v1.0-gen1 \xB7 128 ctx \xB7 Compare)</option>
+                <option value="gen1" ${defaultTier === "gen1" ? "selected" : ""}>\u{1F570}\uFE0F 84.3M Gen-1 Baseline (Fluent English${hasWebGpu ? " \xB7 Recommended Default" : ""})</option>
+                <option value="84m" ${defaultTier === "84m" ? "selected" : ""}>\u26A1 85.2M Gen-2 Sawtooth (338 MB \xB7 512 ctx \xB7 Experimental)</option>
                 <option value="1.6b" ${defaultTier === "1.6b" ? "selected" : ""}>\u{1F451} 1.61B Biggest-Lily Top-of-the-Line (3.22 GB fp16)</option>
                 <option value="tiny" ${defaultTier === "tiny" ? "selected" : ""}>\u{1FAB6} 1.87M Instant Scratch Model (0 MB \xB7 Fast CPU/Offline)</option>
                 <option value="custom">\u{1F517} Custom Hugging Face Repo / .npz URL\u2026</option>
@@ -34047,6 +34048,10 @@ Disconnect from swarm?`)) {
             return;
           }
           const selTier = document.getElementById("kw-model-tier-select")?.value;
+          if (selTier === "gen1") {
+            await streamHuggingFaceGen1();
+            return;
+          }
           if (selTier && selTier !== "84m") return;
           await streamHuggingFace84M();
           return;

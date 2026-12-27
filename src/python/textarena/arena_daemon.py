@@ -577,6 +577,9 @@ def _auto_sleep_consolidate_ring_eviction_8421(evicted_entries: Sequence[Dict[st
     if not evicted_entries or os.environ.get("KINDERA_MUTE") == "1":
         return False
     lines: List[str] = []
+    if any(str(ex.get("game") or "").endswith("hair_trigger") for ex in evicted_entries):
+        # Never mutate live out0.Wo / ffn.W2 weights on noisy tactical rollouts during Hair Trigger evaluation!
+        return False
     for ex in evicted_entries:
         pt = str(ex.get("partner_text") or "").strip()
         lt = str(ex.get("lily_text") or "").strip()
