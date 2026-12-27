@@ -10428,7 +10428,7 @@ function stepFpvDronePhysics(dt, inPitch, inRoll, inYaw, inThrottle) {
   const tSec = performance.now() * 0.001;
   // Evaluate live 3D Selection Calculus atmospheric wind field + mountain ridge orographic updraft/downdraft & gust shear at the drone!
   const [rawWx, rawWy, rawWz] = evalSelWindFieldJS(dPos.x, dPos.y, dPos.z, hmWindParams[0], hmWindParams[1], hmWindParams[2]);
-  const [tGradX, tGradZ] = evalHairTriggerTerrainGrad(dPos.x, dPos.z);
+  const { gx: tGradX, gz: tGradZ } = evalHairTriggerGradient(dPos.x, dPos.z);
   const altFloor = Math.max(evalHairTriggerMeters(dPos.x, dPos.z), getActiveBiomeSeaLevel());
   const agl = Math.max(1.0, dPos.y - altFloor);
   const gustX = Math.sin(tSec * 1.9 + dPos.z * 0.012) * 1.35 + Math.cos(tSec * 3.4 - dPos.x * 0.015) * 0.65;
@@ -11623,13 +11623,15 @@ function frame() {
           stepFpvDronePhysics(dt, pIn, rIn, yIn, tIn);
           const dp = htPlayerDrone.root.position;
           const sinY = Math.sin(htPlayerDrone.yaw), cosY = Math.cos(htPlayerDrone.yaw);
-          camera.position.set(dp.x - sinY * 0.45, dp.y - 0.24, dp.z - cosY * 0.45);
-          orbitControls.target.set(dp.x - sinY * 45.0, dp.y - 6.5 - htPlayerDrone.pitchTilt * 28.0, dp.z - cosY * 45.0);
+          camera.position.set(dp.x - sinY * 1.25, dp.y - 0.22, dp.z - cosY * 1.25);
+          orbitControls.target.set(dp.x - sinY * 46.0, dp.y - 6.0 - htPlayerDrone.pitchTilt * 28.0, dp.z - cosY * 46.0);
           const agl = Math.max(0, dp.y - Math.max(evalHairTriggerMeters(dp.x, dp.z), getActiveBiomeSeaLevel()));
+          const wv = htPlayerDrone.lastWindVec || [0, 0, 0];
+          const windMag = Math.hypot(wv[0], wv[2]);
           const lockTxt = htPlayerDrone.lockedTarget
             ? `⊕ LOCK: ${htPlayerDrone.lockedTarget.side.toUpperCase()} ${htPlayerDrone.lockedKind.toUpperCase()} (${Math.round(htPlayerDrone.lockedDist)}m)`
             : "⊕ RETICLE SCANNING";
-          htDroneOsdEl.innerHTML = `🚁 <b>FPV STRIKE DRONE</b> · AGL <b>${Math.round(agl)}m</b> · SPD <b>${htPlayerDrone.vel.length().toFixed(1)}m/s</b> · <span style="color:#fde047">${lockTxt}</span><br><span style="color:#94a3b8;font-size:10px">${htPlayerDrone.lastStatusMsg} · [WASD] Pitch/Roll · [←/→] Yaw · [Q/E] Alt · [F] Strike · [G] Recon Ping</span>`;
+          htDroneOsdEl.innerHTML = `🚁 <b>FPV STRIKE DRONE</b> · AGL <b>${Math.round(agl)}m</b> · SPD <b>${htPlayerDrone.vel.length().toFixed(1)}m/s</b> · WIND <b>${windMag.toFixed(1)}m/s</b> · <span style="color:#fde047">${lockTxt}</span><br><span style="color:#94a3b8;font-size:10px">${htPlayerDrone.lastStatusMsg} · [WASD] Pitch/Roll · [←/→] Yaw · [Q/E] Alt · [F] Strike · [G] Recon Ping</span>`;
         } else {
           stepFpvDronePhysics(dt, 0, 0, 0, 0);
         }
