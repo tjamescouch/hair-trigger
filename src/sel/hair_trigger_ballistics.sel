@@ -1,4 +1,4 @@
--- Hair Trigger: 3D Long-Range Ballistics, Seeded 1.4km Continental Volcanic Island & Ocean in Pure Selection Calculus (.sel)
+-- Hair Trigger: 3D Long-Range Ballistics, Seeded 2.8km Sub-Continental Volcanic Island & Dispersive Ocean in Pure Selection Calculus (.sel)
 -- Compiled directly from .sel AST to WebGL2 (#version 300 es) GPU shaders, JavaScript, and Python.
 
 H     = 440
@@ -19,14 +19,14 @@ terrain(x, z) = terrain_seeded(x, z, 0.0, 1.0, 1.0, 0.0)
 terrain_grad_x(x, z, seed, c0, c1, c2) = '[x] terrain_seeded(x, z, seed, c0, c1, c2)
 terrain_grad_z(x, z, seed, c0, c1, c2) = '[z] terrain_seeded(x, z, seed, c0, c1, c2)
 
--- Pure-SEL Dispersive Deep-Water Gravity-Wave PDE Solution (\partial_tt \eta + g |\nabla| \eta = 0, \omega(k) = \sqrt{g |k|} + k \cdot U_wind)
+-- Analytical 7-Mode Deep-Water Gravity-Wave Dispersion Superposition (\omega(k) = \sqrt{g |k|} + k \cdot U_wind)
 -- Superposition of 7 golden-angle (137.5 deg non-orthogonal) domain-warped Stokes-steepened gravity wave modes + analytical partial derivatives ('[x], '[z])
 water(x, z, time, w0, wz0) = -8.5 + 0.62 * sin(0.0205 * (x + 14.0 * sin(0.0041 * z)) + 0.0071 * (z - 14.0 * cos(0.0037 * x)) - time * (0.462 + 0.055 * w0 + 0.019 * wz0)) - 0.11 * cos(2.0 * (0.0205 * (x + 14.0 * sin(0.0041 * z)) + 0.0071 * (z - 14.0 * cos(0.0037 * x)) - time * (0.462 + 0.055 * w0 + 0.019 * wz0))) + 0.46 * sin(-0.0312 * (x + 11.0 * cos(0.0049 * z)) + 0.0136 * (z + 11.0 * sin(0.0043 * x)) - time * (0.578 - 0.062 * w0 + 0.027 * wz0)) - 0.08 * cos(2.0 * (-0.0312 * (x + 11.0 * cos(0.0049 * z)) + 0.0136 * (z + 11.0 * sin(0.0043 * x)) - time * (0.578 - 0.062 * w0 + 0.027 * wz0))) + 0.33 * sin(0.0222 * x - 0.0498 * z + 0.35 * sin(0.0073 * x + 0.0061 * z) - time * (0.731 + 0.038 * w0 - 0.084 * wz0)) + 0.23 * sin(0.0291 * x + 0.0872 * z - 0.32 * cos(0.0089 * z - 0.0053 * x) - time * (0.949 + 0.041 * w0 + 0.118 * wz0)) + 0.15 * sin(-0.1338 * x - 0.0742 * z + 0.28 * sin(0.013 * z) - time * (1.225 - 0.115 * w0 - 0.064 * wz0)) + 0.095 * sin(0.2415 * x - 0.0580 * z - time * (1.561 + 0.135 * w0 - 0.032 * wz0)) + 0.058 * sin(-0.2180 * x + 0.3235 * z - time * (1.956 - 0.095 * w0 + 0.142 * wz0))
 
 water_grad_x(x, z, time, w0, wz0) = '[x] water(x, z, time, w0, wz0)
 water_grad_z(x, z, time, w0, wz0) = '[z] water(x, z, time, w0, wz0)
 
--- 3D atmospheric wind vector field W(x, y, z) -> R^3 across the 1.4km valley
+-- 3D atmospheric wind vector field W(x, y, z) -> R^3 across the 2.8km sub-continent & 1.16km central valley
 wx(x, y, z, w0, wz0, swirl) = w0 * (0.52 + 0.018 * y) + swirl * sin(0.016 * z + 0.022 * y) * cos(0.012 * x) + 0.45 * swirl * cos(0.009 * z - 0.034 * y)
 wy(x, y, z, w0, wz0, swirl) = 0.36 * swirl * cos(0.018 * x) * sin(0.017 * z) + 0.24 * sin(0.024 * x - 0.015 * z)
 wz(x, y, z, w0, wz0, swirl) = wz0 * (0.58 + 0.017 * y) + swirl * cos(0.015 * x - 0.019 * y) * sin(0.017 * z) - 0.40 * swirl * sin(0.011 * x + 0.028 * y)
