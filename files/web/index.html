@@ -41188,6 +41188,17 @@ await window.__KINDERA_BOOT_PROMISE__;
     </div>
   </div>
   <div style="margin-bottom:10px;padding-bottom:9px;border-bottom:1px solid rgba(148,163,184,.18)">
+    <div style="font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#38bdf8;margin-bottom:6px">🧠 Neural Compute</div>
+    <label title="Where Lily's neural network runs. CPU frees the GPU for rendering (smoother frames, slower replies on large models)." style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 8px;border-radius:7px;background:rgba(14,34,52,.48);border:1px solid rgba(148,163,184,.28)">
+      <span style="font-size:10.5px;font-weight:700;color:#e2e8f0">Run model on</span>
+      <select id="ht-compute-device-select" aria-label="Neural compute device" style="background:#0f172a;color:#e2e8f0;border:1px solid rgba(94,234,212,.4);border-radius:6px;padding:3px 6px;font:inherit;cursor:pointer">
+        <option value="gpu">⚡ GPU (WebGPU)</option>
+        <option value="cpu">🖥 CPU (smoother rendering)</option>
+      </select>
+    </label>
+    <div id="ht-compute-device-note" style="font-size:9.5px;color:#94a3b8;margin:4px 2px 0">CPU keeps the GPU free for the 3D view.</div>
+  </div>
+  <div style="margin-bottom:10px;padding-bottom:9px;border-bottom:1px solid rgba(148,163,184,.18)">
     <div style="font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#38bdf8;margin-bottom:6px">🔬 Physics, World &amp; View</div>
     <label title="Automatically shed opted-in heavy shaders, particles, shadows, and mesh density if rolling frame rate drops below 38 FPS" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 8px;margin-bottom:4px;border-radius:7px;background:rgba(6,46,38,.55);border:1px solid rgba(45,212,191,.42);cursor:pointer;user-select:none">
       <span style="font-size:10.5px;font-weight:700;color:#ccfbf1">⚡ Auto-Disable Slow Physics (&lt;38 FPS)</span>
@@ -51548,8 +51559,12 @@ syncGlobalCodeToggleUI(includeCodeCorpora);
 const computeDeviceBtn = document.getElementById("compute-device-btn");
 let forceCpuMode = false;
 try { forceCpuMode = localStorage.getItem("kindera_force_cpu") === "1"; } catch {}
+const computeDeviceSelect = document.getElementById("ht-compute-device-select");
+const computeDeviceNote = document.getElementById("ht-compute-device-note");
 function syncComputeDeviceUI(isCpu, backendNote) {
   forceCpuMode = !!isCpu;
+  if (computeDeviceSelect) computeDeviceSelect.value = forceCpuMode ? "cpu" : "gpu";
+  if (computeDeviceNote && backendNote) computeDeviceNote.textContent = `Active: ${backendNote}`;
   if (!computeDeviceBtn) return;
   computeDeviceBtn.setAttribute("aria-pressed", forceCpuMode ? "true" : "false");
   computeDeviceBtn.classList.toggle("active", forceCpuMode);
@@ -51574,6 +51589,13 @@ fetch("/temperature", {
 }).then((r) => r.ok ? r.json() : null).then((d) => {
   if (d && typeof d.force_cpu === "boolean") syncComputeDeviceUI(d.force_cpu, d.compute_backend);
 }).catch(() => {});
+if (computeDeviceSelect) {
+  computeDeviceSelect.addEventListener("click", (e) => e.stopPropagation());
+  computeDeviceSelect.addEventListener("change", () => {
+    const wantCpu = computeDeviceSelect.value === "cpu";
+    if (wantCpu !== forceCpuMode && computeDeviceBtn) computeDeviceBtn.click();
+  });
+}
 if (computeDeviceBtn) {
   computeDeviceBtn.addEventListener("click", async () => {
     const nextCpu = !forceCpuMode;
