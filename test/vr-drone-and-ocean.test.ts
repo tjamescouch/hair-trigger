@@ -41,4 +41,29 @@ describe("Hair Trigger — FPV VR Strike/Recon Drone & Flattened 26km Horizon Oc
     const windWispsIdx = html.indexOf("if (hmWindLines && hmWindParticles.length > 0)");
     assert.ok(vrmElseIdx > 0 && windWispsIdx > vrmElseIdx, "Wispy wind lines and ocean waves must animate outside if (vrm)");
   });
+
+  it("wires Master Volume + Lily Voice Volume sliders to all TTS audio paths and supports optional 1.61B fp16 + Gen-1/Gen-2 Hugging Face switching", async () => {
+    const html = readFileSync(join(repoRoot, "files", "avatar", "index.html"), "utf8");
+    assert.ok(html.includes('id="ht-voice-vol-slider"'), "Settings popup must expose dedicated Lily & AI Voice volume slider");
+    assert.ok(html.includes('id="ht-voice-mute-btn"'), "Settings popup must expose one-click voice mute button");
+    assert.ok(html.includes("g.connect(getVoiceMasterGain(ctx))"), "Kokoro thought voice must route through sharedVoiceMasterGain");
+    assert.ok(!html.includes("analyser.connect(ctx.destination)"), "Kokoro speaking analyser must not bypass sharedVoiceMasterGain");
+
+    const hostJs = readFileSync(join(repoRoot, "src", "web", "inbrowser-host.mjs"), "utf8");
+    assert.ok(hostJs.includes("kindera-biggest-lily-1.6b/resolve/main/biggest_lily_1.61b_fp16.npz"));
+    assert.ok(hostJs.includes("kindera-lily-84m/resolve/v1.0-gen1/golden_lily_84m_v1.npz"));
+    assert.ok(hostJs.includes('id="kw-live-hf-select"'));
+    assert.ok(hostJs.includes("discoverAuthorHuggingFaceModels"));
+
+    const npzMod = await import("../src/web/npz.mjs");
+    const engMod = await import("../src/web/webgpu-bpe-engine.mjs");
+    const f32 = new Float32Array([0.5, -1.25, 0.0, 2.0, -0.125, 0.75]);
+    const u16 = npzMod.float32ToFloat16Uint16Array(f32);
+    assert.ok(u16 instanceof Uint16Array && u16.length === 6);
+    const x = new Float32Array([1.0, -2.0, 0.5]);
+    const outFp16 = engMod.matVecF32(u16, x, 2, 3);
+    const outF32 = engMod.matVecF32(f32, x, 2, 3);
+    assert.ok(Math.abs(outFp16[0] - outF32[0]) < 1e-3);
+    assert.ok(Math.abs(outFp16[1] - outF32[1]) < 1e-3);
+  });
 });
