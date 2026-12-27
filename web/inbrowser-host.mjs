@@ -355,6 +355,20 @@ async function _bootKinderaInBrowserImpl() {
     }
     const method = String(init?.method || (input instanceof Request ? input.method : "GET")).toUpperCase();
 
+    if (route === "/music/tracks" || route === "/music/tracks.json") {
+      try {
+        const r = await nativeFetch(new URL("./music/tracks.json", window.location.href));
+        if (r.ok) return r;
+      } catch {}
+      return jsonResponse({ ok: true, tracks: [] });
+    }
+    if (route === "/world/state" || route === "/world/step") {
+      return jsonResponse({ ok: true, source: "inbrowser-eye" });
+    }
+    if (route === "/vision/frame" && method === "POST") {
+      return jsonResponse({ ok: true, mode: "inbrowser-retinal-eye" });
+    }
+
     if (route === "/config") {
       return jsonResponse({
         bootId: "kindera-webgpu-v1",

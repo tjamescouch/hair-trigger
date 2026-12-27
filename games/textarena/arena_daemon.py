@@ -7222,7 +7222,7 @@ class LiveArenaSession:
     def _sam_policy_move(self) -> str:
         gs = self.env.state.game_state
         is_fast = bool(getattr(self, "_fast_headless_active", False))
-        hist_msgs, last_lily_utt = build_sam_history_messages(self.game_key, self.transcript)
+        hist_msgs, last_lily_utt = ([], "") if is_fast else build_sam_history_messages(self.game_key, self.transcript)
         lily_ctx = f'Lily just said: "{last_lily_utt[:90]}". ' if last_lily_utt else ""
         if self.game_key == "truth_and_deception":
             wrong_is_1 = not gs["fact1"]["is_correct"]
@@ -8400,7 +8400,8 @@ class LiveArenaSession:
         self._fast_headless_active = True
         t_loop_start = time.perf_counter()
         try:
-            # Pre-warm episode 0 before starting the steady-state simulation timer so one-time lazy WordNet/TextArena imports don't skew small-N throughput
+            # Pre-warm episode 0 and dictionary cache before starting the steady-state simulation timer so one-time lazy loads don't skew small-N throughput
+            english_dictionary.get_full_validation_set()
             self.start_match(self.game_key)
             t_loop_start = time.perf_counter()
             with ROLLOUTS_PATH.open("a", encoding="utf-8") as fh:

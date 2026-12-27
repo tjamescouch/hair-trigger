@@ -19,3 +19,6 @@ lily_social_state.json
 sam_lily_persistent_state.json
 system_prompt_state.json
 __pycache__/
+
+avatar/music/*.mp3
+web/music/

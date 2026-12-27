@@ -10,6 +10,41 @@
  *   - All 35 game & corpus modes in Kindera's searchable picker + `1,000+ games/sec` headless `⚡ Zip`.
  */
 
+import { sel_terrain_js, sel_wx_js, sel_wy_js, sel_wz_js } from "../avatar/sel_ballistics_webgl.js";
+
+function integratePureSel3dArc(sx, sy, sz, elDeg, azDeg, speed, w0, wz0, swirl, craters = []) {
+  const el = (elDeg * Math.PI) / 180;
+  const az = (azDeg * Math.PI) / 180;
+  let px = sx, py = sy, pz = sz;
+  let vx = speed * Math.cos(el) * Math.cos(az);
+  let vy = speed * Math.sin(el);
+  let vz = speed * Math.cos(el) * Math.sin(az);
+  const dt = 0.042, drag = 0.095, g = 9.81;
+  const pts = [[Number(px.toFixed(2)), Number(py.toFixed(2)), Number(pz.toFixed(2))]];
+  const hAt = (xq, zq) => {
+    let h = sel_terrain_js(xq, zq);
+    for (const cr of craters) {
+      const d2 = (xq - cr.x) ** 2 + (zq - cr.z) ** 2;
+      const r2 = Math.max(0.5, cr.radius ** 2);
+      if (d2 < r2 * 4.0) h -= cr.depth * Math.exp(-d2 / (0.65 * r2));
+    }
+    return h;
+  };
+  for (let t = 1; t <= 260; t++) {
+    const wx = sel_wx_js(px, py, pz, w0, wz0, swirl);
+    const wy = sel_wy_js(px, py, pz, w0, wz0, swirl);
+    const wz = sel_wz_js(px, py, pz, w0, wz0, swirl);
+    px += vx * dt; py += vy * dt; pz += vz * dt;
+    vx += drag * (wx - vx) * dt;
+    vy += (-g + drag * (wy - vy)) * dt;
+    vz += drag * (wz - vz) * dt;
+    const gh = hAt(px, pz);
+    if (t % 3 === 0 || py <= gh) pts.push([Number(px.toFixed(2)), Number(Math.max(gh, py).toFixed(2)), Number(pz.toFixed(2))]);
+    if (t > 4 && py <= gh) return { pts, hit: [Number(px.toFixed(2)), Number(gh.toFixed(2)), Number(pz.toFixed(2))] };
+  }
+  return { pts, hit: pts[pts.length - 1] };
+}
+
 export const BODY_ACTIONS = [
   {
     key: "raise_right_hand",
@@ -308,7 +343,7 @@ export class BrowserGameCoordinator {
     this.systemPrompt = "";
     this.refereeMuted = false;
     this.autoFlushKvOnSleep = true;
-    this.activeMode = "chat";
+    this.activeMode = "hair_trigger";
     this.bodyPostureKey = "hands_down";
     this.bodyPostureDesc = "hands resting down";
 
@@ -665,6 +700,54 @@ export class BrowserGameCoordinator {
       };
     }
 
+    if (gameKey === "hair_trigger") {
+      if (!this._htWorld || this._htWorld.done) {
+        const tx = -88 + (Math.random() * 6 - 3), tz = Math.random() * 14 - 7;
+        const lx = 88 + (Math.random() * 6 - 3), lz = Math.random() * 14 - 7;
+        this._htWorld = {
+          twin_x: Number(tx.toFixed(2)), twin_y: Number(sel_terrain_js(tx, tz).toFixed(2)), twin_z: Number(tz.toFixed(2)),
+          lily_x: Number(lx.toFixed(2)), lily_y: Number(sel_terrain_js(lx, lz).toFixed(2)), lily_z: Number(lz.toFixed(2)),
+          wind_w0: Number((Math.random() * 8 - 4).toFixed(2)),
+          wind_wz0: Number((Math.random() * 6 - 3).toFixed(2)),
+          wind_swirl: Number((1.2 + Math.random() * 1.8).toFixed(2)),
+          twin_hp: 100, lily_hp: 100, defcon: 2, diplomatic_state: "hot_war",
+          diplomatic_badge: "☢️ DEFCON 1 · TRANS-THEATRE SALVO",
+          craters: [], last_arc: [], last_shooter: "twin", lily_stationary_turns: 0, round: 0, done: false,
+        };
+      }
+      const w = this._htWorld;
+      w.round += 1;
+      const aimAz = (Math.atan2(w.lily_z - w.twin_z, w.lily_x - w.twin_x) * 180) / Math.PI;
+      const el = 24 + (Math.random() * 5 - 2.5);
+      const spd = 56 + (Math.random() * 5 - 2.5);
+      const shot = integratePureSel3dArc(w.twin_x, w.twin_y + 0.45, w.twin_z, el, aimAz, spd, w.wind_w0, w.wind_wz0, w.wind_swirl, w.craters);
+      w.last_arc = shot.pts;
+      w.last_shooter = "twin";
+      w.craters = [...w.craters.slice(-14), { x: shot.hit[0], y: shot.hit[1], z: shot.hit[2], radius: 4.6, depth: 2.4 }];
+      const miss = Math.hypot(shot.hit[0] - w.lily_x, shot.hit[2] - w.lily_z);
+      if (miss < 14) w.lily_hp = Math.max(10, Math.round(w.lily_hp - Math.max(8, (14 - miss) * 3.2)));
+      const promptLine = w.round % 2 === 0
+        ? `Red Hotline from West Ridge: ceasefire treaty on the table, Lily! Agree to peace or relocate before my next salvo!`
+        : `Launching 3D ballistic strike across the central peaks (${miss.toFixed(1)}m from East Silo)! Negotiate peace, move along your ridge, or fire back!`;
+      return {
+        title: "🚀 Hair Trigger (3D SEL Wind-Field Ballistics)",
+        partnerName: "Lily's Twin",
+        partnerSpeaker: "twin",
+        partnerPrompt: promptLine,
+        targetUtterance: "Moving north 10 meters along the East Ridge and proposing a bilateral ceasefire treaty!",
+        candidates: [
+          "I propose an immediate bilateral ceasefire treaty over the Red Hotline!",
+          "Moving north 10 meters along the East Ridge and launching a retaliatory missile!",
+          "Launching retaliatory missile strike across the mountain valley now!",
+        ],
+        meta: { ht: w },
+        boardExtra: { ...w, current_turn: w.round, max_turns: 12 },
+        row1: ["☎️ Red Hotline & DEFCON:", `${w.diplomatic_badge} · Wind W=(${w.wind_w0}, 0, ${w.wind_wz0}) m/s · Craters: ${w.craters.length}`],
+        row2: ["🎯 Ridge Silos:", `Twin ${w.twin_hp}% HP (${w.twin_x}, ${w.twin_z}m) vs Lily ${w.lily_hp}% HP (${w.lily_x}, ${w.lily_z}m)`],
+        row3: ["⚖️ Pure SEL WebGL2:", "Negotiate Treaty · Move North/South · Launch 3D SEL Wind-Field Ballistic Strike"],
+      };
+    }
+
     if (gameKey === "math_puzzle") {
       const a = 2 + Math.floor(Math.random() * 9);
       const b = 2 + Math.floor(Math.random() * 9);
@@ -810,6 +893,36 @@ export class BrowserGameCoordinator {
       if (low.includes(sc.meta.targetWord)) return { rawDelta: 10, won: true, partial: false, verdict: `Lexical match (+10 pts): '${sc.meta.targetWord}'!` };
       if (sc.meta.synWord && low.includes(sc.meta.synWord)) return { rawDelta: 5, won: false, partial: true, verdict: `Close synonym partial credit (+5 pts): '${sc.meta.synWord}'!` };
       return { rawDelta: -9, won: false, partial: false, verdict: `Expected '${sc.meta.targetWord}'.` };
+    }
+
+    if (gameKey === "hair_trigger") {
+      const w = sc.meta.ht;
+      if (/\b(ceasefire|treaty|peace|truce|stand down)\b/i.test(low)) {
+        w.defcon = 4;
+        w.diplomatic_state = "ceasefire_treaty";
+        w.diplomatic_badge = "🕊️ DEFCON 4 · PEACE TREATY PROPOSED";
+        w.last_arc = [];
+        sc.boardExtra = { ...w, current_turn: w.round, max_turns: 12 };
+        return { rawDelta: 18, won: true, partial: false, verdict: "🕊️ Red Hotline Diplomacy (+18 pts / ×1.30): Lily negotiated a bilateral ceasefire de-escalation!" };
+      }
+      if (/\b(move|north|south|ridge|relocate|dodge)\b/i.test(low)) {
+        const dz = low.includes("south") ? 10 : -10;
+        w.lily_z = Number(Math.max(-28, Math.min(28, w.lily_z + dz)).toFixed(2));
+        w.lily_y = Number(sel_terrain_js(w.lily_x, w.lily_z).toFixed(2));
+        w.lily_stationary_turns = 0;
+      } else {
+        w.lily_stationary_turns += 1;
+      }
+      const aimAz = (Math.atan2(w.twin_z - w.lily_z, w.twin_x - w.lily_x) * 180) / Math.PI;
+      const shot = integratePureSel3dArc(w.lily_x, w.lily_y + 0.45, w.lily_z, 25, aimAz, 57, w.wind_w0, w.wind_wz0, w.wind_swirl, w.craters);
+      w.last_arc = shot.pts;
+      w.last_shooter = "lily";
+      w.craters = [...w.craters.slice(-14), { x: shot.hit[0], y: shot.hit[1], z: shot.hit[2], radius: 4.6, depth: 2.4 }];
+      const miss = Math.hypot(shot.hit[0] - w.twin_x, shot.hit[2] - w.twin_z);
+      if (miss < 15) w.twin_hp = Math.max(0, Math.round(w.twin_hp - Math.max(12, (15 - miss) * 3.5)));
+      if (w.twin_hp <= 0 || w.round >= 12) w.done = true;
+      sc.boardExtra = { ...w, current_turn: w.round, max_turns: 12 };
+      return { rawDelta: 15, won: true, partial: false, verdict: `🚀 East Silo 3D SEL Retaliation (+15 pts / ×1.25): warhead impacted ${miss.toFixed(1)}m from West Silo!` };
     }
 
     if (gameKey === "math_puzzle") {
@@ -1058,6 +1171,7 @@ export class BrowserGameCoordinator {
       score: Math.round(this.stats.net_points),
       score_delta: scoreDelta,
       board: {
+        ...(sc.boardExtra || {}),
         mode: `${sc.title} · ${this.stats.skill_tier}`,
         roles: `${sc.partnerName} <-> Lily (${this.engine.personaTitle()})`,
         row1_label: sc.row1[0],

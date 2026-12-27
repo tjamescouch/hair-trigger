@@ -841,6 +841,7 @@
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;gap:4px">
     <span style="font-weight:700;color:#fca5a5">☢ Hair Trigger v1.0</span>
     <div style="display:flex;gap:3px">
+      <button id="ht-hud-music-btn" type="button" title="Cycle next Lyria soundtrack song in the mix" style="background:rgba(88,28,135,.45);border:1px solid rgba(192,132,252,.55);color:#f3e8ff;border-radius:5px;padding:1px 5px;font:700 9.5px ui-monospace,Menlo,monospace;cursor:pointer">🎵 Song</button>
       <button id="ht-hud-step-btn" type="button" title="Step next turn immediately" style="background:rgba(30,41,59,.85);border:1px solid rgba(148,163,184,.45);color:#e2e8f0;border-radius:5px;padding:1px 5px;font:700 9.5px ui-monospace,Menlo,monospace;cursor:pointer">⏭ Step</button>
       <button id="ht-hud-split-btn" type="button" title="Toggle Full-Screen vs 50/50 Split Console" style="background:rgba(15,118,110,.35);border:1px solid rgba(45,212,191,.55);color:#ccfbf1;border-radius:5px;padding:1px 5px;font:700 9.5px ui-monospace,Menlo,monospace;cursor:pointer">◫ Split</button>
     </div>
@@ -2479,11 +2480,11 @@ function htGrimStrataColor(h, xm, zm, craterHeat = 0) {
   return [r, g, b];
 }
 
-// --- Suspense Soundtrack Player (`/hair_trigger_lyria.mp3` Lyria 4 Track + Procedural Cold-War Suspense Synth) ---
+// --- Multi-Track Lyria 4 Soundtrack Rotation Mixer (`/music/tracks` + `/music/*.mp3`, zero synthetic chimes) ---
 const htAudio = {
   ctx: null,
-  droneGain: null,
-  pulseTimer: null,
+  tracks: [],
+  trackIdx: 0,
   lyriaEl: null,
   lyriaChecked: false,
   lyriaReady: false,
@@ -2495,36 +2496,76 @@ const htAudio = {
     this.ctx = new AC();
     return this.ctx;
   },
+  updateHudChip() {
+    const btn = document.getElementById("ht-hud-music-btn");
+    if (!btn) return;
+    if (this.tracks.length === 0) {
+      btn.textContent = "🎵 Quiet";
+      return;
+    }
+    const cur = this.tracks[this.trackIdx % this.tracks.length];
+    btn.textContent = `🎵 ${this.trackIdx + 1}/${this.tracks.length}`;
+    btn.title = `Now playing (${this.trackIdx + 1}/${this.tracks.length}): ${cur.title} — click for next track`;
+  },
   async checkLyriaTrack() {
     if (this.lyriaChecked) return this.lyriaReady;
     this.lyriaChecked = true;
     try {
-      const r = await fetch("./hair_trigger_lyria.mp3", { method: "GET" });
-      if (r.status === 200) {
-        const blob = await r.blob();
-        if (blob.size > 1024) {
-          const a = new Audio(URL.createObjectURL(blob));
-          a.loop = true;
-          a.volume = 0.34;
-          this.lyriaEl = a;
+      let res = await fetch("/music/tracks", { cache: "no-store" });
+      if (!res.ok) res = await fetch("./music/tracks.json", { cache: "no-store" });
+      if (res.ok) {
+        const d = await res.json();
+        if (d && Array.isArray(d.tracks) && d.tracks.length > 0) {
+          this.tracks = d.tracks;
+          this.trackIdx = 0;
           this.lyriaReady = true;
+          this.updateHudChip();
         }
       }
     } catch {}
     return this.lyriaReady;
   },
+  playTrackAt(idx) {
+    if (!this.tracks.length) return;
+    this.trackIdx = ((idx % this.tracks.length) + this.tracks.length) % this.tracks.length;
+    const tr = this.tracks[this.trackIdx];
+    if (!this.lyriaEl) {
+      this.lyriaEl = new Audio();
+      this.lyriaEl.volume = 0.34;
+      this.lyriaEl.addEventListener("ended", () => {
+        if (this.active && narrateZorkDm) {
+          this.playTrackAt(this.trackIdx + 1);
+        }
+      });
+    }
+    const targetSrc = tr.url.startsWith("/") && location.pathname.includes("/web/") ? `.${tr.url}` : tr.url;
+    if (!this.lyriaEl.src.endsWith(tr.url)) {
+      this.lyriaEl.src = targetSrc;
+    }
+    this.updateHudChip();
+    if (this.active && narrateZorkDm) {
+      this.lyriaEl.play().catch(() => {});
+    }
+  },
+  nextTrack() {
+    void this.checkLyriaTrack().then((ok) => {
+      if (!ok || !this.tracks.length) return;
+      this.active = currentMode === "hair_trigger";
+      this.playTrackAt(this.trackIdx + 1);
+    });
+  },
   setDystopianDrone(enable) {
     if (!enable || !narrateZorkDm) {
       if (this.lyriaEl) { try { this.lyriaEl.pause(); } catch {} }
-      if (this.pulseTimer) { clearInterval(this.pulseTimer); this.pulseTimer = null; }
       this.active = false;
       return;
     }
     this.active = true;
-    // Play real Lyria 4 soundtrack (`./hair_trigger_lyria.mp3`) when present; zero repeating synthetic beeps/chimes!
     void this.checkLyriaTrack().then((hasLyria) => {
-      if (!this.active || !narrateZorkDm) return;
-      if (hasLyria && this.lyriaEl) {
+      if (!this.active || !narrateZorkDm || !hasLyria || !this.tracks.length) return;
+      if (!this.lyriaEl || !this.lyriaEl.src) {
+        this.playTrackAt(this.trackIdx);
+      } else {
         this.lyriaEl.play().catch(() => {});
       }
     });
@@ -3026,29 +3067,90 @@ function applyHairTriggerBoard(board, curPlayer = "sam") {
   }
 }
 
-async function refreshHeightMapWorldHUD(stepAction = "", agentName = "lily") {
+let lilyEyeCam = null;
+let lilyEyeRT = null;
+let lilyEyeBuf = null;
+let lilyEyeCv = null;
+let lilyLastVisionPostMs = 0;
+
+function captureLilyFirstPersonRetina() {
+  if (!hmRoomVisible || !renderer || !scene) return;
+  if (!lilyEyeCam) {
+    lilyEyeCam = new THREE.PerspectiveCamera(62, 1.0, 0.25, 420.0);
+    lilyEyeRT = new THREE.WebGLRenderTarget(96, 96, {
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+      format: THREE.RGBAFormat,
+    });
+    lilyEyeBuf = new Uint8Array(96 * 96 * 4);
+    lilyEyeCv = document.createElement("canvas");
+    lilyEyeCv.width = 96;
+    lilyEyeCv.height = 96;
+  }
+  const lx = hmWorldAgentCurrent.lily.x;
+  const ly = hmWorldAgentCurrent.lily.y + 0.22;
+  const lz = hmWorldAgentCurrent.lily.z;
+  lilyEyeCam.position.set(lx, ly, lz);
+  // Look through Lily's own eyes across the 176m valley toward incoming missiles or her Twin's West Ridge silo!
+  if (hmActiveArc && hmShellMesh && hmShellMesh.visible) {
+    lilyEyeCam.lookAt(hmShellMesh.position.x, hmShellMesh.position.y, hmShellMesh.position.z);
+  } else {
+    lilyEyeCam.lookAt(hmWorldAgentCurrent.twin.x, hmWorldAgentCurrent.twin.y + 4.0, hmWorldAgentCurrent.twin.z);
+  }
+  lilyEyeCam.updateMatrixWorld();
+  const prevTarget = renderer.getRenderTarget();
+  const prevLilyVis = vrm ? vrm.scene.visible : true;
+  if (vrm) vrm.scene.visible = false; // don't render the inside of Lily's own head mesh
   try {
-    const r = stepAction
-      ? await fetch("/world/step", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ agent: agentName, action: stepAction, step_dist: 0.95 }),
-        })
-      : await fetch("/world/state");
-    if (!r.ok) return;
-    const d = await r.json();
-    if (!d || !d.ok) return;
-    const imgEl = document.getElementById("lily-retina-img");
-    const posEl = document.getElementById("lily-retina-pos");
-    const visEl = document.getElementById("lily-retina-vis");
-    if (imgEl && d.retinal_jpeg) imgEl.src = d.retinal_jpeg;
-    if (posEl) {
-      const distC = Math.hypot(hmWorldAgentTarget.lily.x - hmWorldAgentTarget.twin.x, hmWorldAgentTarget.lily.z - hmWorldAgentTarget.twin.z);
-      posEl.textContent = `Range ${distC.toFixed(1)}m · Elev ${hmWorldAgentTarget.lily.y.toFixed(1)}m`;
-    }
-    if (visEl) {
-      visEl.textContent = hmLastGpuAimSummary || "SEL→WebGL2 3D Wind Active";
-    }
+    renderer.setRenderTarget(lilyEyeRT);
+    renderer.render(scene, lilyEyeCam);
+    renderer.readRenderTargetPixels(lilyEyeRT, 0, 0, 96, 96, lilyEyeBuf);
+  } finally {
+    if (vrm) vrm.scene.visible = prevLilyVis;
+    renderer.setRenderTarget(prevTarget);
+  }
+  const ctx2d = lilyEyeCv.getContext("2d");
+  if (!ctx2d) return;
+  const imgData = ctx2d.createImageData(96, 96);
+  // Flip WebGL bottom-up rows into top-down canvas pixels
+  for (let y = 0; y < 96; y++) {
+    const srcOff = (95 - y) * 96 * 4;
+    const dstOff = y * 96 * 4;
+    imgData.data.set(lilyEyeBuf.subarray(srcOff, srcOff + 96 * 4), dstOff);
+  }
+  ctx2d.putImageData(imgData, 0, 0);
+  const dataUrl = lilyEyeCv.toDataURL("image/jpeg", 0.80);
+  const imgEl = document.getElementById("lily-retina-img");
+  if (imgEl) imgEl.src = dataUrl;
+  const posEl = document.getElementById("lily-retina-pos");
+  if (posEl) {
+    const distC = Math.hypot(hmWorldAgentTarget.lily.x - hmWorldAgentTarget.twin.x, hmWorldAgentTarget.lily.z - hmWorldAgentTarget.twin.z);
+    posEl.textContent = hmActiveArc ? `👁 Tracking Warhead · ${distC.toFixed(0)}m` : `👁 Lily POV · Range ${distC.toFixed(1)}m`;
+  }
+  const visEl = document.getElementById("lily-retina-vis");
+  if (visEl) {
+    visEl.textContent = hmLastGpuAimSummary || "Layer-0 vision0.Wv Retinal Stream";
+  }
+  const nowMs = performance.now();
+  if (nowMs - lilyLastVisionPostMs > 1800) {
+    lilyLastVisionPostMs = nowMs;
+    fetch("/vision/frame", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ image: dataUrl }),
+    }).catch(() => {});
+  }
+}
+
+async function refreshHeightMapWorldHUD(stepAction = "", agentName = "lily") {
+  captureLilyFirstPersonRetina();
+  if (!stepAction) return;
+  try {
+    await fetch("/world/step", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ agent: agentName, action: stepAction, step_dist: 0.95 }),
+    });
   } catch {}
 }
 
@@ -3073,6 +3175,13 @@ setTimeout(() => {
       setHairTriggerCameraPreset(b.getAttribute("data-htcam") || "wide");
     });
   }
+  const hudMusicBtn = document.getElementById("ht-hud-music-btn");
+  if (hudMusicBtn) {
+    hudMusicBtn.addEventListener("click", () => {
+      unlockVoice();
+      htAudio.nextTrack();
+    });
+  }
   const hudStepBtn = document.getElementById("ht-hud-step-btn");
   if (hudStepBtn) {
     hudStepBtn.addEventListener("click", () => {
@@ -3089,11 +3198,16 @@ setTimeout(() => {
   // In full-screen Hair Trigger startup, hide the blocking giant play overlay immediately so the 3D battle is unobstructed, and unlock WebAudio/TTS on first canvas click/key!
   if (currentMode === "hair_trigger" && ytOverlay) {
     ytOverlay.classList.add("hidden");
-    const onceUnlock = () => { unlockVoice(); window.removeEventListener("pointerdown", onceUnlock); window.removeEventListener("keydown", onceUnlock); };
+    const onceUnlock = () => {
+      unlockVoice();
+      htAudio.setDystopianDrone(currentMode === "hair_trigger");
+      window.removeEventListener("pointerdown", onceUnlock);
+      window.removeEventListener("keydown", onceUnlock);
+    };
     window.addEventListener("pointerdown", onceUnlock, { passive: true });
     window.addEventListener("keydown", onceUnlock, { passive: true });
   }
-  setInterval(() => { if (hmRoomVisible) void refreshHeightMapWorldHUD(); }, 4500);
+  setInterval(() => { if (hmRoomVisible) captureLilyFirstPersonRetina(); }, 450);
 }, 150);
 
 function loadGltfPromise(url) {

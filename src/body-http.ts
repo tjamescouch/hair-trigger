@@ -17,7 +17,7 @@
 import { createServer, get as httpGet, request as httpRequest } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { PublicDiLoCoWsHub } from "./diloco-ws-hub.js";
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { bodyStream, type ProprioceptiveSpindleState, type VoiceSpeaker } from "./body-stream.js";
@@ -579,6 +579,75 @@ export function startBodyServer(port: number): void {
         game: currentGameState(),
         mech: bodyStream.latestMech(),
       }));
+      return;
+    }
+
+    if (url === "/music/tracks" || url === "/music/tracks.json") {
+      const musicDirs = [
+        join(__dirname_resolved, "..", "avatar", "music"),
+        join(process.cwd(), "avatar", "music"),
+        join(__dirname_resolved, "avatar", "music"),
+      ];
+      let files: string[] = [];
+      for (const dir of musicDirs) {
+        if (existsSync(dir)) {
+          try {
+            files = readdirSync(dir)
+              .filter((f) => /^[A-Za-z0-9._-]+\.mp3$/i.test(f))
+              .sort();
+            if (files.length > 0) break;
+          } catch {}
+        }
+      }
+      const tracks = files.map((f) => ({
+        url: `/music/${f}`,
+        title: f
+          .replace(/\.mp3$/i, "")
+          .replace(/^\d+[_-]+/, "")
+          .replace(/[_-]+/g, " ")
+          .replace(/\b\w/g, (c) => c.toUpperCase()),
+      }));
+      // Merge external CDN / Hugging Face tracks from avatar/music/tracks.json when local MP3 isn't already listed
+      for (const manifestDir of musicDirs) {
+        const mf = join(manifestDir, "tracks.json");
+        if (existsSync(mf)) {
+          try {
+            const parsed = JSON.parse(readFileSync(mf, "utf-8"));
+            if (Array.isArray(parsed?.tracks)) {
+              const seenTitles = new Set(tracks.map((t) => t.title.toLowerCase()));
+              for (const rt of parsed.tracks) {
+                if (rt?.url && rt?.title && !seenTitles.has(String(rt.title).toLowerCase())) {
+                  tracks.push({ url: String(rt.url), title: String(rt.title) });
+                }
+              }
+            }
+            break;
+          } catch {}
+        }
+      }
+      if (avatarBinaryAsset("hair_trigger_lyria.mp3")) {
+        tracks.push({ url: "/hair_trigger_lyria.mp3", title: "Hair Trigger Theme" });
+      }
+      res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+      res.end(JSON.stringify({ ok: true, tracks }));
+      return;
+    }
+
+    if (url.startsWith("/music/") && url.endsWith(".mp3")) {
+      const fname = url.slice("/music/".length);
+      if (!/^[A-Za-z0-9._-]+\.mp3$/i.test(fname)) {
+        res.writeHead(400, { "Content-Type": "text/plain" });
+        res.end("invalid track filename");
+        return;
+      }
+      const data = avatarBinaryAsset(join("music", fname));
+      if (!data) {
+        res.writeHead(404, { "Content-Type": "text/plain" });
+        res.end("track not found");
+        return;
+      }
+      res.writeHead(200, { "Content-Type": "audio/mpeg", "Cache-Control": "public, max-age=300" });
+      res.end(data);
       return;
     }
 
