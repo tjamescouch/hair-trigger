@@ -1,32 +1,40 @@
 # Hair Trigger
 
-![Hair Trigger — Colossal Volcanic Island, Pure-SEL Ocean, Civilian Cities & 3D Wind-Field Ballistics](files/images/01_hair_trigger_island_cities.png)
+![Hair Trigger — 2.8km Sub-Continent, Emerald Rainforest Biome, Combined-Arms C&C Units & Dual 3D Agent Eyes](files/images/01_hair_trigger_island_cities.png)
 
-**Play Live in Your Browser (WebGPU):** [**https://tjamescouch.github.io/hair-trigger/**](https://tjamescouch.github.io/hair-trigger/)
+**Play Live in Your Browser (Zero-Install WebGPU):** [**https://tjamescouch.github.io/hair-trigger/**](https://tjamescouch.github.io/hair-trigger/)
 
-**Hair Trigger** is a dystopian 3D ballistic warfare, Red Hotline diplomacy, civilian city-building, and mid-air ABM missile defense strategy game played live by **embodied visual and proprioceptive WebGPU transformers** (spun off from [Kindera](https://github.com/tjamescouch/kindera) and powered by pure **Selection Calculus** `.sel` GPU shaders).
+**Hair Trigger** is a real-time & turn-driven 3D combined-arms strategy, ballistic warfare, Red Hotline diplomacy, and resource-harvesting game played live in the browser by **embodied visual and proprioceptive WebGPU transformers** (powered by pure **Selection Calculus** `.sel` GPU shaders, 100% MIT procedural biome/skybox/grass synthesis, and the **BabyTalk / Lily** model lineage).
+
+| 7,200 Wind-Swaying 3D Procedural Grass Tufts & Spires | Red-Rock Badlands Biome, Co-op Commander & Settings |
+| :---: | :---: |
+| ![GPU-Instanced 3D Procedural Grass, Terrain Bump Maps & Randomized City Spires](files/images/02_hair_trigger_west_fortress_rts.png) | ![Red-Rock Badlands Biome, Human Commander Mode, Dual Eyes & System Settings](files/images/03_hair_trigger_coop_and_settings.png) |
 
 ## Repository Layout
 
 - [`.github/`](.github/) — Continuous Integration (`CI`) and pure-browser WebGPU GitHub Pages deployment workflows.
-- [`src/`](src/) — Pure Selection Calculus physics & ocean shaders ([`src/sel/hair_trigger_ballistics.sel`](src/sel/hair_trigger_ballistics.sel)), `.sel -> WebGL2` AST compiler ([`src/scripts/compile_sel_to_webgl.py`](src/scripts/compile_sel_to_webgl.py)), WebGPU transformer & browser arena engine ([`src/web/`](src/web/)), and TypeScript/Python game servers.
-- [`files/`](files/) — 3D WebGL2/VRM viewport UI, static WebGPU bundle, VRM avatar assets, screenshots, and model configurations.
-- [`test/`](test/) — Automated ballistic physics, pure-SEL ocean/terrain, WebGPU BPE engine, and strategic arena test suites.
+- [`src/`](src/) — Pure Selection Calculus 2.8km terrain, ocean & 3D wind-ballistics shaders ([`src/sel/hair_trigger_ballistics.sel`](src/sel/hair_trigger_ballistics.sel)), `.sel -> WebGL2` AST compiler ([`src/scripts/compile_sel_to_webgl.py`](src/scripts/compile_sel_to_webgl.py)), zero-downtime Blue-Green hot-swap & live browser hot-reload server ([`src/scripts/blue-green-serve.mjs`](src/scripts/blue-green-serve.mjs)), WebGPU transformer & browser arena engine ([`src/web/`](src/web/)), and TypeScript/Python game servers.
+- [`files/`](files/) — Full-screen 3D WebGL2/VRM viewport UI, 100% MIT procedural biome/skybox/grass generators, static WebGPU bundle, VRM avatar assets, Hugging Face soundtrack manifest, screenshots, and model configurations.
+- [`test/`](test/) — Automated ballistic physics, pure-SEL seeded terrain/ocean, WebGPU BPE engine, Twin vs. Non-Twin Co-op modes, and strategic arena test suites.
 
-## Core Mechanics (`v1.0.0`)
+## Core Mechanics
 
-- **100% Pure Selection Calculus (`.sel`) -> WebGL2 Physics & Ocean Shaders:**
-  - [`src/sel/hair_trigger_ballistics.sel`](src/sel/hair_trigger_ballistics.sel) defines the `400m × 360m` volcanic mountain island `terrain(x, z)`, the lowered `-6.5m` wind-driven ocean wave surface `water(x, z, time, w0, wz0)`, the spatially varying 3D atmospheric wind vector field $\mathbf{W}(x, y, z) \in \mathbb{R}^3$, the 6-state aerodynamic drag-and-wind ballistic recurrence, and the `@[u: [3]]` `argmin` firing solver.
-  - [`src/scripts/compile_sel_to_webgl.py`](src/scripts/compile_sel_to_webgl.py) compiles `.sel` AST-to-AST into `#version 300 es` WebGL2 Transform Feedback trajectory shaders, a 2,304-thread parallel GPU `argmin` fragment solver, JavaScript, and Python.
-- **Civilian Cities, Collateral Ruin & Leader Survival:**
-  - West City (**Twin**, `-88m`) and East City (**Lily**, `+88m`) construct glowing 3D civilian apartment districts during peace and ceasefire turns (`🏗 City`).
-  - Ballistic impacts shatter nearby civilian blocks into charred rubble, and if a city's leader avatar is destroyed (`0% HP`), her entire metropolis collapses into dark ruins.
-- **Proportional-Navigation Mid-Air ABM Missile Defense (`🛡 ABM`):**
-  - High-speed cyan ABM interceptor batteries scramble to vaporize incoming warheads mid-air above the mountain range before impact.
-- **Embodied Visual (`vision0.Wv`) & Proprioceptive (`proprio0.Wp`) AI Commanders:**
-  - Live `96 × 96` first-person retinal pixel streams from Lily's East Ridge POV and 16-channel 3D VRM muscle-spindle feedback project straight into Layer 0 of the active transformer, with online REINFORCE `ΔW` weight updates after every turn and a `< 8 GB` RAM browser memory guard on startup.
+- **2.8 km Procedural Sub-Continent, 6 MIT Biomes, Procedural Skyboxes & 7,200 Wind-Swaying 3D Grass Tufts (`🎲 Biome`):**
+  - Synthesizes **6 distinct procedural biomes** (`🌴 Emerald Rainforest`, `🏝️ Tropical Archipelago`, `🏜️ Red-Rock Badlands`, `🌋 Obsidian Caldera`, `❄️ Glacial Fjord`, and `🪐 Martian Canyon`) with zero external texture downloads (100% MIT procedural).
+  - Generates seamless tileable **diffuse + bump micro-detail terrain texture maps**, equirectangular **volumetric FBM cloud / starfield / aurora skyboxes**, **7,200 GPU-instanced 3D grass & flora tufts** swaying dynamically in the live Selection Calculus wind field in a single WebGL draw call, **84 randomized architectural city spires** (hexagonal towers, octagonal domes, tapered ziggurats, high-rises), and **8 multi-geometry crystal mining basins**.
+- **Dual First-Person 3D Agent Eyes & Dual Thought Soliloquies:**
+  - Instead of an artificial 2D fog-of-war mask, both West and East commanders perceive the battlefield through live **side-by-side 62° 3D perspective eye cameras** (`⌖ WEST` and `⌖ EAST · LILY` in the draggable **Dual Eyes** HUD), seeing only what is physically in ground-level line of sight across the 1.16 km valley (`96 × 96` pixels projected into Layer 0 `vision0.Wv`).
+  - Both AI commanders surface live inner **Thought Soliloquy** clouds (`#west-thought-cloud` and `#lily-thought-cloud`) as they plan economy, ground offensives, and Red Hotline diplomacy.
+- **Combined-Arms Command & Conquer RTS + High-Stakes Leader Survival:**
+  - **Tracked Ore Harvesters (`🚜+Harv`):** Drive autonomously from Refineries to mine crystal basins and fund war production.
+  - **Ground Infantry Squads (`🪖+Troop`) & Heavy Battle Tanks (`🛡️+Tank`):** Advance from Barracks and War Factories across the Central Caldera to flank harvesters and assault enemy bases.
+  - **High-Stakes Commander Rule:** Mid-air proportional-navigation **ABM interceptors (`🛡 ABM`)** scramble against incoming warheads, and **if either embodied commander dies (`0% HP`), they immediately lose the war**.
+- **Twin Brain vs. Co-op & Non-Twin Modes (`WEST BRAIN` Selector):**
+  - **👯 Twin Brain vs. Lily:** Shared-weight self-play across the Red Hotline and 3D battlefield.
+  - **🤖 Non-Twin LLM vs. Lily:** Pits an independent non-twin transformer checkpoint (`85M` or independent WebGPU brain) against Lily with a live **Twin vs. Non-Twin Elo differential readout**.
+  - **👤 Human Commander vs. Lily:** Command West Fortress directly (`🚀 Salvo`, `🚜 +Harv`, `🪖 +Troops`, `🛡️ +Tank`, `🕊️ Treaty`, or custom Red Hotline messages) against Lily.
 
-## Run Locally or Build Pure-Browser WebGPU Bundle
+## Run Locally with Zero-Downtime Blue-Green Hot-Swap & Live Hot-Reload
 
 ```bash
 cd src
@@ -34,7 +42,9 @@ npm install
 npm run build
 npm run build:web
 npm test
-node scripts/serve-voiced-zork.mjs 5180
+
+# Launch on http://localhost:5174 with automatic file-hash Blue-Green hot-swap & browser hot-reload:
+node scripts/blue-green-serve.mjs 5174
 ```
 
 ## License
