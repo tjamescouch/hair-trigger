@@ -144,4 +144,36 @@ describe("Hair Trigger — Behavioral Physics, Strict Command Evaluation & Unpat
     assert.equal(a.moves, 1, "Concurrent live stepArenaMatch calls must be serialized/guarded to 1 step");
     assert.equal(b.moves, 1);
   });
+
+  it("cuts off enemy water supply via SEL desalination pump strikes and inflicts dehydration attrition", async () => {
+    const bpeMod = await import(pathToFileURL(join(repoRoot, "src", "web", "bpe.mjs")).href);
+    const engMod = await import(pathToFileURL(join(repoRoot, "src", "web", "webgpu-bpe-engine.mjs")).href);
+    const arenaMod = await import(pathToFileURL(join(repoRoot, "src", "web", "browser-arena.mjs")).href);
+
+    const bpeSpec = JSON.parse(readFileSync(join(repoRoot, "src", "web", "default-bpe.json"), "utf-8"));
+    const coord = new arenaMod.BrowserGameCoordinator(new engMod.KinderaBrowserEngine(new bpeMod.BPETokenizer(bpeSpec)));
+
+    coord.startArenaMatch("hair_trigger", true);
+    await coord.stepArenaMatch("", true);
+    const pumps0 = coord._htWorld.twin_water_pumps;
+    const water0 = coord._htWorld.twin_water;
+    assert.equal(pumps0, 2);
+
+    // Strike 1 & Strike 2 sever both West desalination pumps and drain West water into 0-water dehydration siege
+    const cut1 = await coord.stepArenaMatch("Cut off West water supply and strike their desalination pump!", true);
+    assert.equal(cut1.board.last_action_kind, "cut_water");
+    assert.equal(coord._htWorld.twin_water_pumps, 1);
+    assert.ok(coord._htWorld.twin_water < water0);
+
+    coord.startArenaMatch("hair_trigger", false);
+    await coord.stepArenaMatch("", true);
+    await coord.stepArenaMatch("Cut off West water supply and blockade their aqueduct!", true);
+    assert.equal(coord._htWorld.twin_water_pumps, 0);
+
+    // Force West water to 0 and advance one round to verify dehydration attrition (-HP & -troops)
+    coord._htWorld.twin_water = 0;
+    const hpBeforeDehydration = coord._htWorld.twin_hp;
+    coord.startArenaMatch("hair_trigger", false);
+    assert.ok(coord._htWorld.twin_hp <= hpBeforeDehydration - 9, "Zero-water siege must inflict dehydration HP attrition");
+  });
 });

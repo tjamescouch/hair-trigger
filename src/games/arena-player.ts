@@ -1148,7 +1148,7 @@ class ArenaGameController {
       .reverse()
       .find((t) => (t.speaker === "twin" || t.speaker === "sam") && t.text.trim())?.text || "";
     const hint = String(userHint || "").trim();
-    if (hint && /\b(angle|move|ceasefire|treaty|harvest|mine|ammo|craft|build|abm|tank|troop|infantry|assault|advance|raid)\b/i.test(hint)) {
+    if (hint && /\b(angle|move|ceasefire|treaty|harvest|mine|ammo|craft|build|abm|tank|troop|infantry|assault|advance|raid|water|aqueduct|pump|desalination)\b/i.test(hint)) {
       return {
         directive: hint,
         summary: `Execute commander directive: ${hint}`,
@@ -1156,6 +1156,10 @@ class ArenaGameController {
       };
     }
     const ore = Number(b.lily_resources ?? 180);
+    const lilyWater = Number(b.lily_water ?? 160);
+    const lilyPumps = Number(b.lily_water_pumps ?? 2);
+    const westWater = Number(b.twin_water ?? 160);
+    const westPumps = Number(b.twin_water_pumps ?? 2);
     const tanks = Number(b.lily_tanks ?? 1);
     const troops = Number(b.lily_troops ?? 3);
     const harv = Number(b.lily_harvesters ?? 3);
@@ -1168,6 +1172,28 @@ class ArenaGameController {
     const westFired = String(b.last_action_kind || "") === "fire";
 
     const plans: Array<{ opt: string; directive: string; summary: string; lines: string[] }> = [];
+    if (lilyWater < 70 || lilyPumps < 2) {
+      plans.push({
+        opt: "Repair East coastal desalination pump and dispatch freshwater tanker convoy to prevent city dehydration.",
+        directive: "repair east water aqueduct and pump freshwater convoy",
+        summary: `Restore East water aqueduct (${lilyPumps}/2 pumps, ${lilyWater} water left) before dehydration hits East City`,
+        lines: [
+          `East water reserves are dropping — repairing our coastal desalination pump and routing freshwater tankers now!`,
+          `Securing the central oasis aquifer and restoring East aqueduct pressure before our garrison dehydrates!`,
+        ],
+      });
+    }
+    if (westPumps > 0) {
+      plans.push({
+        opt: "Cut off West's water supply by targeting their coastal desalination pump and blockading their aqueduct.",
+        directive: "cut off west water supply and strike desalination pump",
+        summary: `Sever West's freshwater supply (West at ${westWater} water, ${westPumps} active pumps) to force a dehydration siege`,
+        lines: [
+          `Cutting off West's coastal desalination pumps and blockading the valley aquifer — yield or run dry!`,
+          `Targeting West's water intake aqueduct to sever their freshwater supply across the western ridge!`,
+        ],
+      });
+    }
     if (westFired && abm > 0) {
       plans.push({
         opt: "Arm East ABM interceptor radar battery and relocate along East Ridge to survive incoming strike.",
@@ -1245,11 +1271,11 @@ class ArenaGameController {
       });
     }
     plans.push({
-      opt: "Relocate along the East Ridge to break West targeting lock while transmitting a deterrence warning.",
-      directive: (Number(b.lily_z ?? 0) > 0 ? "move south 12" : "move north 12"),
-      summary: "Relocate 12m along the East Ridge to break West's targeting lock",
+      opt: "Relocate 36m along the East Ridge to break West targeting lock while transmitting a deterrence warning.",
+      directive: (Number(b.lily_z ?? 0) > 0 ? "move south 36" : "move north 36"),
+      summary: "Relocate 36m along the East Ridge to break West's targeting lock",
       lines: [
-        `Relocating our mobile launcher along the East Ridge crest — your old coordinates are empty rock!`,
+        `Relocating our mobile launcher 36 meters along the East Ridge crest — your old coordinates are empty rock!`,
         `Shifting positions along the East Ridge while watching your column across the valley.`,
       ],
     });
