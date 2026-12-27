@@ -5019,15 +5019,41 @@ if (zPaneRootEl) {
   }, { passive: true });
 }
 
+const unifiedHistoryArchive = [];
+
+function formatScopeBadge(scopeKey) {
+  if (!scopeKey) return "Session";
+  if (scopeKey === "chat") return "Direct Chat";
+  if (scopeKey === "zork") return "Zork I";
+  if (String(scopeKey).startsWith("corpus:")) return `Corpus (${String(scopeKey).slice(7)})`;
+  if (String(scopeKey).startsWith("arena:")) return `Game (${String(scopeKey).slice(6)})`;
+  return String(scopeKey);
+}
+
 function updateScrollableLog(html, scopeKey) {
   if (!zLog) return;
   const scopeChanged = scopeKey !== lastLogScope;
   if (!scopeChanged && html === lastLogHtml) {
     return; // skip redundant DOM innerHTML writes on SSE heartbeats to eliminate flicker
   }
+  if (scopeChanged && lastLogScope && lastLogHtml && lastLogHtml.trim()) {
+    const badge = formatScopeBadge(lastLogScope);
+    unifiedHistoryArchive.push({
+      scope: lastLogScope,
+      html:
+        `<div class="z-unified-archive-seg" data-archived-scope="${escapeHtml(String(lastLogScope))}" style="opacity:.92;border-bottom:1px dashed rgba(148,163,184,.28);padding-bottom:8px;margin-bottom:10px">` +
+          `<div style="font-size:10.5px;color:#94a3b8;margin-bottom:4px;letter-spacing:.03em;text-transform:uppercase">── Earlier in ${escapeHtml(badge)} ──</div>` +
+          lastLogHtml +
+        `</div>`,
+    });
+    while (unifiedHistoryArchive.length > 30) {
+      unifiedHistoryArchive.shift();
+    }
+  }
   const prevTop = zLog.scrollTop;
   suppressLogScrollEvent = true;
-  zLog.innerHTML = html;
+  const archivePrefix = unifiedHistoryArchive.map((seg) => seg.html).join("");
+  zLog.innerHTML = archivePrefix + html;
   lastLogHtml = html;
   lastLogScope = scopeKey;
   if (scopeChanged) {

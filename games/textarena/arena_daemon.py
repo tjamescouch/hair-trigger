@@ -385,10 +385,13 @@ HINT_RUNG_NEURAL_PROB: Dict[int, float] = {
 }
 
 
-def _build_ring_bpe_prefix_8421(*, max_entries: int = 120) -> str:
-    """Format active persistent `dialogue_ring` turns as native BPE lines so `/score_options` fills the shared 2048-token KV window!"""
+def _build_ring_bpe_prefix_8421(*, game_key: str = "", max_entries: int = 6) -> str:
+    """Format recent clean same-game `dialogue_ring` turns as native BPE lines without cross-game contamination."""
     st = load_sam_lily_state()
-    ring = list(st.get("dialogue_ring") or [])[-max_entries:]
+    raw_ring = list(st.get("dialogue_ring") or [])
+    if game_key:
+        raw_ring = [ex for ex in raw_ring if ex.get("game") == game_key and float(ex.get("factor", 1.0)) >= 0.99]
+    ring = raw_ring[-max_entries:]
     if not ring:
         return ""
     lines: List[str] = []
@@ -600,7 +603,22 @@ def record_sam_lily_exchange(
     clean_p = re.sub(r"\s+", " ", (partner_text or "")).strip()[:360]
     clean_l = re.sub(r"\s+", " ", (lily_text or "")).strip()[:360]
     clean_r = _clean_referee_context_note(referee_note)
-    if not clean_l:
+    if not clean_l or "\ufffd" in clean_l or any(ord(ch) < 32 for ch in clean_l) or "\ufffd" in clean_p:
+        return st
+    # Never poison persistent few-shot dialogue memory with out-of-dictionary BPE fragments from EITHER speaker!
+    if english_dictionary.find_non_dictionary_tokens(
+        clean_l,
+        game_key=game_key,
+        allowed_text=clean_p,
+        extra_known=tuple(_KNOWN_VALID_PROPER_AND_CONTRACTIONS),
+    ) or (
+        clean_p
+        and english_dictionary.find_non_dictionary_tokens(
+            clean_p,
+            game_key=game_key,
+            extra_known=tuple(_KNOWN_VALID_PROPER_AND_CONTRACTIONS),
+        )
+    ):
         return st
     st["turns_together"] = int(st.get("turns_together", 0)) + 1
     st["last_game"] = game_key
@@ -665,21 +683,8 @@ def record_sam_lily_episode(game_key: str, episode_factor: float, last_lily_text
 
 
 def build_dyadic_memory_note(game_key: str) -> str:
-    """Compact <=200-char `[Earlier: ...]` BPE memory note natively rendered by `kindera_server.py`."""
-    st = load_sam_lily_state()
-    turns_n = int(st.get("turns_together", 0))
-    eps = list(st.get("episode_summaries") or [])
-    by_g = st.get("last_lily_by_game") or {}
-    same_g_last = str(by_g.get(game_key) or "").strip()
-    if turns_n <= 0 and not eps:
-        return ""
-    last_ep_str = ""
-    if eps:
-        le = eps[-1]
-        last_ep_str = f" (last {le.get('game', game_key)} {le.get('outcome', 'played')} x{le.get('factor', 1.0):.2f})"
-    quote_part = f" Last {game_key} Lily said: '{same_g_last[:65]}'" if same_g_last else ""
-    note = f"[Earlier: Sam & Lily shared {turns_n} turns{last_ep_str}.{quote_part}]"
-    return note[:210]
+    """Disabled noisy `[Earlier: Sam & Lily shared 370745 turns...]` metadata injection so raw English prompts stay clean."""
+    return ""
 
 
 def build_sam_history_messages(
@@ -693,8 +698,24 @@ def build_sam_history_messages(
     if mem_note:
         msgs.append({"role": "system", "content": mem_note})
 
-    # 1. Thread up to 140 prior persisted exchanges across the active waking session so the 2,048-token KV window fills completely!
-    same_ring = list(st.get("dialogue_ring") or [])[-140:]
+    # 1. Thread only recent clean exchanges from the SAME game (max 6) so Repeat-Word Webster trials never poison Chat or Game Theory!
+    same_ring = [
+        ex
+        for ex in (st.get("dialogue_ring") or [])
+        if ex.get("game") == game_key
+        and float(ex.get("factor", 1.0)) >= 0.99
+        and not english_dictionary.find_non_dictionary_tokens(
+            str(ex.get("lily_text") or ""),
+            game_key=game_key,
+            allowed_text=str(ex.get("partner_text") or ""),
+            extra_known=tuple(_KNOWN_VALID_PROPER_AND_CONTRACTIONS),
+        )
+        and not english_dictionary.find_non_dictionary_tokens(
+            str(ex.get("partner_text") or ""),
+            game_key=game_key,
+            extra_known=tuple(_KNOWN_VALID_PROPER_AND_CONTRACTIONS),
+        )
+    ][-6:]
     live_events: List[Tuple[str, str]] = []
     last_live_lily = ""
     for idx_t, t in enumerate(live_transcript):
@@ -7243,12 +7264,13 @@ class LiveArenaSession:
         raw_turn_factor = _delta_to_mult_factor(raw_delta) if spk_tag in ("lily", "sam", "twin") else 1.0
         cur_skill_elo = get_game_skill_elo(self.game_key)
         base_elo_scale = skill_elo_penalty_scale(cur_skill_elo) if self.progressive_elo else 1.0
-        # Enforce at least 50% of verbosity penalties even below 1050 Elo so rambling keyword-stuffing cannot game the RL eval!
-        pen_scale = 1.0 if is_silent_foul_turn else (max(0.50, base_elo_scale) if extra_pen >= 4 else base_elo_scale)
+        has_oov_foul = bool(oov_bad_tokens)
+        # Enforce 100% penalty & visible Referee warning on BOTH silence fouls AND out-of-dictionary fouls at every Elo!
+        pen_scale = 1.0 if (is_silent_foul_turn or has_oov_foul) else (max(0.50, base_elo_scale) if extra_pen >= 4 else base_elo_scale)
         if spk_tag in ("lily", "sam", "twin") and raw_delta != 0:
             self.episode_raw_net_delta += raw_delta
 
-        if spk_tag in ("lily", "sam", "twin") and delta < 0 and pen_scale < 1.0 and not is_silent_foul_turn:
+        if spk_tag in ("lily", "sam", "twin") and delta < 0 and pen_scale < 1.0 and not is_silent_foul_turn and not has_oov_foul:
             if pen_scale <= 0.0:
                 delta = 0
                 turn_factor = 1.0
@@ -7312,7 +7334,7 @@ class LiveArenaSession:
             and self.custom_env
             and self.custom_env.data.get("just_triggered_sleep_cycle", False)
         )
-        if spk_tag == "lily" and action and not just_flushed_define_recall_kv:
+        if spk_tag == "lily" and action and not oov_bad_tokens and not is_silent_foul_turn and not just_flushed_define_recall_kv:
             prev_partner_turn = next(
                 (t for t in reversed(self.transcript) if t.get("speaker") in ("sam", "twin")),
                 None,
@@ -8011,7 +8033,15 @@ class LiveArenaSession:
         board_obj = self._board_summary()
         dy = load_sam_lily_state()
         is_post_sleep_dr = bool(self.game_key == "define_and_recall" and self.custom_env and self.custom_env.data.get("post_sleep_recall_only", False))
-        same_g_turns = [] if is_post_sleep_dr else list(dy.get("dialogue_ring") or [])[-140:]
+        same_g_turns = (
+            []
+            if is_post_sleep_dr
+            else [
+                ex
+                for ex in (dy.get("dialogue_ring") or [])
+                if ex.get("game") == self.game_key and float(ex.get("factor", 1.0)) >= 0.99
+            ][-6:]
+        )
         cur_elo = get_game_skill_elo(self.game_key)
         board_obj["skill_elo"] = cur_elo
         board_obj["skill_tier"] = skill_elo_tier_label(cur_elo)
