@@ -1843,11 +1843,13 @@ class ArenaGameController {
           const lilyGest = inferGestureFromText(speech);
           const propNow = bodyStream.latestProprioception();
           const propCue = (propNow && Date.now() - propNow.ts < 20000) ? `\n[S1 ${propNow.summary}]` : "";
-          const motorRes = await queryOrTrainBackendMotor({
-            cueText: `${isSimon && simonSaid ? `${partnerLine}\n${speech}` : speech}${propCue}`,
-            targetGesture: isSimon ? (simonSaid ? partnerTarget : "hold_still") : null,
-            reward: Math.max(1.5, Math.abs(Number(snap.score_delta ?? 4))),
-          });
+          const motorRes = stepBaseKey === "hair_trigger"
+            ? null
+            : await queryOrTrainBackendMotor({
+                cueText: `${isSimon && simonSaid ? `${partnerLine}\n${speech}` : speech}${propCue}`,
+                targetGesture: isSimon ? (simonSaid ? partnerTarget : "hold_still") : null,
+                reward: Math.max(1.5, Math.abs(Number(snap.score_delta ?? 4))),
+              });
           let chosenGest: VoluntaryGestureKey | null = null;
           if (isSimon && !simonSaid && (!lilyGest || lilyGest === "hold_still")) {
             chosenGest = null;
@@ -1892,7 +1894,8 @@ class ArenaGameController {
 
       const turnDelta = Number(snap.score_delta ?? 0);
       const turnFactor = Number(snap.score_factor ?? 1.0);
-      if (!stepIsCoop || spk === "lily") {
+      // Never fire live online weight mutations on hair_trigger turns (preserves clean SFT fluency AND avoids per-turn GPU backward/KV-flush spikes!)
+      if (stepBaseKey !== "hair_trigger" && (!stepIsCoop || spk === "lily")) {
         if (turnDelta !== 0 || Math.abs(turnFactor - 1.0) > 1e-4) {
           const isSilentFoul = Boolean((snap as unknown as Record<string, unknown>).silent_turn) || !speech.trim();
           const dampAction = isSilentFoul
@@ -1930,8 +1933,8 @@ class ArenaGameController {
           stepBaseKey === "hair_trigger" &&
           Array.isArray(this.state.board.last_arc) &&
           (this.state.board.last_arc as unknown[]).length > 2;
-        const flightHoldMs = isHairTriggerFlight ? 5800 : 0;
-        const minHoldMs = this.state.done ? (refMuted ? 1450 : 2400) : Math.max(flightHoldMs, refMuted ? 220 : 2200);
+        const flightHoldMs = isHairTriggerFlight ? 6200 : (stepBaseKey === "hair_trigger" ? 3800 : 0);
+        const minHoldMs = this.state.done ? (refMuted ? 1850 : 2600) : Math.max(flightHoldMs, refMuted ? 220 : 2200);
         this.scheduleNextAutoStep(Math.max(minHoldMs, totalWaitMs));
       }
       return this.state;

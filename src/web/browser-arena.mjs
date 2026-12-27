@@ -56,6 +56,85 @@ export function integratePureSel3dArc(
  * using multi-start coarse grid + Nelder-Mead / coordinate gradient refinement so ballistic launches
  * genuinely compensate for altitude-sheared 3D valley winds (`wx, wy, wz`) and drag!
  */
+/**
+ * Integrate post-intercept ABM warhead shrapnel fragments through the 3D Selection Calculus wind field
+ * (`sel_wind_wx/wy/wz_js`) down to terrain impact and tally realistic downwind collateral damage!
+ */
+export function simulateAbmInterceptShrapnelFallout(
+  arcPts,
+  interceptFrac = 0.62,
+  {
+    windW0 = 0,
+    windWz0 = 0,
+    windSwirl = 1.5,
+    seed = 42137,
+    c0 = 1.0,
+    c1 = 1.0,
+    c2 = 0.0,
+    defenderX = 580,
+    defenderZ = 0,
+    fragmentCount = 24,
+  } = {},
+) {
+  if (!Array.isArray(arcPts) || arcPts.length < 3) {
+    return { breakupPt: [0, 0, 0], impacts: [], collateralHp: 0, citiesDamaged: 0, unitsDamaged: 0 };
+  }
+  const idx = Math.max(1, Math.min(arcPts.length - 2, Math.floor(interceptFrac * (arcPts.length - 1))));
+  const pPrev = arcPts[idx - 1];
+  const pHit = arcPts[idx];
+  const pNext = arcPts[idx + 1];
+  const tx = pNext[0] - pPrev[0];
+  const ty = pNext[1] - pPrev[1];
+  const tz = pNext[2] - pPrev[2];
+  const tNorm = Math.max(1e-4, Math.hypot(tx, ty, tz));
+  const fx = tx / tNorm, fy = ty / tNorm, fz = tz / tNorm;
+
+  const impacts = [];
+  let nearDefenderHits = 0;
+  let midValleyHits = 0;
+  const dt = 0.08;
+  for (let i = 0; i < fragmentCount; i++) {
+    const heavy = i < 4;
+    const az = (i / fragmentCount) * Math.PI * 2 + ((i * 2654435761) % 100) * 0.006;
+    const radialSpd = heavy ? 12.0 + (i % 5) * 3.0 : 18.0 + (i % 7) * 4.5;
+    const carrySpd = heavy ? 44.0 : 26.0 + (i % 4) * 5.0;
+    let x = pHit[0], y = pHit[1], z = pHit[2];
+    let vx = fx * carrySpd + Math.cos(az) * radialSpd;
+    let vz = fz * carrySpd + Math.sin(az) * radialSpd;
+    let vy = fy * (carrySpd * 0.45) + ((i % 5) - 2) * 3.5;
+    const drag = heavy ? 0.30 : 0.55;
+    for (let step = 0; step < 120; step++) {
+      const wx = sel_wx_js(x, y, z, windW0, windWz0, windSwirl);
+      const wy = sel_wy_js(x, y, z, windW0, windWz0, windSwirl);
+      const wz = sel_wz_js(x, y, z, windW0, windWz0, windSwirl);
+      vx += (wx * 1.35 - vx * 0.12) * drag * dt;
+      vz += (wz * 1.35 - vz * 0.12) * drag * dt;
+      vy += (-26.5 + wy * 0.35) * dt;
+      x += vx * dt;
+      y += vy * dt;
+      z += vz * dt;
+      const groundY = Math.max(-8.5, seed ? sel_terrain_seeded_js(x, z, seed, c0, c1, c2) : sel_terrain_js(x, z));
+      if (y <= groundY) {
+        impacts.push([Number(x.toFixed(1)), Number(groundY.toFixed(1)), Number(z.toFixed(1))]);
+        const dDef = Math.hypot(x - defenderX, z - defenderZ);
+        if (dDef < 165.0) nearDefenderHits += (heavy ? 2 : 1);
+        else midValleyHits += 1;
+        break;
+      }
+    }
+  }
+  const collateralHp = Math.min(18, Math.max(3, Math.round(nearDefenderHits * 1.6 + midValleyHits * 0.25)));
+  const citiesDamaged = nearDefenderHits >= 3 ? 1 : 0;
+  const unitsDamaged = (nearDefenderHits + midValleyHits >= 8) ? 1 : 0;
+  return {
+    breakupPt: [Number(pHit[0].toFixed(1)), Number(pHit[1].toFixed(1)), Number(pHit[2].toFixed(1))],
+    impacts,
+    collateralHp,
+    citiesDamaged,
+    unitsDamaged,
+  };
+}
+
 export function solvePureSelArgminAim(
   sx, sy, sz, tx, ty, tz, w0, wz0, swirl, craters = [],
   terrainSeed = 0, terrainC0 = 1, terrainC1 = 1, terrainC2 = 0,
@@ -1463,11 +1542,12 @@ export class BrowserGameCoordinator {
       if (/\b(abm|interceptor|radar|shield)\b/i.test(low) && !/\b(craft|fabricat|ammo)\b/i.test(low)) {
         if (w.lily_abm_ammo > 0) {
           w.lily_abm_ammo -= 1;
+          w.lily_abm_armed = true;
           w.last_arc = [];
           w.last_shooter = "lily";
           w.last_action_kind = "abm_defense";
           sc.boardExtra = { ...w, current_turn: w.round, max_turns: 16 };
-          return { rawDelta: 15, won: true, partial: false, verdict: `🛡 ABM Battery Armed (+15 pts / ×1.25): expended 1 interceptor (🛡${w.lily_abm_ammo} remaining) to shield East City!` };
+          return { rawDelta: 15, won: true, partial: false, verdict: `🛡 ABM Battery Armed (+15 pts / ×1.25): expended 1 interceptor (🛡${w.lily_abm_ammo} remaining) — note: mid-air breakup still rains wind-drifted shrapnel below!` };
         }
       }
       if (/\b(ceasefire|treaty|peace|truce|stand down)\b/i.test(low)) {
@@ -1558,6 +1638,30 @@ export class BrowserGameCoordinator {
       w.craters = [...w.craters.slice(-14), { x: shot.hit[0], y: shot.hit[1], z: shot.hit[2], radius: 4.6, depth: 2.4 }];
       const miss = Math.hypot(shot.hit[0] - w.twin_x, shot.hit[2] - w.twin_z);
       const hitTarget = miss < 24;
+      // If West armed its ABM shield (or explicitly holds active ABM intercept posture), intercept mid-air — raining shrapnel still deals downwind collateral damage!
+      if (hitTarget && w.twin_abm_armed && (w.twin_abm_ammo ?? 0) > 0) {
+        w.twin_abm_armed = false;
+        w.twin_abm_ammo -= 1;
+        const fallout = simulateAbmInterceptShrapnelFallout(shot.pts, 0.64, {
+          windW0: w.wind_w0, windWz0: w.wind_wz0, windSwirl: w.wind_swirl,
+          seed: tSeed, c0: tC0, c1: tC1, c2: tC2,
+          defenderX: w.twin_x, defenderZ: w.twin_z,
+        });
+        w.craters = w.craters.slice(0, -1); // prevented main thermobaric crater
+        w.twin_hp = Math.max(0, w.twin_hp - fallout.collateralHp);
+        w.twin_cities = Math.max(0, w.twin_cities - fallout.citiesDamaged);
+        w.twin_troops = Math.max(0, (w.twin_troops ?? 3) - fallout.unitsDamaged);
+        w.last_action_kind = "fire_abm_intercepted";
+        w.last_shrapnel_impacts = fallout.impacts.slice(0, 12);
+        if (w.twin_hp <= 0 || w.round >= 16) w.done = true;
+        sc.boardExtra = { ...w, current_turn: w.round, max_turns: 16 };
+        return {
+          rawDelta: 7,
+          won: true,
+          partial: true,
+          verdict: `🛡💥 West ABM Intercepted Warhead at ${fallout.breakupPt[1]}m — burning shrapnel rained downwind (-${fallout.collateralHp} West HP${fallout.citiesDamaged ? ", 1 city block hit" : ""}${fallout.unitsDamaged ? ", 1 troop squad hit" : ""}, 🛡${w.twin_abm_ammo} ABM left)!`,
+        };
+      }
       if (hitTarget) {
         w.twin_hp = Math.max(0, Math.round(w.twin_hp - Math.max(14, (24 - miss) * 2.4)));
         w.twin_cities = Math.max(0, w.twin_cities - (miss < 10 ? 2 : 1));
@@ -1681,17 +1785,22 @@ export class BrowserGameCoordinator {
               const wStreamEntry = { speaker: sc.partnerSpeaker, name: sc.partnerName, text: "", thought: "", streaming: true, delta: 0 };
               m.transcript.push(wStreamEntry);
               this.onGameEvent?.(this._arenaSnapshot());
+              let lastWestStreamUiMs = 0;
               const wGen = await westEngine.generateThoughtAndReply(
                 [{ role: "user", content: "East tanks are facing our West Ridge across the mountain valley! Will you agree to a ceasefire treaty, deploy tanks, or launch a missile?" }],
                 {
                   conciseBudget: 16,
-                  maxThoughtTokens: 18,
-                  maxNewTokens: 24,
+                  maxThoughtTokens: 16,
+                  maxNewTokens: 22,
                   temperature: 0.42,
                   onStream: ({ thought: pt, reply: pr }) => {
                     if (typeof pt === "string") wStreamEntry.thought = pt;
                     if (typeof pr === "string") wStreamEntry.text = pr;
-                    this.onGameEvent?.(this._arenaSnapshot());
+                    const nowUi = typeof performance !== "undefined" ? performance.now() : Date.now();
+                    if (nowUi - lastWestStreamUiMs >= 115) {
+                      lastWestStreamUiMs = nowUi;
+                      this.onGameEvent?.(this._arenaSnapshot());
+                    }
                   },
                 },
               );
@@ -1757,17 +1866,22 @@ export class BrowserGameCoordinator {
           const eStreamEntry = { speaker: "lily", name: "Lily", text: "", thought: "", streaming: true, delta: 0 };
           m.transcript.push(eStreamEntry);
           this.onGameEvent?.(this._arenaSnapshot());
+          let lastEastStreamUiMs = 0;
           const gen = await this.engine.generateThoughtAndReply(
             [{ role: "user", content: sc.partnerPrompt }],
             {
               conciseBudget: bBudget,
-              maxThoughtTokens: 20,
-              maxNewTokens: 26,
+              maxThoughtTokens: 16,
+              maxNewTokens: 24,
               temperature: 0.34,
               onStream: ({ thought: pt, reply: pr }) => {
                 if (typeof pt === "string") eStreamEntry.thought = pt;
                 if (typeof pr === "string") eStreamEntry.text = pr;
-                this.onGameEvent?.(this._arenaSnapshot());
+                const nowUi = typeof performance !== "undefined" ? performance.now() : Date.now();
+                if (nowUi - lastEastStreamUiMs >= 115) {
+                  lastEastStreamUiMs = nowUi;
+                  this.onGameEvent?.(this._arenaSnapshot());
+                }
               },
             },
           );
@@ -1923,7 +2037,8 @@ export class BrowserGameCoordinator {
         }
         // Sequential post-completion scheduling guarantees slow CPU-f32 turns NEVER overlap or starve the main UI thread!
         if (this._autoPlayEnabled) {
-          const nextDelay = (!this.engine.gpu && this.engine.paramCount >= 20_000_000) ? 900 : 2400;
+          const isHt = String(this.activeMode || "").includes("hair_trigger");
+          const nextDelay = isHt ? 3800 : ((!this.engine.gpu && this.engine.paramCount >= 20_000_000) ? 1400 : 2600);
           scheduleNextAutoTick(nextDelay);
         }
       }, delayMs);

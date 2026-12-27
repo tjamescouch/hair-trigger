@@ -67,9 +67,11 @@ export function matVecF32(W, x, rows, cols, out = new Float32Array(rows)) {
  * WebGPU Executor that compiles & dispatches `sel2metal emit --target wgsl` kernel plans
  * on persistent GPU weight buffers (`GPUBuffer`).
  */
-export function yieldToBrowserUi() {
-  if (typeof window !== "undefined" && typeof setTimeout === "function") {
-    return new Promise((resolve) => setTimeout(resolve, 0));
+export function yieldToBrowserUi(delayMs = 0) {
+  const isNodeRuntime = typeof process !== "undefined" && Boolean(process.versions?.node);
+  if (!isNodeRuntime && typeof setTimeout === "function") {
+    const ms = Math.max(0, Math.min(40, Number(delayMs) || 0));
+    return new Promise((resolve) => setTimeout(resolve, ms));
   }
   return Promise.resolve();
 }
@@ -2431,6 +2433,9 @@ export class KinderaBrowserEngine {
       return String(wOut?.reply || "");
     }
     const isHeavyCpu = !this.gpu && this.paramCount >= 20_000_000;
+    // Frame-friendly GPU command-queue pacing: yield 10-16ms between prefill/decode dispatches on >=20M models
+    // so WebGL2 3D rendering on unified laptop GPUs never stalls behind back-to-back WebGPU compute kernels!
+    const gpuFramePaceMs = this.paramCount >= 300_000_000 ? 16 : (this.paramCount >= 20_000_000 ? 9 : 0);
     const L = isHeavyCpu ? Math.min(this.calibratedContextL, 96) : this.calibratedContextL;
     const capNew = Math.max(isHeavyCpu ? 8 : 12, Math.min(isHeavyCpu ? Math.min(maxNewTokens, 18) : maxNewTokens, Math.floor(L / 3)));
     const { promptStr, evictedText } = this._formatMessages(messages, L, capNew);
@@ -2452,7 +2457,8 @@ export class KinderaBrowserEngine {
     let logits = null;
     let lastFrameYieldMs = typeof performance !== "undefined" ? performance.now() : Date.now();
     if (this.gpu && this.gpu.hasFusedDecode && matchLen < ctxIds.length) {
-      const batchCap = this.gpu.prefillBatchCap || 8;
+      const rawCap = this.gpu.prefillBatchCap || 8;
+      const batchCap = this.paramCount >= 300_000_000 ? Math.min(rawCap, 3) : (this.paramCount >= 20_000_000 ? Math.min(rawCap, 4) : rawCap);
       let pos = matchLen;
       while (pos < ctxIds.length) {
         const end = Math.min(ctxIds.length, pos + batchCap);
@@ -2468,9 +2474,8 @@ export class KinderaBrowserEngine {
           }
         }
         pos = end;
-        const nowY = typeof performance !== "undefined" ? performance.now() : Date.now();
-        if (nowY - lastFrameYieldMs >= 14) {
-          await yieldToBrowserUi();
+        if (gpuFramePaceMs > 0 || (typeof performance !== "undefined" ? performance.now() : Date.now()) - lastFrameYieldMs >= 12) {
+          await yieldToBrowserUi(gpuFramePaceMs);
           lastFrameYieldMs = typeof performance !== "undefined" ? performance.now() : Date.now();
         }
       }
@@ -2478,8 +2483,8 @@ export class KinderaBrowserEngine {
       for (let pos = matchLen; pos < ctxIds.length; pos++) {
         logits = await this._stepSingleTokenAsync(ctxIds[pos], pos);
         const nowY = typeof performance !== "undefined" ? performance.now() : Date.now();
-        if (isHeavyCpu || nowY - lastFrameYieldMs >= 10) {
-          await yieldToBrowserUi();
+        if (isHeavyCpu || gpuFramePaceMs > 0 || nowY - lastFrameYieldMs >= 10) {
+          await yieldToBrowserUi(isHeavyCpu ? 4 : gpuFramePaceMs);
           lastFrameYieldMs = typeof performance !== "undefined" ? performance.now() : Date.now();
         }
       }
@@ -2575,8 +2580,8 @@ export class KinderaBrowserEngine {
       this.kvCachedIds.push(nxt);
       curPos++;
       const nowStepY = typeof performance !== "undefined" ? performance.now() : Date.now();
-      if (isHeavyCpu || nowStepY - lastFrameYieldMs >= 10) {
-        await yieldToBrowserUi();
+      if (isHeavyCpu || gpuFramePaceMs > 0 || nowStepY - lastFrameYieldMs >= 10) {
+        await yieldToBrowserUi(isHeavyCpu ? 4 : gpuFramePaceMs);
         lastFrameYieldMs = typeof performance !== "undefined" ? performance.now() : Date.now();
       }
     }

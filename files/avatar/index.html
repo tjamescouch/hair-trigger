@@ -1604,6 +1604,19 @@
   </div>
   <div style="margin-bottom:10px;padding-bottom:9px;border-bottom:1px solid rgba(148,163,184,.18)">
     <div style="font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#38bdf8;margin-bottom:6px">🔬 Physics, World &amp; View</div>
+    <label title="Automatically shed opted-in heavy shaders, particles, shadows, and mesh density if rolling frame rate drops below 38 FPS" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 8px;margin-bottom:4px;border-radius:7px;background:rgba(6,46,38,.55);border:1px solid rgba(45,212,191,.42);cursor:pointer;user-select:none">
+      <span style="font-size:10.5px;font-weight:700;color:#ccfbf1">⚡ Auto-Disable Slow Physics (&lt;38 FPS)</span>
+      <input id="ht-auto-governor-chk" type="checkbox" checked aria-label="Automatically disable heavy physics when FPS drops" style="accent-color:#2dd4bf;cursor:pointer;margin:0;width:15px;height:15px" />
+    </label>
+    <div id="ht-perf-gov-status" style="font-size:9.5px;color:#5eead4;margin:0 2px 6px">Lean 60 FPS mode active — heavy physics opt-in</div>
+    <label title="Opt-in extra visual physics: 3D SEL wind streamline particles, 7,200 swaying grass tufts, 96 bouncing blast boulders, per-pixel 7-mode dispersive ocean derivatives, and tree canopy wind sway" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 8px;margin-bottom:5px;border-radius:7px;background:rgba(14,34,52,.48);border:1px solid rgba(148,163,184,.28);cursor:pointer;user-select:none">
+      <span style="font-size:10.5px;font-weight:600;color:#e2e8f0">🌬️ Opt-In Extra Physics (Wind, Grass &amp; Debris)</span>
+      <input id="ht-nice-physics-chk" type="checkbox" aria-label="Opt-In Extra 3D Wind, Grass, Debris and Per-Pixel Ocean Physics" style="accent-color:#38bdf8;cursor:pointer;margin:0;width:15px;height:15px" />
+    </label>
+    <label title="Opt-in Retina 2x pixel ratio and PCF soft shadow maps (off by default for fast laptop frame rates)" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 8px;margin-bottom:5px;border-radius:7px;background:rgba(14,34,52,.48);border:1px solid rgba(148,163,184,.28);cursor:pointer;user-select:none">
+      <span style="font-size:10.5px;font-weight:600;color:#e2e8f0">☀️ Opt-In High-DPI Shadows &amp; Retina 2×</span>
+      <input id="ht-ultra-gfx-chk" type="checkbox" aria-label="Opt-In High-DPI Soft Shadows and Retina 2x Resolution" style="accent-color:#fbbf24;cursor:pointer;margin:0;width:15px;height:15px" />
+    </label>
     <label title="Solve 2D depth-varying Shallow-Water Wave PDE (∂tt η = ∇·(gh∇η) − γ∂t η + F) compiled directly from hair_trigger_ballistics.sel on a 256×256 WebGL2 GPU ping-pong grid with coastal shoaling, headland refraction, and warhead splash waves" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 8px;margin-bottom:6px;border-radius:7px;background:rgba(14,34,52,.65);border:1px solid rgba(56,189,248,.42);cursor:pointer;user-select:none">
       <span style="font-size:10.5px;font-weight:700;color:#e0f2fe">🌊 Opt-In SEL 2D Wave PDE</span>
       <input id="ht-pde-ocean-chk" type="checkbox" aria-label="Enable Pure-SEL 2D Shallow-Water Wave PDE Solver" style="accent-color:#38bdf8;cursor:pointer;margin:0;width:15px;height:15px" />
@@ -1611,9 +1624,10 @@
     <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px">
       <label for="ht-prog-mesh-select" style="font-size:10px;color:#cbd5e1;font-weight:600">🏔️ Progressive Heightmap:</label>
       <select id="ht-prog-mesh-select" aria-label="Select Progressive Heightmap Refinement Target" style="background:rgba(15,23,36,.95);color:#e2e8f0;border:1px solid rgba(94,234,212,.36);border-radius:5px;padding:2px 6px;font:600 10px ui-monospace,Menlo,monospace;cursor:pointer">
-        <option value="385" selected>65→385 Ultra (5.4m ridges)</option>
+        <option value="129" selected>65→129 Fast Default</option>
         <option value="257">65→257 Balanced</option>
-        <option value="129">65→129 Fast Laptop</option>
+        <option value="385">65→385 Ultra (5.4m ridges)</option>
+        <option value="65">65×65 Ultra-Lean</option>
       </select>
     </div>
     <div style="display:flex;gap:6px;margin-bottom:6px;flex-wrap:wrap">
@@ -1822,14 +1836,20 @@ function syncRendererViewport() {
   camera.updateProjectionMatrix();
   renderer.setSize(Math.max(1, w), innerHeight);
 }
-const camera = new THREE.PerspectiveCamera(38, innerWidth / innerHeight, 0.15, 28000);
+const IS_QUEST_OR_XR_HEADSET = /OculusBrowser|Quest|MetaQuest|Pacific|\bVR\b|Vive|Pico/i.test(navigator.userAgent || "");
+const camera = new THREE.PerspectiveCamera(38, innerWidth / innerHeight, 0.25, 28000);
 camera.position.set(0, 0, 4.2); // frames the built-in face; reframed to 85mm portrait FOV when VRM loads
 function createResilientWebGLRenderer() {
   try {
-    return new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
+    return new THREE.WebGLRenderer({
+      antialias: !IS_QUEST_OR_XR_HEADSET,
+      alpha: false,
+      powerPreference: "high-performance",
+      xrCompatible: true,
+    });
   } catch {}
   try {
-    return new THREE.WebGLRenderer({ antialias: false, alpha: true });
+    return new THREE.WebGLRenderer({ antialias: false, alpha: false });
   } catch (err) {
     console.warn("[HairTrigger] WebGL unavailable in headless/cloud browser; enabling 2D Tactical Command Console fallback:", err);
     window.__HT_HEADLESS_NO_WEBGL__ = true;
@@ -1865,16 +1885,24 @@ function createResilientWebGLRenderer() {
   }
 }
 const renderer = createResilientWebGLRenderer();
+scene.background = new THREE.Color(0x060c14);
+if (typeof renderer.setClearColor === "function") {
+  renderer.setClearColor(0x060c14, 1.0);
+}
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
-renderer.shadowMap.enabled = !renderer.isHeadlessStub;
+const _bootUltraGfx = !IS_QUEST_OR_XR_HEADSET && (() => { try { return localStorage.getItem("ht_use_ultra_gfx") === "1"; } catch { return false; } })();
+renderer.shadowMap.enabled = !renderer.isHeadlessStub && _bootUltraGfx;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.setSize(innerWidth, innerHeight);
-renderer.setPixelRatio(Math.min(2, devicePixelRatio));
+renderer.setPixelRatio(IS_QUEST_OR_XR_HEADSET ? 1.0 : (_bootUltraGfx ? Math.min(2, devicePixelRatio || 1) : Math.min(1.25, devicePixelRatio || 1)));
 if (!renderer.isHeadlessStub) {
   renderer.xr.enabled = true;
   renderer.xr.setReferenceSpaceType("local-floor");
+  if (IS_QUEST_OR_XR_HEADSET && typeof renderer.xr.setFramebufferScaleFactor === "function") {
+    renderer.xr.setFramebufferScaleFactor(0.80);
+  }
 }
 renderer.domElement.style.position = "fixed";
 renderer.domElement.style.left = "0";
@@ -2983,13 +3011,123 @@ function mountLoadedMainVrm(gltf) {
 let hmRoomGroup = null;
 let hmTerrainMesh = null;
 let hmProgressiveMesher = null;
-let htProgMeshCap = Number(localStorage.getItem("ht_prog_mesh_cap") || 385) || 385;
+const _defaultProgMeshCap = IS_QUEST_OR_XR_HEADSET ? 65 : 129;
+let htProgMeshCap = Number(localStorage.getItem("ht_prog_mesh_cap") || _defaultProgMeshCap) || _defaultProgMeshCap;
 let hmOceanMesh = null;
 let hmOceanUniforms = null;
 let hmOceanPdeState = null;
 let htShowDualEyes = localStorage.getItem("ht_show_dual_eyes") !== "0";
 let htShowEconomyPill = localStorage.getItem("ht_show_econ_pill") !== "0";
 let htUseOceanPde = localStorage.getItem("ht_use_pde_ocean") === "1";
+let htUseNicePhysics = localStorage.getItem("ht_use_nice_physics") === "1";
+let htUseUltraGfx = localStorage.getItem("ht_use_ultra_gfx") === "1";
+let htAutoPhysicsGovernor = localStorage.getItem("ht_auto_phys_gov") !== "0";
+let _htEmaFrameMs = 16.7;
+let _htSlowFrameStreak = 0;
+let _htGovLastFramePerfMs = 0;
+let _htGovShedStage = 0;
+let _htGovPausedEyes = false;
+
+function applyHairTriggerPerfProfile({ fromGovernor = false, reasonText = "" } = {}) {
+  const wantShadows = !renderer.isHeadlessStub && Boolean(htUseUltraGfx);
+  if (renderer.shadowMap.enabled !== wantShadows) {
+    renderer.shadowMap.enabled = wantShadows;
+    renderer.shadowMap.needsUpdate = true;
+  }
+  const targetDpr = _htGovShedStage >= 2
+    ? 1.0
+    : (htUseUltraGfx ? Math.min(2, devicePixelRatio || 1) : Math.min(1.25, devicePixelRatio || 1));
+  renderer.setPixelRatio(targetDpr);
+  if (hmGrassMesh) {
+    const groundShown = !hmTerrainMesh || hmTerrainMesh.visible;
+    hmGrassMesh.visible = Boolean(groundShown && htUseNicePhysics);
+  }
+  if (hmWindLines) {
+    hmWindLines.visible = Boolean(htUseNicePhysics);
+  }
+  if (hmOceanUniforms?.u_highFidelityOcean) {
+    hmOceanUniforms.u_highFidelityOcean.value = htUseNicePhysics ? 1.0 : 0.0;
+  }
+  if (!htUseOceanPde && hmOceanUniforms?.u_usePde) {
+    hmOceanUniforms.u_usePde.value = 0.0;
+  }
+  if (!htUseNicePhysics && Array.isArray(window._htDebrisPool)) {
+    for (const db of window._htDebrisPool) {
+      db.active = false;
+      if (db.mesh) db.mesh.visible = false;
+    }
+  }
+  const niceChk = document.getElementById("ht-nice-physics-chk");
+  if (niceChk) niceChk.checked = Boolean(htUseNicePhysics);
+  const ultraChk = document.getElementById("ht-ultra-gfx-chk");
+  if (ultraChk) ultraChk.checked = Boolean(htUseUltraGfx);
+  const pdeChk = document.getElementById("ht-pde-ocean-chk");
+  if (pdeChk) pdeChk.checked = Boolean(htUseOceanPde);
+  const progSel = document.getElementById("ht-prog-mesh-select");
+  if (progSel) progSel.value = String(htProgMeshCap);
+  const govSt = document.getElementById("ht-perf-gov-status");
+  if (govSt) {
+    if (reasonText) {
+      govSt.textContent = reasonText;
+      govSt.style.color = fromGovernor ? "#fbbf24" : "#5eead4";
+    } else {
+      const anyHeavy = htUseNicePhysics || htUseUltraGfx || htUseOceanPde || htProgMeshCap > 129;
+      govSt.textContent = anyHeavy
+        ? `Opt-in physics active (${htProgMeshCap} mesh${htUseOceanPde ? " · Wave PDE" : ""}${htUseNicePhysics ? " · Wind/Grass" : ""})`
+        : "Lean 60 FPS mode active — heavy physics opt-in";
+      govSt.style.color = "#5eead4";
+    }
+  }
+}
+window.applyHairTriggerPerfProfile = applyHairTriggerPerfProfile;
+
+function stepHairTriggerPhysicsGovernor(frameMs) {
+  if (!htAutoPhysicsGovernor || !Number.isFinite(frameMs) || frameMs < 4.0 || frameMs > 240.0) {
+    return { shed: false, emaFrameMs: _htEmaFrameMs };
+  }
+  _htEmaFrameMs = _htEmaFrameMs * 0.88 + frameMs * 0.12;
+  if (_htEmaFrameMs > 26.3) {
+    _htSlowFrameStreak += 1;
+  } else {
+    _htSlowFrameStreak = Math.max(0, _htSlowFrameStreak - 2);
+  }
+  if (_htSlowFrameStreak < 45) {
+    return { shed: false, emaFrameMs: _htEmaFrameMs };
+  }
+  _htSlowFrameStreak = 0;
+  const approxFps = Math.max(1, Math.round(1000 / _htEmaFrameMs));
+  const hadOptInHeavy = htUseOceanPde || htUseNicePhysics || htUseUltraGfx || htProgMeshCap > 129;
+  if (hadOptInHeavy) {
+    htUseOceanPde = false;
+    htUseNicePhysics = false;
+    htUseUltraGfx = false;
+    if (htProgMeshCap > 129) {
+      htProgMeshCap = 129;
+      if (hmProgressiveMesher) hmProgressiveMesher.setMaxGridCap(129, hmPendingCraters || []);
+    }
+    _htGovShedStage = Math.max(_htGovShedStage, 1);
+    applyHairTriggerPerfProfile({
+      fromGovernor: true,
+      reasonText: `⚡ Auto-disabled heavy physics (${approxFps} FPS → Lean 60 FPS Mode)`,
+    });
+    return { shed: true, stage: 1, fps: approxFps, emaFrameMs: _htEmaFrameMs };
+  }
+  if (_htGovShedStage < 2) {
+    _htGovShedStage = 2;
+    _htGovPausedEyes = true;
+    if (htProgMeshCap > 65) {
+      htProgMeshCap = 65;
+      if (hmProgressiveMesher) hmProgressiveMesher.setMaxGridCap(65, hmPendingCraters || []);
+    }
+    applyHairTriggerPerfProfile({
+      fromGovernor: true,
+      reasonText: `⚡ Ultra-Lean fallback (${approxFps} FPS → 65×65 mesh & 1.0× DPR)`,
+    });
+    return { shed: true, stage: 2, fps: approxFps, emaFrameMs: _htEmaFrameMs };
+  }
+  return { shed: false, emaFrameMs: _htEmaFrameMs };
+}
+window.stepHairTriggerPhysicsGovernor = stepHairTriggerPhysicsGovernor;
 let hmCityState = {
   west: [],
   east: [],
@@ -3140,6 +3278,15 @@ let htTerrainParams = {
   biome: HT_BIOME_KEYS[_initBiomeSeed % HT_BIOME_KEYS.length],
 };
 let hmSkyDomeMesh = null;
+let hmHorizonMountainsGroup = null;
+const hmHorizonMistUniforms = {
+  u_mistTime: { value: 0.0 },
+  u_mistWind: { value: new THREE.Vector2(3.8, -2.9) },
+  u_mistCol: { value: new THREE.Vector3(0.42, 0.56, 0.68) },
+  u_ridgeCol: { value: new THREE.Vector3(0.18, 0.26, 0.36) },
+  u_peakGlow: { value: new THREE.Vector3(0.76, 0.72, 0.70) },
+  u_seaLevel: { value: -8.5 },
+};
 let hmGrassMesh = null;
 const hmGrassUniforms = {
   u_grassTime: { value: 0.0 },
@@ -3165,6 +3312,26 @@ function htTileNoise2D(x, y, period, seedOff) {
   const c = htHash2D(ix0, iy1, seedOff);
   const d = htHash2D(ix1, iy1, seedOff);
   return lerp(lerp(a, b, ux), lerp(c, d, ux), uy);
+}
+function htValueNoise2D(x, y, seedOff) {
+  const x0 = Math.floor(x), y0 = Math.floor(y);
+  const fx = x - x0, fy = y - y0;
+  const ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy);
+  const a = htHash2D(x0, y0, seedOff);
+  const b = htHash2D(x0 + 1, y0, seedOff);
+  const c = htHash2D(x0, y0 + 1, seedOff);
+  const d = htHash2D(x0 + 1, y0 + 1, seedOff);
+  return lerp(lerp(a, b, ux), lerp(c, d, ux), uy);
+}
+function htFbm2D(x, y, seedOff = 0, octaves = 4) {
+  let amp = 0.5, freq = 1.0, sum = 0.0, norm = 0.0;
+  for (let o = 0; o < octaves; o++) {
+    sum += amp * htValueNoise2D(x * freq, y * freq, (seedOff | 0) + o * 977);
+    norm += amp;
+    amp *= 0.5;
+    freq *= 2.02;
+  }
+  return sum / Math.max(1e-6, norm);
 }
 function htTileFbm2D(u, v, baseFreq, octaves, seedOff) {
   let amp = 0.5, freq = baseFreq, sum = 0.0, norm = 0.0;
@@ -4068,10 +4235,218 @@ function stepUnitWithTerrainGradient(unit, pos3, dx, dz, rawStepDist, maxGrad) {
 }
 window.stepUnitWithTerrainGradient = stepUnitWithTerrainGradient;
 
+function buildHorizonMountainAndMistGroup() {
+  const grp = new THREE.Group();
+  grp.name = "ht-horizon-wispy-mountains-and-mist";
+
+  const mtnMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: true,
+    depthTest: true,
+    side: THREE.DoubleSide,
+    uniforms: hmHorizonMistUniforms,
+    vertexShader: `
+      varying vec3 v_wPos;
+      varying float v_normH;
+      varying float v_ringLayer;
+      attribute float a_normH;
+      attribute float a_ringLayer;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        v_wPos = wp.xyz;
+        v_normH = a_normH;
+        v_ringLayer = a_ringLayer;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      precision highp float;
+      uniform float u_mistTime;
+      uniform vec2 u_mistWind;
+      uniform vec3 u_mistCol;
+      uniform vec3 u_ridgeCol;
+      uniform vec3 u_peakGlow;
+      uniform float u_seaLevel;
+      varying vec3 v_wPos;
+      varying float v_normH;
+      varying float v_ringLayer;
+      void main() {
+        float elev = v_wPos.y - u_seaLevel;
+        if (elev <= -2.0) discard;
+        float ang = atan(v_wPos.z, v_wPos.x);
+        float drift = u_mistTime * 0.035 + dot(normalize(u_mistWind + vec2(0.01)), vec2(cos(ang), sin(ang))) * 0.45;
+        // Multi-band drifting wispy cloud ribbons wrapping around distant mountain slopes & passes
+        float wisp1 = 0.5 + 0.5 * sin(ang * 11.0 + drift * 2.1 + sin(elev * 0.019 - drift * 1.4) * 2.2);
+        float wisp2 = 0.5 + 0.5 * cos(ang * 23.0 - drift * 1.6 + cos(elev * 0.031 + drift) * 1.8);
+        float cloudVeil = smoothstep(0.32, 0.88, 0.58 * wisp1 + 0.42 * wisp2);
+
+        // Aerial perspective: far ring (v_ringLayer=1) blends deeper into horizon sky haze than mid ring (0)
+        float aerial = mix(0.62, 0.82, v_ringLayer);
+        vec3 baseRock = mix(u_ridgeCol, u_peakGlow, smoothstep(0.38, 0.96, v_normH));
+        vec3 col = mix(baseRock, u_mistCol, aerial);
+
+        // Luminous sea-level mist skirt + mid-altitude wispy orographic cloud bands
+        float baseMist = 1.0 - smoothstep(4.0, 155.0 + v_ringLayer * 95.0, elev);
+        float midBand = exp(-pow((v_normH - 0.52) / 0.20, 2.0)) * cloudVeil * 0.58;
+        float summitWisp = smoothstep(0.72, 1.0, v_normH) * cloudVeil * 0.36;
+        col = mix(col, mix(u_mistCol, u_peakGlow, 0.32), clamp(baseMist * 0.82 + midBand + summitWisp, 0.0, 0.94));
+
+        // Soft wispy silhouette dissolve at sea base and upper cloud-kissed ridges
+        float shoreFade = smoothstep(-1.0, 34.0, elev);
+        float wispyOpacity = mix(0.92, 0.72, v_ringLayer) * shoreFade * (0.84 + 0.16 * cloudVeil);
+        gl_FragColor = vec4(col, clamp(wispyOpacity, 0.0, 0.95));
+      }
+    `,
+  });
+
+  const makeHorizonPanoramaRibbon = (radiusM, maxPeakH, layerIdx, seedOffset) => {
+    // Single-sheet inward-facing 360-degree mountain panorama (zero front/back self-overlap stripes!)
+    const segA = 240;
+    const segY = 5;
+    const vCount = (segA + 1) * (segY + 1);
+    const pos = new Float32Array(vCount * 3);
+    const normH = new Float32Array(vCount);
+    const layerAttr = new Float32Array(vCount);
+    const indices = [];
+    const seedBase = (Number(htTerrainParams.seed) || 42137) + seedOffset;
+
+    for (let ia = 0; ia <= segA; ia++) {
+      const theta = ((ia % segA) / segA) * Math.PI * 2.0;
+      const ca = Math.cos(theta), sa = Math.sin(theta);
+      // Sample smooth periodic circle in 2D FBM space -> 100% seamless 360-degree wrap with zero seam!
+      const nx = ca * 3.2 + 11.7;
+      const nz = sa * 3.2 + 7.3;
+      const chainEnv = htFbm2D(nx * 0.72, nz * 0.72, seedBase, 3);
+      const archMask = Math.pow(clamp((chainEnv - 0.34) / 0.32, 0.0, 1.0), 1.15);
+      const r1 = 1.0 - Math.abs(2.0 * htFbm2D(nx * 2.1, nz * 2.1, seedBase + 101, 4) - 1.0);
+      const r2 = 1.0 - Math.abs(2.0 * htFbm2D(nx * 4.8, nz * 4.8, seedBase + 307, 3) - 1.0);
+      const crestFrac = clamp(archMask * Math.pow(clamp(0.64 * r1 + 0.36 * r2, 0.0, 1.0), 1.45), 0.0, 1.0);
+      const crestY = -14.0 + crestFrac * maxPeakH;
+
+      for (let iy = 0; iy <= segY; iy++) {
+        const vY = iy / segY;
+        const y = lerp(-16.0, crestY, vY);
+        // Subtle radial setback toward summit so peaks lean naturally away without ever folding over
+        const rHere = radiusM + vY * crestFrac * 420.0;
+        const idx = ia * (segY + 1) + iy;
+        pos[idx * 3] = ca * rHere;
+        pos[idx * 3 + 1] = y;
+        pos[idx * 3 + 2] = sa * rHere;
+        normH[idx] = crestFrac * vY;
+        layerAttr[idx] = layerIdx;
+      }
+    }
+    for (let ia = 0; ia < segA; ia++) {
+      for (let iy = 0; iy < segY; iy++) {
+        const a = ia * (segY + 1) + iy;
+        const b = a + 1;
+        const c = (ia + 1) * (segY + 1) + iy;
+        const d = c + 1;
+        indices.push(a, b, c, b, d, c);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute("a_normH", new THREE.BufferAttribute(normH, 1));
+    geo.setAttribute("a_ringLayer", new THREE.BufferAttribute(layerAttr, 1));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
+    return geo;
+  };
+
+  const midMtnMesh = new THREE.Mesh(makeHorizonPanoramaRibbon(6400.0, 520.0, 0.0, 1907), mtnMat);
+  const farMtnMesh = new THREE.Mesh(makeHorizonPanoramaRibbon(11200.0, 980.0, 1.0, 4729), mtnMat);
+  midMtnMesh.frustumCulled = false;
+  farMtnMesh.frustumCulled = false;
+  midMtnMesh.renderOrder = 1;
+  farMtnMesh.renderOrder = 1;
+  grp.add(midMtnMesh);
+  grp.add(farMtnMesh);
+
+  // Layered Drifting 3D Atmospheric Mist & Wispy Cloud Curtains (coastal haze + distant range mist bands)
+  const mistMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    depthTest: true,
+    side: THREE.DoubleSide,
+    uniforms: hmHorizonMistUniforms,
+    vertexShader: `
+      varying vec2 v_uv;
+      varying vec3 v_wPos;
+      varying float v_bandId;
+      attribute float a_bandId;
+      void main() {
+        v_uv = uv;
+        v_bandId = a_bandId;
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        v_wPos = wp.xyz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      precision highp float;
+      uniform float u_mistTime;
+      uniform vec2 u_mistWind;
+      uniform vec3 u_mistCol;
+      uniform vec3 u_peakGlow;
+      varying vec2 v_uv;
+      varying vec3 v_wPos;
+      varying float v_bandId;
+      void main() {
+        float ang = atan(v_wPos.z, v_wPos.x);
+        float windPhase = u_mistTime * (0.045 - v_bandId * 0.012) + (u_mistWind.x * cos(ang) + u_mistWind.y * sin(ang)) * 0.035;
+        float w1 = 0.5 + 0.5 * sin(ang * 7.0 + windPhase * 1.9 + sin(v_uv.y * 4.5 + ang * 3.0) * 1.4);
+        float w2 = 0.5 + 0.5 * cos(ang * 17.0 - windPhase * 1.3 + cos(v_uv.y * 7.0 - ang * 5.0) * 1.2);
+        float w3 = 0.5 + 0.5 * sin(ang * 29.0 + windPhase * 2.6);
+        float wisps = smoothstep(0.26, 0.86, 0.48 * w1 + 0.34 * w2 + 0.18 * w3);
+        // Soft bell envelope vertically so neither bottom nor top edge ever shows a hard line!
+        float vBell = smoothstep(0.0, 0.28, v_uv.y) * (1.0 - smoothstep(0.42, 1.0, v_uv.y));
+        float baseAlpha = (v_bandId < 0.5) ? 0.16 : ((v_bandId < 1.5) ? 0.30 : 0.26);
+        float alpha = vBell * wisps * baseAlpha;
+        if (alpha < 0.004) discard;
+        vec3 mistTint = mix(u_mistCol, u_peakGlow, v_uv.y * 0.36 + wisps * 0.14);
+        gl_FragColor = vec4(mistTint, alpha);
+      }
+    `,
+  });
+
+  const addMistCurtain = (radiusM, yBottom, heightM, bandId) => {
+    const cyl = new THREE.CylinderGeometry(radiusM, radiusM * 1.04, heightM, 128, 1, true);
+    cyl.translate(0, yBottom + heightM * 0.5, 0);
+    const bArr = new Float32Array(cyl.attributes.position.count).fill(bandId);
+    cyl.setAttribute("a_bandId", new THREE.BufferAttribute(bArr, 1));
+    const mesh = new THREE.Mesh(cyl, mistMat);
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 3;
+    grp.add(mesh);
+  };
+  // Band 0: Gentle coastal sea-mist halo just beyond the 2.8km archipelago beaches
+  addMistCurtain(2350.0, -9.0, 145.0, 0.0);
+  // Band 1: Luminous marine horizon mist bank wrapping the bases of the mid-horizon mountain archipelago
+  addMistCurtain(5350.0, -11.0, 340.0, 1.0);
+  // Band 2: High wispy cloud veil drifting across the far 11km mountain peaks
+  addMistCurtain(9400.0, 45.0, 620.0, 2.0);
+
+  grp.userData.rebuildRanges = () => {
+    const g0 = makeHorizonPanoramaRibbon(6400.0, 520.0, 0.0, 1907);
+    const g1 = makeHorizonPanoramaRibbon(11200.0, 980.0, 1.0, 4729);
+    midMtnMesh.geometry.dispose();
+    farMtnMesh.geometry.dispose();
+    midMtnMesh.geometry = g0;
+    farMtnMesh.geometry = g1;
+  };
+  return grp;
+}
+window.buildHorizonMountainAndMistGroup = buildHorizonMountainAndMistGroup;
+
 function applyActiveBiomeAtmosphere() {
   const bStyle = HT_BIOME_STYLES[htTerrainParams.biome] || HT_BIOME_STYLES.volcanic;
-  if (hmRoomVisible) {
+  if (hmRoomVisible || renderer?.xr?.isPresenting) {
     scene.fog = new THREE.FogExp2(bStyle.fogHex, bStyle.fogDensity);
+    scene.background = new THREE.Color(bStyle.fogHex);
+    if (typeof renderer.setClearColor === "function") {
+      renderer.setClearColor(bStyle.fogHex, 1.0);
+    }
   }
   if (hmSkyDomeMesh) {
     const skyTex = synthesizeProceduralSkyboxTexture(htTerrainParams.biome, htTerrainParams.seed);
@@ -4104,6 +4479,31 @@ function applyActiveBiomeAtmosphere() {
     if (hmOceanUniforms.u_skyReflect) hmOceanUniforms.u_skyReflect.value.set(...bStyle.skyReflect);
   }
   if (hmOceanPdeState) hmOceanPdeState.needsSeed = true;
+  // Sync distant wispy horizon mountain ranges & atmospheric mist colors to active biome palette!
+  const fogCol = new THREE.Color(bStyle.fogHex);
+  const horCol = new THREE.Color(...(bStyle.skyHorizon || [0.42, 0.56, 0.68]));
+  const glowCol = new THREE.Color(...(bStyle.skyGlow || [0.68, 0.62, 0.58]));
+  const deepCol = new THREE.Color(...(bStyle.deepCol || [0.06, 0.14, 0.22]));
+  hmHorizonMistUniforms.u_mistCol.value.set(
+    lerp(fogCol.r, horCol.r, 0.62),
+    lerp(fogCol.g, horCol.g, 0.62),
+    lerp(fogCol.b, horCol.b, 0.62),
+  );
+  hmHorizonMistUniforms.u_ridgeCol.value.set(
+    lerp(deepCol.r, fogCol.r, 0.45),
+    lerp(deepCol.g, fogCol.g, 0.45),
+    lerp(deepCol.b, fogCol.b, 0.48),
+  );
+  hmHorizonMistUniforms.u_peakGlow.value.set(
+    clamp(lerp(horCol.r, glowCol.r, 0.48) + 0.16, 0, 1),
+    clamp(lerp(horCol.g, glowCol.g, 0.48) + 0.15, 0, 1),
+    clamp(lerp(horCol.b, glowCol.b, 0.48) + 0.16, 0, 1),
+  );
+  hmHorizonMistUniforms.u_seaLevel.value = -8.5 + (bStyle.waterOffset ?? 0.0);
+  if (hmHorizonMountainsGroup?.userData?.rebuildRanges && hmHorizonMountainsGroup.userData.lastSeed !== htTerrainParams.seed) {
+    hmHorizonMountainsGroup.userData.lastSeed = htTerrainParams.seed;
+    hmHorizonMountainsGroup.userData.rebuildRanges();
+  }
   const gpuBan = document.getElementById("ht-gpu-banner");
   if (gpuBan) {
     const gN = hmProgressiveMesher?.activeGridN || 65;
@@ -4513,6 +4913,12 @@ function ensureHeightMap3DRoomMounted() {
   hmSkyDomeMesh = new THREE.Mesh(skyGeo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, depthWrite: false, fog: false }));
   hmRoomGroup.add(hmSkyDomeMesh);
 
+  // 1b. Distant 360-Degree Wispy Horizon Mountain Archipelago Ranges (5.6km..13.4km) & Drifting Atmospheric Mist Curtains
+  hmHorizonMountainsGroup = buildHorizonMountainAndMistGroup();
+  hmHorizonMountainsGroup.userData.lastSeed = htTerrainParams.seed;
+  hmRoomGroup.add(hmHorizonMountainsGroup);
+  window._hmHorizonMountainsGroup = hmHorizonMountainsGroup;
+
   // Dedicated wide-area directional lighting across the 2,800m x 2,400m sub-continental landmass
   const valleySun = new THREE.DirectionalLight(0xffb48a, 1.92);
   valleySun.position.set(-640, 420, -340);
@@ -4587,14 +4993,16 @@ function ensureHeightMap3DRoomMounted() {
   hmProgressiveMesher.maxGridCap = htProgMeshCap;
   hmProgressiveMesher.rebuildInstantAndQueueRefinement([]);
 
-  // 2a-grass. 7,200 GPU-Instanced Wind-Swaying 3D Procedural Grass & Biome Flora Tufts (100% MIT procedural, 1 draw call!)
+  // 2a-grass. 7,200 GPU-Instanced Wind-Swaying 3D Procedural Grass & Biome Flora Tufts (opt-in via htUseNicePhysics!)
   hmGrassMesh = createProceduralGrassInstancedMesh(7200);
+  hmGrassMesh.visible = Boolean(htUseNicePhysics);
   hmRoomGroup.add(hmGrassMesh);
   applyActiveBiomeAtmosphere();
 
   // 2b. Vast 26,000m x 26,000m Horizon-to-Horizon Pure-SEL Dispersive Gravity-Wave PDE Ocean!
-  // Radially grade the 360x360 ocean mesh (~6m fine triangles in bays/beaches, stretching smoothly to 26km horizon -> ZERO 72m square grid aliasing!)
-  const oceanGeo = new THREE.PlaneGeometry(26000.0, 26000.0, 360, 360);
+  // Default to lean 112x112 radially graded ocean mesh (72x72 on Quest stereo VR; 256x256 when Wave PDE is active).
+  const oceanSegs = IS_QUEST_OR_XR_HEADSET ? 72 : ((htUseNicePhysics || htUseOceanPde) ? 256 : 112);
+  const oceanGeo = new THREE.PlaneGeometry(26000.0, 26000.0, oceanSegs, oceanSegs);
   oceanGeo.rotateX(-Math.PI / 2);
   const oPosAttr = oceanGeo.attributes.position;
   for (let i = 0; i < oPosAttr.count; i++) {
@@ -4732,7 +5140,7 @@ function ensureHeightMap3DRoomMounted() {
   };
 
   window.stepHairTriggerOceanPde = (timeSec, w0, wz0) => {
-    if (!htUseOceanPde || !hmOceanUniforms) {
+    if (!htUseOceanPde || !hmOceanUniforms || renderer?.xr?.isPresenting) {
       if (hmOceanUniforms?.u_usePde) hmOceanUniforms.u_usePde.value = 0.0;
       return;
     }
@@ -4781,11 +5189,12 @@ function ensureHeightMap3DRoomMounted() {
     u_skyReflect: { value: new THREE.Vector3(...initB.skyReflect) },
     u_heightTex: { value: oceanHeightTex },
     u_usePde: { value: htUseOceanPde ? 1.0 : 0.0 },
+    u_highFidelityOcean: { value: htUseNicePhysics ? 1.0 : 0.0 },
     u_pdeTex: { value: oceanHeightTex },
     u_pdeTexel: { value: 1.0 / HT_PDE_N },
   };
   const oceanMat = new THREE.ShaderMaterial({
-    transparent: true,
+    transparent: false,
     depthWrite: true,
     depthTest: true,
     side: THREE.DoubleSide,
@@ -4797,12 +5206,16 @@ function ensureHeightMap3DRoomMounted() {
       uniform float u_usePde;
       uniform sampler2D u_pdeTex;
       varying vec3 v_worldPos;
+      varying float v_waveH;
+      varying vec2 v_waveGrad;
       ${SEL_WATER_GLSL}
       void main() {
         vec4 wp = modelMatrix * vec4(position, 1.0);
         float swellAtten = 1.0 / (1.0 + 0.00045 * length(wp.xz));
         float baseSea = -8.5 + u_waterOffset;
         float rawWh = sel_water(wp.x, wp.z, u_time, u_wind.x, u_wind.y) + u_waterOffset;
+        float gx = sel_water_grad_x(wp.x, wp.z, u_time, u_wind.x, u_wind.y) * swellAtten;
+        float gz = sel_water_grad_z(wp.x, wp.z, u_time, u_wind.x, u_wind.y) * swellAtten;
         if (u_usePde > 0.5) {
           float boxR = max(abs(wp.x), abs(wp.z));
           if (boxR < 1680.0) {
@@ -4814,6 +5227,8 @@ function ensureHeightMap3DRoomMounted() {
           }
         }
         wp.y = mix(baseSea, rawWh, swellAtten);
+        v_waveH = rawWh;
+        v_waveGrad = vec2(gx, gz);
         v_worldPos = wp.xyz;
         gl_Position = projectionMatrix * viewMatrix * wp;
       }
@@ -4828,9 +5243,12 @@ function ensureHeightMap3DRoomMounted() {
       uniform vec3 u_skyReflect;
       uniform sampler2D u_heightTex;
       uniform float u_usePde;
+      uniform float u_highFidelityOcean;
       uniform sampler2D u_pdeTex;
       uniform float u_pdeTexel;
       varying vec3 v_worldPos;
+      varying float v_waveH;
+      varying vec2 v_waveGrad;
       ${SEL_WATER_GLSL}
       void main() {
         float landH = -34.0;
@@ -4842,10 +5260,15 @@ function ensureHeightMap3DRoomMounted() {
         float dist = length(cameraPosition - v_worldPos);
         float gradAtten = 1.0 / (1.0 + dist * 0.00085);
         float baseSea = -8.5 + u_waterOffset;
-        float waveH = sel_water(v_worldPos.x, v_worldPos.z, u_time, u_wind.x, u_wind.y) + u_waterOffset;
-        // Exact analytical partial derivatives ('[x] water, '[z] water) compiled directly from hair_trigger_ballistics.sel!
-        float dhdx = sel_water_grad_x(v_worldPos.x, v_worldPos.z, u_time, u_wind.x, u_wind.y) * gradAtten;
-        float dhdz = sel_water_grad_z(v_worldPos.x, v_worldPos.z, u_time, u_wind.x, u_wind.y) * gradAtten;
+        float waveH = v_waveH;
+        float dhdx = v_waveGrad.x * gradAtten;
+        float dhdz = v_waveGrad.y * gradAtten;
+        if (u_highFidelityOcean > 0.5 || u_usePde > 0.5) {
+          waveH = sel_water(v_worldPos.x, v_worldPos.z, u_time, u_wind.x, u_wind.y) + u_waterOffset;
+          // Exact analytical partial derivatives ('[x] water, '[z] water) compiled directly from hair_trigger_ballistics.sel!
+          dhdx = sel_water_grad_x(v_worldPos.x, v_worldPos.z, u_time, u_wind.x, u_wind.y) * gradAtten;
+          dhdz = sel_water_grad_z(v_worldPos.x, v_worldPos.z, u_time, u_wind.x, u_wind.y) * gradAtten;
+        }
         if (u_usePde > 0.5 && boxR < 1680.0) {
           vec2 puv = clamp((v_worldPos.xz / 3400.0) + 0.5, 0.004, 0.996);
           float pdeBlend = 1.0 - smoothstep(1420.0, 1670.0, boxR);
@@ -4878,7 +5301,7 @@ function ensureHeightMap3DRoomMounted() {
         col = mix(col, vec3(0.88, 0.93, 0.97), clamp(shoreFoam + crestFoam, 0.0, 0.88));
         float distFog = 1.0 - exp(-pow(dist * 0.000085, 2.0));
         col = mix(col, u_skyReflect * 0.82, clamp(distFog, 0.0, 0.80));
-        gl_FragColor = vec4(col, mix(0.84, 0.98, clamp(depthM + 0.35, 0.0, 1.0)));
+        gl_FragColor = vec4(col, 1.0);
       }
     `,
   });
@@ -4889,7 +5312,7 @@ function ensureHeightMap3DRoomMounted() {
   window.setHairTriggerGroundVisible = (vis) => {
     const show = !!vis;
     if (hmTerrainMesh) hmTerrainMesh.visible = show;
-    if (hmGrassMesh) hmGrassMesh.visible = show;
+    if (hmGrassMesh) hmGrassMesh.visible = Boolean(show && htUseNicePhysics);
     if (hmOceanUniforms?.u_noGroundDiscard) hmOceanUniforms.u_noGroundDiscard.value = show ? 0.0 : 1.0;
   };
   if (new URLSearchParams(location.search).get("noground") === "1") {
@@ -4971,6 +5394,214 @@ function ensureHeightMap3DRoomMounted() {
   );
   hmAbmState.trailLine.visible = false;
   hmRoomGroup.add(hmAbmState.trailLine);
+
+  // 2e. Mid-Air ABM Intercept Superheated Shrapnel Rain (32 wind-drifted fragments + batched fiery streaks + ground impact flashes)
+  const N_ABM_SHRAPNEL = 32;
+  const shrapnelFragments = [];
+  const shrapnelChunkGeo = new THREE.DodecahedronGeometry(0.42, 0);
+  const shrapnelHotMat = new THREE.MeshBasicMaterial({ color: 0xffb347, fog: false });
+  const shrapnelCyanMat = new THREE.MeshBasicMaterial({ color: 0x67e8f9, fog: false });
+  for (let si = 0; si < N_ABM_SHRAPNEL; si++) {
+    const sm = new THREE.Mesh(shrapnelChunkGeo, si % 4 === 0 ? shrapnelCyanMat : shrapnelHotMat);
+    sm.visible = false;
+    hmRoomGroup.add(sm);
+    shrapnelFragments.push({
+      mesh: sm,
+      active: false,
+      heavyCore: si < 5,
+      x: 0, y: 0, z: 0,
+      vx: 0, vy: 0, vz: 0,
+      age: 0, maxAge: 6.5,
+    });
+  }
+  const shrapnelStreakPos = new Float32Array(N_ABM_SHRAPNEL * 6);
+  const shrapnelStreakCol = new Float32Array(N_ABM_SHRAPNEL * 6);
+  for (let si = 0; si < N_ABM_SHRAPNEL; si++) {
+    // Tail (dim fiery ember) -> Head (bright white-orange/cyan)
+    shrapnelStreakCol[si * 6] = 0.85; shrapnelStreakCol[si * 6 + 1] = 0.24; shrapnelStreakCol[si * 6 + 2] = 0.05;
+    if (si % 4 === 0) {
+      shrapnelStreakCol[si * 6 + 3] = 0.45; shrapnelStreakCol[si * 6 + 4] = 0.95; shrapnelStreakCol[si * 6 + 5] = 1.0;
+    } else {
+      shrapnelStreakCol[si * 6 + 3] = 1.0; shrapnelStreakCol[si * 6 + 4] = 0.88; shrapnelStreakCol[si * 6 + 5] = 0.52;
+    }
+  }
+  const shrapnelStreakGeo = new THREE.BufferGeometry();
+  shrapnelStreakGeo.setAttribute("position", new THREE.BufferAttribute(shrapnelStreakPos, 3));
+  shrapnelStreakGeo.setAttribute("color", new THREE.BufferAttribute(shrapnelStreakCol, 3));
+  const shrapnelStreakLines = new THREE.LineSegments(
+    shrapnelStreakGeo,
+    new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.94, depthWrite: false, fog: false }),
+  );
+  shrapnelStreakLines.visible = false;
+  shrapnelStreakLines.frustumCulled = false;
+  hmRoomGroup.add(shrapnelStreakLines);
+
+  const shrapnelFlashes = [];
+  const shrapFlashGeo = new THREE.RingGeometry(0.45, 2.8, 18);
+  shrapFlashGeo.rotateX(-Math.PI / 2);
+  for (let fi = 0; fi < 14; fi++) {
+    const fm = new THREE.Mesh(
+      shrapFlashGeo,
+      new THREE.MeshBasicMaterial({ color: 0xff7b29, side: THREE.DoubleSide, transparent: true, opacity: 0.88, depthWrite: false, fog: false }),
+    );
+    fm.visible = false;
+    hmRoomGroup.add(fm);
+    shrapnelFlashes.push({ mesh: fm, active: false, age: 0, maxAge: 0.75 });
+  }
+
+  window._htAbmShrapnelState = {
+    fragments: shrapnelFragments,
+    streakLines: shrapnelStreakLines,
+    flashes: shrapnelFlashes,
+    flashCursor: 0,
+    activeCount: 0,
+    breakupAltM: 0,
+    stats: { impacts: 0, citiesHit: 0, unitsHit: 0, harvestersHit: 0, infraHit: 0, commanderDmg: 0 },
+  };
+
+  window.applyAbmShrapnelGroundImpact = (ix, iy, iz, isHeavyCore = false) => {
+    const st = window._htAbmShrapnelState;
+    if (!st) return;
+    st.stats.impacts += 1;
+    const fl = st.flashes[st.flashCursor % st.flashes.length];
+    st.flashCursor += 1;
+    if (fl) {
+      fl.active = true;
+      fl.age = 0;
+      fl.mesh.position.set(ix, iy + 0.32, iz);
+      fl.mesh.scale.setScalar(isHeavyCore ? 1.55 : 0.95);
+      fl.mesh.material.opacity = 0.92;
+      fl.mesh.visible = true;
+    }
+    const seaLvl = getActiveBiomeSeaLevel();
+    if (iy <= seaLvl + 0.25 && typeof window.triggerHairTriggerOceanPdeSplash === "function") {
+      window.triggerHairTriggerOceanPdeSplash(ix, iz, isHeavyCore ? -9.5 : -4.5, isHeavyCore ? 22.0 : 12.0);
+    }
+    const hitRadius = isHeavyCore ? 34.0 : 22.0;
+    // 1. Civilian city blocks below the shrapnel cone suffer roof collapse & fire damage!
+    for (const [side, ruinedKey] of [["west", "westRuined"], ["east", "eastRuined"]]) {
+      for (const b of hmCityState[side]) {
+        if (!b.active || b.ruined) continue;
+        if (Math.hypot(b.x - ix, b.z - iz) < hitRadius) {
+          b.ruined = true;
+          hmCityState[ruinedKey] += 1;
+          st.stats.citiesHit += 1;
+          b.mesh.scale.set(1.06, 0.28 + Math.random() * 0.18, 1.06);
+          b.mesh.rotation.set((Math.random() - 0.5) * 0.28, (Math.random() - 0.5) * 0.2, (Math.random() - 0.5) * 0.28);
+          b.mat.color.setHex(0x23191a);
+          b.mat.emissive.setHex(0x9a3412);
+          b.mat.emissiveIntensity = 0.34;
+          b.winMesh.visible = false;
+          break;
+        }
+      }
+    }
+    // 2. Combat troops & battle tanks underneath take kinetic shrapnel casualties!
+    if (Array.isArray(window._htCombatUnits)) {
+      for (const cu of window._htCombatUnits) {
+        if (!cu.alive) continue;
+        const dCu = Math.hypot(cu.group.position.x - ix, cu.group.position.z - iz);
+        if (dCu < hitRadius + 4.0) {
+          cu.hp -= (isHeavyCore ? 56.0 : 28.0) * (1.0 - dCu / (hitRadius + 8.0));
+          st.stats.unitsHit += 1;
+          if (cu.hp <= 0) {
+            cu.alive = false;
+            cu.selRing.visible = false;
+            cu.group.visible = false;
+            syncHairTriggerEconomyHud();
+          }
+        }
+      }
+    }
+    // 3. Tracked C&C Harvesters operating under the intercept debris field take hull damage!
+    if (Array.isArray(window._htHarvesters)) {
+      for (const hv of window._htHarvesters) {
+        if (!hv.alive) continue;
+        const dHv = Math.hypot(hv.group.position.x - ix, hv.group.position.z - iz);
+        if (dHv < hitRadius + 2.0) {
+          hv.hp = (hv.hp ?? 140) - (isHeavyCore ? 78 : 42);
+          st.stats.harvestersHit += 1;
+          if (hv.hp <= 0) {
+            hv.alive = false;
+            hv.beamLine.visible = false;
+            hv.selRing.visible = false;
+            hv.group.scale.set(1.15, 0.34, 1.15);
+            hv.group.traverse((m) => { if (m.material?.color) m.material.color.setHex(0x1f1919); });
+            syncHairTriggerEconomyHud();
+          }
+        }
+      }
+    }
+    // 4. Forest timber trees & coastal water pumping stations below the breakup take shrapnel damage!
+    if (Array.isArray(window._htResourceNodes)) {
+      for (const rn of window._htResourceNodes) {
+        if (Math.hypot(rn.x - ix, rn.z - iz) < hitRadius) {
+          rn.amount = Math.max(8, rn.amount - (isHeavyCore ? 65 : 32));
+          if (rn.kind === "water" && isHeavyCore) {
+            rn.severedUntil = performance.now() * 0.001 + 16.0;
+          }
+          st.stats.infraHit += 1;
+        }
+      }
+    }
+    // 5. Commanders within 38m of falling warhead core chunks suffer shrapnel attrition!
+    for (const [who, hpKey] of [["lily", "lilyHp"], ["twin", "twinHp"]]) {
+      const ag = hmWorldAgentTarget[who];
+      const dAg = Math.hypot(ag.x - ix, ag.z - iz);
+      if (dAg < 38.0) {
+        const dmg = Math.max(2, Math.round((isHeavyCore ? 11 : 5) * (1.0 - dAg / 42.0)));
+        hmWorldAgentTarget[hpKey] = Math.max(0, (hmWorldAgentTarget[hpKey] ?? 100) - dmg);
+        st.stats.commanderDmg += dmg;
+      }
+    }
+    const tickerEl = document.getElementById("ht-hotline-ticker");
+    if (tickerEl) {
+      const parts = [];
+      if (st.stats.citiesHit > 0) parts.push(`${st.stats.citiesHit} city block${st.stats.citiesHit === 1 ? "" : "s"}`);
+      if (st.stats.unitsHit > 0) parts.push(`${st.stats.unitsHit} unit hit${st.stats.unitsHit === 1 ? "" : "s"}`);
+      if (st.stats.harvestersHit > 0) parts.push(`${st.stats.harvestersHit} harvester hit${st.stats.harvestersHit === 1 ? "" : "s"}`);
+      if (st.stats.infraHit > 0) parts.push(`${st.stats.infraHit} resource/water node${st.stats.infraHit === 1 ? "" : "s"}`);
+      if (st.stats.commanderDmg > 0) parts.push(`-${st.stats.commanderDmg} silo HP`);
+      const dmgTxt = parts.length > 0
+        ? `collateral damage below: ${parts.join(" · ")}`
+        : `${st.stats.impacts} burning shrapnel impacts across valley floor`;
+      tickerEl.textContent = `🛡💥 ABM INTERCEPT SHRAPNEL RAIN (${Math.round(st.breakupAltM)}m breakup) — ${dmgTxt}!`;
+    }
+  };
+
+  window.spawnAbmInterceptShrapnel = (skyHit, forwardDir = null) => {
+    const st = window._htAbmShrapnelState;
+    if (!st) return;
+    st.breakupAltM = skyHit.y;
+    st.stats = { impacts: 0, citiesHit: 0, unitsHit: 0, harvestersHit: 0, infraHit: 0, commanderDmg: 0 };
+    const fwdX = forwardDir ? forwardDir.x : 0;
+    const fwdY = forwardDir ? forwardDir.y : -0.25;
+    const fwdZ = forwardDir ? forwardDir.z : 0;
+    st.activeCount = st.fragments.length;
+    const streakAttr = st.streakLines.geometry.attributes.position;
+    for (let i = 0; i < st.fragments.length; i++) {
+      const f = st.fragments[i];
+      const az = (i / st.fragments.length) * Math.PI * 2 + (Math.random() - 0.5) * 0.45;
+      const radialSpd = f.heavyCore ? (8.0 + Math.random() * 18.0) : (16.0 + Math.random() * 38.0);
+      const carrySpd = f.heavyCore ? (36.0 + Math.random() * 26.0) : (18.0 + Math.random() * 28.0);
+      f.active = true;
+      f.age = 0;
+      f.maxAge = 7.5;
+      f.x = skyHit.x + (Math.random() - 0.5) * 2.4;
+      f.y = skyHit.y + (Math.random() - 0.5) * 2.0;
+      f.z = skyHit.z + (Math.random() - 0.5) * 2.4;
+      f.vx = fwdX * carrySpd + Math.cos(az) * radialSpd;
+      f.vz = fwdZ * carrySpd + Math.sin(az) * radialSpd;
+      f.vy = fwdY * (carrySpd * 0.45) + (Math.random() * 14.0 - 12.0);
+      f.mesh.position.set(f.x, f.y, f.z);
+      f.mesh.scale.setScalar(f.heavyCore ? 1.45 : (0.75 + Math.random() * 0.55));
+      f.mesh.visible = true;
+      streakAttr.setXYZ(i * 2, f.x, f.y, f.z);
+      streakAttr.setXYZ(i * 2 + 1, f.x, f.y, f.z);
+    }
+    streakAttr.needsUpdate = true;
+    st.streakLines.visible = true;
+  };
 
   // 3. 1,100 Subtle Wispy 3D Wind Streamline Threads across the 2.8km Valley (zero debug arrows!)
   const nStreaks = 1100;
@@ -6153,7 +6784,15 @@ setTimeout(() => {
     window.addEventListener("pointerdown", onceUnlock, { passive: true });
     window.addEventListener("keydown", onceUnlock, { passive: true });
   }
-  setInterval(() => { if (hmRoomVisible) captureLilyFirstPersonRetina(); }, 780);
+  let _lastRetinaCaptureMs = 0;
+  setInterval(() => {
+    if (!hmRoomVisible || !htShowDualEyes || _htGovPausedEyes) return;
+    const minIntervalMs = htUseUltraGfx ? 780 : 2200;
+    const nowMs = performance.now();
+    if (nowMs - _lastRetinaCaptureMs < minIntervalMs) return;
+    _lastRetinaCaptureMs = nowMs;
+    captureLilyFirstPersonRetina();
+  }, 780);
 }, 150);
 
 function loadGltfPromise(url) {
@@ -8619,6 +9258,9 @@ function setWorkspaceView(view) {
     }
     sPop.style.display = next ? "block" : "none";
     sBtn.setAttribute("aria-expanded", next ? "true" : "false");
+    if (!next && typeof window.__closeKinderaFileMenu === "function") {
+      window.__closeKinderaFileMenu();
+    }
     syncRefInSettings();
   };
   sBtn?.addEventListener("click", (ev) => {
@@ -8672,11 +9314,47 @@ function setWorkspaceView(view) {
   if (progMeshSel) {
     progMeshSel.value = String(htProgMeshCap);
     progMeshSel.addEventListener("change", () => {
-      htProgMeshCap = Number(progMeshSel.value) || 385;
+      htProgMeshCap = Number(progMeshSel.value) || 129;
+      _htSlowFrameStreak = 0;
       try { localStorage.setItem("ht_prog_mesh_cap", String(htProgMeshCap)); } catch {}
       if (hmProgressiveMesher) {
         hmProgressiveMesher.setMaxGridCap(htProgMeshCap, hmPendingCraters || []);
       }
+      applyHairTriggerPerfProfile();
+    });
+  }
+  const autoGovChk = document.getElementById("ht-auto-governor-chk");
+  if (autoGovChk) {
+    autoGovChk.checked = htAutoPhysicsGovernor;
+    autoGovChk.addEventListener("change", () => {
+      htAutoPhysicsGovernor = Boolean(autoGovChk.checked);
+      _htSlowFrameStreak = 0;
+      if (!htAutoPhysicsGovernor) _htGovPausedEyes = false;
+      try { localStorage.setItem("ht_auto_phys_gov", htAutoPhysicsGovernor ? "1" : "0"); } catch {}
+      applyHairTriggerPerfProfile();
+    });
+  }
+  const nicePhysChk = document.getElementById("ht-nice-physics-chk");
+  if (nicePhysChk) {
+    nicePhysChk.checked = htUseNicePhysics;
+    nicePhysChk.addEventListener("change", () => {
+      htUseNicePhysics = Boolean(nicePhysChk.checked);
+      _htSlowFrameStreak = 0;
+      _htGovShedStage = 0;
+      try { localStorage.setItem("ht_use_nice_physics", htUseNicePhysics ? "1" : "0"); } catch {}
+      applyHairTriggerPerfProfile();
+    });
+  }
+  const ultraGfxChk = document.getElementById("ht-ultra-gfx-chk");
+  if (ultraGfxChk) {
+    ultraGfxChk.checked = htUseUltraGfx;
+    ultraGfxChk.addEventListener("change", () => {
+      htUseUltraGfx = Boolean(ultraGfxChk.checked);
+      _htSlowFrameStreak = 0;
+      _htGovShedStage = 0;
+      _htGovPausedEyes = false;
+      try { localStorage.setItem("ht_use_ultra_gfx", htUseUltraGfx ? "1" : "0"); } catch {}
+      applyHairTriggerPerfProfile();
     });
   }
   const pdeChk = document.getElementById("ht-pde-ocean-chk");
@@ -8684,11 +9362,14 @@ function setWorkspaceView(view) {
     pdeChk.checked = htUseOceanPde;
     pdeChk.addEventListener("change", () => {
       htUseOceanPde = Boolean(pdeChk.checked);
+      _htSlowFrameStreak = 0;
+      _htGovShedStage = 0;
       try { localStorage.setItem("ht_use_pde_ocean", htUseOceanPde ? "1" : "0"); } catch {}
       if (htUseOceanPde && hmOceanPdeState) hmOceanPdeState.needsSeed = true;
-      if (!htUseOceanPde && hmOceanUniforms?.u_usePde) hmOceanUniforms.u_usePde.value = 0.0;
+      applyHairTriggerPerfProfile();
     });
   }
+  applyHairTriggerPerfProfile();
   const bubblesChk = document.getElementById("ht-chat-bubbles-chk");
   if (bubblesChk) {
     bubblesChk.checked = htShowChatBubbles;
@@ -11838,14 +12519,55 @@ function updateMetaQuestWebXR(dt, nowMs) {
 }
 
 renderer.xr.addEventListener("sessionstart", () => {
+  // 1. Ensure Start Card overlay is dismissed and the 3D mountain sub-continent + opaque skybox are 100% mounted & visible!
+  const playOv = document.getElementById("yt-play-overlay");
+  if (playOv && !playOv.classList.contains("hidden")) {
+    playOv.classList.add("hidden", "dismissed");
+    playOv.style.display = "none";
+    try { document.getElementById("yt-play-btn")?.click(); } catch {}
+  }
+  ensureHeightMap3DRoomMounted();
+  if (typeof syncHairTriggerWorldVisibility === "function") {
+    syncHairTriggerWorldVisibility(true);
+  } else if (hmRoomGroup) {
+    hmRoomGroup.visible = true;
+    hmRoomVisible = true;
+  }
+  // 2. Extend WebXR stereo depthFar from the WebXR spec's default 1000m out to 28,000m so the 22km sky dome,
+  // 26km ocean, and 2.8km mountain peaks are NEVER far-plane clipped into Horizon OS room passthrough!
+  const activeXrSession = renderer.xr.getSession();
+  if (activeXrSession && typeof activeXrSession.updateRenderState === "function") {
+    try { activeXrSession.updateRenderState({ depthNear: 0.35, depthFar: 28000.0 }); } catch {}
+  }
+  // 3. Enforce opaque sky background + Quest Stereo 72/90Hz Lean Profile so mobile Adreno GPU never drops out to passthrough!
+  const bStyle = HT_BIOME_STYLES[htTerrainParams.biome] || HT_BIOME_STYLES.volcanic;
+  scene.background = new THREE.Color(bStyle.fogHex);
+  if (typeof renderer.setClearColor === "function") {
+    renderer.setClearColor(bStyle.fogHex, 1.0);
+  }
+  htUseNicePhysics = false;
+  htUseOceanPde = false;
+  htUseUltraGfx = false;
+  if (htProgMeshCap > 65) {
+    htProgMeshCap = 65;
+    if (hmProgressiveMesher) hmProgressiveMesher.setMaxGridCap(65, hmPendingCraters || []);
+  }
+  applyHairTriggerPerfProfile({ fromGovernor: true, reasonText: "🥽 Quest Stereo VR Lean 72/90Hz Mode Active" });
+
   xrSavedCamPos.copy(camera.position);
   xrSavedCamQuat.copy(camera.quaternion);
   xrSavedOrbitTarget.copy(orbitControls.target);
   orbitControls.enabled = false;
   xrRig.add(camera);
+  camera.near = 0.35;
+  camera.far = 28000.0;
+  camera.updateProjectionMatrix();
   camera.position.set(0, 0, 0);
   camera.quaternion.identity();
   applyXrVantagePreset(xrVantageIdx);
+  if (hmSkyDomeMesh) {
+    hmSkyDomeMesh.position.set(xrRig.position.x, 0, xrRig.position.z);
+  }
   xrWorldHudSprite.visible = true;
   const pill = document.getElementById("ht-quest-vr-pill");
   if (pill) pill.textContent = "🥽 Exit Quest VR";
@@ -11855,6 +12577,7 @@ renderer.xr.addEventListener("sessionstart", () => {
 
 renderer.xr.addEventListener("sessionend", () => {
   xrWorldHudSprite.visible = false;
+  if (hmSkyDomeMesh) hmSkyDomeMesh.position.set(0, 0, 0);
   scene.add(camera);
   camera.position.copy(xrSavedCamPos);
   camera.quaternion.copy(xrSavedCamQuat);
@@ -11862,11 +12585,12 @@ renderer.xr.addEventListener("sessionend", () => {
   orbitControls.enabled = true;
   syncRendererViewport();
   const pill = document.getElementById("ht-quest-vr-pill");
-  if (pill) pill.textContent = "🥽 Enter Meta Quest VR";
+  if (pill) pill.textContent = "🥽 Pilot Drone in Quest VR";
   const sm = document.getElementById("ht-vr-btn");
-  if (sm) sm.textContent = "🥽 VR";
+  if (sm) sm.textContent = "🥽 Drone VR";
 });
 
+let _cachedXrSessionMode = IS_QUEST_OR_XR_HEADSET ? "immersive-vr" : null;
 async function toggleMetaQuestVR() {
   const cur = renderer.xr.getSession();
   if (cur) {
@@ -11878,17 +12602,26 @@ async function toggleMetaQuestVR() {
     if (ticker) ticker.textContent = "🥽 Meta Quest WebXR requires HTTPS on Horizon OS Browser -> open https://tjamescouch.github.io/hair-trigger/ inside your Meta Quest!";
     return;
   }
-  const vrOk = await navigator.xr.isSessionSupported("immersive-vr").catch(() => false);
-  const arOk = !vrOk && (await navigator.xr.isSessionSupported("immersive-ar").catch(() => false));
-  const mode = vrOk ? "immersive-vr" : (arOk ? "immersive-ar" : null);
+  // IMPORTANT: Always request `"immersive-vr"` (NEVER fall back to `"immersive-ar"`, which activates physical room passthrough!),
+  // and avoid awaiting `isSessionSupported` when `_cachedXrSessionMode` is already known so user-gesture activation never expires!
+  let mode = _cachedXrSessionMode;
+  if (!mode) {
+    const vrOk = await navigator.xr.isSessionSupported("immersive-vr").catch(() => false);
+    mode = vrOk ? "immersive-vr" : null;
+    _cachedXrSessionMode = mode;
+  }
   if (!mode) {
     const ticker = document.getElementById("ht-hotline-ticker");
     if (ticker) ticker.textContent = "🥽 No active VR headset detected on this browser · Open https://tjamescouch.github.io/hair-trigger/ on your Meta Quest Horizon Browser!";
     return;
   }
-  const session = await navigator.xr.requestSession(mode, {
-    optionalFeatures: ["local-floor", "bounded-floor", "hand-tracking", "layers"],
+  if (typeof renderer.xr.setFramebufferScaleFactor === "function") {
+    try { renderer.xr.setFramebufferScaleFactor(0.80); } catch {}
+  }
+  const session = await navigator.xr.requestSession("immersive-vr", {
+    optionalFeatures: ["local-floor", "bounded-floor", "hand-tracking"],
   });
+  try { session.updateRenderState({ depthNear: 0.35, depthFar: 28000.0 }); } catch {}
   await renderer.xr.setSession(session);
 }
 window.toggleMetaQuestVR = toggleMetaQuestVR;
@@ -11898,22 +12631,22 @@ window.toggleMetaQuestVR = toggleMetaQuestVR;
   const pill = document.createElement("button");
   pill.id = "ht-quest-vr-pill";
   pill.type = "button";
-  pill.textContent = "🥽 Pilot Drone in Quest VR";
-  pill.title = "Pilot FPV Recon & Strike Drone in Meta Quest / Horizon OS WebXR";
-  pill.style.cssText = "position:fixed;right:14px;bottom:12px;z-index:116;display:none;align-items:center;gap:7px;padding:9px 15px;border-radius:10px;background:linear-gradient(135deg,rgba(88,28,135,.92),rgba(30,58,138,.92));border:1.5px solid rgba(216,180,254,.85);color:#faf5ff;font:700 12.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer;box-shadow:0 8px 26px rgba(0,0,0,.68);backdrop-filter:blur(10px)";
+  pill.textContent = "🥽 Enter 360° Quest VR";
+  pill.title = "Enter Full 360° Immersive WebXR VR (do not use Horizon Browser's 2D Theater fullscreen icon)";
+  pill.style.cssText = "position:fixed;right:14px;bottom:12px;z-index:116;display:none;align-items:center;gap:7px;padding:10px 16px;border-radius:10px;background:linear-gradient(135deg,rgba(88,28,135,.95),rgba(30,58,138,.95));border:1.5px solid rgba(216,180,254,.92);color:#faf5ff;font:700 13px/1 ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer;box-shadow:0 8px 26px rgba(0,0,0,.74);backdrop-filter:blur(10px)";
   pill.addEventListener("click", () => { toggleMetaQuestVR().catch((e) => console.warn("[quest-xr]", e)); });
   document.body.appendChild(pill);
   document.getElementById("ht-vr-btn")?.addEventListener("click", (ev) => {
     ev.stopPropagation();
     toggleMetaQuestVR().catch((e) => console.warn("[quest-xr]", e));
   });
-  const isQuestUA = /OculusBrowser|Quest|MetaQuest|Pacific|VR/i.test(navigator.userAgent || "");
   const forceVrPill = new URLSearchParams(location.search).get("vr") === "1";
   let xrSupported = false;
   if (navigator.xr?.isSessionSupported) {
     xrSupported = await navigator.xr.isSessionSupported("immersive-vr").catch(() => false);
+    if (xrSupported) _cachedXrSessionMode = "immersive-vr";
   }
-  if (xrSupported || isQuestUA || forceVrPill) {
+  if (xrSupported || IS_QUEST_OR_XR_HEADSET || forceVrPill) {
     pill.style.display = "inline-flex";
   }
 })();
@@ -11923,6 +12656,11 @@ const hudState = document.getElementById("hud-state");
 const clock = new THREE.Clock();
 let tPrev = 0;
 function frame() {
+  const nowPerfMs = performance.now();
+  if (_htGovLastFramePerfMs > 0 && hmRoomVisible) {
+    stepHairTriggerPhysicsGovernor(nowPerfMs - _htGovLastFramePerfMs);
+  }
+  _htGovLastFramePerfMs = nowPerfMs;
   const t = clock.getElapsedTime();
   const rawDt = clamp(t - tPrev, 0.001, 0.04);
   tPrev = t;
@@ -12355,8 +13093,8 @@ function frame() {
             }
           }
         }
-        // Violently blast 96 jagged rock boulders & glowing molten slag chunks outward into the air!
-        if (Array.isArray(window._htDebrisPool)) {
+        // Violently blast 96 jagged rock boulders & glowing molten slag chunks outward into the air (opt-in via htUseNicePhysics)!
+        if (htUseNicePhysics && Array.isArray(window._htDebrisPool)) {
           for (let di = 0; di < window._htDebrisPool.length; di++) {
             const db = window._htDebrisPool[di];
             const az = Math.random() * Math.PI * 2;
@@ -12378,8 +13116,8 @@ function frame() {
             db.rz = (Math.random() - 0.5) * 16.0;
           }
         }
-        // Violently hurl Lily or Twin flying through the air if within shockwave blast radius!
-        if (window._htRagdoll) {
+        // Violently hurl Lily or Twin flying through the air if within shockwave blast radius (opt-in via htUseNicePhysics)!
+        if (htUseNicePhysics && window._htRagdoll) {
           for (const who of ["lily", "twin"]) {
             const ag = hmWorldAgentTarget[who];
             const dx = ag.x - impactPt.x, dz = ag.z - impactPt.z;
@@ -12425,8 +13163,12 @@ function frame() {
           hmAbmState.trailLine.visible = true;
 
           if (hmActiveArcT >= hmAbmState.interceptAtT) {
-            // MID-AIR INTERCEPT DETONATION HIGH IN THE SKY — ZERO CIVILIAN CASUALTIES!
+            // MID-AIR KINETIC INTERCEPT: warhead shatters aloft, raining wind-drifted superheated shrapnel & collateral damage below!
             const skyHit = hmShellMesh.position.clone();
+            const prevArcPt = hmActiveArc[Math.max(0, i0 - 1)] || skyHit;
+            const nextArcPt = hmActiveArc[Math.min(hmActiveArc.length - 1, i1 + 1)] || skyHit;
+            const forwardTangent = new THREE.Vector3().subVectors(nextArcPt, prevArcPt);
+            if (forwardTangent.lengthSq() > 1e-4) forwardTangent.normalize();
             hmShellMesh.visible = false;
             hmAbmState.mesh.visible = false;
             hmAbmState.active = false;
@@ -12444,12 +13186,15 @@ function frame() {
               hmBlastRing.visible = true;
               hmBlastAge = 0.001;
             }
-            hmCamShake = 1.45;
-            renderer.toneMappingExposure = 2.15;
+            if (typeof window.spawnAbmInterceptShrapnel === "function") {
+              window.spawnAbmInterceptShrapnel(skyHit, forwardTangent);
+            }
+            hmCamShake = 1.65;
+            renderer.toneMappingExposure = 2.25;
             htAudio.playDetonation();
             const tickerEl = document.getElementById("ht-hotline-ticker");
             if (tickerEl) {
-              tickerEl.textContent = `🛡 ABM MID-AIR INTERCEPT AT ${skyHit.y.toFixed(0)}m ALTITUDE! Warhead vaporized above the valley — 0 civilian buildings lost!`;
+              tickerEl.textContent = `🛡💥 ABM INTERCEPT AT ${skyHit.y.toFixed(0)}m ALTITUDE! Warhead shattered — 32 burning shrapnel fragments raining downwind onto valley below!`;
             }
           }
         }
@@ -12479,8 +13224,79 @@ function frame() {
       renderer.toneMappingExposure = lerp(renderer.toneMappingExposure, 1.05, 1 - Math.exp(-dt * 7.5));
     }
 
-    // Step 96 flying 3D rock boulders & molten ejecta fragments with mountainside bounce physics!
-    if (hmRoomVisible && Array.isArray(window._htDebrisPool)) {
+    // Step Mid-Air ABM Intercept Shrapnel Rain (3D SEL wind-drifted falling fragments + ground collateral damage; 0 cost when idle!)
+    if (hmRoomVisible && window._htAbmShrapnelState) {
+      const shSt = window._htAbmShrapnelState;
+      if (shSt.activeCount > 0) {
+        const [w0, wz0, sw] = hmWindParams;
+        const seaLvl = getActiveBiomeSeaLevel();
+        const streakAttr = shSt.streakLines.geometry.attributes.position;
+        let stillActive = 0;
+        for (let si = 0; si < shSt.fragments.length; si++) {
+          const f = shSt.fragments[si];
+          if (!f.active) {
+            streakAttr.setXYZ(si * 2, 0, -999, 0);
+            streakAttr.setXYZ(si * 2 + 1, 0, -999, 0);
+            continue;
+          }
+          f.age += dt;
+          if (f.age >= f.maxAge) {
+            f.active = false;
+            f.mesh.visible = false;
+            streakAttr.setXYZ(si * 2, 0, -999, 0);
+            streakAttr.setXYZ(si * 2 + 1, 0, -999, 0);
+            continue;
+          }
+          // Couple falling shrapnel directly to the 3D Selection Calculus atmospheric wind field + gravity!
+          const [wx, wy, wz] = evalSelWindFieldJS(f.x, f.y, f.z, w0, wz0, sw);
+          const drag = f.heavyCore ? 0.28 : 0.52;
+          f.vx += (wx * 1.35 - f.vx * 0.12) * drag * dt;
+          f.vz += (wz * 1.35 - f.vz * 0.12) * drag * dt;
+          f.vy += (-26.5 + wy * 0.35) * dt;
+          f.x += f.vx * dt;
+          f.y += f.vy * dt;
+          f.z += f.vz * dt;
+          f.mesh.position.set(f.x, f.y, f.z);
+          f.mesh.rotation.x += dt * 9.0;
+          f.mesh.rotation.z += dt * 7.5;
+          streakAttr.setXYZ(si * 2, f.x - f.vx * 0.16, f.y - f.vy * 0.16, f.z - f.vz * 0.16);
+          streakAttr.setXYZ(si * 2 + 1, f.x, f.y, f.z);
+
+          const groundY = Math.max(evalHairTriggerMeters(f.x, f.z), seaLvl);
+          if (f.y <= groundY + 0.22) {
+            f.active = false;
+            f.mesh.visible = false;
+            streakAttr.setXYZ(si * 2, 0, -999, 0);
+            streakAttr.setXYZ(si * 2 + 1, 0, -999, 0);
+            if (typeof window.applyAbmShrapnelGroundImpact === "function") {
+              window.applyAbmShrapnelGroundImpact(f.x, groundY, f.z, f.heavyCore);
+            }
+          } else {
+            stillActive += 1;
+          }
+        }
+        streakAttr.needsUpdate = true;
+        shSt.activeCount = stillActive;
+        if (stillActive === 0) {
+          shSt.streakLines.visible = false;
+        }
+      }
+      for (const fl of shSt.flashes) {
+        if (!fl.active) continue;
+        fl.age += dt;
+        if (fl.age >= fl.maxAge) {
+          fl.active = false;
+          fl.mesh.visible = false;
+        } else {
+          const u = fl.age / fl.maxAge;
+          fl.mesh.scale.setScalar(0.8 + u * 3.4);
+          fl.mesh.material.opacity = Math.max(0, (1 - u) * 0.88);
+        }
+      }
+    }
+
+    // Step 96 flying 3D rock boulders & molten ejecta fragments with mountainside bounce physics (opt-in)!
+    if (hmRoomVisible && htUseNicePhysics && Array.isArray(window._htDebrisPool)) {
       const [w0, wz0] = hmWindParams;
       for (let di = 0; di < window._htDebrisPool.length; di++) {
         const db = window._htDebrisPool[di];
@@ -12570,18 +13386,30 @@ function frame() {
     // Update 2D Military Radar Reticles tracking Tiny Twin & Tiny Lily on the Colossal Ridges
     if (hmRoomVisible) {
       const vpW = avatarViewportWidth();
+      const projCoords = {};
       const projLabel = (elId, wx, wy, wz, text) => {
         const el = document.getElementById(elId);
         if (!el) return;
         const v3 = new THREE.Vector3(wx, wy + 0.52, wz).project(camera);
         if (v3.z > 1.0 || v3.z < -1.0) {
-          el.style.display = "none";
+          if (el._lastDisp !== "none") { el.style.display = "none"; el._lastDisp = "none"; }
+          projCoords[elId] = null;
           return;
         }
-        el.style.display = "block";
-        el.style.left = `${clamp((v3.x * 0.5 + 0.5) * vpW, 56, Math.max(60, vpW - 56))}px`;
-        el.style.top = `${clamp((-v3.y * 0.5 + 0.5) * innerHeight - 8, 42, innerHeight - 28)}px`;
-        el.textContent = text;
+        const sx = Math.round(clamp((v3.x * 0.5 + 0.5) * vpW, 56, Math.max(60, vpW - 56)));
+        const sy = Math.round(clamp((-v3.y * 0.5 + 0.5) * innerHeight - 8, 42, innerHeight - 28));
+        projCoords[elId] = { x: sx, y: sy };
+        if (el._lastDisp !== "block") { el.style.display = "block"; el._lastDisp = "block"; }
+        if (el._lastX !== sx || el._lastY !== sy) {
+          el.style.left = `${sx}px`;
+          el.style.top = `${sy}px`;
+          el._lastX = sx;
+          el._lastY = sy;
+        }
+        if (el._lastTxt !== text) {
+          el.textContent = text;
+          el._lastTxt = text;
+        }
       };
       if (hmRoomVisible && Array.isArray(window._htResourceNodes)) {
         // Continuous municipal & troop water consumption (dehydrates stockpile when water lines are blockaded/severed!)
@@ -12624,10 +13452,12 @@ function frame() {
               if (!felled) {
                 const growth = 0.28 + 0.72 * frac;
                 upper.scale.set(growth, growth, growth);
-                const chopShake = rn._chopUntil && t < rn._chopUntil ? Math.sin(t * 32.0) * 0.085 : 0;
-                const windSway = Math.sin(t * 1.45 + rn.phase) * 0.032;
-                upper.rotation.z = windSway + chopShake;
-                upper.rotation.x = Math.cos(t * 1.15 + rn.phase) * 0.022;
+                if (htUseNicePhysics || (rn._chopUntil && t < rn._chopUntil)) {
+                  const chopShake = rn._chopUntil && t < rn._chopUntil ? Math.sin(t * 32.0) * 0.085 : 0;
+                  const windSway = htUseNicePhysics ? Math.sin(t * 1.45 + rn.phase) * 0.032 : 0;
+                  upper.rotation.z = windSway + chopShake;
+                  upper.rotation.x = htUseNicePhysics ? Math.cos(t * 1.15 + rn.phase) * 0.022 : 0;
+                }
               }
             }
             rn.mesh.visible = true;
@@ -12635,8 +13465,10 @@ function frame() {
             const sc = rn.baseScale * (0.35 + 0.65 * frac);
             rn.mesh.scale.set(sc, sc * 1.45, sc);
             rn.mesh.visible = rn.amount > 4;
-            rn.mesh.rotation.y += dt * 0.55;
-            rn.mesh.position.y = rn.baseY + Math.sin(t * 1.8 + rn.phase) * 0.16;
+            if (htUseNicePhysics) {
+              rn.mesh.rotation.y += dt * 0.55;
+              rn.mesh.position.y = rn.baseY + Math.sin(t * 1.8 + rn.phase) * 0.16;
+            }
           }
         }
       }
@@ -12748,15 +13580,17 @@ function frame() {
             }
           }
 
-          // Ground terrain analytical gradient alignment (pitch & lateral bank) + glowing crystal cargo level!
+          // Ground terrain elevation + opt-in analytical gradient alignment (pitch & lateral bank)!
           const gy = evalHairTriggerMeters(pos3.x, pos3.z);
           pos3.y = gy;
-          const hvGrad = evalHairTriggerGradient(pos3.x, pos3.z);
-          const cosH = Math.cos(-hv.group.rotation.y), sinH = Math.sin(-hv.group.rotation.y);
-          const fwdSlopeH = cosH * hvGrad.gx + sinH * hvGrad.gz;
-          const latSlopeH = -sinH * hvGrad.gx + cosH * hvGrad.gz;
-          hv.group.rotation.z = clamp(Math.atan(fwdSlopeH), -0.52, 0.52);
-          hv.group.rotation.x = clamp(-Math.atan(latSlopeH), -0.38, 0.38);
+          if (htUseNicePhysics) {
+            const hvGrad = evalHairTriggerGradient(pos3.x, pos3.z);
+            const cosH = Math.cos(-hv.group.rotation.y), sinH = Math.sin(-hv.group.rotation.y);
+            const fwdSlopeH = cosH * hvGrad.gx + sinH * hvGrad.gz;
+            const latSlopeH = -sinH * hvGrad.gx + cosH * hvGrad.gz;
+            hv.group.rotation.z = clamp(Math.atan(fwdSlopeH), -0.52, 0.52);
+            hv.group.rotation.x = clamp(-Math.atan(latSlopeH), -0.38, 0.38);
+          }
 
           const fillFrac = clamp(hv.cargo / Math.max(1, hv.maxCargo), 0, 1);
           hv.cargoMesh.visible = fillFrac > 0.04;
@@ -12895,12 +13729,14 @@ function frame() {
           const gyU = evalHairTriggerMeters(posU.x, posU.z);
           posU.y = gyU;
           if (u.kind === "tank") {
-            const tkGrad = evalHairTriggerGradient(posU.x, posU.z);
-            const cosT = Math.cos(-u.group.rotation.y), sinT = Math.sin(-u.group.rotation.y);
-            const fwdSlopeT = cosT * tkGrad.gx + sinT * tkGrad.gz;
-            const latSlopeT = -sinT * tkGrad.gx + cosT * tkGrad.gz;
-            u.group.rotation.z = clamp(Math.atan(fwdSlopeT), -0.44, 0.44);
-            u.group.rotation.x = clamp(-Math.atan(latSlopeT), -0.34, 0.34);
+            if (htUseNicePhysics) {
+              const tkGrad = evalHairTriggerGradient(posU.x, posU.z);
+              const cosT = Math.cos(-u.group.rotation.y), sinT = Math.sin(-u.group.rotation.y);
+              const fwdSlopeT = cosT * tkGrad.gx + sinT * tkGrad.gz;
+              const latSlopeT = -sinT * tkGrad.gx + cosT * tkGrad.gz;
+              u.group.rotation.z = clamp(Math.atan(fwdSlopeT), -0.44, 0.44);
+              u.group.rotation.x = clamp(-Math.atan(latSlopeT), -0.34, 0.34);
+            }
           } else if (distG > stopDist) {
             posU.y = gyU + Math.abs(Math.sin(t * 9.5 + u.spreadZ)) * 0.22;
           }
@@ -12920,29 +13756,34 @@ function frame() {
       projLabel("ht-east-reticle", hmWorldAgentTarget.lily.x, hmWorldAgentTarget.lily.y, hmWorldAgentTarget.lily.z,
         `⌖ EAST · LILY ${Math.round(hmWorldAgentTarget.lilyHp)}% · ⛏${Math.round(hmWorldAgentTarget.lilyResources ?? 180)} · 🚜${hmWorldAgentTarget.lilyHarvesters ?? 3} · 🪖${hmWorldAgentTarget.lilyTroops ?? 3} · 🛡️${hmWorldAgentTarget.lilyTanks ?? 1}${duckWarn}`);
       if (htShowChatBubbles) {
-        const updateTether = (bubbleId, retId, lineId) => {
-          const bEl = document.getElementById(bubbleId);
-          const rEl = document.getElementById(retId);
+        // Sample bubble box rects lazily once every 16 frames BEFORE any DOM style mutations to prevent 60Hz forced synchronous layout reflows!
+        window._htTetherTick = ((window._htTetherTick || 0) + 1) % 16;
+        if (!window._htCachedBubbleAnchor || window._htTetherTick === 1) {
+          const wb = document.getElementById("ht-west-chat-bubble");
+          const eb = document.getElementById("ht-east-chat-bubble");
+          const wr = (wb && wb.style.display !== "none") ? wb.getBoundingClientRect() : null;
+          const er = (eb && eb.style.display !== "none") ? eb.getBoundingClientRect() : null;
+          window._htCachedBubbleAnchor = {
+            west: (wr && wr.width >= 4) ? { x: Math.round(wr.left + wr.width * 0.5), y: Math.round(wr.bottom) } : null,
+            east: (er && er.width >= 4) ? { x: Math.round(er.left + er.width * 0.5), y: Math.round(er.bottom) } : null,
+          };
+        }
+        const applyTetherLine = (lineId, bAnchor, rCoord) => {
           const lEl = document.getElementById(lineId);
-          if (!bEl || !rEl || !lEl) return;
-          if (rEl.style.display === "none" || bEl.style.display === "none") {
-            lEl.setAttribute("visibility", "hidden");
+          if (!lEl) return;
+          if (!bAnchor || !rCoord) {
+            if (lEl._vis !== false) { lEl.setAttribute("visibility", "hidden"); lEl._vis = false; }
             return;
           }
-          const br = bEl.getBoundingClientRect();
-          const rr = rEl.getBoundingClientRect();
-          if (br.width < 4 || rr.width < 4) {
-            lEl.setAttribute("visibility", "hidden");
-            return;
-          }
-          lEl.setAttribute("visibility", "visible");
-          lEl.setAttribute("x1", String(Math.round(br.left + br.width * 0.5)));
-          lEl.setAttribute("y1", String(Math.round(br.bottom)));
-          lEl.setAttribute("x2", String(Math.round(rr.left + rr.width * 0.5)));
-          lEl.setAttribute("y2", String(Math.round(rr.top)));
+          if (lEl._vis !== true) { lEl.setAttribute("visibility", "visible"); lEl._vis = true; }
+          if (lEl._x1 !== bAnchor.x) { lEl.setAttribute("x1", String(bAnchor.x)); lEl._x1 = bAnchor.x; }
+          if (lEl._y1 !== bAnchor.y) { lEl.setAttribute("y1", String(bAnchor.y)); lEl._y1 = bAnchor.y; }
+          if (lEl._x2 !== rCoord.x) { lEl.setAttribute("x2", String(rCoord.x)); lEl._x2 = rCoord.x; }
+          const ry = rCoord.y - 10;
+          if (lEl._y2 !== ry) { lEl.setAttribute("y2", String(ry)); lEl._y2 = ry; }
         };
-        updateTether("ht-west-chat-bubble", "ht-west-reticle", "ht-west-tether-line");
-        updateTether("ht-east-chat-bubble", "ht-east-reticle", "ht-east-tether-line");
+        applyTetherLine("ht-west-tether-line", window._htCachedBubbleAnchor?.west, projCoords["ht-west-reticle"]);
+        applyTetherLine("ht-east-tether-line", window._htCachedBubbleAnchor?.east, projCoords["ht-east-reticle"]);
       }
 
       // FPV Recon & Strike Drone Update (Autonomous Orbit in 3rd-Person, Keyboard FPV Pilot in `🚁 Drone` Mode!)
@@ -12966,7 +13807,7 @@ function frame() {
             ? `⊕ LOCK: ${htPlayerDrone.lockedTarget.side.toUpperCase()} ${htPlayerDrone.lockedKind.toUpperCase()} (${Math.round(htPlayerDrone.lockedDist)}m)`
             : "⊕ RETICLE SCANNING";
           htDroneOsdEl.innerHTML = `🚁 <b>FPV STRIKE DRONE</b> · AGL <b>${Math.round(agl)}m</b> · SPD <b>${htPlayerDrone.vel.length().toFixed(1)}m/s</b> · WIND <b>${windMag.toFixed(1)}m/s</b> · <span style="color:#fde047">${lockTxt}</span><br><span style="color:#94a3b8;font-size:10px">${htPlayerDrone.lastStatusMsg} · [WASD] Pitch/Roll · [←/→] Yaw · [Q/E] Alt · [F] Strike · [G] Recon Ping</span>`;
-        } else {
+        } else if (htUseNicePhysics) {
           stepFpvDronePhysics(dt, 0, 0, 0, 0);
         }
       }
@@ -13076,9 +13917,9 @@ function frame() {
     key.intensity = lerp(1.4 + Math.max(0, curExpr.happy) * 0.4, 0.68, sleepBlend);
     vrm.update(dt);
 
-    // Closed-Loop Afferent Proprioception (Muscle Spindles & Forward-Model Sensory Prediction Error -> Brain)
+    // Closed-Loop Afferent Proprioception (skip continuous JSON POSTs during 3D Hair Trigger battlefield mode to preserve KV cache & main-thread headroom)
     const nowPropMs = performance.now();
-    if (nowPropMs - neuralBody.lastProprioSentMs >= 480 || gestLive !== neuralBody.lastProprioPosture) {
+    if (!hmRoomVisible && (nowPropMs - neuralBody.lastProprioSentMs >= 480 || gestLive !== neuralBody.lastProprioPosture)) {
       const R2D = 180 / Math.PI;
       const bpm = Math.round((60000 / Math.max(2500, safeBreathMs)) * 10) / 10;
       const spineDeg = ((spineBone ? spineBone.rotation.x : 0) + (chestBone ? chestBone.rotation.x : 0)) * R2D;
@@ -13281,29 +14122,36 @@ function frame() {
         window.stepHairTriggerOceanPde(t, w0, wz0);
       }
     }
-    if (hmGrassUniforms) {
+    hmHorizonMistUniforms.u_mistTime.value = t;
+    hmHorizonMistUniforms.u_mistWind.value.set(w0, wz0);
+    if (htUseNicePhysics && hmGrassUniforms) {
       hmGrassUniforms.u_grassTime.value = t;
       hmGrassUniforms.u_grassWind.value.set(w0, wz0);
     }
     if (hmWindLines && hmWindParticles.length > 0) {
-      const wpAttr = hmWindLines.geometry.attributes.position;
-      for (let i = 0; i < hmWindParticles.length; i++) {
-        const pt = hmWindParticles[i];
-        const [wx, wy, wz] = evalSelWindFieldJS(pt.x, pt.y, pt.z, w0, wz0, sw);
-        pt.x += wx * dt * 5.4;
-        pt.y += wy * dt * 5.4;
-        pt.z += wz * dt * 5.4;
-        const floorY = Math.max(evalHairTriggerMeters(pt.x, pt.z), seaLvl) + 2.5;
-        if (Math.abs(pt.x) > 960 || Math.abs(pt.z) > 660 || pt.y < floorY || pt.y > 220) {
-          pt.x = (Math.random() - 0.5) * 1850.0;
-          pt.z = (Math.random() - 0.5) * 1280.0;
-          const baseSurf = Math.max(evalHairTriggerMeters(pt.x, pt.z), seaLvl);
-          pt.y = baseSurf + 5.0 + Math.random() * 140.0;
+      if (!htUseNicePhysics) {
+        hmWindLines.visible = false;
+      } else {
+        hmWindLines.visible = true;
+        const wpAttr = hmWindLines.geometry.attributes.position;
+        for (let i = 0; i < hmWindParticles.length; i++) {
+          const pt = hmWindParticles[i];
+          const [wx, wy, wz] = evalSelWindFieldJS(pt.x, pt.y, pt.z, w0, wz0, sw);
+          pt.x += wx * dt * 5.4;
+          pt.y += wy * dt * 5.4;
+          pt.z += wz * dt * 5.4;
+          const floorY = Math.max(evalHairTriggerMeters(pt.x, pt.z), seaLvl) + 2.5;
+          if (Math.abs(pt.x) > 960 || Math.abs(pt.z) > 660 || pt.y < floorY || pt.y > 220) {
+            pt.x = (Math.random() - 0.5) * 1850.0;
+            pt.z = (Math.random() - 0.5) * 1280.0;
+            const baseSurf = Math.max(evalHairTriggerMeters(pt.x, pt.z), seaLvl);
+            pt.y = baseSurf + 5.0 + Math.random() * 140.0;
+          }
+          wpAttr.setXYZ(i * 2, pt.x - wx * 2.0, pt.y - wy * 2.0, pt.z - wz * 2.0);
+          wpAttr.setXYZ(i * 2 + 1, pt.x, pt.y, pt.z);
         }
-        wpAttr.setXYZ(i * 2, pt.x - wx * 2.0, pt.y - wy * 2.0, pt.z - wz * 2.0);
-        wpAttr.setXYZ(i * 2 + 1, pt.x, pt.y, pt.z);
+        wpAttr.needsUpdate = true;
       }
-      wpAttr.needsUpdate = true;
     }
   }
   if (!renderer.xr?.isPresenting) {

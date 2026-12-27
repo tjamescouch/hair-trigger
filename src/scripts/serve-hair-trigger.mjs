@@ -15,6 +15,6 @@ setInterval(() => {}, 60_000);
 
 setTimeout(async () => {
   await arenaPlayer.start("hair_trigger", false);
-  arenaPlayer.setAutoPlay(true, 900);
+  arenaPlayer.setAutoPlay(true, 2400);
   console.log(`[hair-trigger] Live 3D SEL theatre ready at http://localhost:${port}`);
 }, 500);
