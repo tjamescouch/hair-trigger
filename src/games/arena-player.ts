@@ -178,6 +178,11 @@ export function buildProceduralFewShots(
     return out;
   }
 
+  if (gameKey === "hair_trigger") {
+    // Open hotline diplomacy + warfare uses zero synthetic prose templates (Lily speaks freely in her own voice).
+    return [];
+  }
+
   // Open conversational & world games use zero synthetic prose examples (only Lily's own real recent turns).
   return [];
 }
@@ -186,6 +191,7 @@ const __dirname_resolved = dirname(fileURLToPath(import.meta.url));
 
 export type ArenaGameKey =
   | "sam_and_lily"
+  | "hair_trigger"
   | "simon_says_body"
   | "repeat_first_word"
   | "repeat_last_word"
@@ -325,6 +331,8 @@ function gameTitle(key: ArenaGameKey): string {
   switch (key) {
     case "sam_and_lily":
       return "SAM & LILY: FREE CONVERSATION";
+    case "hair_trigger":
+      return "HAIR TRIGGER: 3D SEL WIND-FIELD BALLISTICS";
     case "repeat_first_word":
       return "REPEAT FIRST WORD IN SENTENCE";
     case "repeat_last_word":
@@ -381,6 +389,17 @@ function gameTitle(key: ArenaGameKey): string {
 }
 
 function defaultCandidates(key: ArenaGameKey, currentPlayer: string, board: Record<string, unknown>): string[] {
+  if (key === "hair_trigger") {
+    const oa = Number(board.opt_angle || 30);
+    const oz = Number(board.opt_azimuth ?? 178);
+    const op = Number(board.opt_power || 52);
+    return [
+      "Propose ceasefire treaty and hold fire",
+      `angle ${oa} azimuth ${oz} power ${op}`,
+      "move north 10",
+      "Betray truce and launch missile!",
+    ];
+  }
   if (key === "sam_and_lily") {
     return [
       "topic: building a hilltop star observatory above the harbor",
@@ -930,7 +949,9 @@ class ArenaGameController {
     }
     const isPostSleepRecallOnly = this.state.gameKey === "define_and_recall" && Boolean(board.post_sleep_recall_only);
     const prompt = this.state.gameKey === "sam_and_lily"
-      ? `${partnerWho} said to you: "${cleanSam}".${refNotice}${rawUserTrim ? ` (Talk naturally about: ${rawUserTrim.replace(/^topic\s*[:,-]\s*/i, "")}).` : ""} Reply naturally in first person as Lily in one or two warm conversational sentences building on what Sam said without repeating an earlier turn.`
+      ? (rawUserTrim ? `${cleanSam} (${rawUserTrim.replace(/^topic\s*[:,-]\s*/i, "")})` : cleanSam)
+      : this.state.gameKey === "hair_trigger"
+      ? `${cleanSam} (${String(board.diplomatic_badge || "DEFCON 2")}, Lily HP ${Number(board.lily_hp ?? 100)}%, Twin HP ${Number(board.twin_hp ?? 100)}%, prior history: ${String(((board.ht_ledger as Record<string, unknown> | undefined)?.last_outcome) || "first standoff")}${rawUserTrim ? `, directive: ${rawUserTrim}` : ""}). Reply over the Red Hotline in one sharp sentence: negotiate a ceasefire treaty, warn her while moving north or south along your ridge, or declare a retaliatory missile launch!`
       : this.state.gameKey === "define_and_recall"
       ? (isPostSleepRecallOnly
           ? `${cleanSam} Answer in one clear sentence stating the exact definition you remember from before your sleep cycle.`
@@ -1397,7 +1418,12 @@ class ArenaGameController {
       }
 
       if (this.state.autoPlaying) {
-        const minHoldMs = this.state.done ? (refMuted ? 1450 : 2400) : (refMuted ? 220 : 2200);
+        const isHairTriggerFlight =
+          this.state.gameKey === "hair_trigger" &&
+          Array.isArray(this.state.board.last_arc) &&
+          (this.state.board.last_arc as unknown[]).length > 2;
+        const flightHoldMs = isHairTriggerFlight ? 5800 : 0;
+        const minHoldMs = this.state.done ? (refMuted ? 1450 : 2400) : Math.max(flightHoldMs, refMuted ? 220 : 2200);
         this.scheduleNextAutoStep(Math.max(minHoldMs, totalWaitMs));
       }
       return this.state;

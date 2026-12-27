@@ -38,7 +38,8 @@ if (port !== 5173) {
 setInterval(() => {}, 60_000);
 
 setTimeout(async () => {
-  // Warm the background Arena daemon quietly without overriding the default `💬 Chat` landing tab!
-  await arenaPlayer.start("family_social", false);
-  console.log(`[voiced-dashboard] Live split-screen Lily (Default: Direct Chat + Family/Social Graph + Games + Neural CT) ready at http://localhost:${port}`);
+  // Boot directly into full-screen Hair Trigger 3D SEL Ballistics & Red Hotline Diplomacy with live autoplay enabled!
+  await arenaPlayer.start("hair_trigger", false);
+  arenaPlayer.setAutoPlay(true, 900);
+  console.log(`[voiced-dashboard] Live full-screen Hair Trigger + Games + Neural CT ready at http://localhost:${port}`);
 }, 500);

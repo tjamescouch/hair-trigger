@@ -8,7 +8,7 @@
  */
 
 import { execFileSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -20,9 +20,36 @@ const webDir = join(root, "web");
 mkdirSync(join(webDir, "models"), { recursive: true });
 mkdirSync(join(webDir, "checkpoints"), { recursive: true });
 
-for (const asset of ["favicon.svg", "favicon.ico", "logo.png"]) {
+for (const asset of ["favicon.svg", "favicon.ico", "logo.png", "sel_ballistics_webgl.js"]) {
   const src = join(avatarDir, asset);
   if (existsSync(src)) copyFileSync(src, join(webDir, asset));
+}
+
+const musicSrcDir = join(avatarDir, "music");
+if (existsSync(musicSrcDir)) {
+  const musicDstDir = join(webDir, "music");
+  mkdirSync(musicDstDir, { recursive: true });
+  const mp3s = readdirSync(musicSrcDir).filter((f) => /^[A-Za-z0-9._-]+\.mp3$/i.test(f)).sort();
+  for (const f of mp3s) copyFileSync(join(musicSrcDir, f), join(musicDstDir, f));
+  const tracks = mp3s.map((f) => ({
+    url: `./music/${f}`,
+    title: f.replace(/\.mp3$/i, "").replace(/^\d+[_-]+/, "").replace(/[_-]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()),
+  }));
+  const srcManifest = join(musicSrcDir, "tracks.json");
+  if (existsSync(srcManifest)) {
+    try {
+      const parsed = JSON.parse(readFileSync(srcManifest, "utf-8"));
+      if (Array.isArray(parsed?.tracks)) {
+        const seen = new Set(tracks.map((t) => t.title.toLowerCase()));
+        for (const rt of parsed.tracks) {
+          if (rt?.url && rt?.title && !seen.has(String(rt.title).toLowerCase())) {
+            tracks.push({ url: String(rt.url), title: String(rt.title) });
+          }
+        }
+      }
+    } catch {}
+  }
+  writeFileSync(join(musicDstDir, "tracks.json"), JSON.stringify({ ok: true, tracks }), "utf-8");
 }
 
 const vrmSrc = join(avatarDir, "models", "kaldera.vrm");
@@ -66,6 +93,7 @@ function transformHtmlForStaticWeb(rawHtml, isIndex) {
   out = out.replace(/href="\/"/g, 'href="./index.html"');
   out = out.replace(/"\/\?v="/g, '"./?v="');
   if (isIndex) {
+    out = out.replace(/from "\/sel_ballistics_webgl\.js"/g, 'from "./sel_ballistics_webgl.js"');
     out = out.replace(/src="\/weights"/g, 'src="./weights.html"');
     out = out.replace(/"\/weights\?/g, '"./weights.html?');
     out = out.replace(/"\/weights"/g, '"./weights.html"');

@@ -185,14 +185,10 @@ class EnglishDictionaryWrapper:
             self._has_system_dict = sys_cnt >= 5000
             words |= self.get_faker_names()
             self._full_validation = words
-        for ek in extra_known:
-            eks = str(ek).strip().lower()
-            if eks:
-                self._full_validation.add(eks)
         return self._full_validation
 
     def has_system_dictionary(self, extra_known: Iterable[str] = ()) -> bool:
-        self.get_full_validation_set(extra_known)
+        self.get_full_validation_set()
         return self._has_system_dict
 
     def _wordnet(self):
@@ -214,13 +210,15 @@ class EnglishDictionaryWrapper:
         allowed_set: Set[str] | None = None,
         extra_known: Sequence[str] = (),
     ) -> bool:
-        full_d = self.get_full_validation_set(extra_known)
+        full_d = self.get_full_validation_set()
         supp = self.get_supplemental_words()
-        allow = allowed_set or set()
+        allow = allowed_set or ()
         w = raw_token.strip("'").lower()
         if not w:
             return True
         if w.isdigit():
+            return True
+        if extra_known and w in extra_known:
             return True
         if game_key == "math_puzzle" and re.match(r"^\d+x$", w):
             return True
