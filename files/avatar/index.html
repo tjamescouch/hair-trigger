@@ -3638,12 +3638,23 @@ function applyActiveBiomeAtmosphere() {
     hmOceanMesh.visible = bStyle.hasWater !== false;
   }
   if (hmOceanUniforms) {
-    hmOceanUniforms.u_seed.value = htTerrainParams.seed;
-    hmOceanUniforms.u_tconsts.value.set(htTerrainParams.c0, htTerrainParams.c1, htTerrainParams.c2);
     if (hmOceanUniforms.u_waterOffset) hmOceanUniforms.u_waterOffset.value = bStyle.waterOffset ?? 0.0;
     if (hmOceanUniforms.u_shallowCol) hmOceanUniforms.u_shallowCol.value.set(...bStyle.shallowCol);
     if (hmOceanUniforms.u_deepCol) hmOceanUniforms.u_deepCol.value.set(...bStyle.deepCol);
     if (hmOceanUniforms.u_skyReflect) hmOceanUniforms.u_skyReflect.value.set(...bStyle.skyReflect);
+  }
+  if (window._htOceanHeightData && window._htOceanHeightTex) {
+    for (let iz = 0; iz < HT_GRID_N; iz++) {
+      const zm = ((iz / (HT_GRID_N - 1)) - 0.5) * HT_WORLD_SPAN;
+      for (let ix = 0; ix < HT_GRID_N; ix++) {
+        const xm = ((ix / (HT_GRID_N - 1)) - 0.5) * HT_WORLD_SPAN;
+        const enc = Math.max(0, Math.min(255, Math.round(((evalHairTriggerMeters(xm, zm) + 64.0) / 320.0) * 255.0)));
+        const idx4 = (iz * HT_GRID_N + ix) * 4;
+        window._htOceanHeightData[idx4] = enc;
+        window._htOceanHeightData[idx4 + 3] = 255;
+      }
+    }
+    window._htOceanHeightTex.needsUpdate = true;
   }
   const gpuBan = document.getElementById("ht-gpu-banner");
   if (gpuBan) {
@@ -4073,18 +4084,43 @@ function ensureHeightMap3DRoomMounted() {
   const oceanGeo = new THREE.PlaneGeometry(26000.0, 26000.0, 360, 360);
   oceanGeo.rotateX(-Math.PI / 2);
   const initB = HT_BIOME_STYLES[htTerrainParams.biome] || HT_BIOME_STYLES.volcanic;
+  const oceanHeightData = new Uint8Array(HT_GRID_N * HT_GRID_N * 4);
+  for (let iz = 0; iz < HT_GRID_N; iz++) {
+    const zm = ((iz / (HT_GRID_N - 1)) - 0.5) * HT_WORLD_SPAN;
+    for (let ix = 0; ix < HT_GRID_N; ix++) {
+      const xm = ((ix / (HT_GRID_N - 1)) - 0.5) * HT_WORLD_SPAN;
+      const enc = Math.max(0, Math.min(255, Math.round(((evalHairTriggerMeters(xm, zm) + 64.0) / 320.0) * 255.0)));
+      const idx4 = (iz * HT_GRID_N + ix) * 4;
+      oceanHeightData[idx4] = enc;
+      oceanHeightData[idx4 + 3] = 255;
+    }
+  }
+  const oceanHeightTex = new THREE.DataTexture(oceanHeightData, HT_GRID_N, HT_GRID_N, THREE.RGBAFormat, THREE.UnsignedByteType);
+  oceanHeightTex.minFilter = THREE.LinearFilter;
+  oceanHeightTex.magFilter = THREE.LinearFilter;
+  oceanHeightTex.needsUpdate = true;
+  window._htOceanHeightTex = oceanHeightTex;
+  window._htOceanHeightData = oceanHeightData;
+
   hmOceanUniforms = {
     u_time: { value: 0.0 },
     u_wind: { value: new THREE.Vector2(hmWindParams[0], hmWindParams[1]) },
-    u_seed: { value: htTerrainParams.seed },
-    u_tconsts: { value: new THREE.Vector3(htTerrainParams.c0, htTerrainParams.c1, htTerrainParams.c2) },
     u_waterOffset: { value: initB.waterOffset ?? 0.0 },
     u_noGroundDiscard: { value: new URLSearchParams(location.search).get("noground") === "1" ? 1.0 : 0.0 },
     u_shallowCol: { value: new THREE.Vector3(...initB.shallowCol) },
     u_deepCol: { value: new THREE.Vector3(...initB.deepCol) },
     u_skyReflect: { value: new THREE.Vector3(...initB.skyReflect) },
+    u_heightTex: { value: oceanHeightTex },
   };
-  const selFnBody = SEL_GLSL_COMMON.replace(/^#version 300 es\s*/m, "").replace(/^precision highp float;\s*/m, "");
+  const oceanWaveGlsl = `
+    float sel_water_wave(float x, float z, float t, float w0, float wz0) {
+      return -8.5
+        + 0.78 * sin(0.032 * x + 0.014 * z - t * (1.25 + 0.14 * w0))
+        + 0.54 * cos(0.016 * x - 0.038 * z - t * (1.08 + 0.14 * wz0))
+        + 0.28 * sin(0.085 * x + 0.072 * z - t * 1.95)
+        + 0.15 * cos(0.18 * x - 0.15 * z + t * 2.55);
+    }
+  `;
   const oceanMat = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: true,
@@ -4094,76 +4130,68 @@ function ensureHeightMap3DRoomMounted() {
     vertexShader: `
       uniform float u_time;
       uniform vec2 u_wind;
-      uniform float u_seed;
-      uniform vec3 u_tconsts;
       uniform float u_waterOffset;
       varying vec3 v_worldPos;
       varying float v_waveH;
-      varying float v_landH;
-      ${selFnBody}
+      ${oceanWaveGlsl}
       void main() {
         vec4 wp = modelMatrix * vec4(position, 1.0);
-        float wh = sel_water(wp.x, wp.z, u_time, u_wind.x, u_wind.y) + u_waterOffset;
-        float edgeBox = max(abs(wp.x), abs(wp.z));
-        float lh = (edgeBox > 1685.0)
-          ? -34.0
-          : sel_terrain_seeded(wp.x, wp.z, u_seed, u_tconsts.x, u_tconsts.y, u_tconsts.z);
+        float wh = sel_water_wave(wp.x, wp.z, u_time, u_wind.x, u_wind.y) + u_waterOffset;
         wp.y = wh;
         v_worldPos = wp.xyz;
         v_waveH = wh;
-        v_landH = lh;
         gl_Position = projectionMatrix * viewMatrix * wp;
       }
     `,
     fragmentShader: `
       uniform float u_time;
       uniform vec2 u_wind;
-      uniform float u_seed;
-      uniform vec3 u_tconsts;
       uniform float u_waterOffset;
       uniform float u_noGroundDiscard;
       uniform vec3 u_shallowCol;
       uniform vec3 u_deepCol;
       uniform vec3 u_skyReflect;
+      uniform sampler2D u_heightTex;
       varying vec3 v_worldPos;
       varying float v_waveH;
-      varying float v_landH;
-      ${selFnBody}
+      ${oceanWaveGlsl}
       void main() {
-        float edgeBox = max(abs(v_worldPos.x), abs(v_worldPos.z));
-        float exactLandH = (edgeBox > 1685.0)
-          ? -34.0
-          : sel_terrain_seeded(v_worldPos.x, v_worldPos.z, u_seed, u_tconsts.x, u_tconsts.y, u_tconsts.z);
-        if (u_noGroundDiscard < 0.5 && exactLandH > v_waveH + 0.12) discard;
-        float eps = 1.15;
-        float hL = sel_water(v_worldPos.x - eps, v_worldPos.z, u_time, u_wind.x, u_wind.y) + u_waterOffset;
-        float hR = sel_water(v_worldPos.x + eps, v_worldPos.z, u_time, u_wind.x, u_wind.y) + u_waterOffset;
-        float hD = sel_water(v_worldPos.x, v_worldPos.z - eps, u_time, u_wind.x, u_wind.y) + u_waterOffset;
-        float hU = sel_water(v_worldPos.x, v_worldPos.z + eps, u_time, u_wind.x, u_wind.y) + u_waterOffset;
-        float ripX = 0.24 * cos(v_worldPos.x * 0.22 + v_worldPos.z * 0.09 - u_time * 3.1);
-        float ripZ = 0.24 * sin(v_worldPos.z * 0.24 - v_worldPos.x * 0.08 - u_time * 2.7);
-        vec3 nrm = normalize(vec3((hL - hR) * 1.65 + ripX, 2.0 * eps, (hD - hU) * 1.65 + ripZ));
+        float landH = -34.0;
+        if (u_noGroundDiscard < 0.5 && max(abs(v_worldPos.x), abs(v_worldPos.z)) < 1690.0) {
+          vec2 huv = clamp(vec2((v_worldPos.x / 3400.0) + 0.5, (v_worldPos.z / 3400.0) + 0.5), 0.002, 0.998);
+          landH = texture2D(u_heightTex, huv).r * 320.0 - 64.0;
+        }
+        float eps = 1.1;
+        float hL = sel_water_wave(v_worldPos.x - eps, v_worldPos.z, u_time, u_wind.x, u_wind.y) + u_waterOffset;
+        float hR = sel_water_wave(v_worldPos.x + eps, v_worldPos.z, u_time, u_wind.x, u_wind.y) + u_waterOffset;
+        float hD = sel_water_wave(v_worldPos.x, v_worldPos.z - eps, u_time, u_wind.x, u_wind.y) + u_waterOffset;
+        float hU = sel_water_wave(v_worldPos.x, v_worldPos.z + eps, u_time, u_wind.x, u_wind.y) + u_waterOffset;
+        float ripX = 0.34 * cos(v_worldPos.x * 0.16 + v_worldPos.z * 0.08 - u_time * 3.1);
+        float ripZ = 0.34 * sin(v_worldPos.z * 0.18 - v_worldPos.x * 0.07 - u_time * 2.7);
+        vec3 nrm = normalize(vec3((hL - hR) * 1.9 + ripX, 2.0 * eps, (hD - hU) * 1.9 + ripZ));
         vec3 viewDir = normalize(cameraPosition - v_worldPos);
-        float fresnel = pow(1.0 - max(0.0, dot(nrm, viewDir)), 2.8);
-        float depthM = clamp((v_waveH - exactLandH) / 16.0, 0.0, 1.0);
+        float fresnel = pow(1.0 - max(0.0, dot(nrm, viewDir)), 2.5);
+        float waterDepth = max(0.0, v_waveH - landH);
+        float depthM = clamp(waterDepth / 16.0, 0.0, 1.0);
         vec3 col = mix(u_shallowCol, u_deepCol, depthM);
-        col = mix(col, u_skyReflect, clamp(fresnel * 0.78, 0.0, 0.84));
+        col = mix(col, u_skyReflect, clamp(fresnel * 0.76, 0.0, 0.82));
         vec3 sunDir = normalize(vec3(-0.62, 0.46, -0.52));
-        float spec = pow(max(0.0, dot(reflect(-sunDir, nrm), viewDir)), 34.0);
-        col += vec3(0.98, 0.86, 0.66) * spec * 0.82;
-        float shoreDepth = max(0.0, v_waveH - exactLandH);
-        float surfWave = 0.5 + 0.5 * sin(shoreDepth * 2.8 - u_time * 3.4 + v_worldPos.x * 0.035);
-        float shoreFoam = smoothstep(3.6, 0.05, shoreDepth) * (0.52 + 0.48 * surfWave);
-        float crestFoam = smoothstep(-7.95 + u_waterOffset, -7.15 + u_waterOffset, v_waveH) * 0.34;
-        col = mix(col, vec3(0.93, 0.97, 1.0), clamp(shoreFoam + crestFoam, 0.0, 0.94));
+        float spec = pow(max(0.0, dot(reflect(-sunDir, nrm), viewDir)), 30.0);
+        col += vec3(1.0, 0.90, 0.72) * spec * 0.95;
+        float surfWave = 0.5 + 0.5 * sin(waterDepth * 2.6 - u_time * 3.5 + v_worldPos.x * 0.035);
+        float shoreFoam = (u_noGroundDiscard < 0.5) ? (smoothstep(4.5, 0.05, waterDepth) * (0.58 + 0.42 * surfWave)) : 0.0;
+        float crestFoam = smoothstep(-7.85 + u_waterOffset, -7.05 + u_waterOffset, v_waveH) * 0.38;
+        col = mix(col, vec3(0.95, 0.98, 1.0), clamp(shoreFoam + crestFoam, 0.0, 0.95));
         float dist = length(cameraPosition - v_worldPos);
-        float distFog = 1.0 - exp(-pow(dist * 0.000095, 2.0));
-        col = mix(col, u_skyReflect * 0.72, clamp(distFog, 0.0, 0.82));
-        gl_FragColor = vec4(col, mix(0.88, 0.99, clamp(depthM + dist * 0.00025, 0.0, 1.0)));
+        float distFog = 1.0 - exp(-pow(dist * 0.00008, 2.0));
+        col = mix(col, u_skyReflect * 0.78, clamp(distFog, 0.0, 0.76));
+        gl_FragColor = vec4(col, mix(0.88, 0.99, clamp(depthM + 0.4, 0.0, 1.0)));
       }
     `,
   });
   hmOceanMesh = new THREE.Mesh(oceanGeo, oceanMat);
+  hmOceanMesh.frustumCulled = false;
+  hmOceanMesh.renderOrder = 2;
   hmRoomGroup.add(hmOceanMesh);
   window.setHairTriggerGroundVisible = (vis) => {
     const show = !!vis;
