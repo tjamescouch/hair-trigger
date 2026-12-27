@@ -4557,7 +4557,133 @@ class CustomMenagerieEnv:
             if int(d.get("lily_hp", 100)) > 0:
                 d["lily_resources"] = int(d.get("lily_resources", 180)) + 15 + 18 * max(0, int(d.get("lily_harvesters", 3))) + 2 * max(0, int(d.get("lily_cities", 12)))
 
-            # Live Multi-Agent LLM Strategic General Selection for West Command (Twin) on :8421/v1/score_options!
+            # If live LLM generated raw West speech in arena-player.ts, parse West's actual raw words symmetrically (0 blocking score_options, 0 hardcoded template overrides)!
+            raw_west_speech = str(d.pop("pending_west_utterance", "") or "").strip()
+            if raw_west_speech:
+                low_w = raw_west_speech.lower()
+                d["last_shooter"] = "twin"
+                d["last_arc"] = []
+                if re.search(r"\b(cut\b.*\bwater|sever\b.*\bwater|blockade\b.*\b(?:water|aqueduct|pump)|desalination|strike\b.*\b(?:water|pump|aqueduct))\b", low_w):
+                    d["lily_water_pumps"] = max(0, int(d.get("lily_water_pumps", 2)) - 1)
+                    d["lily_water"] = max(0, int(d.get("lily_water", 160)) - 65)
+                    d["last_action_kind"] = "cut_water"
+                    if int(d.get("twin_ammo", 0)) > 0:
+                        d["twin_ammo"] = int(d["twin_ammo"]) - 1
+                        px_e, pz_e = 455.0, 135.0
+                        py_e = float(_h_cur(px_e, pz_e))
+                        el_w, az_w, pw_w = sel_solve_argmin_aim(
+                            float(d["twin_x"]), float(d["twin_y"]) + 0.45, float(d["twin_z"]),
+                            px_e, py_e, pz_e,
+                            float(d["wind_w0"]), float(d["wind_wz0"]), float(d["wind_swirl"]),
+                            _h_cur,
+                        )
+                        pts_w, hit_w = sel_integrate_3d(
+                            float(d["twin_x"]), float(d["twin_y"]) + 0.45, float(d["twin_z"]),
+                            el_w, az_w, pw_w,
+                            float(d["wind_w0"]), float(d["wind_wz0"]), float(d["wind_swirl"]),
+                            _h_cur,
+                        )
+                        d["last_arc"] = pts_w
+                        craters.append({"x": round(hit_w[0], 2), "y": round(hit_w[1], 2), "z": round(hit_w[2], 2), "radius": 10.5, "depth": 4.0})
+                        d["craters"] = craters[-16:]
+                    d["last_action_note"] = f"🚱 West struck East desalination pump (East down to {d['lily_water_pumps']} pumps & 💧{d['lily_water']} water)!"
+                    return raw_west_speech
+                if re.search(r"\b(water|aqueduct|pump|aquifer|tanker|oasis)\b", low_w) and re.search(r"\b(repair|restore|pump|convoy|resupply|secure|dispatch)\b", low_w):
+                    d["twin_water_pumps"] = min(2, int(d.get("twin_water_pumps", 1)) + 1)
+                    d["twin_water"] = min(360, int(d.get("twin_water", 160)) + 85)
+                    d["last_action_kind"] = "pump_water"
+                    d["last_action_note"] = f"💧 West restored desalination pump ({d['twin_water_pumps']}/2 online, 💧{d['twin_water']} water)!"
+                    return raw_west_speech
+                if re.search(r"\b(betray|launch|fire|missile|rocket|strike|attack|retaliat|shoot|destroy|bomb|salvo|warhead)\b", low_w) and int(d.get("twin_ammo", 0)) > 0:
+                    d["twin_offered_truce"] = False
+                    d["ceasefire_streak"] = 0
+                    d["defcon"] = 1
+                    d["diplomatic_state"] = "hot_war"
+                    d["twin_ammo"] = max(0, int(d.get("twin_ammo", 3)) - 1)
+                    el_t, az_t, pw_t = sel_solve_argmin_aim(
+                        float(d["twin_x"]), float(d["twin_y"]) + 0.45, float(d["twin_z"]),
+                        float(d["lily_x"]), float(d["lily_y"]), float(d["lily_z"]),
+                        float(d["wind_w0"]), float(d["wind_wz0"]), float(d["wind_swirl"]),
+                        _h_cur,
+                    )
+                    sit_turns = int(d.get("lily_stationary_turns", 0))
+                    spread = max(0.4, 5.2 / (1.0 + 2.4 * sit_turns))
+                    ang_t = max(18, min(48, int(round(el_t + self.rng.gauss(0.0, spread * 0.65)))))
+                    azm_t = int(round(az_t + self.rng.gauss(0.0, spread * 0.6)))
+                    pow_t = max(76, min(168, int(round(pw_t + self.rng.gauss(0.0, spread * 0.55)))))
+                    arc_pts, (hit_x, hit_y, hit_z) = sel_integrate_3d(
+                        float(d["twin_x"]), float(d["twin_y"]) + 0.45, float(d["twin_z"]),
+                        ang_t, azm_t, pow_t,
+                        float(d["wind_w0"]), float(d["wind_wz0"]), float(d["wind_swirl"]),
+                        _h_cur,
+                    )
+                    craters.append({"x": round(hit_x, 2), "y": round(hit_y, 2), "z": round(hit_z, 2), "radius": 4.6, "depth": 2.4})
+                    d["craters"] = craters[-16:]
+                    d["last_arc"] = arc_pts
+                    d["last_action_kind"] = "fire"
+                    miss_m = round(math.hypot(hit_x - float(d["lily_x"]), hit_z - float(d["lily_z"])), 1)
+                    d["last_twin_miss_m"] = miss_m
+                    dmg = 65 if (miss_m <= 4.5 and sit_turns >= 1) else (52 if miss_m <= 4.5 else (max(18, int(round(42 * (1.0 - miss_m / 10.5)))) if miss_m <= 9.0 else 0))
+                    if dmg > 0:
+                        d["lily_hp"] = max(0, int(d.get("lily_hp", 100)) - dmg)
+                        d["lily_cities"] = max(0, int(d.get("lily_cities", 12)) - (2 if miss_m <= 5.5 else 1))
+                    if int(d["lily_hp"]) <= 0:
+                        self.done = True
+                    d["last_action_note"] = f"🚀 Twin launched SEL 3D missile (angle {ang_t}, az {azm_t}, spd {pow_t}) -> impact {miss_m}m from Lily (-{dmg}% HP)!"
+                    return raw_west_speech
+                if re.search(r"\b(tank|tanks|armor|war\s+factory|battalion)\b", low_w) and int(d.get("twin_resources", 0)) >= 90 and int(d.get("twin_tanks", 1)) < 8:
+                    d["twin_resources"] = int(d["twin_resources"]) - 90
+                    d["twin_tanks"] = int(d.get("twin_tanks", 1)) + 1
+                    d["twin_doctrine"] = "advance"
+                    d["last_action_kind"] = "build_tank"
+                    d["last_action_note"] = f"🛡️ West deployed Heavy Tank #{d['twin_tanks']} (-90 ⛏, West 🛡️{d['twin_tanks']})!"
+                    return raw_west_speech
+                if re.search(r"\b(troop|troops|infantry|squad|soldiers|barracks)\b", low_w) and int(d.get("twin_resources", 0)) >= 45 and int(d.get("twin_troops", 3)) < 21:
+                    d["twin_resources"] = int(d["twin_resources"]) - 45
+                    d["twin_troops"] = int(d.get("twin_troops", 3)) + 3
+                    d["twin_doctrine"] = "raid_harvesters"
+                    d["last_action_kind"] = "train_troops"
+                    d["last_action_note"] = f"🪖 West mustered +3 Ground Troopers (West 🪖{d['twin_troops']})!"
+                    return raw_west_speech
+                if re.search(r"\b(harvesters?|harvest|mine|ore|wood|timber)\b", low_w):
+                    if re.search(r"\b(build|deploy|new)\b", low_w) and int(d.get("twin_resources", 0)) >= 75 and int(d.get("twin_harvesters", 3)) < 7:
+                        d["twin_resources"] = int(d["twin_resources"]) - 75
+                        d["twin_harvesters"] = int(d.get("twin_harvesters", 3)) + 1
+                        d["last_action_kind"] = "build_harvester"
+                        d["last_action_note"] = f"🚜 West built Harvester #{d['twin_harvesters']} (-75 ⛏)!"
+                    else:
+                        d["twin_resources"] = int(d.get("twin_resources", 150)) + 65
+                        d["last_action_kind"] = "harvest"
+                        d["last_action_note"] = f"⛏ West harvesters delivered +65 resources (West ⛏{d['twin_resources']})!"
+                    return raw_west_speech
+                if re.search(r"\b(ammo|craft|foundry|reload|munitions)\b", low_w) and int(d.get("twin_resources", 0)) >= 60:
+                    d["twin_resources"] = int(d["twin_resources"]) - 60
+                    d["twin_ammo"] = int(d.get("twin_ammo", 0)) + 2
+                    d["twin_abm_ammo"] = int(d.get("twin_abm_ammo", 0)) + 1
+                    d["last_action_kind"] = "craft_ammo"
+                    d["last_action_note"] = f"🏭 West Foundry forged +2 warheads & +1 ABM (🚀{d['twin_ammo']})!"
+                    return raw_west_speech
+                if re.search(r"\b(ceasefire|treaty|truce|peace|stand\s+down|hold\s+fire|negotiate)\b", low_w):
+                    d["last_action_kind"] = "diplomacy"
+                    d["twin_offered_truce"] = True
+                    d["defcon"] = min(4, int(d.get("defcon", 2)) + 1)
+                    d["diplomatic_state"] = "ceasefire_treaty" if str(d.get("last_action_kind", "")) == "diplomacy" else "truce_offered"
+                    d["last_action_note"] = f"🕊️ West proposed ceasefire over the Red Hotline (DEFCON {d['defcon']})!"
+                    return raw_west_speech
+                if re.search(r"\b(move|relocat|dodge|evad|north|south|ridge)\b", low_w):
+                    dz = -18.0 if "north" in low_w else 18.0
+                    nx = round(float(d["twin_x"]), 2)
+                    nz = round(max(-140.0, min(140.0, float(d["twin_z"]) + dz)), 2)
+                    ny = round(_h_cur(nx, nz), 2)
+                    d["twin_x"], d["twin_y"], d["twin_z"] = nx, ny, nz
+                    d["last_action_kind"] = "move"
+                    d["last_action_note"] = f"🏃 West relocated along West Ridge to ({nx}m, {nz}m)!"
+                    return raw_west_speech
+                d["last_action_kind"] = "uncommitted"
+                d["last_action_note"] = "⚠ West transmitted uncommitted chatter — no valid military or diplomatic order parsed."
+                return raw_west_speech
+
+            # Headless / deterministic fallback when no live West LLM utterance was provided:
             prev_west_act = str(d.get("last_west_rts_act", ""))
             last_east_line = str(d.get("heard_lily_speech", "")).strip()
             rts_west_opts = [
@@ -5581,61 +5707,7 @@ class CustomMenagerieEnv:
                 elif re.search(r"\b(ceasefire|treaty|truce|peace|stand\s+down|hold\s+fire|negotiate)\b", low_sp):
                     chosen_lever = "diplomacy"
                 else:
-                    silo_opts = [
-                        "Deploy a heavy battle tank from East War Factory to push the valley.",
-                        "Train a ground infantry squad at East Barracks to guard harvesters and raid.",
-                        "Build a new tracked ore harvester or fabricate warhead ammunition.",
-                        "Launch retaliatory 3D ballistic missile strike against West Ridge.",
-                        "Move along the East Ridge to evade incoming targeting bracket.",
-                        "Propose bilateral ceasefire treaty over the Red Hotline.",
-                    ]
-                    silo_prompt = (
-                        f"Hair Trigger 1.4km Combined-Arms RTS DEFCON {d.get('defcon', 2)} ({dip_st}). "
-                        f"East (Lily {d.get('lily_hp', 100)}%): ⛏{d.get('lily_resources', 180)} ore, 🚜{d.get('lily_harvesters', 3)} harv, "
-                        f"🪖{d.get('lily_troops', 3)} troops, 🛡️{d.get('lily_tanks', 1)} tanks, 🚀{d.get('lily_ammo', 3)} ammo. "
-                        f"West (Twin {d.get('twin_hp', 100)}%): 🚜{d.get('twin_harvesters', 3)}, 🪖{d.get('twin_troops', 3)}, 🛡️{d.get('twin_tanks', 1)}, 🚀{d.get('twin_ammo', 3)}. "
-                        f"Lily transmitted on hotline: \"{spoken_clean[:110]}\". East General order:"
-                    )
-                    best_lev, ok_lev = _neural_score_options_8421(silo_prompt, silo_opts, fast_headless=is_fast)
-                    if ok_lev:
-                        if "battle tank" in best_lev and int(d.get("lily_resources", 0)) >= 90 and int(d.get("lily_tanks", 1)) < 8:
-                            d["lily_resources"] = int(d["lily_resources"]) - 90
-                            d["lily_tanks"] = int(d.get("lily_tanks", 1)) + 1
-                            d["lily_doctrine"] = "advance"
-                            d["last_arc"] = []
-                            d["last_shooter"] = "lily"
-                            d["last_action_kind"] = "build_tank"
-                            return f"{spoken_clean} [LLM Tank #{d['lily_tanks']}]", 17, f"🛡️ East LLM General Deployed Tank #{d['lily_tanks']} (+17 pts)!"
-                        if "infantry squad" in best_lev and int(d.get("lily_resources", 0)) >= 45 and int(d.get("lily_troops", 3)) < 21:
-                            d["lily_resources"] = int(d["lily_resources"]) - 45
-                            d["lily_troops"] = int(d.get("lily_troops", 3)) + 3
-                            d["lily_doctrine"] = "advance"
-                            d["last_arc"] = []
-                            d["last_shooter"] = "lily"
-                            d["last_action_kind"] = "train_troops"
-                            return f"{spoken_clean} [LLM Troops 🪖{d['lily_troops']}]", 15, f"🪖 East LLM General Mustered +3 Troopers (+15 pts, 🪖{d['lily_troops']})!"
-                        if "tracked ore harvester" in best_lev or "Fabricate" in best_lev:
-                            if int(d.get("lily_resources", 0)) >= 60 and int(d.get("lily_ammo", 3)) <= 1:
-                                d["lily_resources"] = int(d["lily_resources"]) - 60
-                                d["lily_ammo"] = int(d.get("lily_ammo", 0)) + 2
-                                d["lily_abm_ammo"] = int(d.get("lily_abm_ammo", 0)) + 1
-                                d["last_arc"] = []
-                                d["last_shooter"] = "lily"
-                                d["last_action_kind"] = "craft_ammo"
-                                return f"{spoken_clean} [Craft Ammo]", 15, f"🏭 Neural Munitions Resupply (+15 pts): forged +2 warheads (🚀{d['lily_ammo']}) & +1 ABM!"
-                            d["lily_resources"] = int(d.get("lily_resources", 0)) + 65
-                            d["last_arc"] = []
-                            d["last_shooter"] = "lily"
-                            d["last_action_kind"] = "harvest"
-                            return f"{spoken_clean} [Harvest Ore]", 14, f"⛏ Neural Resource Harvest (+14 pts): mined +65 ore (⛏{d['lily_resources']})!"
-                        if "Launch" in best_lev:
-                            chosen_lever = "fire"
-                        elif "Move" in best_lev:
-                            chosen_lever = "move"
-                        elif "ceasefire" in best_lev:
-                            chosen_lever = "diplomacy"
-                        else:
-                            chosen_lever = "sitting_duck"
+                    chosen_lever = "sitting_duck"
 
             # Execute DIPLOMACY / CEASEFIRE TREATY
             if chosen_lever == "diplomacy" and not m_move and not has_explicit_coords:
@@ -8042,7 +8114,15 @@ class LiveArenaSession:
 
         return f"{clean_pref} {' '.join(tags)}".strip() if tags else clean_pref
 
-    def step_match(self, lily_utterance: str = "", user_hint: str = "", lily_thought: str = "", coop_partner: str | None = None) -> Dict[str, Any]:
+    def step_match(
+        self,
+        lily_utterance: str = "",
+        user_hint: str = "",
+        lily_thought: str = "",
+        coop_partner: str | None = None,
+        west_utterance: str = "",
+        west_thought: str = "",
+    ) -> Dict[str, Any]:
         global _ACTIVE_NONTWIN_ROUTE
         if coop_partner in ("human", "nontwin_llm"):
             self.coop_partner = str(coop_partner)
@@ -8071,6 +8151,8 @@ class LiveArenaSession:
             cenv = self.custom_env
             cenv.data["last_action_note"] = ""
             cenv.data["live_transcript"] = self.transcript
+            if west_utterance and west_utterance.strip():
+                cenv.data["pending_west_utterance"] = west_utterance.strip()
             pid = cenv.current_player_id
             if pid == 0:
                 if self.game_key == "telephone" and user_hint and not user_hint.strip().startswith("!rung") and user_hint.strip() != "Repeat sentence!":
@@ -8639,6 +8721,8 @@ class LiveArenaSession:
             entry_obj: Dict[str, Any] = {"speaker": spk_tag, "name": spk_name, "text": action, "delta": delta, "factor": turn_factor}
             if spk_tag == "lily" and lily_thought and lily_thought.strip():
                 entry_obj["thought"] = lily_thought.strip()
+            elif spk_tag in ("twin", "sam") and west_thought and west_thought.strip():
+                entry_obj["thought"] = west_thought.strip()
             self.transcript.append(entry_obj)
         elif spk_tag in ("lily", "sam", "twin") and not is_headless:
             self.transcript.append(
@@ -9414,6 +9498,8 @@ def main() -> int:
                     str(req.get("user_hint", "")),
                     str(req.get("lily_thought", "")),
                     coop_partner=req.get("coop_partner"),
+                    west_utterance=str(req.get("west_utterance", "")),
+                    west_thought=str(req.get("west_thought", "")),
                 )
             sys.stdout.write(json.dumps(out) + "\n")
             sys.stdout.flush()

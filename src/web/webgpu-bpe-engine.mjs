@@ -1107,6 +1107,11 @@ export class KinderaBrowserEngine {
 
   async setForceCpu(forceCpu) {
     this.forceCpu = Boolean(forceCpu);
+    if (this._worker && !this._isInsideWorker) {
+      const res = await this._callWorker("syncState", { forceCpu: this.forceCpu });
+      this.backendLabel = `${res.backendLabel} · WebWorker`;
+      return this.backendLabel;
+    }
     if (this.forceCpu) {
       if (this.gpu) {
         this.gpu.destroy();
@@ -1118,12 +1123,93 @@ export class KinderaBrowserEngine {
     return await this.initWebGpu();
   }
 
+  /**
+   * Spawn a Dedicated Web Worker so all WebGPU compute dispatches, `mapAsync` waits, BPE sampling,
+   * CPU-f32 fallback matrix multiplies, and multi-GB `.npz` GPU uploads run 100% off the main render thread!
+   */
+  async enableOffThreadWorker({ bpeSpec = null, workerCode = "" } = {}) {
+    if (this._isInsideWorker || typeof Worker === "undefined") return false;
+    if (this._worker) return true;
+    try {
+      let w = null;
+      const inlineSrc = workerCode || (typeof globalThis !== "undefined" ? globalThis.__HT_LLM_WORKER_CODE__ : "");
+      if (inlineSrc && typeof Blob !== "undefined" && typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+        const blobUrl = URL.createObjectURL(new Blob([inlineSrc], { type: "text/javascript" }));
+        w = new Worker(blobUrl, { type: "module" });
+      } else {
+        w = new Worker(new URL("./llm-worker.mjs", import.meta.url), { type: "module" });
+      }
+      this._worker = w;
+      this._workerReqSeq = 0;
+      this._workerPending = new Map();
+      w.onmessage = (ev) => {
+        const d = ev?.data;
+        if (!d || typeof d !== "object") return;
+        const entry = this._workerPending.get(d.reqId);
+        if (!entry) return;
+        if (d.type === "progress") {
+          if (typeof entry.onProgress === "function") {
+            try { entry.onProgress(d.text); } catch {}
+          }
+          return;
+        }
+        if (d.type === "stream") {
+          if (typeof entry.onStreamMsg === "function") {
+            try { entry.onStreamMsg(d); } catch {}
+          }
+          return;
+        }
+        this._workerPending.delete(d.reqId);
+        if (d.type === "error") entry.reject(new Error(d.error || "LLM Worker error"));
+        else entry.resolve(d.result);
+      };
+      w.onerror = (err) => {
+        for (const [, entry] of this._workerPending) {
+          entry.reject(new Error(err?.message || "LLM Worker crashed"));
+        }
+        this._workerPending.clear();
+      };
+      const initRes = await this._callWorker("init", { bpeSpec, forceCpu: this.forceCpu });
+      if (this.gpu) {
+        this.gpu.destroy();
+        this.gpu = null;
+      }
+      this._workerHasGpu = Boolean(initRes?.hasGpu);
+      this._workerMaxBufferSize = Number(initRes?.maxBufferSize || 0);
+      this.backendLabel = `${initRes?.backendLabel || "cpu-typedarray-f32"} · WebWorker`;
+      return true;
+    } catch {
+      this._worker = null;
+      return false;
+    }
+  }
+
+  _callWorker(type, payload = {}, { onProgress = null, onStreamMsg = null } = {}) {
+    if (!this._worker) return Promise.reject(new Error("No LLM Worker active"));
+    const reqId = ++this._workerReqSeq;
+    return new Promise((resolve, reject) => {
+      this._workerPending.set(reqId, { resolve, reject, onProgress, onStreamMsg });
+      this._worker.postMessage({ ...payload, type, reqId });
+    });
+  }
+
   async hotSwapTensors(tensors, shapes, checkpointName = "custom_lily.npz", { onProgress = null, isBootstrap = false } = {}) {
     if (this.gpu) {
       this.gpu.destroy();
       this.gpu = null;
     }
     this._installTensors(tensors, shapes, { checkpointName, isBootstrap: Boolean(isBootstrap), skipSyncLayerBuild: true });
+    if (this._worker && !this._isInsideWorker) {
+      const wRes = await this._callWorker(
+        "hotSwapTensors",
+        { tensors, shapes, checkpointName, isBootstrap: Boolean(isBootstrap) },
+        { onProgress },
+      );
+      this._workerHasGpu = Boolean(wRes?.hasGpu);
+      this.backendLabel = `${wRes?.backendLabel || "cpu-typedarray-f32"} · WebWorker`;
+      if (wRes?.lastMech) this.lastMech = wRes.lastMech;
+      return this.health();
+    }
     await yieldToBrowserUi();
     await this._rebuildLayerViewsAsync(onProgress);
     if (this._needsMotorCalibAfterAsyncViews) {
@@ -2320,6 +2406,30 @@ export class KinderaBrowserEngine {
    * Generate spoken reply tokens in-browser via incremental KV cache + WebGPU / TypedArray CPU!
    */
   async generateReply(messages, { maxNewTokens = 44, temperature = 0.42, topP = 0.90, repPenalty = 1.16, skipCaptureProbe = false, onToken = null } = {}) {
+    if (this._worker && !this._isInsideWorker && !this.isBootstrap) {
+      const wOut = await this._callWorker(
+        "generateReply",
+        {
+          messages,
+          cotEnabled: this.cotEnabled,
+          temperatureOverride: this.temperatureOverride,
+          systemPrompt: this.systemPrompt,
+          opts: { maxNewTokens, temperature, topP, repPenalty, skipCaptureProbe },
+        },
+        {
+          onStreamMsg: (d) => {
+            if (d.kind === "token" && typeof onToken === "function") {
+              onToken(d.piece, d.partial, d.step);
+            }
+          },
+        },
+      );
+      if (wOut?.lastMech) this.lastMech = wOut.lastMech;
+      if (wOut?.lastGenIds) this.lastGenIds = wOut.lastGenIds;
+      if (wOut?.lastMotorReadout) this.lastMotorReadout = wOut.lastMotorReadout;
+      if (wOut?.backendLabel) this.backendLabel = `${wOut.backendLabel} · WebWorker`;
+      return String(wOut?.reply || "");
+    }
     const isHeavyCpu = !this.gpu && this.paramCount >= 20_000_000;
     const L = isHeavyCpu ? Math.min(this.calibratedContextL, 96) : this.calibratedContextL;
     const capNew = Math.max(isHeavyCpu ? 8 : 12, Math.min(isHeavyCpu ? Math.min(maxNewTokens, 18) : maxNewTokens, Math.floor(L / 3)));
@@ -2505,6 +2615,30 @@ export class KinderaBrowserEngine {
     messages,
     { maxThoughtTokens = 22, maxNewTokens = 36, conciseBudget = 0, temperature = 0.42, topP = 0.92, onStream = null } = {},
   ) {
+    if (this._worker && !this._isInsideWorker && !this.isBootstrap) {
+      const wOut = await this._callWorker(
+        "generateThoughtAndReply",
+        {
+          messages,
+          cotEnabled: this.cotEnabled,
+          temperatureOverride: this.temperatureOverride,
+          systemPrompt: this.systemPrompt,
+          opts: { maxThoughtTokens, maxNewTokens, conciseBudget, temperature, topP },
+        },
+        {
+          onStreamMsg: (d) => {
+            if (d.kind === "cot" && typeof onStream === "function") {
+              onStream({ phase: d.phase, thought: d.thought, reply: d.reply });
+            }
+          },
+        },
+      );
+      if (wOut?.lastMech) this.lastMech = wOut.lastMech;
+      if (wOut?.lastGenIds) this.lastGenIds = wOut.lastGenIds;
+      if (wOut?.lastMotorReadout) this.lastMotorReadout = wOut.lastMotorReadout;
+      if (wOut?.backendLabel) this.backendLabel = `${wOut.backendLabel} · WebWorker`;
+      return { thought: String(wOut?.thought || ""), reply: String(wOut?.reply || "") };
+    }
     if (!this.cotEnabled) {
       const reply = await this.generateReply(messages, {
         maxNewTokens,

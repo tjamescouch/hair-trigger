@@ -1,0 +1,158 @@
+/**
+ * Dedicated Off-Thread LLM Inference & Checkpoint Unpack Web Worker (`src/web/llm-worker.mjs`).
+ *
+ * Runs `KinderaBrowserEngine` (both WebGPU `sel2metal-wgsl` / `webgpu-fp16` AND `cpu-typedarray-f32`
+ * fallback, plus 132M-element `woFlatByLayer` transposes and multi-GB `GPUBuffer` weight uploads)
+ * on a separate OS worker thread so the main UI / Three.js `requestAnimationFrame` render loop
+ * stays locked at 60-120 FPS with zero frame stalls.
+ */
+
+import { BPETokenizer } from "./bpe.mjs";
+import defaultBpeSpec from "./default-bpe.json" with { type: "json" };
+import { KinderaBrowserEngine } from "./webgpu-bpe-engine.mjs";
+
+export function createLlmWorkerDispatcher(postFn) {
+  let workerEngine = null;
+
+  return async function onWorkerMessage(evOrData) {
+    const msg = evOrData && typeof evOrData === "object" && "data" in evOrData ? evOrData.data : evOrData;
+    if (!msg || typeof msg !== "object") return;
+    const { type, reqId } = msg;
+
+    try {
+      if (type === "init") {
+        const spec = (msg.bpeSpec && Array.isArray(msg.bpeSpec.merges)) ? msg.bpeSpec : defaultBpeSpec;
+        const tok = new BPETokenizer(spec);
+        workerEngine = new KinderaBrowserEngine(tok, { forceCpu: Boolean(msg.forceCpu) });
+        workerEngine._isInsideWorker = true;
+        await workerEngine.initWebGpu();
+        postFn({
+          type: "done",
+          reqId,
+          result: {
+            backendLabel: workerEngine.backendLabel,
+            hasGpu: Boolean(workerEngine.gpu),
+            maxBufferSize: workerEngine.gpu?.device?.limits?.maxBufferSize || 0,
+          },
+        });
+        return;
+      }
+
+      if (!workerEngine) {
+        const tok = new BPETokenizer(defaultBpeSpec);
+        workerEngine = new KinderaBrowserEngine(tok);
+        workerEngine._isInsideWorker = true;
+        await workerEngine.initWebGpu();
+      }
+
+      if (type === "syncState") {
+        if (typeof msg.cotEnabled === "boolean") workerEngine.cotEnabled = msg.cotEnabled;
+        if ("temperatureOverride" in msg) workerEngine.temperatureOverride = msg.temperatureOverride;
+        if (typeof msg.systemPrompt === "string") workerEngine.systemPrompt = msg.systemPrompt;
+        if (typeof msg.forceCpu === "boolean" && msg.forceCpu !== workerEngine.forceCpu) {
+          await workerEngine.setForceCpu(msg.forceCpu);
+        }
+        postFn({
+          type: "done",
+          reqId,
+          result: { backendLabel: workerEngine.backendLabel, hasGpu: Boolean(workerEngine.gpu) },
+        });
+        return;
+      }
+
+      if (type === "hotSwapTensors") {
+        await workerEngine.hotSwapTensors(
+          msg.tensors,
+          msg.shapes,
+          msg.checkpointName || "custom_lily.npz",
+          {
+            isBootstrap: Boolean(msg.isBootstrap),
+            onProgress: (text) => postFn({ type: "progress", reqId, text }),
+          },
+        );
+        postFn({
+          type: "done",
+          reqId,
+          result: {
+            backendLabel: workerEngine.backendLabel,
+            hasGpu: Boolean(workerEngine.gpu),
+            paramCount: workerEngine.paramCount,
+            lastMech: workerEngine.lastMech,
+          },
+        });
+        return;
+      }
+
+      if (type === "generateReply") {
+        if (typeof msg.cotEnabled === "boolean") workerEngine.cotEnabled = msg.cotEnabled;
+        if ("temperatureOverride" in msg) workerEngine.temperatureOverride = msg.temperatureOverride;
+        if (typeof msg.systemPrompt === "string") workerEngine.systemPrompt = msg.systemPrompt;
+        const cleanOpts = { ...(msg.opts || {}) };
+        delete cleanOpts.onToken;
+        const reply = await workerEngine.generateReply(msg.messages || [], {
+          ...cleanOpts,
+          onToken: (piece, partial, step) => {
+            postFn({ type: "stream", reqId, kind: "token", piece, partial, step });
+          },
+        });
+        postFn({
+          type: "done",
+          reqId,
+          result: {
+            reply,
+            lastMech: workerEngine.lastMech,
+            lastGenIds: workerEngine.lastGenIds,
+            lastMotorReadout: workerEngine.lastMotorReadout,
+            backendLabel: workerEngine.backendLabel,
+          },
+        });
+        return;
+      }
+
+      if (type === "generateThoughtAndReply") {
+        if (typeof msg.cotEnabled === "boolean") workerEngine.cotEnabled = msg.cotEnabled;
+        if ("temperatureOverride" in msg) workerEngine.temperatureOverride = msg.temperatureOverride;
+        if (typeof msg.systemPrompt === "string") workerEngine.systemPrompt = msg.systemPrompt;
+        const cleanOpts = { ...(msg.opts || {}) };
+        delete cleanOpts.onStream;
+        const out = await workerEngine.generateThoughtAndReply(msg.messages || [], {
+          ...cleanOpts,
+          onStream: (ev) => {
+            postFn({ type: "stream", reqId, kind: "cot", ...ev });
+          },
+        });
+        postFn({
+          type: "done",
+          reqId,
+          result: {
+            thought: out.thought,
+            reply: out.reply,
+            lastMech: workerEngine.lastMech,
+            lastGenIds: workerEngine.lastGenIds,
+            lastMotorReadout: workerEngine.lastMotorReadout,
+            backendLabel: workerEngine.backendLabel,
+          },
+        });
+        return;
+      }
+
+      if (type === "scoreCandidateOptions") {
+        const result = workerEngine.scoreCandidateOptions(
+          msg.promptText || "",
+          msg.candidates || [],
+          typeof msg.temperature === "number" ? msg.temperature : 0.35,
+        );
+        postFn({ type: "done", reqId, result });
+        return;
+      }
+
+      postFn({ type: "error", reqId, error: `Unknown worker message type: ${type}` });
+    } catch (err) {
+      postFn({ type: "error", reqId, error: String(err?.message || err) });
+    }
+  };
+}
+
+if (typeof self !== "undefined" && typeof window === "undefined" && typeof self.postMessage === "function") {
+  self.onmessage = createLlmWorkerDispatcher((payload) => self.postMessage(payload));
+}

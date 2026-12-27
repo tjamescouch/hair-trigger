@@ -1153,11 +1153,13 @@ export class BrowserGameCoordinator {
         w.last_action_kind = "harvest";
         promptLine = `West Harvesters unloaded +65 ore at West Refinery (Twin ⛏${w.twin_resources} · 🚜${w.twin_harvesters}). Your East Command: ⛏${w.lily_resources}, 🚜${w.lily_harvesters}, 🪖${w.lily_troops}, 🛡️${w.lily_tanks}!`;
       }
+      const partnerThought = `West heuristic assessment (Round ${w.round}, DEFCON ${w.defcon}): selected '${twinPick}' with ⛏${w.twin_resources} ore, 💧${w.twin_water} water, 🛡️${w.twin_tanks} tanks, 🚀${w.twin_ammo} missiles.`;
       return {
         title: "🚀 Hair Trigger (1.4km LLM-vs-LLM Combined-Arms RTS & 3D SEL Ballistics)",
         partnerName: "West General (Twin)",
         partnerSpeaker: "twin",
         partnerPrompt: promptLine,
+        partnerThought,
         targetUtterance: w.lily_resources >= 90 && (w.lily_tanks ?? 1) <= (w.twin_tanks ?? 1)
           ? "Deploy a heavy battle tank from the East War Factory to hold the central caldera!"
           : (w.lily_resources >= 45 && (w.lily_troops ?? 3) < 6
@@ -1668,10 +1670,42 @@ export class BrowserGameCoordinator {
         userOverrideHint = "";
       } else {
         m.awaitingHumanPartner = false;
-        if (isCoop && !headless && this.nonTwinEngine && !this.nonTwinEngine.isBootstrap && (baseKey === "sam_and_lily" || baseKey === "whisper_chess" || baseKey === "hair_trigger")) {
+        let westThought = sc.partnerThought || "";
+        const westEngine = (isCoop && this.nonTwinEngine && !this.nonTwinEngine.isBootstrap)
+          ? this.nonTwinEngine
+          : ((baseKey === "hair_trigger" && this.engine && !this.engine.isBootstrap) ? this.engine : null);
+        if (!headless && westEngine && (baseKey === "sam_and_lily" || baseKey === "whisper_chess" || baseKey === "hair_trigger")) {
+          const isHeavyWestCpu = !westEngine.gpu && westEngine.paramCount >= 20_000_000;
           try {
-            const ntLine = await this.nonTwinEngine.generateReply([{ role: "user", content: sc.partnerPrompt }], { maxNewTokens: 26, temperature: 0.55 });
-            if (ntLine && ntLine.trim()) sc.partnerPrompt = ntLine.trim();
+            if (baseKey === "hair_trigger" && !isHeavyWestCpu && typeof westEngine.generateThoughtAndReply === "function") {
+              const wStreamEntry = { speaker: sc.partnerSpeaker, name: sc.partnerName, text: "", thought: "", streaming: true, delta: 0 };
+              m.transcript.push(wStreamEntry);
+              this.onGameEvent?.(this._arenaSnapshot());
+              const wGen = await westEngine.generateThoughtAndReply(
+                [{ role: "user", content: `West Commander tactical response (${sc.partnerPrompt}):` }],
+                {
+                  conciseBudget: 16,
+                  maxThoughtTokens: 18,
+                  maxNewTokens: 24,
+                  temperature: 0.42,
+                  onStream: ({ thought: pt, reply: pr }) => {
+                    if (typeof pt === "string") wStreamEntry.thought = pt;
+                    if (typeof pr === "string") wStreamEntry.text = pr;
+                    this.onGameEvent?.(this._arenaSnapshot());
+                  },
+                },
+              );
+              const wi = m.transcript.indexOf(wStreamEntry);
+              if (wi >= 0) m.transcript.splice(wi, 1);
+              if (wGen?.thought) westThought = wGen.thought.trim();
+              if (wGen?.reply && wGen.reply.trim()) sc.partnerPrompt = wGen.reply.trim();
+            } else {
+              const ntLine = await westEngine.generateReply(
+                [{ role: "user", content: sc.partnerPrompt }],
+                { maxNewTokens: isHeavyWestCpu ? 16 : 24, temperature: 0.48, skipCaptureProbe: isHeavyWestCpu },
+              );
+              if (ntLine && ntLine.trim()) sc.partnerPrompt = ntLine.trim();
+            }
           } catch {}
         }
         m.turn = 1;
@@ -1679,9 +1713,13 @@ export class BrowserGameCoordinator {
           speaker: sc.partnerSpeaker,
           name: sc.partnerName,
           text: sc.partnerPrompt,
+          thought: westThought || undefined,
           delta: 0,
         });
         if (!headless) {
+          if (westThought) {
+            this.onThoughtEvent?.({ active: true, text: westThought, durationMs: 4200, side: "west" });
+          }
           this.onSpeakEvent?.({ text: sc.partnerPrompt, speaker: sc.partnerSpeaker });
           const snap = this._arenaSnapshot();
           this.onGameEvent?.(snap);
@@ -1707,7 +1745,7 @@ export class BrowserGameCoordinator {
       } else {
         // Real loaded `.npz` checkpoint (`!isBootstrap`): run two-stage visible Chain-of-Thought -> concise free-form answer!
         // On pure-JS CPU fallback without WebGPU (`!this.engine.gpu && paramCount >= 20M`), cap token budget and skip extra CoT pass so headless/Firefox CPU tabs respond in ~2s instead of 45s!
-        const isHeavyCpuFallback = !this.engine.gpu && this.engine.paramCount >= 20_000_000;
+        const isHeavyCpuFallback = !this.engine.gpu && !this.engine._workerHasGpu && !this.engine._worker && this.engine.paramCount >= 20_000_000;
         const bBudget = baseKey === "sam_and_lily" ? 0 : (CONCISE_WORD_BUDGETS[baseKey] ?? 10);
         if (isHeavyCpuFallback) {
           lilyThought = "";
@@ -1716,10 +1754,25 @@ export class BrowserGameCoordinator {
             { maxNewTokens: 16, temperature: 0.34, skipCaptureProbe: true },
           );
         } else {
+          const eStreamEntry = { speaker: "lily", name: "Lily", text: "", thought: "", streaming: true, delta: 0 };
+          m.transcript.push(eStreamEntry);
+          this.onGameEvent?.(this._arenaSnapshot());
           const gen = await this.engine.generateThoughtAndReply(
             [{ role: "user", content: sc.partnerPrompt }],
-            { conciseBudget: bBudget, maxThoughtTokens: 22, maxNewTokens: 28, temperature: 0.34 },
+            {
+              conciseBudget: bBudget,
+              maxThoughtTokens: 20,
+              maxNewTokens: 26,
+              temperature: 0.34,
+              onStream: ({ thought: pt, reply: pr }) => {
+                if (typeof pt === "string") eStreamEntry.thought = pt;
+                if (typeof pr === "string") eStreamEntry.text = pr;
+                this.onGameEvent?.(this._arenaSnapshot());
+              },
+            },
           );
+          const ei = m.transcript.indexOf(eStreamEntry);
+          if (ei >= 0) m.transcript.splice(ei, 1);
           lilyThought = gen.thought;
           lilyText = gen.reply;
         }

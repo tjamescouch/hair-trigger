@@ -1,5 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -219,5 +220,64 @@ describe("Hair Trigger — Behavioral Physics, Strict Command Evaluation & Unpat
     assert.equal(bathyFinals, 1);
     const midFine = 192 * 385 + 192;
     assert.ok(mesher.activeBuffers.liveHeights[midFine] < mesher.activeBuffers.baseHeights[midFine] - 4.5);
+  });
+
+  it("preserves raw Twin & Lily thoughts and utterances for dual battlefield chat bubbles without template overrides", async () => {
+    const html = readFileSync(join(repoRoot, "files", "avatar", "index.html"), "utf-8");
+    assert.ok(html.includes('id="ht-west-chat-bubble"') && html.includes('id="ht-west-bubble-thought"') && html.includes('id="ht-west-bubble-speech"'));
+    assert.ok(html.includes('id="ht-east-chat-bubble"') && html.includes('id="ht-east-bubble-thought"') && html.includes('id="ht-east-bubble-speech"'));
+
+    const pyCode = [
+      "import sys, os, json",
+      "os.environ['KINDERA_BIGBABYTALK_URL'] = 'http://127.0.0.1:9/v1'",
+      `sys.path.insert(0, ${JSON.stringify(join(repoRoot, "src", "python", "textarena"))})`,
+      "import arena_daemon as ad",
+      "s = ad.LiveArenaSession()",
+      "s.start_match('hair_trigger')",
+      "r1 = s.step_match(west_utterance='Firing missile salvo across the valley!', west_thought='East silo is stationary on the ridge.')",
+      "r2 = s.step_match(lily_utterance='Random off-topic line with zero military keywords', lily_thought='Drifting into poetry.')",
+      "s2 = ad.LiveArenaSession()",
+      "s2.start_match('hair_trigger')",
+      "r3 = s2.step_match(west_utterance='Unrelated encyclopedia trivia sentence.', west_thought='Thinking about trivia.')",
+      "print(json.dumps({",
+      "  'w_fire_kind': r1['board']['last_action_kind'],",
+      "  'w_fire_arc': len(r1['board'].get('last_arc') or []),",
+      "  'w_entry': [t for t in r1['transcript'] if t.get('speaker') == 'twin'][-1],",
+      "  'e_duck_kind': r2['board']['last_action_kind'],",
+      "  'e_entry': [t for t in r2['transcript'] if t.get('speaker') == 'lily'][-1],",
+      "  'w_uncommitted_kind': r3['board']['last_action_kind'],",
+      "  'w_uncommitted_arc': len(r3['board'].get('last_arc') or []),",
+      "}))",
+    ].join("\n");
+    const res = spawnSync("python3", ["-c", pyCode], { encoding: "utf-8", timeout: 12000 });
+    assert.equal(res.status, 0, res.stderr);
+    const out = JSON.parse(res.stdout.trim());
+    assert.equal(out.w_fire_kind, "fire", "West raw missile command must trigger real SEL missile launch");
+    assert.ok(out.w_fire_arc > 20, "West raw missile launch must integrate a 3D SEL trajectory");
+    assert.equal(out.w_entry.text, "Firing missile salvo across the valley!");
+    assert.equal(out.w_entry.thought, "East silo is stationary on the ridge.");
+    assert.equal(out.e_duck_kind, "sitting_duck", "Off-topic East raw line must stay sitting_duck without fallback template rescue");
+    assert.equal(out.e_entry.text, "Random off-topic line with zero military keywords");
+    assert.equal(out.e_entry.thought, "Drifting into poetry.");
+    assert.equal(out.w_uncommitted_kind, "uncommitted", "Off-topic West raw line must not auto-fire or spawn units");
+    assert.equal(out.w_uncommitted_arc, 0);
+
+    // Verify off-thread Dedicated LLM Web Worker dispatcher streams thought + reply tokens cleanly without main-thread blocking
+    const workerMod = await import(pathToFileURL(join(repoRoot, "src", "web", "llm-worker.mjs")).href);
+    const workerEvents: Array<Record<string, unknown>> = [];
+    const dispatch = workerMod.createLlmWorkerDispatcher((payload: Record<string, unknown>) => workerEvents.push(payload));
+    await dispatch({ type: "init", reqId: 1 });
+    assert.equal(workerEvents[0]?.type, "done");
+    await dispatch({
+      type: "generateThoughtAndReply",
+      reqId: 2,
+      cotEnabled: true,
+      messages: [{ role: "user", content: "Report West ridge status." }],
+      opts: { maxThoughtTokens: 10, maxNewTokens: 12, temperature: 0.35 },
+    });
+    const streamEvs = workerEvents.filter((e) => e.reqId === 2 && e.type === "stream");
+    const doneEv = workerEvents.find((e) => e.reqId === 2 && e.type === "done") as { result?: { thought?: string; reply?: string } } | undefined;
+    assert.ok(streamEvs.length > 0, "LLM Web Worker must stream live token events back to UI thread");
+    assert.ok(Boolean(doneEv?.result?.reply), "LLM Web Worker must resolve final decoded reply");
   });
 });

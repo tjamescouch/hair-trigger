@@ -1398,28 +1398,6 @@ class ArenaGameController {
           .replace(/^["']+|["']+$/g, "")
           .replace(/\s+/g, " ")
           .trim();
-        if (/(why are you crying|who are you and why|what'?s the matter with you|why are you so sad|don'?t cry|stop crying)/i.test(cleanedLine)) {
-          return htPlan ? htPlan.fallbackLines[0] : "";
-        }
-        if (genBaseKey === "hair_trigger" && htPlan && !this.isCognizantHairTriggerText(cleanedLine)) {
-          // Score grounded candidate transmissions with her own neural weights so speech always aligns with her committed order!
-          if (htPlan.fallbackLines.length > 1) {
-            try {
-              const sr = await fetch(`${baseUrl}/score_options`, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                signal: AbortSignal.timeout(3000),
-                body: JSON.stringify({ prompt: messages[messages.length - 1].content, options: htPlan.fallbackLines }),
-              });
-              if (sr.ok) {
-                const sd = (await sr.json()) as { best_index?: number };
-                const bi = Number(sd?.best_index ?? 0);
-                if (bi >= 0 && bi < htPlan.fallbackLines.length) return htPlan.fallbackLines[bi];
-              }
-            } catch {}
-          }
-          return htPlan.fallbackLines[0];
-        }
         return cleanedLine;
       }
       return "__SERVER_TIMEOUT__";
@@ -1478,15 +1456,109 @@ class ArenaGameController {
         .replace(/^["']+|["']+$/g, "")
         .replace(/\s+/g, " ")
         .trim();
-      if (/(why are you crying|who are you and why|what'?s the matter with you|why are you so sad|don'?t cry|stop crying)/i.test(cleanedThought)) {
-        return htPlan ? `Assessing valley threat: ${htPlan.summary}.` : "";
-      }
-      if (baseKey === "hair_trigger" && htPlan && !this.isCognizantHairTriggerText(cleanedThought)) {
-        return `Tactical assessment: ${htPlan.summary}.`;
-      }
       return cleanedThought;
     } catch {
-      return htPlan ? `Tactical assessment: ${htPlan.summary}.` : "";
+      return "";
+    }
+  }
+
+  /**
+   * Single-pass raw neural Thought + Red Hotline Speech generation for Hair Trigger commanders (West Twin or East Lily).
+   * Zero `/v1/score_options` pre-menus and zero authored fallback substitutions: returns the model's exact raw tokens!
+   */
+  private async generateRawHairTriggerCommanderTurn(
+    side: "west" | "east",
+  ): Promise<{ thought: string; speech: string; timedOut?: boolean }> {
+    const { isCoop } = unwrapCoopGameKey(this.state.gameKey);
+    const baseUrl = (
+      side === "west" && isCoop && this.coopPartner === "nontwin_llm"
+        ? (process.env.KINDERA_NONTWIN_LLM_URL || "http://127.0.0.1:8422/v1")
+        : (process.env.KINDERA_BIGBABYTALK_URL || "http://127.0.0.1:8421/v1")
+    ).replace(/\/+$/, "");
+    const b = this.state.board || {};
+    const oppSpeakers = side === "west" ? ["lily"] : ["twin", "sam"];
+    const lastOppTurn = [...(this.state.transcript || [])]
+      .reverse()
+      .find((t) => oppSpeakers.includes(t.speaker) && String(t.text || "").trim());
+    const lastOpp = String(lastOppTurn?.text || "").replace(/\s*\[[^\]]+\]\s*$/, "").trim().slice(0, 110);
+    const defcon = Number(b.defcon ?? 2);
+    const myLbl = side === "west" ? "West Commander (Lily's Twin)" : "East Commander (Lily)";
+    const oppLbl = side === "west" ? "East (Lily)" : "West (Twin)";
+    const myHp = side === "west" ? Number(b.twin_hp ?? 100) : Number(b.lily_hp ?? 100);
+    const oppHp = side === "west" ? Number(b.lily_hp ?? 100) : Number(b.twin_hp ?? 100);
+    const myAmmo = side === "west" ? Number(b.twin_ammo ?? 3) : Number(b.lily_ammo ?? 3);
+    const myTanks = side === "west" ? Number(b.twin_tanks ?? 1) : Number(b.lily_tanks ?? 1);
+    const myOre = side === "west" ? Number(b.twin_resources ?? 180) : Number(b.lily_resources ?? 180);
+    const myWat = side === "west" ? Number(b.twin_water ?? 160) : Number(b.lily_water ?? 160);
+
+    const prompt =
+      `Hair Trigger DEFCON ${defcon}. ${myLbl}: HP ${myHp}%, ${myAmmo} missiles, ${myTanks} tanks, ${myOre} ore, ${myWat} water vs ${oppLbl} HP ${oppHp}%. ` +
+      `${lastOpp ? `${oppLbl} transmitted: "${lastOpp}". ` : ""}` +
+      (isGlobalCotEnabled()
+        ? `Reply as "Thought: <short tactical thought> | Say: <short order: launch missile, cut water, deploy tank, train troops, move north/south, or ceasefire>":`
+        : `Transmit one short Red Hotline tactical command (launch missile, cut water, deploy tank, train troops, move north/south, or ceasefire):`);
+
+    const ctrl = new AbortController();
+    this.stepAbort = ctrl;
+    const timeoutTimer = setTimeout(() => ctrl.abort(), 19000);
+    timeoutTimer.unref?.();
+    try {
+      const r = await fetch(`${baseUrl}/chat/completions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: ctrl.signal,
+        body: JSON.stringify({
+          model: "bigger-lily-202m",
+          stream: false,
+          temperature: 0.44,
+          top_p: 0.88,
+          max_tokens: 38,
+          messages: [{ role: "user", content: prompt }],
+        }),
+      });
+      if (!r.ok) return { thought: "", speech: "", timedOut: true };
+      const data = (await r.json()) as any;
+      void fetchAndBroadcastMechInterp();
+      const raw = String(data?.choices?.[0]?.message?.content || "")
+        .replace(/^["']+|["']+$/g, "")
+        .replace(/\r/g, "")
+        .trim();
+      if (!raw) return { thought: "", speech: "" };
+
+      // Split raw model output honestly without substituting any authored fallback text:
+      const pipeMatch = raw.match(/^(?:thought\s*[:\-]\s*)?([\s\S]+?)\s*(?:\||(?:\b(?:say|speech|command|hotline)\s*[:\-]))\s*([\s\S]+)$/i);
+      if (pipeMatch) {
+        return {
+          thought: pipeMatch[1].replace(/\s+/g, " ").replace(/^["']+|["']+$/g, "").trim(),
+          speech: pipeMatch[2].replace(/\s+/g, " ").replace(/^["']+|["']+$/g, "").trim(),
+        };
+      }
+      const lines = raw.split(/\n+/).map((l) => l.trim()).filter(Boolean);
+      if (lines.length >= 2) {
+        return {
+          thought: lines[0].replace(/^thought\s*[:\-]\s*/i, "").replace(/^["']+|["']+$/g, "").trim(),
+          speech: lines.slice(1).join(" ").replace(/^(?:say|speech|command)\s*[:\-]\s*/i, "").replace(/^["']+|["']+$/g, "").trim(),
+        };
+      }
+      const oneLine = raw.replace(/\s+/g, " ").trim();
+      if (isGlobalCotEnabled()) {
+        const twoSent = oneLine.match(/^(.+?[.!?])\s+(.+)$/);
+        if (twoSent) {
+          return {
+            thought: twoSent[1].replace(/^thought\s*[:\-]\s*/i, "").trim(),
+            speech: twoSent[2].replace(/^(?:say|speech|command)\s*[:\-]\s*/i, "").trim(),
+          };
+        }
+      }
+      return {
+        thought: "",
+        speech: oneLine.replace(/^(?:thought|say|speech|command)\s*[:\-]\s*/i, "").trim(),
+      };
+    } catch {
+      return { thought: "", speech: "", timedOut: true };
+    } finally {
+      clearTimeout(timeoutTimer);
+      if (this.stepAbort === ctrl) this.stepAbort = null;
     }
   }
 
@@ -1572,18 +1644,44 @@ class ArenaGameController {
 
       let lilyUtterance = "";
       let lilyThought = "";
+      let westUtterance = "";
       let westThought = "";
       let htCommittedDirective = "";
       let thinkStartedAt = 0;
       let thinkHoldMs = 0;
       let pushedSilentTurn = false;
       if (this.state.currentPlayer === "sam" && !wasHumanPartnerSubmit && !(stepIsCoop && this.coopPartner === "human") && process.env.KINDERA_MUTE !== "1") {
-        if (isGlobalCotEnabled()) {
-          westThought = await this.generateWestThoughtScratchpad();
-          if (westThought && !this.isCognizantHairTriggerText(westThought) && stepBaseKey === "hair_trigger") {
-            const b = this.state.board || {};
-            westThought = `West Command assessing DEFCON ${Number(b.defcon ?? 2)}: ${Number(b.twin_tanks ?? 1)} tanks and ${Number(b.twin_harvesters ?? 3)} harvesters active across the valley.`;
+        if (stepBaseKey === "hair_trigger") {
+          this.state.transcript.push({
+            speaker: stepIsCoop ? "sam" : "twin",
+            name: stepIsCoop ? "Non-Twin LLM" : "Lily's Twin",
+            text: "",
+            thought: "",
+            streaming: true,
+            delta: 0,
+          } as ArenaTranscriptTurn);
+          pushedSilentTurn = true;
+          this.emitState();
+          const westRaw = await this.generateRawHairTriggerCommanderTurn("west");
+          if (pushedSilentTurn && this.state.transcript.length > 0 && !this.state.transcript[this.state.transcript.length - 1]?.text) {
+            this.state.transcript.pop();
+            pushedSilentTurn = false;
           }
+          if (westRaw.timedOut) {
+            lilyUtterance = "__SERVER_TIMEOUT__";
+          } else {
+            westThought = westRaw.thought;
+            westUtterance = westRaw.speech;
+            if (westThought && this.matchGeneration === stepGen && this.state.gameKey === stepKey) {
+              const wHold = process.env.NODE_ENV === "test" ? 0 : Math.max(1200, estimateSpeechDurationMs(westThought));
+              bodyStream.publishThought(westThought, wHold + 1800, "west");
+              if (process.env.NODE_ENV !== "test") {
+                bodyStream.publishSpeech(westThought, "west_thought");
+              }
+            }
+          }
+        } else if (isGlobalCotEnabled()) {
+          westThought = await this.generateWestThoughtScratchpad();
           if (westThought && this.matchGeneration === stepGen && this.state.gameKey === stepKey) {
             const wHold = process.env.NODE_ENV === "test" ? 0 : Math.max(1400, estimateSpeechDurationMs(westThought));
             bodyStream.publishThought(westThought, wHold + 2400, "west");
@@ -1594,36 +1692,66 @@ class ArenaGameController {
         }
       } else if (this.state.currentPlayer === "lily" && process.env.KINDERA_MUTE !== "1") {
         publishAvatarMood({ curiosity: 0.72, calm: 0.35 }, "curiosity", "inward", "tilted", 8);
-        const baseUrl = (process.env.KINDERA_BIGBABYTALK_URL || "http://127.0.0.1:8421/v1").replace(/\/+$/, "");
-        const htPlan = stepBaseKey === "hair_trigger"
-          ? await this.chooseHairTriggerCognizantPlan(baseUrl, userHint)
-          : null;
-        if (htPlan && !(userHint || "").trim()) {
-          htCommittedDirective = htPlan.directive;
-        }
-        if (isGlobalCotEnabled()) {
-          lilyThought = await this.generateLilyThoughtScratchpad(userHint, htPlan);
-          if (lilyThought && this.matchGeneration === stepGen && this.state.gameKey === stepKey) {
-            thinkStartedAt = Date.now();
-            thinkHoldMs = process.env.NODE_ENV === "test"
-              ? 0
-              : Math.max(1250, estimateSpeechDurationMs(lilyThought));
+        if (stepBaseKey === "hair_trigger") {
+          const directHint = (userHint || "").trim();
+          if (directHint) {
+            lilyUtterance = directHint;
+          } else {
             this.state.transcript.push({
               speaker: "lily",
               name: "Lily",
               text: "",
-              thought: lilyThought,
+              thought: "",
+              streaming: true,
               delta: 0,
-            });
+            } as ArenaTranscriptTurn);
             pushedSilentTurn = true;
-            bodyStream.publishThought(lilyThought, thinkHoldMs + 900);
-            if (process.env.NODE_ENV !== "test") {
-              bodyStream.publishSpeech(lilyThought, "lily_thought");
-            }
             this.emitState();
+            const eastRaw = await this.generateRawHairTriggerCommanderTurn("east");
+            if (eastRaw.timedOut) {
+              lilyUtterance = "__SERVER_TIMEOUT__";
+            } else {
+              lilyThought = eastRaw.thought;
+              lilyUtterance = eastRaw.speech;
+              if (lilyThought && this.matchGeneration === stepGen && this.state.gameKey === stepKey) {
+                thinkStartedAt = Date.now();
+                thinkHoldMs = process.env.NODE_ENV === "test" ? 0 : Math.min(1800, Math.max(900, estimateSpeechDurationMs(lilyThought)));
+                if (pushedSilentTurn && this.state.transcript.length > 0) {
+                  this.state.transcript[this.state.transcript.length - 1].thought = lilyThought;
+                }
+                bodyStream.publishThought(lilyThought, thinkHoldMs + 900);
+                if (process.env.NODE_ENV !== "test") {
+                  bodyStream.publishSpeech(lilyThought, "lily_thought");
+                }
+                this.emitState();
+              }
+            }
           }
+        } else {
+          if (isGlobalCotEnabled()) {
+            lilyThought = await this.generateLilyThoughtScratchpad(userHint, null);
+            if (lilyThought && this.matchGeneration === stepGen && this.state.gameKey === stepKey) {
+              thinkStartedAt = Date.now();
+              thinkHoldMs = process.env.NODE_ENV === "test"
+                ? 0
+                : Math.max(1250, estimateSpeechDurationMs(lilyThought));
+              this.state.transcript.push({
+                speaker: "lily",
+                name: "Lily",
+                text: "",
+                thought: lilyThought,
+                delta: 0,
+              });
+              pushedSilentTurn = true;
+              bodyStream.publishThought(lilyThought, thinkHoldMs + 900);
+              if (process.env.NODE_ENV !== "test") {
+                bodyStream.publishSpeech(lilyThought, "lily_thought");
+              }
+              this.emitState();
+            }
+          }
+          lilyUtterance = await this.generateBiggerLilyLine(userHint, lilyThought, null);
         }
-        lilyUtterance = await this.generateBiggerLilyLine(userHint, lilyThought, htPlan);
       }
       if (this.matchGeneration !== stepGen || this.state.gameKey !== stepKey) {
         if (pushedSilentTurn) bodyStream.publishThought("", 0);
@@ -1660,6 +1788,8 @@ class ArenaGameController {
         op: "step_match",
         lily_utterance: lilyUtterance,
         lily_thought: lilyThought,
+        west_utterance: westUtterance,
+        west_thought: westThought,
         user_hint: (userHint || "").trim() || htCommittedDirective,
         coop_partner: this.coopPartner,
       });
