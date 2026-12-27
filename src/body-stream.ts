@@ -2,25 +2,56 @@
  * bodyStream — in-process pub/sub for Kindera's live body, speech, and MIT game screen state.
  */
 
-export type VoiceSpeaker = "lily" | "twin" | "narrator" | "sam";
+export type VoiceSpeaker = "lily" | "lily_thought" | "twin" | "narrator" | "sam";
 
 export interface SpeechEventPayload {
   text: string;
   speaker: VoiceSpeaker;
 }
 
+export interface ThoughtEventPayload {
+  text: string;
+  durationMs: number;
+  active: boolean;
+}
+
+export interface ProprioceptiveSpindleState {
+  ts: number;
+  posture: string;
+  gesture: string;
+  breathsPerMin: number;
+  spineLeanDeg: number;
+  hipShiftDeg: number;
+  headPitchDeg: number;
+  headRollDeg: number;
+  headYawDeg: number;
+  gazeHorizDeg: number;
+  gazeVertDeg: number;
+  leftElbowDeg: number;
+  rightElbowDeg: number;
+  leftHandOpenPct: number;
+  rightHandOpenPct: number;
+  mouthOpenPct: number;
+  predictionErrorDeg: number;
+  spindleVector: number[];
+  summary: string;
+}
+
 type Listener = (state: unknown) => void;
 type SpeechListener = (payload: SpeechEventPayload) => void;
+type ThoughtListener = (payload: ThoughtEventPayload) => void;
 type GameListener = (gameState: unknown) => void;
 type MechListener = (mechState: unknown) => void;
 
 const listeners = new Set<Listener>();
 const speechListeners = new Set<SpeechListener>();
+const thoughtListeners = new Set<ThoughtListener>();
 const gameListeners = new Set<GameListener>();
 const mechListeners = new Set<MechListener>();
 let last: unknown = null;
 let lastGame: unknown = null;
 let lastMech: unknown = null;
+let lastProprioception: ProprioceptiveSpindleState | null = null;
 let refereeMuted = false;
 let activeAllowedMode: string | null = null;
 
@@ -86,6 +117,24 @@ export const bodyStream = {
     return () => { speechListeners.delete(l); };
   },
 
+  /** Publish a silent internal Chain-of-Thought phase (mouth closed, floating thought bubble, contemplative gaze). */
+  publishThought(text: string, durationMs = 1400): void {
+    const clean = (text || "").trim();
+    const payload: ThoughtEventPayload = {
+      text: clean,
+      durationMs: clean ? Math.max(400, durationMs) : 0,
+      active: Boolean(clean) && durationMs > 0,
+    };
+    for (const l of thoughtListeners) {
+      try { l(payload); } catch { /* ignore */ }
+    }
+  },
+
+  subscribeThought(l: ThoughtListener): () => void {
+    thoughtListeners.add(l);
+    return () => { thoughtListeners.delete(l); };
+  },
+
   /** Publish live MIT game state (e.g. Zork I room, score, transcript, Lily's spoken move). */
   publishGame(gameState: unknown): void {
     const pktMode = extractGamePacketMode(gameState);
@@ -125,5 +174,13 @@ export const bodyStream = {
 
   latestMech(): unknown {
     return lastMech;
+  },
+
+  publishProprioception(state: ProprioceptiveSpindleState): void {
+    lastProprioception = state;
+  },
+
+  latestProprioception(): ProprioceptiveSpindleState | null {
+    return lastProprioception;
   },
 };

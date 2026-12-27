@@ -196,7 +196,7 @@ async function pumpHostSpeech(): Promise<void> {
 export async function synthesizeLocalWav(
   rawText: string,
   rateWpm = 188,
-  speaker: "lily" | "twin" | "narrator" | "sam" = "lily",
+  speaker: "lily" | "lily_thought" | "twin" | "narrator" | "sam" = "lily",
 ): Promise<Buffer | null> {
   if (process.platform !== "darwin" || !existsSync(SAY_BIN)) return null;
   const clean = cleanSpeechText(rawText);

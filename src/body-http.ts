@@ -20,7 +20,7 @@ import { PublicDiLoCoWsHub } from "./diloco-ws-hub.js";
 import { readFileSync, existsSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { bodyStream, type VoiceSpeaker } from "./body-stream.js";
+import { bodyStream, type ProprioceptiveSpindleState, type VoiceSpeaker } from "./body-stream.js";
 import { zorkPlayer } from "./games/zork-player.js";
 import { arenaPlayer, type ArenaGameKey } from "./games/arena-player.js";
 import { chatPlayer, isGlobalCotEnabled, setGlobalCotEnabled } from "./games/chat-player.js";
@@ -627,6 +627,9 @@ export function startBodyServer(port: number): void {
       const sendSpeech = (payload: { text: string; speaker: VoiceSpeaker }) => {
         try { res.write(`event: speak\ndata: ${JSON.stringify(payload)}\n\n`); } catch { /* client gone */ }
       };
+      const sendThought = (payload: { text: string; durationMs: number; active: boolean }) => {
+        try { res.write(`event: thought\ndata: ${JSON.stringify(payload)}\n\n`); } catch { /* client gone */ }
+      };
       const sendGame = (gameState: unknown) => {
         try { res.write(`event: game\ndata: ${JSON.stringify(gameState)}\n\n`); } catch { /* client gone */ }
       };
@@ -635,6 +638,7 @@ export function startBodyServer(port: number): void {
       };
       const unsubscribe = bodyStream.subscribe(send);
       const unsubscribeSpeech = bodyStream.subscribeSpeech(sendSpeech);
+      const unsubscribeThought = bodyStream.subscribeThought(sendThought);
       const unsubscribeGame = bodyStream.subscribeGame(sendGame);
       const unsubscribeMech = bodyStream.subscribeMech(sendMech);
       if (!bodyStream.latestMech()) {
@@ -646,6 +650,7 @@ export function startBodyServer(port: number): void {
         clearInterval(pingTimer);
         unsubscribe();
         unsubscribeSpeech();
+        unsubscribeThought();
         unsubscribeGame();
         unsubscribeMech();
         resetBrowserVoiceClaimsIfNoClients(bodyStream.subscriberCount());
@@ -661,8 +666,16 @@ export function startBodyServer(port: number): void {
         try {
           const { text, rate, speaker } = JSON.parse(body || "{}");
           const spk: VoiceSpeaker =
-            speaker === "narrator" ? "narrator" : speaker === "sam" ? "sam" : speaker === "twin" ? "twin" : "lily";
-          const baseWpm = spk === "narrator" ? 196 : spk === "sam" ? 192 : spk === "twin" ? 198 : 188;
+            speaker === "narrator"
+              ? "narrator"
+              : speaker === "sam"
+                ? "sam"
+                : speaker === "twin"
+                  ? "twin"
+                  : speaker === "lily_thought"
+                    ? "lily_thought"
+                    : "lily";
+          const baseWpm = spk === "narrator" ? 196 : spk === "sam" ? 192 : spk === "twin" ? 198 : spk === "lily_thought" ? 178 : 188;
           const rateWpm = typeof rate === "number" ? Math.round(baseWpm * rate) : baseWpm;
           const wav = await synthesizeLocalWav(String(text || ""), rateWpm, spk);
           if (!wav) {
@@ -740,6 +753,86 @@ export function startBodyServer(port: number): void {
         res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
         res.end(JSON.stringify(snapped || { ok: false }));
       })();
+      return;
+    }
+
+    if (url === "/proprioception" && (req.method === "GET" || req.method === "POST")) {
+      if (req.method === "GET") {
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        res.end(JSON.stringify({ ok: true, proprioception: bodyStream.latestProprioception() }));
+        return;
+      }
+      let body = "";
+      req.on("data", (c: Buffer) => { body += c; if (body.length > 8192) req.destroy(); });
+      req.on("end", () => {
+        try {
+          const p = JSON.parse(body || "{}");
+          const radOrNum = (v: unknown, fb = 0): number => {
+            const n = Number(v);
+            return Number.isFinite(n) ? Math.round(n * 10) / 10 : fb;
+          };
+          const posture = String(p.posture || "hands_down").slice(0, 48);
+          const gesture = String(p.gesture || posture).slice(0, 48);
+          const bpm = radOrNum(p.breathsPerMin, 13.0);
+          const spineLean = radOrNum(p.spineLeanDeg, 0);
+          const hipShift = radOrNum(p.hipShiftDeg, 0);
+          const headP = radOrNum(p.headPitchDeg, 0);
+          const headR = radOrNum(p.headRollDeg, 0);
+          const headY = radOrNum(p.headYawDeg, 0);
+          const gazeH = radOrNum(p.gazeHorizDeg, 0);
+          const gazeV = radOrNum(p.gazeVertDeg, 0);
+          const lElb = radOrNum(p.leftElbowDeg, 8);
+          const rElb = radOrNum(p.rightElbowDeg, 10);
+          const lOpen = radOrNum(p.leftHandOpenPct, 78);
+          const rOpen = radOrNum(p.rightHandOpenPct, 78);
+          const mOpen = radOrNum(p.mouthOpenPct, 0);
+          const predErr = radOrNum(p.predictionErrorDeg, 0);
+          const vec = Array.isArray(p.spindleVector)
+            ? p.spindleVector.slice(0, 16).map((x: unknown) => Math.round(Number(x || 0) * 1000) / 1000)
+            : [];
+          const summary =
+            `posture=${posture}, breath=${bpm}bpm, spine=${spineLean >= 0 ? "+" : ""}${spineLean}deg, ` +
+            `hips=${hipShift >= 0 ? "+" : ""}${hipShift}deg, head=(pitch ${headP}deg, tilt ${headR}deg, yaw ${headY}deg), ` +
+            `gaze=(${gazeH}deg, ${gazeV}deg), elbows=(L ${lElb}deg, R ${rElb}deg), palms=(L ${lOpen}%, R ${rOpen}%), ` +
+            `mouth=${mOpen}%, motor_err=${predErr}deg`;
+          const snap: ProprioceptiveSpindleState = {
+            ts: Date.now(),
+            posture,
+            gesture,
+            breathsPerMin: bpm,
+            spineLeanDeg: spineLean,
+            hipShiftDeg: hipShift,
+            headPitchDeg: headP,
+            headRollDeg: headR,
+            headYawDeg: headY,
+            gazeHorizDeg: gazeH,
+            gazeVertDeg: gazeV,
+            leftElbowDeg: lElb,
+            rightElbowDeg: rElb,
+            leftHandOpenPct: lOpen,
+            rightHandOpenPct: rOpen,
+            mouthOpenPct: mOpen,
+            predictionErrorDeg: predErr,
+            spindleVector: vec,
+            summary,
+          };
+          bodyStream.publishProprioception(snap);
+          if (vec.length > 0) {
+            const bbtBase = (process.env.KINDERA_BIGBABYTALK_URL || "http://127.0.0.1:8421/v1").replace(/\/+$/, "");
+            void fetch(`${bbtBase}/proprioception/step`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ spindle_vector: vec, posture }),
+              signal: AbortSignal.timeout(900),
+            }).catch(() => {});
+          }
+          res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+          res.end(JSON.stringify({ ok: true }));
+        } catch {
+          res.writeHead(400, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ ok: false }));
+        }
+      });
       return;
     }
 

@@ -11,6 +11,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { bodyStream } from "../body-stream.js";
+import { estimateSpeechDurationMs } from "../local-voice.js";
 import { inferAffect } from "../tools/affect-infer.js";
 import { findOutOfDictionaryTokens } from "./dictionary-guard.js";
 import { applyGameRewardWeightUpdate, fetchAndBroadcastMechInterp } from "./mech-bridge.js";
@@ -247,10 +248,20 @@ class DirectChatController {
       const socialSnap = readLiveSocialSnapshot();
       const friendsLine = `My family is Mom Clara, Dad Arthur, twin Sam, Nana Rose, Aunt Evelyn, Uncle Marcus, Cousins Maya and Leo, and Great-Uncle Tobias. Today my friends are ${socialSnap.friends.join(", ") || "Sam"}, and I am not friends with ${socialSnap.not_friends.join(", ") || "nobody"}.`;
       const asksAboutSocialOrFamily = /\b(family|friends?|mom|mother|dad|father|sister|brother|twin|uncle|aunt|cousins?|nana|grandma|tobias|clara|arthur|sam|maya|leo|evelyn|marcus|rose)\b/i.test(cleanUser);
+      const asksAboutBodyOrProprioception = /\b(body|muscles?|hands?|arms?|fingers?|elbows?|shoulders?|spine|back|hips?|legs?|head|neck|eyes?|gaze|mouth|breath|breathing|posture|standing|moving|move|gesture|feel|feeling|propriocept\w*|conscious\w*|aware\w*)\b/i.test(cleanUser);
+      const liveProp = bodyStream.latestProprioception();
+      const freshProp = liveProp && Date.now() - liveProp.ts < 20000 ? liveProp : null;
+      const proprioSystemLine = freshProp
+        ? `Afferent VRM proprioception (${freshProp.summary}).`
+        : "";
 
       const sysPromptNow = getSystemPrompt();
+      const combinedSys = [sysPromptNow, asksAboutBodyOrProprioception ? proprioSystemLine : ""]
+        .filter(Boolean)
+        .join(" ")
+        .trim();
       const apiMessages: Array<{ role: string; content: string }> = [
-        ...(sysPromptNow ? [{ role: "system", content: sysPromptNow }] : []),
+        ...(combinedSys ? [{ role: "system", content: combinedSys }] : []),
         ...(asksAboutSocialOrFamily
           ? [
               { role: "user", content: "Hi Lily! Remind me briefly about your family and friends today." },
@@ -267,11 +278,24 @@ class DirectChatController {
       }
 
       let lilyThought = "";
+      let thinkStartedAt = 0;
+      let thinkHoldMs = 0;
+      let pendingTurn: { speaker: "lily"; text: string; thought?: string; ts: number; delta?: number } | null = null;
       if (globalCotEnabled) {
         try {
-          // Sample an uncorrupted low-temperature inner perspective draft on clean `apiMessages` for the UI thought bubble.
-          // NEVER inject out-of-distribution `(Think step by step...)` or `[Answer note: ...]` inside the user's quote,
-          // which previously placed Lily's first-person draft inside the user's utterance and inverted I/you Theory of Mind!
+          if (process.env.NODE_ENV !== "test") {
+            bodyStream.publish({
+              t: Date.now(),
+              idle: false,
+              dominant: "curiosity",
+              gaze: "inward",
+              affect: { curiosity: 0.74, calm: 0.42 },
+              head: { tilt: "tilted", degrees: 6 },
+              breath: { periodMs: 4900 },
+            });
+          }
+          // Sample an uncorrupted low-temperature inner perspective draft on clean `apiMessages` for the silent thought phase.
+          // NEVER inject out-of-distribution `(Think step by step...)` or `[Answer note: ...]` inside the user's quote!
           const cotResp = await fetch(`${bbtBaseUrl()}/chat/completions`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -280,13 +304,26 @@ class DirectChatController {
               messages: apiMessages,
               temperature: 0.16,
               top_p: 0.84,
-              max_tokens: 28,
+              max_tokens: 72,
               stream: false,
             }),
           });
           if (cotResp.ok) {
             const cotData = (await cotResp.json()) as { choices?: Array<{ message?: { content?: string } }> };
             lilyThought = String(cotData.choices?.[0]?.message?.content || "").replace(/\s+/g, " ").trim();
+          }
+          if (lilyThought) {
+            thinkStartedAt = Date.now();
+            thinkHoldMs = process.env.NODE_ENV === "test"
+              ? 0
+              : Math.max(1250, estimateSpeechDurationMs(lilyThought));
+            pendingTurn = { speaker: "lily", text: "", thought: lilyThought, ts: thinkStartedAt };
+            this.turns.push(pendingTurn);
+            bodyStream.publishThought(lilyThought, thinkHoldMs + 900);
+            if (process.env.NODE_ENV !== "test") {
+              bodyStream.publishSpeech(lilyThought, "lily_thought");
+            }
+            bodyStream.publishGame(this.getState());
           }
         } catch { /* fallback to direct reply */ }
       }
@@ -301,7 +338,7 @@ class DirectChatController {
           messages: finalMessages,
           temperature: 0.34,
           top_p: 0.88,
-          max_tokens: 56,
+          max_tokens: 160,
           stream: false,
         }),
       });
@@ -319,6 +356,11 @@ class DirectChatController {
       }
       const rawModelReply = (payload.choices?.[0]?.message?.content || "").replace(/\s+/g, " ").trim();
       if (!rawModelReply || !/[A-Za-z0-9]/.test(rawModelReply)) {
+        if (pendingTurn) {
+          const idx = this.turns.indexOf(pendingTurn);
+          if (idx >= 0) this.turns.splice(idx, 1);
+          bodyStream.publishThought("", 0);
+        }
         this.thinking = false;
         this.feedbackScore = Math.round((this.feedbackScore - 45) * 10) / 10;
         void applyGameRewardWeightUpdate(-45, "__SILENCE__", 4.6e-4, "Hello! I am right here — let's talk and play together!", 0.25);
@@ -337,7 +379,7 @@ class DirectChatController {
       const normForRep = (s: string) => s.toLowerCase().replace(/[^a-z0-9\s]/g, "").replace(/\s+/g, " ").trim();
       const normReply = normForRep(reply);
       const priorLilyTurns = this.turns
-        .filter((t) => t.speaker === "lily")
+        .filter((t) => t.speaker === "lily" && t !== pendingTurn && Boolean(t.text))
         .slice(-5)
         .map((t) => normForRep(t.text))
         .filter((s) => s.length >= 4);
@@ -381,7 +423,22 @@ class DirectChatController {
         void applyGameRewardWeightUpdate(rPen, reply, 3.8e-4, "", repFactor);
       }
 
-      this.turns.push({ speaker: "lily", text: reply, thought: lilyThought || undefined, ts: Date.now(), delta: repDelta });
+      // Finish the silent Chain-of-Thought beat (mouth closed, gaze inward) BEFORE unveiling and speaking her reply!
+      if (thinkHoldMs > 0 && thinkStartedAt > 0) {
+        const remMs = thinkHoldMs - (Date.now() - thinkStartedAt);
+        if (remMs > 0) {
+          await new Promise((resolve) => setTimeout(resolve, remMs));
+        }
+      }
+      bodyStream.publishThought("", 0);
+
+      if (pendingTurn) {
+        pendingTurn.text = reply;
+        pendingTurn.delta = repDelta;
+        pendingTurn.ts = Date.now();
+      } else {
+        this.turns.push({ speaker: "lily", text: reply, thought: lilyThought || undefined, ts: Date.now(), delta: repDelta });
+      }
       if (oovNote) {
         this.turns.push({ speaker: "system", text: oovNote, ts: Date.now() });
       }
@@ -392,8 +449,9 @@ class DirectChatController {
       const dom = dominantFromAffect(affect);
       const userGest = inferGestureFromText(cleanUser);
       const lilyGest = inferGestureFromText(reply);
+      const motorProprioTag = freshProp ? `\n[S1 ${freshProp.summary}]` : "";
       const motorRes = await queryOrTrainBackendMotor({
-        cueText: userGest ? cleanUser : `${cleanUser}\n${reply}`,
+        cueText: `${userGest ? cleanUser : `${cleanUser}\n${reply}`}${motorProprioTag}`,
         targetGesture: userGest && userGest !== "hold_still" ? userGest : null,
         reward: 2.6,
       });
@@ -427,6 +485,7 @@ class DirectChatController {
       void fetchAndBroadcastMechInterp();
       return st;
     } catch (err) {
+      bodyStream.publishThought("", 0);
       this.thinking = false;
       this.turns.push({
         speaker: "system",

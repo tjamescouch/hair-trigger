@@ -117,8 +117,12 @@ Designed for **100% trusted nodes** (your own Mac Studio, secondary Macs/PCs, Co
 
 ---
 
-## 5. Phased Decision Gate
+## 5. Selected Direction: Cloud-First Software, Mac Studio as Proving Ground
 
-Choose **one** topology before writing network transport code:
-- **Pick Topology 2** if the compute pool is your own machines, cloud/Colab GPUs you control, and trusted collaborators—it is dramatically simpler, wastes zero FLOPs on `4×` anti-poison replication, survives dropped nodes gracefully (unreturned leases simply remain validly frozen at `W_base`!), and maximizes progress per GPU-hour.
-- **Pick Topology 1** only if you explicitly want open-door volunteer browser/GPU participation from strangers on the public web.
+Rather than coupling production training to a home Mac over residential broadband, the system separates cleanly into two tiers sharing the **exact same `.sel` programs and `.slab` binary layout**:
+
+1. **Cloud-First Production Tier (Linux + CUDA TensorCores, Topology 2):**
+   - Portable single-binary `sel2metal` (`--backend cuda-tc`, NVRTC + CUDA Driver API, zero Python runtime mess) deployed onto homogeneous ephemeral spot/on-demand cloud GPU nodes (`H100` / `A100` / `L40S` / `4090`).
+   - Nodes pull immutable Copy-on-Write `W_base` slabs from cloud NVMe / S3-compatible object storage, run long autonomous horizons (`H = 500–2,000`) on strided Topology 2 slice leases (or multi-GPU DiLoCo across matched cloud boxes), and write atomic per-slice delta slabs so spot preemptions resume cleanly in seconds.
+2. **Mac Studio Proving Ground (`$0/hr` Local Validation & Inspection):**
+   - Runs the identical `.sel` models and `.slab` HyperClone / active-slice GRPO code locally on `--backend metal-f32` to prove correctness, memory bounds, and convergence behavior before spinning up paid cloud GPUs—and hosts the local Kindera Weight Scanner and VRM avatar (`WebGPU`) to inspect and test exported cloud checkpoints.

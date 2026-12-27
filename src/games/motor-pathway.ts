@@ -11,6 +11,10 @@ export type VoluntaryGestureKey =
   | "raise_left_hand"
   | "raise_both_arms"
   | "wave_right_hand"
+  | "think_chin"
+  | "open_palms"
+  | "lean_in"
+  | "shrug_uncertain"
   | "hands_down"
   | "nod_yes"
   | "shake_no"
@@ -27,6 +31,10 @@ export const GESTURE_POSTURE_LABELS: Record<VoluntaryGestureKey, string> = {
   raise_left_hand: "left hand raised high",
   raise_both_arms: "both arms raised high",
   wave_right_hand: "waving right hand",
+  think_chin: "hand to chin in deep thought",
+  open_palms: "expressive open palms",
+  lean_in: "leaning forward attentively",
+  shrug_uncertain: "gentle uncertain shrug",
   hands_down: "hands relaxed at sides",
   nod_yes: "nodding yes",
   shake_no: "shaking head no",
@@ -55,6 +63,10 @@ export function inferGestureFromText(rawText: string): VoluntaryGestureKey | nul
   if (/\b(tilt[a-z\s]*left)\b/i.test(s)) return "tilt_head_left";
   if (/\b(tilt[a-z\s]*right|tilt\s+(?:your|my)\s+head)\b/i.test(s)) return "tilt_head_right";
   if (/\b(close\s+(?:my|your\s+)?eyes|eyes\s+closed)\b/i.test(s)) return "close_eyes";
+  if (/\b(ponder|pondering|hmm+|let\s+me\s+think|chin)\b/i.test(s)) return "think_chin";
+  if (/\b(shrug|not\s+sure|maybe|uncertain|hard\s+to\s+say)\b/i.test(s)) return "shrug_uncertain";
+  if (/\b(open\s+palms|welcome|explain|here\s+is)\b/i.test(s)) return "open_palms";
+  if (/\b(lean\s+in|listen\s+closely|tell\s+me\s+more)\b/i.test(s)) return "lean_in";
   if (/\b(surprise|surprised|whoa|gasp|amazed)\b/i.test(s)) return "look_surprised";
   if (/\b(smile|smiling|grin|beaming)\b/i.test(s)) return "smile_happy";
   return null;
