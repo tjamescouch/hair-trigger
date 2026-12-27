@@ -50018,7 +50018,7 @@ let hmAbmState = {
   interceptAtT: 0.64,
   interceptCount: 0,
 };
-const HT_AVATAR_TINY_SCALE = 0.06; // Micro-human leaders against 245m massifs & 1.16km trans-continental range!
+const HT_AVATAR_TINY_SCALE = 3.2; // Visible 5.0m Commander VRM stature alongside 2.9m troopers & 5.2m battle tanks!
 let hmWorldAgentTarget = {
   lily: { x: 580.0, y: 23.0, z: 0.0, yaw: -Math.PI * 0.5 },
   twin: { x: -580.0, y: 23.0, z: 0.0, yaw: Math.PI * 0.5 },
@@ -51970,12 +51970,12 @@ function setHairTriggerCameraPreset(preset = "wide") {
   camera.updateProjectionMatrix();
   if (preset === "west") {
     const tx = hmWorldAgentTarget.twin.x, ty = hmWorldAgentTarget.twin.y, tz = hmWorldAgentTarget.twin.z;
-    camera.position.set(tx - 78.0, ty + 42.0, tz + 84.0);
-    orbitControls.target.set(tx + 54.0, ty + 4.0, tz);
+    camera.position.set(tx - 22.0, ty + 10.5, tz + 24.0);
+    orbitControls.target.set(tx + 2.0, ty + 2.8, tz);
   } else if (preset === "east") {
     const lx = hmWorldAgentTarget.lily.x, ly = hmWorldAgentTarget.lily.y, lz = hmWorldAgentTarget.lily.z;
-    camera.position.set(lx + 78.0, ly + 42.0, lz + 84.0);
-    orbitControls.target.set(lx - 54.0, ly + 4.0, lz);
+    camera.position.set(lx + 22.0, ly + 10.5, lz + 24.0);
+    orbitControls.target.set(lx - 2.0, ly + 2.8, lz);
   } else {
     // Sweeping 2.8km Sub-Continental Archipelago & Ocean Overlook!
     camera.fov = 47;
