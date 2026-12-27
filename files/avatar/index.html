@@ -4020,8 +4020,8 @@ function ensureHeightMap3DRoomMounted() {
   hmRoomGroup = new THREE.Group();
   hmRoomGroup.visible = false; // Strictly hidden in Direct Chat so Lily NEVER sits in a cloud!
 
-  // 1. Vast 10,500m Sub-Continental Biome Sky Dome
-  const skyGeo = new THREE.SphereGeometry(10500, 56, 36);
+  // 1. Vast 22,000m Horizon-Surrounding Sub-Continental Biome Sky Dome
+  const skyGeo = new THREE.SphereGeometry(22000, 56, 36);
   const skyPos = skyGeo.attributes.position;
   const skyCols = new Float32Array(skyPos.count * 3);
   skyGeo.setAttribute("color", new THREE.BufferAttribute(skyCols, 3));
@@ -4067,8 +4067,8 @@ function ensureHeightMap3DRoomMounted() {
   hmRoomGroup.add(hmGrassMesh);
   applyActiveBiomeAtmosphere();
 
-  // 2b. Vast 14,500m x 14,500m Lowered (-8.5m) Pure-SEL Wind-Driven Ocean Surrounding the 2.8km Sub-Continent!
-  const oceanGeo = new THREE.PlaneGeometry(14500.0, 14500.0, 280, 280);
+  // 2b. Vast 26,000m x 26,000m Horizon-to-Horizon Pure-SEL Wind-Driven Animated Ocean Surrounding the 2.8km Sub-Continent!
+  const oceanGeo = new THREE.PlaneGeometry(26000.0, 26000.0, 360, 360);
   oceanGeo.rotateX(-Math.PI / 2);
   const initB = HT_BIOME_STYLES[htTerrainParams.biome] || HT_BIOME_STYLES.volcanic;
   hmOceanUniforms = {
@@ -4086,6 +4086,8 @@ function ensureHeightMap3DRoomMounted() {
     glslVersion: THREE.GLSL3,
     transparent: true,
     depthWrite: true,
+    depthTest: true,
+    side: THREE.DoubleSide,
     uniforms: hmOceanUniforms,
     vertexShader: `
       uniform float u_time;
@@ -4100,10 +4102,13 @@ function ensureHeightMap3DRoomMounted() {
       void main() {
         vec4 wp = modelMatrix * vec4(position, 1.0);
         float wh = sel_water(wp.x, wp.z, u_time, u_wind.x, u_wind.y) + u_waterOffset;
-        float lh = sel_terrain_seeded(wp.x, wp.z, u_seed, u_tconsts.x, u_tconsts.y, u_tconsts.z);
+        float edgeBox = max(abs(wp.x), abs(wp.z));
+        float lh = (edgeBox > 1685.0)
+          ? -34.0
+          : sel_terrain_seeded(wp.x, wp.z, u_seed, u_tconsts.x, u_tconsts.y, u_tconsts.z);
         wp.y = wh;
         v_worldPos = wp.xyz;
-        v_waveH = wp.y;
+        v_waveH = wh;
         v_landH = lh;
         gl_Position = projectionMatrix * viewMatrix * wp;
       }
@@ -4111,6 +4116,8 @@ function ensureHeightMap3DRoomMounted() {
     fragmentShader: `
       uniform float u_time;
       uniform vec2 u_wind;
+      uniform float u_seed;
+      uniform vec3 u_tconsts;
       uniform float u_waterOffset;
       uniform vec3 u_shallowCol;
       uniform vec3 u_deepCol;
@@ -4121,29 +4128,37 @@ function ensureHeightMap3DRoomMounted() {
       out vec4 outColor;
       ${selFnBody}
       void main() {
-        if (v_landH > v_waveH + 0.15) discard;
-        float eps = 1.4;
+        float edgeBox = max(abs(v_worldPos.x), abs(v_worldPos.z));
+        float exactLandH = (edgeBox > 1685.0)
+          ? -34.0
+          : sel_terrain_seeded(v_worldPos.x, v_worldPos.z, u_seed, u_tconsts.x, u_tconsts.y, u_tconsts.z);
+        if (exactLandH > v_waveH + 0.12) discard;
+        float eps = 1.15;
         float hL = sel_water(v_worldPos.x - eps, v_worldPos.z, u_time, u_wind.x, u_wind.y) + u_waterOffset;
         float hR = sel_water(v_worldPos.x + eps, v_worldPos.z, u_time, u_wind.x, u_wind.y) + u_waterOffset;
         float hD = sel_water(v_worldPos.x, v_worldPos.z - eps, u_time, u_wind.x, u_wind.y) + u_waterOffset;
         float hU = sel_water(v_worldPos.x, v_worldPos.z + eps, u_time, u_wind.x, u_wind.y) + u_waterOffset;
-        vec3 nrm = normalize(vec3(hL - hR, 2.0 * eps, hD - hU));
+        // Fine wind-ripple normal detail so waves visibly shimmer even from 350m Wide camera altitude!
+        float ripX = 0.24 * cos(v_worldPos.x * 0.22 + v_worldPos.z * 0.09 - u_time * 3.1);
+        float ripZ = 0.24 * sin(v_worldPos.z * 0.24 - v_worldPos.x * 0.08 - u_time * 2.7);
+        vec3 nrm = normalize(vec3((hL - hR) * 1.65 + ripX, 2.0 * eps, (hD - hU) * 1.65 + ripZ));
         vec3 viewDir = normalize(cameraPosition - v_worldPos);
-        float fresnel = pow(1.0 - max(0.0, dot(nrm, viewDir)), 3.2);
-        float depthM = clamp((v_waveH - v_landH) / 18.0, 0.0, 1.0);
+        float fresnel = pow(1.0 - max(0.0, dot(nrm, viewDir)), 2.8);
+        float depthM = clamp((v_waveH - exactLandH) / 16.0, 0.0, 1.0);
         vec3 col = mix(u_shallowCol, u_deepCol, depthM);
-        col = mix(col, u_skyReflect, clamp(fresnel * 0.72, 0.0, 0.78));
-        vec3 sunDir = normalize(vec3(-0.68, 0.52, -0.42));
-        float spec = pow(max(0.0, dot(reflect(-sunDir, nrm), viewDir)), 42.0);
-        col += vec3(0.88, 0.62, 0.38) * spec * 0.55;
-        float shoreDepth = abs(v_waveH - v_landH);
-        float surfWave = 0.5 + 0.5 * sin(shoreDepth * 3.4 - u_time * 3.0 + v_worldPos.x * 0.04);
-        float shoreFoam = smoothstep(2.8, 0.10, shoreDepth) * (0.45 + 0.55 * surfWave);
-        float crestFoam = smoothstep(-7.75 + u_waterOffset, -7.25 + u_waterOffset, v_waveH) * 0.26;
-        col = mix(col, vec3(0.84, 0.89, 0.92), clamp(shoreFoam + crestFoam, 0.0, 0.88));
-        float distFog = 1.0 - exp(-pow(length(cameraPosition - v_worldPos) * 0.00019, 2.0));
-        col = mix(col, u_skyReflect * 0.42, clamp(distFog, 0.0, 0.88));
-        outColor = vec4(col, mix(0.84, 0.98, depthM));
+        col = mix(col, u_skyReflect, clamp(fresnel * 0.78, 0.0, 0.84));
+        vec3 sunDir = normalize(vec3(-0.62, 0.46, -0.52));
+        float spec = pow(max(0.0, dot(reflect(-sunDir, nrm), viewDir)), 34.0);
+        col += vec3(0.98, 0.86, 0.66) * spec * 0.82;
+        float shoreDepth = max(0.0, v_waveH - exactLandH);
+        float surfWave = 0.5 + 0.5 * sin(shoreDepth * 2.8 - u_time * 3.4 + v_worldPos.x * 0.035);
+        float shoreFoam = smoothstep(3.6, 0.05, shoreDepth) * (0.52 + 0.48 * surfWave);
+        float crestFoam = smoothstep(-7.95 + u_waterOffset, -7.15 + u_waterOffset, v_waveH) * 0.34;
+        col = mix(col, vec3(0.93, 0.97, 1.0), clamp(shoreFoam + crestFoam, 0.0, 0.94));
+        float dist = length(cameraPosition - v_worldPos);
+        float distFog = 1.0 - exp(-pow(dist * 0.000095, 2.0));
+        col = mix(col, u_skyReflect * 0.72, clamp(distFog, 0.0, 0.82));
+        outColor = vec4(col, mix(0.88, 0.99, clamp(depthM + dist * 0.00025, 0.0, 1.0)));
       }
     `,
   });

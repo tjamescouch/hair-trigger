@@ -31,6 +31,31 @@ def _fmt_glsl_float(txt: str) -> str:
     return s
 
 
+def _flatten_add_sub_terms(e: object, sign: int = 1) -> List[Tuple[int, object]]:
+    """Flatten top-level associative `+` / `-` chains so GLSL never exceeds ANGLE's 256-node expression depth limit."""
+    if isinstance(e, N.BinOp) and e.op == "+":
+        return _flatten_add_sub_terms(e.left, sign) + _flatten_add_sub_terms(e.right, sign)
+    if isinstance(e, N.BinOp) and e.op == "-":
+        return _flatten_add_sub_terms(e.left, sign) + _flatten_add_sub_terms(e.right, -sign)
+    if isinstance(e, N.Neg):
+        return _flatten_add_sub_terms(e.expr, -sign)
+    return [(sign, e)]
+
+
+def expr_to_glsl_stmt_block(e: object, env_map: Dict[str, str]) -> str:
+    terms = _flatten_add_sub_terms(e, 1)
+    if len(terms) <= 4:
+        s = expr_to_glsl(e, env_map).replace("terrain_seeded(", "sel_terrain_seeded(")
+        return f"  return {s};"
+    lines: List[str] = ["  float acc = 0.0;"]
+    for sgn, term in terms:
+        t_glsl = expr_to_glsl(term, env_map).replace("terrain_seeded(", "sel_terrain_seeded(")
+        op = "+=" if sgn > 0 else "-="
+        lines.append(f"  acc {op} {t_glsl};")
+    lines.append("  return acc;")
+    return "\n".join(lines)
+
+
 def expr_to_glsl(e: object, env_map: Dict[str, str]) -> str:
     """Lower a `sel.nodes` expression tree to `#version 300 es` GLSL float source."""
     if isinstance(e, N.Num):
@@ -317,8 +342,8 @@ def compile_sel_ballistics(sel_path: Path) -> Tuple[str, str]:
             .replace("cos(", "Math.cos(")
             .replace("pow(", "Math.pow(")
         )
-        g_expr_glsl = g_expr.replace("terrain_seeded(", "sel_terrain_seeded(")
-        glsl_fns.append(f"float sel_{fname}({sig_g}) {{\n  return {g_expr_glsl};\n}}")
+        g_body_stmts = expr_to_glsl_stmt_block(expanded_body, f_env_g)
+        glsl_fns.append(f"float sel_{fname}({sig_g}) {{\n{g_body_stmts}\n}}")
         py_fns.append(f"def sel_{fname}({sig_p}) -> float:\n    return {expr_to_py(expanded_body, f_env_p)}\n")
         js_fns.append(f"export function sel_{fname}_js({sig_j}) {{\n  return {j_expr};\n}}")
 
