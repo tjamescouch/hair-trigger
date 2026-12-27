@@ -45057,6 +45057,10 @@ ${reply}`) : null;
           diplomatic_state: "hot_war",
           twin_resources: 180,
           lily_resources: 180,
+          twin_water: 160,
+          lily_water: 160,
+          twin_water_pumps: 2,
+          lily_water_pumps: 2,
           twin_ammo: 3,
           lily_ammo: 3,
           twin_abm_ammo: 2,
@@ -45083,12 +45087,32 @@ ${reply}`) : null;
       }
       const w = this._htWorld;
       w.round += 1;
+      const twinPumpIn = 18 * Math.max(0, w.twin_water_pumps ?? 2);
+      const twinWatDrain = 16 + Math.max(0, w.twin_cities ?? 12) + Math.floor(Math.max(0, w.twin_troops ?? 3) / 2);
+      w.twin_water = Math.max(0, Math.min(360, (w.twin_water ?? 160) + twinPumpIn - twinWatDrain));
+      const lilyPumpIn = 18 * Math.max(0, w.lily_water_pumps ?? 2);
+      const lilyWatDrain = 16 + Math.max(0, w.lily_cities ?? 12) + Math.floor(Math.max(0, w.lily_troops ?? 3) / 2);
+      w.lily_water = Math.max(0, Math.min(360, (w.lily_water ?? 160) + lilyPumpIn - lilyWatDrain));
+      const twinHydMult = w.twin_water > 0 ? 1 : 0.5;
+      const lilyHydMult = w.lily_water > 0 ? 1 : 0.5;
+      if (w.twin_water <= 0 && w.twin_hp > 0) {
+        w.twin_hp = Math.max(5, w.twin_hp - 9);
+        w.twin_troops = Math.max(0, (w.twin_troops ?? 3) - 1);
+      }
+      if (w.lily_water <= 0 && w.lily_hp > 0) {
+        w.lily_hp = Math.max(5, w.lily_hp - 9);
+        w.lily_troops = Math.max(0, (w.lily_troops ?? 3) - 1);
+      }
       if (w.twin_hp > 0)
-        w.twin_resources += 15 + 18 * Math.max(0, w.twin_harvesters ?? 3) + 2 * Math.max(0, w.twin_cities);
+        w.twin_resources += Math.round((15 + 18 * Math.max(0, w.twin_harvesters ?? 3) + 2 * Math.max(0, w.twin_cities)) * twinHydMult);
       if (w.lily_hp > 0)
-        w.lily_resources += 15 + 18 * Math.max(0, w.lily_harvesters ?? 3) + 2 * Math.max(0, w.lily_cities);
+        w.lily_resources += Math.round((15 + 18 * Math.max(0, w.lily_harvesters ?? 3) + 2 * Math.max(0, w.lily_cities)) * lilyHydMult);
       let promptLine = "";
       const twinOpts = [];
+      if ((w.twin_water ?? 160) < 55 || (w.twin_water_pumps ?? 2) === 0)
+        twinOpts.push("pump_water");
+      if ((w.lily_water_pumps ?? 2) > 0)
+        twinOpts.push("cut_water");
       if (w.twin_resources >= 75 && (w.twin_harvesters ?? 3) < 6)
         twinOpts.push("build_harvester");
       if (w.twin_resources >= 90 && (w.twin_tanks ?? 1) < 6)
@@ -45106,7 +45130,25 @@ ${reply}`) : null;
       const twinPick = twinOpts.length ? twinOpts[Math.floor(Math.random() * twinOpts.length)] : "harvest";
       w.last_arc = [];
       w.last_shooter = "twin";
-      if (twinPick === "build_harvester") {
+      if (twinPick === "cut_water") {
+        w.lily_water_pumps = Math.max(0, (w.lily_water_pumps ?? 2) - 1);
+        w.lily_water = Math.max(0, (w.lily_water ?? 160) - 55);
+        w.last_action_kind = "cut_water";
+        if (w.twin_ammo > 0) {
+          w.twin_ammo -= 1;
+          const pumpX = 455, pumpZ = 135;
+          const pumpY = sel_terrain_seeded_js(pumpX, pumpZ, w.terrain_seed, w.terrain_c0, w.terrain_c1, w.terrain_c2);
+          const aim = solvePureSelArgminAim(w.twin_x, w.twin_y + 0.45, w.twin_z, pumpX, pumpY, pumpZ, w.wind_w0, w.wind_wz0, w.wind_swirl, w.craters, w.terrain_seed, w.terrain_c0, w.terrain_c1, w.terrain_c2);
+          w.last_arc = aim.pts;
+          w.craters = [...w.craters.slice(-14), { x: aim.hit[0], y: aim.hit[1], z: aim.hit[2], radius: 10.5, depth: 4 }];
+        }
+        promptLine = `\uD83D\uDEB1 WATER SIEGE! West forces struck East's coastal desalination pump (East \uD83D\uDCA7${w.lily_water} water · ${w.lily_water_pumps} pumps left)! Repair your aqueduct, cut West's water, or negotiate!`;
+      } else if (twinPick === "pump_water") {
+        w.twin_water_pumps = Math.min(2, (w.twin_water_pumps ?? 0) + 1);
+        w.twin_water = Math.min(360, (w.twin_water ?? 0) + 80);
+        w.last_action_kind = "pump_water";
+        promptLine = `\uD83D\uDCA7 West Engineers restored West Desalination Pump (${w.twin_water_pumps}/2 online, West \uD83D\uDCA7${w.twin_water}). East water: \uD83D\uDCA7${w.lily_water}!`;
+      } else if (twinPick === "build_harvester") {
         w.twin_resources -= 75;
         w.twin_harvesters = (w.twin_harvesters ?? 3) + 1;
         w.last_action_kind = "build_harvester";
@@ -45176,18 +45218,19 @@ ${reply}`) : null;
         partnerPrompt: promptLine,
         targetUtterance: w.lily_resources >= 90 && (w.lily_tanks ?? 1) <= (w.twin_tanks ?? 1) ? "Deploy a heavy battle tank from the East War Factory to hold the central caldera!" : w.lily_resources >= 45 && (w.lily_troops ?? 3) < 6 ? "Train a ground infantry squad at the East Barracks and defend our harvesters!" : "I propose an immediate bilateral ceasefire treaty over the Red Hotline!",
         candidates: [
+          "Cut off West's water supply by striking their desalination pump and blockading the aqueduct!",
+          "Repair East water aqueduct and dispatch freshwater tanker convoy to our cities!",
           "Deploy a heavy battle tank from the East War Factory and advance across the valley!",
           "Train a ground infantry squad at East Barracks to raid enemy harvesters!",
           "Build a new tracked ore harvester at the East Refinery!",
-          "Fabricating new ballistic warheads and ABM interceptors at East Foundry!",
           "I propose an immediate bilateral ceasefire treaty over the Red Hotline!",
-          "Launching retaliatory missile strike across the 1.4km volcanic continent now!"
+          "Launching retaliatory missile strike across the 2.8km volcanic continent now!"
         ],
         meta: { ht: w },
         boardExtra: { ...w, current_turn: w.round, max_turns: 20 },
         row1: ["☎️ Red Hotline & DEFCON:", `${w.diplomatic_badge} · Wind W=(${w.wind_w0}, 0, ${w.wind_wz0}) m/s · Craters: ${w.craters.length}`],
-        row2: ["⚔️ Combined-Arms Forces:", `West: ⛏${w.twin_resources} \uD83D\uDE9C${w.twin_harvesters} \uD83E\uDE96${w.twin_troops} \uD83D\uDEE1️${w.twin_tanks} \uD83D\uDE80${w.twin_ammo} | East: ⛏${w.lily_resources} \uD83D\uDE9C${w.lily_harvesters} \uD83E\uDE96${w.lily_troops} \uD83D\uDEE1️${w.lily_tanks} \uD83D\uDE80${w.lily_ammo}`],
-        row3: ["⚖️ LLM RTS Actions:", "Tank (-90 ⛏) · Troops (-45 ⛏ -> +3 \uD83E\uDE96) · Harvester (-75 ⛏) · Assault · Ammo (-60 ⛏) · City (-50 ⛏) · Treaty · Fire"]
+        row2: ["⚔️ Forces & Water:", `West: \uD83D\uDCA7${w.twin_water}(${w.twin_water_pumps}p) ⛏${w.twin_resources} \uD83D\uDE9C${w.twin_harvesters} \uD83D\uDEE1️${w.twin_tanks} | East: \uD83D\uDCA7${w.lily_water}(${w.lily_water_pumps}p) ⛏${w.lily_resources} \uD83D\uDE9C${w.lily_harvesters} \uD83D\uDEE1️${w.lily_tanks}`],
+        row3: ["⚖️ RTS & Water Siege:", "Cut Water (\uD83D\uDEB1 Siege) · Pump Water (+80 \uD83D\uDCA7) · Tank (-90 ⛏) · Troops (-45 ⛏) · Harvester (-75 ⛏) · Treaty · Fire"]
       };
     }
     if (gameKey === "math_puzzle") {
@@ -45337,6 +45380,47 @@ ${clean}` : clean) : null;
     }
     if (gameKey === "hair_trigger") {
       const w = sc.meta.ht;
+      if (/\b(cut\b.*\bwater|sever\b.*\bwater|blockade\b.*\b(?:water|aqueduct|pump)|desalination|poison\b.*\bwell|bomb\b.*\bpump|strike\b.*\b(?:water|pump|aqueduct)|aqueduct\s+strike)\b/i.test(low)) {
+        w.twin_water_pumps = Math.max(0, (w.twin_water_pumps ?? 2) - 1);
+        w.twin_water = Math.max(0, (w.twin_water ?? 160) - 65);
+        w.last_shooter = "lily";
+        w.last_action_kind = "cut_water";
+        w.last_arc = [];
+        if ((w.lily_ammo ?? 0) > 0) {
+          w.lily_ammo -= 1;
+          const pumpX = -455, pumpZ = -135;
+          const pumpY = sel_terrain_seeded_js(pumpX, pumpZ, w.terrain_seed, w.terrain_c0, w.terrain_c1, w.terrain_c2);
+          const aim = solvePureSelArgminAim(w.lily_x, w.lily_y + 0.45, w.lily_z, pumpX, pumpY, pumpZ, w.wind_w0, w.wind_wz0, w.wind_swirl, w.craters, w.terrain_seed, w.terrain_c0, w.terrain_c1, w.terrain_c2);
+          w.last_arc = aim.pts;
+          w.craters = [...w.craters.slice(-14), { x: aim.hit[0], y: aim.hit[1], z: aim.hit[2], radius: 10.5, depth: 4 }];
+        }
+        if (w.twin_water <= 0) {
+          w.twin_hp = Math.max(0, w.twin_hp - 12);
+        }
+        sc.boardExtra = { ...w, current_turn: w.round, max_turns: 20 };
+        return {
+          rawDelta: 18,
+          won: true,
+          partial: false,
+          verdict: `\uD83D\uDEB1 East Water Interdiction (+18 pts / ×1.30): severed West desalination pump (West down to ${w.twin_water_pumps} pumps & \uD83D\uDCA7${w.twin_water} water${w.twin_water <= 0 ? " — West suffering dehydration attrition!" : ""})!`
+        };
+      }
+      if (/\b(water|aqueduct|pump|aquifer|cistern|hydrate|tanker|oasis)\b/i.test(low) && /\b(repair|restore|pump|collect|harvest|resupply|convoy|dispatch|secure)\b/i.test(low)) {
+        if (w.lily_resources >= 30 && (w.lily_water_pumps ?? 2) < 2)
+          w.lily_resources -= 30;
+        w.lily_water_pumps = Math.min(2, (w.lily_water_pumps ?? 1) + 1);
+        w.lily_water = Math.min(360, (w.lily_water ?? 160) + 85);
+        w.last_arc = [];
+        w.last_shooter = "lily";
+        w.last_action_kind = "pump_water";
+        sc.boardExtra = { ...w, current_turn: w.round, max_turns: 20 };
+        return {
+          rawDelta: 16,
+          won: true,
+          partial: false,
+          verdict: `\uD83D\uDCA7 East Freshwater Convoy (+16 pts / ×1.26): restored aqueduct (${w.lily_water_pumps}/2 pumps online) & delivered +85 \uD83D\uDCA7 (East reserve: \uD83D\uDCA7${w.lily_water})!`
+        };
+      }
       if (/\b(tank|armor|war\s+factory|panzer|battalion)\b/i.test(low)) {
         w.last_arc = [];
         w.last_shooter = "lily";
@@ -45445,8 +45529,8 @@ ${clean}` : clean) : null;
         return { rawDelta: 18, won: true, partial: false, verdict: "\uD83D\uDD4A️ Red Hotline Diplomacy (+18 pts / ×1.30): Lily negotiated a bilateral ceasefire de-escalation!" };
       }
       if (/\b(move|north|south|ridge|relocate|dodge)\b/i.test(low)) {
-        const dz = low.includes("south") ? 10 : -10;
-        w.lily_z = Number(Math.max(-28, Math.min(28, w.lily_z + dz)).toFixed(2));
+        const dz = low.includes("south") ? 36 : -36;
+        w.lily_z = Number(Math.max(-140, Math.min(140, w.lily_z + dz)).toFixed(2));
         w.lily_y = Number(sel_terrain_seeded_js(w.lily_x, w.lily_z, w.terrain_seed ?? 0, w.terrain_c0 ?? 1, w.terrain_c1 ?? 1, w.terrain_c2 ?? 0).toFixed(2));
         w.lily_stationary_turns = 0;
         if (!/\b(launch|fire|missile|strike|retaliat)\b/i.test(low)) {
@@ -45454,7 +45538,7 @@ ${clean}` : clean) : null;
           w.last_shooter = "lily";
           w.last_action_kind = "move";
           sc.boardExtra = { ...w, current_turn: w.round, max_turns: 16 };
-          return { rawDelta: 12, won: true, partial: false, verdict: `\uD83C\uDFC3 Ridge Maneuver (+12 pts): relocated along East Ridge while conserving \uD83D\uDE80${w.lily_ammo} warheads!` };
+          return { rawDelta: 12, won: true, partial: false, verdict: `\uD83C\uDFC3 Ridge Maneuver (+12 pts): relocated 36m along East Ridge to z=${w.lily_z}m while conserving \uD83D\uDE80${w.lily_ammo} warheads!` };
         }
       } else {
         w.lily_stationary_turns += 1;
@@ -48357,6 +48441,7 @@ await window.__KINDERA_BOOT_PROMISE__;
     <button type="button" class="ht-hcmd-btn" data-hcmd="Build harvester at West Refinery to mine crystal ore" style="background:rgba(6,95,70,.55);border:1px solid rgba(52,211,153,.7);color:#d1fae5;border-radius:5px;padding:3px 7px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">🚜 +Harv</button>
     <button type="button" class="ht-hcmd-btn" data-hcmd="Train ground infantry troops and advance across valley" style="background:rgba(30,64,175,.55);border:1px solid rgba(96,165,250,.7);color:#dbeafe;border-radius:5px;padding:3px 7px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">🪖 +Troops</button>
     <button type="button" class="ht-hcmd-btn" data-hcmd="Deploy heavy battle tank from West War Factory" style="background:rgba(113,63,18,.58);border:1px solid rgba(250,204,21,.7);color:#fef9c3;border-radius:5px;padding:3px 7px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">🛡️ +Tank</button>
+    <button type="button" class="ht-hcmd-btn" data-hcmd="Cut off East water supply and strike their coastal desalination pump!" style="background:rgba(12,74,110,.68);border:1px solid rgba(56,189,248,.78);color:#e0f2fe;border-radius:5px;padding:3px 7px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">💧 Cut Water</button>
     <button type="button" class="ht-hcmd-btn" data-hcmd="Propose mutual ceasefire treaty over Red Hotline!" style="background:rgba(15,118,110,.55);border:1px solid rgba(45,212,191,.7);color:#ccfbf1;border-radius:5px;padding:3px 7px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">🕊️ Treaty</button>
     <input id="ht-human-cmd-input" type="text" placeholder="Type Red Hotline message or West order…" style="width:210px;background:rgba(7,12,20,.92);border:1px solid rgba(125,211,252,.4);border-radius:5px;color:#f0f9ff;padding:3px 7px;font:11px ui-monospace,Menlo,monospace" />
     <button type="button" id="ht-human-cmd-send" style="background:rgba(2,132,199,.75);border:1px solid rgba(125,211,252,.8);color:#fff;border-radius:5px;padding:3px 9px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">Send</button>
@@ -50798,9 +50883,62 @@ function syncHairTriggerEconomyHud() {
   hmWorldAgentTarget.lilyTanks = eTanks;
   const wWood = Math.round(hmWorldAgentTarget.twinWood ?? 180);
   const eWood = Math.round(hmWorldAgentTarget.lilyWood ?? 180);
+  const wWater = Math.max(0, Math.round(hmWorldAgentTarget.twinWater ?? 160));
+  const eWater = Math.max(0, Math.round(hmWorldAgentTarget.lilyWater ?? 160));
+  const wPumps = hmWorldAgentTarget.twinWaterPumps ?? 2;
+  const ePumps = hmWorldAgentTarget.lilyWaterPumps ?? 2;
+  const wWatTag = wWater <= 0 || wPumps <= 0 ? `🚱${wWater}` : `💧${wWater}`;
+  const eWatTag = eWater <= 0 || ePumps <= 0 ? `🚱${eWater}` : `💧${eWater}`;
   econHud.textContent =
-    `WEST 🪵${wWood} · ⛏${Math.round(hmWorldAgentTarget.twinResources ?? 180)} · 🚜${wHarv} · 🪖${wTroops} · 🛡️${wTanks} · 🚀${hmWorldAgentTarget.twinAmmo ?? 3} · 🛡${hmWorldAgentTarget.twinAbmAmmo ?? 2}  |  ` +
-    `EAST 🪵${eWood} · ⛏${Math.round(hmWorldAgentTarget.lilyResources ?? 180)} · 🚜${eHarv} · 🪖${eTroops} · 🛡️${eTanks} · 🚀${hmWorldAgentTarget.lilyAmmo ?? 3} · 🛡${hmWorldAgentTarget.lilyAbmAmmo ?? 2}`;
+    `WEST ${wWatTag} · 🪵${wWood} · ⛏${Math.round(hmWorldAgentTarget.twinResources ?? 180)} · 🚜${wHarv} · 🛡️${wTanks} · 🚀${hmWorldAgentTarget.twinAmmo ?? 3}  |  ` +
+    `EAST ${eWatTag} · 🪵${eWood} · ⛏${Math.round(hmWorldAgentTarget.lilyResources ?? 180)} · 🚜${eHarv} · 🛡️${eTanks} · 🚀${hmWorldAgentTarget.lilyAmmo ?? 3}`;
+  econHud.style.borderColor = (wWater <= 25 || eWater <= 25 || wPumps <= 0 || ePumps <= 0)
+    ? "rgba(56,189,248,.72)"
+    : "rgba(148,163,184,.26)";
+}
+
+function createWaterPumpStationMesh(isOasis = false) {
+  const grp = new THREE.Group();
+  const tankMat = new THREE.MeshStandardMaterial({
+    color: isOasis ? 0x0ea5e9 : 0x1e3a5f,
+    roughness: 0.38,
+    metalness: 0.55,
+  });
+  const basePad = new THREE.Mesh(
+    new THREE.CylinderGeometry(2.6, 2.9, 0.55, 10),
+    new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.8, metalness: 0.3 })
+  );
+  basePad.position.y = 0.25;
+  grp.add(basePad);
+
+  const cistern = new THREE.Mesh(new THREE.CylinderGeometry(1.65, 1.75, 3.1, 12), tankMat);
+  cistern.position.y = 1.95;
+  grp.add(cistern);
+
+  const waterGauge = new THREE.Mesh(
+    new THREE.CylinderGeometry(1.72, 1.72, 1.85, 12),
+    new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x0284c7,
+      emissiveIntensity: 0.95,
+      transparent: true,
+      opacity: 0.88,
+      roughness: 0.15,
+    })
+  );
+  waterGauge.position.y = 1.85;
+  grp.add(waterGauge);
+
+  const beacon = new THREE.Mesh(
+    new THREE.SphereGeometry(0.45, 8, 8),
+    new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
+  );
+  beacon.position.y = 3.85;
+  grp.add(beacon);
+
+  grp.userData.waterGauge = waterGauge;
+  grp.userData.beacon = beacon;
+  return grp;
 }
 
 function createCnCWarFactoryMesh(side) {
@@ -52267,6 +52405,11 @@ function ensureHeightMap3DRoomMounted() {
     { kind: "crystal", resourceType: "ore", side: "east", baseCx: 395.0, baseCz: 32.0, count: 6, col: 0x10b981, mult: 1.0 },
     { kind: "crystal", resourceType: "ore", side: "center", baseCx: -35.0, baseCz: -85.0, count: 6, col: 0x38bdf8, mult: 2.0 },
     { kind: "crystal", resourceType: "ore", side: "center", baseCx: 35.0, baseCz: 85.0, count: 6, col: 0x818cf8, mult: 2.0 },
+    { kind: "water", resourceType: "water", side: "west", baseCx: -455.0, baseCz: -135.0, count: 2, col: 0x38bdf8, mult: 1.35 },
+    { kind: "water", resourceType: "water", side: "west", baseCx: -285.0, baseCz: 118.0, count: 2, col: 0x0ea5e9, mult: 1.45 },
+    { kind: "water", resourceType: "water", side: "east", baseCx: 455.0, baseCz: 135.0, count: 2, col: 0x38bdf8, mult: 1.35 },
+    { kind: "water", resourceType: "water", side: "east", baseCx: 285.0, baseCz: -118.0, count: 2, col: 0x0ea5e9, mult: 1.45 },
+    { kind: "water", resourceType: "water", side: "center", baseCx: 0.0, baseCz: 0.0, count: 3, col: 0x22d3ee, mult: 2.15 },
   ];
   window._htFieldAnchors = fieldDefs;
   const groveSea = getActiveBiomeSeaLevel();
@@ -52287,9 +52430,14 @@ function ensureHeightMap3DRoomMounted() {
         if (oy > groveSea + 1.4 && evalHairTriggerGradient(ox, oz).slope <= 0.66) break;
       }
       const isTree = fd.kind === "tree";
+      const isWater = fd.kind === "water";
       let om;
-      const baseScale = isTree ? (0.86 + crystalRng() * 0.44) : (fd.mult > 1.5 ? 1.22 : 0.92);
-      if (isTree) {
+      const baseScale = isWater ? (fd.mult > 1.8 ? 1.25 : 1.05) : (isTree ? (0.86 + crystalRng() * 0.44) : (fd.mult > 1.5 ? 1.22 : 0.92));
+      if (isWater) {
+        om = createWaterPumpStationMesh(fd.mult > 1.8);
+        om.position.set(ox, oy, oz);
+        om.scale.setScalar(baseScale);
+      } else if (isTree) {
         om = createHarvestableTreeMesh(crystalRng, initBiome, fd.mult > 1.5);
         om.position.set(ox, oy, oz);
         om.scale.setScalar(baseScale);
@@ -52312,18 +52460,19 @@ function ensureHeightMap3DRoomMounted() {
       const rNode = {
         id: nodeIdx++,
         fieldIdx: fIdx,
-        kind: isTree ? "tree" : "crystal",
-        resourceType: fd.resourceType || (isTree ? "wood" : "ore"),
+        kind: isWater ? "water" : (isTree ? "tree" : "crystal"),
+        resourceType: fd.resourceType || (isWater ? "water" : (isTree ? "wood" : "ore")),
         side: fd.side,
         x: ox,
         z: oz,
         mesh: om,
-        baseY: isTree ? oy : (oy + 0.75),
+        baseY: (isTree || isWater) ? oy : (oy + 0.75),
         baseScale,
-        amount: fd.mult > 1.5 ? 280 : 180,
-        maxAmount: fd.mult > 1.5 ? 280 : 180,
+        amount: isWater ? 260 : (fd.mult > 1.5 ? 280 : 180),
+        maxAmount: isWater ? 260 : (fd.mult > 1.5 ? 280 : 180),
         yieldMult: fd.mult,
         phase: crystalRng() * 6.28,
+        severedUntil: 0,
       };
       om.userData.resourceNode = rNode;
       om.traverse((ch) => { ch.userData.resourceNode = rNode; });
@@ -52332,6 +52481,10 @@ function ensureHeightMap3DRoomMounted() {
   }
   hmWorldAgentTarget.twinWood = 180;
   hmWorldAgentTarget.lilyWood = 180;
+  hmWorldAgentTarget.twinWater = 160;
+  hmWorldAgentTarget.lilyWater = 160;
+  hmWorldAgentTarget.twinWaterPumps = 2;
+  hmWorldAgentTarget.lilyWaterPumps = 2;
   populateBiomeScenicTrees();
   for (const side of ["west", "east"]) {
     for (let idx = 0; idx < 3; idx++) {
@@ -52560,6 +52713,10 @@ function applyHairTriggerBoard(board, curPlayer = "sam") {
   hmWorldAgentTarget.sittingDuck = Number(board.lily_stationary_turns ?? 0);
   hmWorldAgentTarget.lilyResources = Math.max(hmWorldAgentTarget.lilyResources ?? 0, Number(board.lily_resources ?? 150));
   hmWorldAgentTarget.twinResources = Math.max(hmWorldAgentTarget.twinResources ?? 0, Number(board.twin_resources ?? 150));
+  if (board.lily_water !== undefined) hmWorldAgentTarget.lilyWater = Number(board.lily_water);
+  if (board.twin_water !== undefined) hmWorldAgentTarget.twinWater = Number(board.twin_water);
+  if (board.lily_water_pumps !== undefined) hmWorldAgentTarget.lilyWaterPumps = Number(board.lily_water_pumps);
+  if (board.twin_water_pumps !== undefined) hmWorldAgentTarget.twinWaterPumps = Number(board.twin_water_pumps);
   hmWorldAgentTarget.lilyAmmo = Number(board.lily_ammo ?? hmWorldAgentTarget.lilyAmmo ?? 3);
   hmWorldAgentTarget.twinAmmo = Number(board.twin_ammo ?? hmWorldAgentTarget.twinAmmo ?? 3);
   hmWorldAgentTarget.lilyAbmAmmo = Number(board.lily_abm_ammo ?? hmWorldAgentTarget.lilyAbmAmmo ?? 2);
@@ -53101,9 +53258,11 @@ setTimeout(() => {
         htSelectedHarvester.beamLine.visible = false;
         const tickerEl = document.getElementById("ht-hotline-ticker");
         if (tickerEl) {
-          tickerEl.textContent = targetNode.kind === "tree"
-            ? `🚜🪵 HARVESTER EN ROUTE TO ${targetNode.yieldMult > 1.5 ? "OLD-GROWTH VALLEY TIMBER" : targetNode.side.toUpperCase() + " FOREST GROVE"} TO HARVEST WOOD!`
-            : `🚜⛏ HARVESTER EN ROUTE TO ${targetNode.yieldMult > 1.5 ? "2× CENTRAL BLUE CALDERA GEMS" : targetNode.side.toUpperCase() + " CRYSTAL FIELD"}!`;
+          tickerEl.textContent = targetNode.kind === "water"
+            ? `🚜💧 HARVESTER DISPATCHED TO ${targetNode.side.toUpperCase()} AQUIFER PUMPING STATION FOR FRESHWATER!`
+            : (targetNode.kind === "tree"
+              ? `🚜🪵 HARVESTER EN ROUTE TO ${targetNode.yieldMult > 1.5 ? "OLD-GROWTH VALLEY TIMBER" : targetNode.side.toUpperCase() + " FOREST GROVE"} TO HARVEST WOOD!`
+              : `🚜⛏ HARVESTER EN ROUTE TO ${targetNode.yieldMult > 1.5 ? "2× CENTRAL BLUE CALDERA GEMS" : targetNode.side.toUpperCase() + " CRYSTAL FIELD"}!`);
         }
       }
     }
@@ -59056,21 +59215,27 @@ function frame() {
     gestureEnv = lerp(gestureEnv, gestTarget, 1 - Math.exp(-dt * 1.45));
     const kBody = 1 - Math.exp(-dt * 1.7);
 
-    // Embodied 3D Hair Trigger Locomotion (Tiny 0.16x silhouette on 68m ridge!) + Bipedal Leg Walking Gait!
+    // Embodied 3D Hair Trigger Locomotion (5m Commander Silhouette on East Ridge!) + Continuous Ridge Patrol & Bipedal Walking Gait!
     vrm.scene.scale.setScalar(hmRoomVisible ? HT_AVATAR_TINY_SCALE : 1.0);
     const baseStageX = (!hmRoomVisible && twinOnStage) ? -0.27 : 0.0;
-    const targetLilyX = hmRoomVisible ? hmWorldAgentTarget.lily.x : baseStageX;
-    const targetLilyZ = hmRoomVisible ? hmWorldAgentTarget.lily.z : 0;
-    const targetLilyY = hmRoomVisible ? hmWorldAgentTarget.lily.y : 0;
-    const targetLilyRotY = hmRoomVisible ? hmWorldAgentTarget.lily.yaw : (twinOnStage ? 0.16 : 0.0);
+    const lilyPatrolX = hmRoomVisible ? (Math.sin(t * 0.24) * 6.5) : 0.0;
+    const lilyPatrolZ = hmRoomVisible ? (Math.sin(t * 0.16) * 14.0) : 0.0;
+    const targetLilyX = hmRoomVisible ? (hmWorldAgentTarget.lily.x + lilyPatrolX) : baseStageX;
+    const targetLilyZ = hmRoomVisible ? (hmWorldAgentTarget.lily.z + lilyPatrolZ) : 0;
     const prevLx = vrm.scene.position.x, prevLz = vrm.scene.position.z;
-    const kLoc = hmRoomVisible ? (1 - Math.exp(-dt * 1.8)) : (1 - Math.exp(-dt * 2.6));
+    const kLoc = hmRoomVisible ? (1 - Math.exp(-dt * 1.6)) : (1 - Math.exp(-dt * 2.6));
     vrm.scene.position.x = lerp(vrm.scene.position.x, targetLilyX, kLoc);
     vrm.scene.position.z = lerp(vrm.scene.position.z, targetLilyZ, kLoc);
-    const lilySpeed = Math.hypot(vrm.scene.position.x - prevLx, vrm.scene.position.z - prevLz) / Math.max(1e-4, dt);
-    const lilyWalkBlend = clamp(lilySpeed * (hmRoomVisible ? 0.45 : 2.6), 0, 1);
-    if (lilyWalkBlend > 0.02) lilyWalkCycle += dt * (4.8 + Math.min(8.0, lilySpeed * 0.9));
-    vrm.scene.rotation.y = lerp(vrm.scene.rotation.y, targetLilyRotY, 1 - Math.exp(-dt * 2.6));
+    const targetLilyY = hmRoomVisible ? evalHairTriggerMeters(vrm.scene.position.x, vrm.scene.position.z) : 0;
+    const stepDx = vrm.scene.position.x - prevLx, stepDz = vrm.scene.position.z - prevLz;
+    const lilySpeed = Math.hypot(stepDx, stepDz) / Math.max(1e-4, dt);
+    const lilyWalkBlend = clamp(lilySpeed * (hmRoomVisible ? 0.36 : 2.6), 0, 1);
+    if (lilyWalkBlend > 0.02) lilyWalkCycle += dt * (4.2 + Math.min(7.5, lilySpeed * 0.75));
+    const walkYaw = (hmRoomVisible && !speaking && lilySpeed > 0.85)
+      ? Math.atan2(stepDx, stepDz)
+      : hmWorldAgentTarget.lily.yaw;
+    const targetLilyRotY = hmRoomVisible ? walkYaw : (twinOnStage ? 0.16 : 0.0);
+    vrm.scene.rotation.y = lerp(vrm.scene.rotation.y, targetLilyRotY, 1 - Math.exp(-dt * 2.4));
 
     const gestArm = gestLive;
     const leftUp = gestArm === "raise_left_hand" || gestArm === "raise_both_arms";
@@ -59230,6 +59395,15 @@ function frame() {
         htAudio.playDetonation();
         if (typeof window.triggerHairTriggerOceanPdeSplash === "function") {
           window.triggerHairTriggerOceanPdeSplash(impactPt.x, impactPt.z, -24.0, 52.0);
+        }
+        // Sever any nearby Water Pumping Stations (< 54m) inside the blast shockwave to cut off enemy freshwater!
+        if (Array.isArray(window._htResourceNodes)) {
+          for (const rn of window._htResourceNodes) {
+            if (rn.kind === "water" && Math.hypot(rn.x - impactPt.x, rn.z - impactPt.z) < 54.0) {
+              rn.amount = 4;
+              rn.severedUntil = performance.now() * 0.001 + 32.0;
+            }
+          }
         }
         if (Array.isArray(hmPendingCraters)) {
           hmAppliedCraterCount = hmPendingCraters.length;
@@ -59514,12 +59688,39 @@ function frame() {
         el.textContent = text;
       };
       if (hmRoomVisible && Array.isArray(window._htResourceNodes)) {
+        // Continuous municipal & troop water consumption (dehydrates stockpile when water lines are blockaded/severed!)
+        hmWorldAgentTarget.twinWater = Math.max(0, (hmWorldAgentTarget.twinWater ?? 160) - dt * 1.15);
+        hmWorldAgentTarget.lilyWater = Math.max(0, (hmWorldAgentTarget.lilyWater ?? 160) - dt * 1.15);
         for (const rn of window._htResourceNodes) {
-          if (rn.amount < rn.maxAmount) {
-            rn.amount = Math.min(rn.maxAmount, rn.amount + dt * (rn.kind === "tree" ? 1.85 : 1.35));
+          // Enemy ground troops/tanks within 46m physically blockade & cut off an opponent's water pumping station!
+          let blockaded = Boolean(rn.severedUntil && t < rn.severedUntil);
+          if (rn.kind === "water" && rn.side !== "center" && Array.isArray(window._htCombatUnits)) {
+            const enemySide = rn.side === "west" ? "east" : "west";
+            for (const cu of window._htCombatUnits) {
+              if (cu.alive && cu.side === enemySide && Math.hypot(cu.group.position.x - rn.x, cu.group.position.z - rn.z) < 46.0) {
+                blockaded = true;
+                rn.amount = Math.max(4, rn.amount - dt * 18.0);
+                break;
+              }
+            }
+          }
+          if (!blockaded && rn.amount < rn.maxAmount) {
+            rn.amount = Math.min(rn.maxAmount, rn.amount + dt * (rn.kind === "water" ? 2.6 : (rn.kind === "tree" ? 1.85 : 1.35)));
           }
           const frac = clamp(rn.amount / Math.max(1, rn.maxAmount), 0.12, 1.0);
-          if (rn.kind === "tree") {
+          if (rn.kind === "water") {
+            const gauge = rn.mesh.userData?.waterGauge;
+            const beacon = rn.mesh.userData?.beacon;
+            if (gauge) {
+              gauge.scale.y = blockaded ? 0.12 : (0.20 + 0.80 * frac);
+              gauge.material.color.setHex(blockaded ? 0xef4444 : 0x38bdf8);
+              gauge.material.emissive.setHex(blockaded ? 0x991b1b : 0x0284c7);
+            }
+            if (beacon) {
+              beacon.material.color.setHex(blockaded ? ((Math.floor(t * 6) % 2 === 0) ? 0xff3b3b : 0x450a0a) : 0x38bdf8);
+            }
+            rn.mesh.visible = true;
+          } else if (rn.kind === "tree") {
             const upper = rn.mesh.userData?.upperTree;
             if (upper) {
               const felled = rn.amount <= 14;
@@ -59549,18 +59750,22 @@ function frame() {
           const ref = htRefineries[hv.side];
           if (!ref) continue;
           const pos3 = hv.group.position;
-          if (!hv.preferredResource) hv.preferredResource = (hv.idx % 2 === 0) ? "wood" : "ore";
+          if (!hv.preferredResource) {
+            hv.preferredResource = (hv.idx % 3 === 0) ? "wood" : ((hv.idx % 3 === 1) ? "ore" : "water");
+          }
+          const ownWater = hv.side === "east" ? (hmWorldAgentTarget.lilyWater ?? 160) : (hmWorldAgentTarget.twinWater ?? 160);
+          const effPref = (ownWater < 75 && hv.idx % 2 === 0) ? "water" : hv.preferredResource;
 
           if (hv.state === "TO_FIELD") {
             hv.beamLine.visible = false;
-            if (!hv.targetNode || hv.targetNode.amount <= 14) {
+            if (!hv.targetNode || hv.targetNode.amount <= 14 || (hv.targetNode.severedUntil && t < hv.targetNode.severedUntil)) {
               let bestN = null, bestScore = -1e9;
               for (const n of (window._htResourceNodes || [])) {
-                if (n.amount <= 18) continue;
+                if (n.amount <= 18 || (n.severedUntil && t < n.severedUntil)) continue;
                 const sameSide = n.side === hv.side || n.side === "center";
                 if (!sameSide) continue;
                 const d = Math.hypot(n.x - pos3.x, n.z - pos3.z);
-                const prefBonus = (n.resourceType === hv.preferredResource) ? 135 : 0;
+                const prefBonus = (n.resourceType === effPref) ? 145 : 0;
                 const score = prefBonus + n.yieldMult * 85 - d * 0.45 + (n.amount / n.maxAmount) * 25;
                 if (score > bestScore) { bestScore = score; bestN = n; }
               }
@@ -59580,30 +59785,31 @@ function frame() {
             }
             hv.auger.rotation.x += dt * 3.5;
           } else if (hv.state === "MINING") {
-            if (!hv.targetNode || hv.targetNode.amount <= 12 || hv.cargo >= hv.maxCargo) {
+            if (!hv.targetNode || hv.targetNode.amount <= 12 || hv.cargo >= hv.maxCargo || (hv.targetNode.severedUntil && t < hv.targetNode.severedUntil)) {
               hv.beamLine.visible = false;
               hv.state = "TO_REFINERY";
             } else {
               const isLumber = hv.targetNode.kind === "tree";
-              hv.cargoType = isLumber ? "wood" : "ore";
+              const isWaterPump = hv.targetNode.kind === "water";
+              hv.cargoType = isWaterPump ? "water" : (isLumber ? "wood" : "ore");
               if (isLumber) hv.targetNode._chopUntil = t + 0.15;
-              hv.auger.rotation.x += dt * (isLumber ? 24.0 : 18.0);
-              const rate = (isLumber ? 18.0 : 15.0) * (hv.targetNode.yieldMult || 1.0) * dt;
+              hv.auger.rotation.x += dt * (isWaterPump ? 14.0 : (isLumber ? 24.0 : 18.0));
+              const rate = (isWaterPump ? 22.0 : (isLumber ? 18.0 : 15.0)) * (hv.targetNode.yieldMult || 1.0) * dt;
               const mined = Math.min(rate, hv.targetNode.amount - 10, hv.maxCargo - hv.cargo);
               hv.targetNode.amount -= Math.max(0, mined);
               hv.cargo += Math.max(0, mined);
               if (hv.cargoMesh?.material) {
-                hv.cargoMesh.material.color.setHex(isLumber ? 0x92400e : (hv.side === "west" ? 0xfbbf24 : 0x34d399));
+                hv.cargoMesh.material.color.setHex(isWaterPump ? 0x38bdf8 : (isLumber ? 0x92400e : (hv.side === "west" ? 0xfbbf24 : 0x34d399)));
                 if (hv.cargoMesh.material.emissive) {
-                  hv.cargoMesh.material.emissive.setHex(isLumber ? 0x451a03 : (hv.side === "west" ? 0xf59e0b : 0x10b981));
-                  hv.cargoMesh.material.emissiveIntensity = isLumber ? 0.18 : 0.75;
+                  hv.cargoMesh.material.emissive.setHex(isWaterPump ? 0x0284c7 : (isLumber ? 0x451a03 : (hv.side === "west" ? 0xf59e0b : 0x10b981)));
+                  hv.cargoMesh.material.emissiveIntensity = isWaterPump ? 0.85 : (isLumber ? 0.18 : 0.75);
                 }
               }
               const bp = hv.beamLine.geometry.attributes.position;
               const augWorldX = pos3.x + Math.cos(-hv.group.rotation.y) * 2.5;
               const augWorldZ = pos3.z + Math.sin(-hv.group.rotation.y) * 2.5;
               bp.setXYZ(0, augWorldX, pos3.y + 1.0, augWorldZ);
-              bp.setXYZ(1, hv.targetNode.x, hv.targetNode.baseY + (isLumber ? 1.3 : 0.4), hv.targetNode.z);
+              bp.setXYZ(1, hv.targetNode.x, hv.targetNode.baseY + (isWaterPump ? 1.8 : (isLumber ? 1.3 : 0.4)), hv.targetNode.z);
               bp.needsUpdate = true;
               hv.beamLine.visible = (Math.floor(t * 14) % 2 === 0);
             }
@@ -59628,15 +59834,17 @@ function frame() {
             if (hv.unloadTimer <= 0) {
               hv.hopperBed.rotation.z = 0;
               const delivered = Math.round(hv.cargo);
-              const wasWood = hv.cargoType === "wood";
+              const cType = hv.cargoType || "ore";
               hv.cargo = 0;
               if (delivered > 0) {
                 if (hv.side === "east") {
-                  if (wasWood) hmWorldAgentTarget.lilyWood = (hmWorldAgentTarget.lilyWood ?? 180) + delivered;
-                  hmWorldAgentTarget.lilyResources = (hmWorldAgentTarget.lilyResources ?? 180) + delivered;
+                  if (cType === "water") hmWorldAgentTarget.lilyWater = Math.min(360, (hmWorldAgentTarget.lilyWater ?? 160) + delivered);
+                  else if (cType === "wood") hmWorldAgentTarget.lilyWood = (hmWorldAgentTarget.lilyWood ?? 180) + delivered;
+                  else hmWorldAgentTarget.lilyResources = (hmWorldAgentTarget.lilyResources ?? 180) + delivered;
                 } else {
-                  if (wasWood) hmWorldAgentTarget.twinWood = (hmWorldAgentTarget.twinWood ?? 180) + delivered;
-                  hmWorldAgentTarget.twinResources = (hmWorldAgentTarget.twinResources ?? 180) + delivered;
+                  if (cType === "water") hmWorldAgentTarget.twinWater = Math.min(360, (hmWorldAgentTarget.twinWater ?? 160) + delivered);
+                  else if (cType === "wood") hmWorldAgentTarget.twinWood = (hmWorldAgentTarget.twinWood ?? 180) + delivered;
+                  else hmWorldAgentTarget.twinResources = (hmWorldAgentTarget.twinResources ?? 180) + delivered;
                 }
                 syncHairTriggerEconomyHud();
               }
@@ -60059,17 +60267,23 @@ function frame() {
       const gT = Math.sin(t * 1.12 + 0.7) * twinGestureEnv;
 
       vrmTwin.scene.scale.setScalar(hmRoomVisible ? HT_AVATAR_TINY_SCALE : 1.0);
-      const tgtTx = hmRoomVisible ? hmWorldAgentTarget.twin.x : 0.25;
-      const tgtTy = hmRoomVisible ? hmWorldAgentTarget.twin.y : 0.0;
-      const tgtTz = hmRoomVisible ? hmWorldAgentTarget.twin.z : -0.04;
-      const tgtTRot = hmRoomVisible ? hmWorldAgentTarget.twin.yaw : -0.18;
+      const twinPatrolX = hmRoomVisible ? (Math.cos(t * 0.22 + 1.4) * 6.5) : 0.0;
+      const twinPatrolZ = hmRoomVisible ? (Math.sin(t * 0.15 + 0.9) * 14.0) : 0.0;
+      const tgtTx = hmRoomVisible ? (hmWorldAgentTarget.twin.x + twinPatrolX) : 0.25;
+      const tgtTz = hmRoomVisible ? (hmWorldAgentTarget.twin.z + twinPatrolZ) : -0.04;
       const prevTx = vrmTwin.scene.position.x, prevTz = vrmTwin.scene.position.z;
-      const kTwinLoc = hmRoomVisible ? (1 - Math.exp(-dt * 1.8)) : (1 - Math.exp(-dt * 2.2));
+      const kTwinLoc = hmRoomVisible ? (1 - Math.exp(-dt * 1.6)) : (1 - Math.exp(-dt * 2.2));
       vrmTwin.scene.position.x = lerp(vrmTwin.scene.position.x, tgtTx, kTwinLoc);
       vrmTwin.scene.position.z = lerp(vrmTwin.scene.position.z, tgtTz, kTwinLoc);
-      const twinSpd = Math.hypot(vrmTwin.scene.position.x - prevTx, vrmTwin.scene.position.z - prevTz) / Math.max(1e-4, dt);
-      const twinWalkBlend = clamp(twinSpd * (hmRoomVisible ? 0.45 : 2.2), 0, 1);
-      if (twinWalkBlend > 0.02) twinWalkCycle += dt * (4.8 + Math.min(8.0, twinSpd * 0.9));
+      const tgtTy = hmRoomVisible ? evalHairTriggerMeters(vrmTwin.scene.position.x, vrmTwin.scene.position.z) : 0.0;
+      const tStepDx = vrmTwin.scene.position.x - prevTx, tStepDz = vrmTwin.scene.position.z - prevTz;
+      const twinSpd = Math.hypot(tStepDx, tStepDz) / Math.max(1e-4, dt);
+      const twinWalkBlend = clamp(twinSpd * (hmRoomVisible ? 0.36 : 2.2), 0, 1);
+      if (twinWalkBlend > 0.02) twinWalkCycle += dt * (4.2 + Math.min(7.5, twinSpd * 0.75));
+      const twinWalkYaw = (hmRoomVisible && !twinSpeaking && twinSpd > 0.85)
+        ? Math.atan2(tStepDx, tStepDz)
+        : hmWorldAgentTarget.twin.yaw;
+      const tgtTRot = hmRoomVisible ? twinWalkYaw : -0.18;
       vrmTwin.scene.position.y = lerp(vrmTwin.scene.position.y || 0, tgtTy + Math.abs(Math.sin(twinWalkCycle)) * 0.06 * twinWalkBlend, 1 - Math.exp(-dt * 6.0));
       vrmTwin.scene.rotation.y = lerp(vrmTwin.scene.rotation.y, tgtTRot, 1 - Math.exp(-dt * 2.2));
       const twSinR = Math.sin(twinWalkCycle) * twinWalkBlend;
