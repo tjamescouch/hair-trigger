@@ -2858,6 +2858,8 @@ let htTerrainParams = {
 };
 let hmSkyDomeMesh = null;
 let hmGrassMesh = null;
+let hmWindArrowLines = null;
+let hmWindArrowAnchors = [];
 const hmGrassUniforms = {
   u_grassTime: { value: 0.0 },
   u_grassWind: { value: new THREE.Vector2(3.8, -2.9) },
@@ -4279,27 +4281,74 @@ function ensureHeightMap3DRoomMounted() {
   hmAbmState.trailLine.visible = false;
   hmRoomGroup.add(hmAbmState.trailLine);
 
-  // 3. 640 Live 3D Wind Vector Field Ash/Streamline Streaks across the 1.4km Continent
+  // 3. Live 3D Selection Calculus Wind Vector Field Arrows (270 3D directional arrows) + 640 Flowing Wind Streamlines across the 2.8km Continent
+  hmWindArrowAnchors = [];
+  for (const hOff of [26.0, 108.0]) {
+    for (let ix = -7; ix <= 7; ix++) {
+      for (let iz = -4; iz <= 4; iz++) {
+        const gx = ix * 120.0 + ((iz & 1) ? 30.0 : -30.0);
+        const gz = iz * 120.0;
+        hmWindArrowAnchors.push({
+          x: gx,
+          z: gz,
+          hOff,
+          layer: hOff > 60 ? 1 : 0,
+          phase: (ix * 0.73 + iz * 1.19 + hOff * 0.05),
+        });
+      }
+    }
+  }
+  // Each 3D arrow has 3 line segments (6 vertices): shaft (tail->tip) + 2 chevron arrowhead barbs (tip->barbL, tip->barbR)
+  const nArrows = hmWindArrowAnchors.length;
+  const waPos = new Float32Array(nArrows * 18);
+  const waCol = new Float32Array(nArrows * 18);
+  const waGeo = new THREE.BufferGeometry();
+  waGeo.setAttribute("position", new THREE.BufferAttribute(waPos, 3));
+  waGeo.setAttribute("color", new THREE.BufferAttribute(waCol, 3));
+  hmWindArrowLines = new THREE.LineSegments(
+    waGeo,
+    new THREE.LineBasicMaterial({
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.80,
+      depthWrite: false,
+      fog: false,
+    })
+  );
+  hmWindArrowLines.frustumCulled = false;
+  hmRoomGroup.add(hmWindArrowLines);
+  window._hmWindArrowLines = hmWindArrowLines;
+
   const nStreaks = 640;
   const wPos = new Float32Array(nStreaks * 6);
   const wCol = new Float32Array(nStreaks * 6);
   hmWindParticles = [];
+  const initSea = getActiveBiomeSeaLevel();
   for (let i = 0; i < nStreaks; i++) {
-    const px = (Math.random() - 0.5) * 980.0;
-    const pz = (Math.random() - 0.5) * 680.0;
-    const py = Math.max(2.0, evalHairTriggerMeters(px, pz) + 3.5 + Math.random() * 82.0);
+    const px = (Math.random() - 0.5) * 2100.0;
+    const pz = (Math.random() - 0.5) * 1480.0;
+    const baseSurf = Math.max(evalHairTriggerMeters(px, pz), initSea);
+    const py = baseSurf + 6.0 + Math.random() * 145.0;
     hmWindParticles.push({ x: px, y: py, z: pz, life: Math.random() });
-    wCol[i * 6] = 0.22; wCol[i * 6 + 1] = 0.26; wCol[i * 6 + 2] = 0.30;
-    wCol[i * 6 + 3] = 0.62; wCol[i * 6 + 4] = 0.52; wCol[i * 6 + 5] = 0.48;
+    wCol[i * 6] = 0.08; wCol[i * 6 + 1] = 0.38; wCol[i * 6 + 2] = 0.54;
+    wCol[i * 6 + 3] = 0.56; wCol[i * 6 + 4] = 0.94; wCol[i * 6 + 5] = 1.00;
   }
   const wGeo = new THREE.BufferGeometry();
   wGeo.setAttribute("position", new THREE.BufferAttribute(wPos, 3));
   wGeo.setAttribute("color", new THREE.BufferAttribute(wCol, 3));
   hmWindLines = new THREE.LineSegments(
     wGeo,
-    new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.44, depthWrite: false })
+    new THREE.LineBasicMaterial({
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.56,
+      depthWrite: false,
+      fog: false,
+    })
   );
+  hmWindLines.frustumCulled = false;
   hmRoomGroup.add(hmWindLines);
+  window._hmWindLines = hmWindLines;
 
   // 4. Slow-Burn Ballistic Missile Warhead + Plume Light + Thermobaric Detonation Sphere & Shockwave Ring
   hmShellMesh = new THREE.Mesh(
@@ -11009,30 +11058,7 @@ function frame() {
 
     vrm.scene.position.y = lerp(vrm.scene.position.y || 0, targetLilyY + Math.abs(Math.sin(lilyWalkCycle)) * (hmRoomVisible ? 0.06 : 0.018) * lilyWalkBlend, 1 - Math.exp(-dt * 6.0));
 
-    // Animate 560 3D SEL Wind Vector Field Ash/Streamline Streaks + 5.2-Second Slow-Burn Ballistic Missile Transit!
-    if (hmRoomVisible && hmWindLines && hmWindParticles.length > 0) {
-      const wpAttr = hmWindLines.geometry.attributes.position;
-      const [w0, wz0, sw] = hmWindParams;
-      for (let i = 0; i < hmWindParticles.length; i++) {
-        const pt = hmWindParticles[i];
-        const [wx, wy, wz] = evalSelWindFieldJS(pt.x, pt.y, pt.z, w0, wz0, sw);
-        pt.x += wx * dt * 1.45;
-        pt.y += wy * dt * 1.45;
-        pt.z += wz * dt * 1.45;
-        if (Math.abs(pt.x) > 540 || Math.abs(pt.z) > 380 || pt.y < evalHairTriggerMeters(pt.x, pt.z) + 0.8 || pt.y > 165) {
-          pt.x = (Math.random() - 0.5) * 980.0;
-          pt.z = (Math.random() - 0.5) * 680.0;
-          pt.y = Math.max(2.0, evalHairTriggerMeters(pt.x, pt.z) + 3.5 + Math.random() * 82.0);
-        }
-        wpAttr.setXYZ(i * 2, pt.x - wx * 0.42, pt.y - wy * 0.42, pt.z - wz * 0.42);
-        wpAttr.setXYZ(i * 2 + 1, pt.x, pt.y, pt.z);
-      }
-      wpAttr.needsUpdate = true;
-    }
-    if (hmRoomVisible && hmOceanUniforms) {
-      hmOceanUniforms.u_time.value = t;
-      hmOceanUniforms.u_wind.value.set(hmWindParams[0], hmWindParams[1]);
-    }
+    // 5.2-Second Slow-Burn Ballistic Missile Transit!
 
     if (hmActiveArc && hmShellMesh && hmShellMesh.visible) {
       // Slow, tense 5.2-second inter-ridge ballistic flight ("shhhhhhhhh...") before detonation!
@@ -11336,10 +11362,6 @@ function frame() {
         el.style.top = `${clamp((-v3.y * 0.5 + 0.5) * innerHeight - 8, 42, innerHeight - 28)}px`;
         el.textContent = text;
       };
-      if (hmRoomVisible) {
-        hmGrassUniforms.u_grassTime.value = t;
-        hmGrassUniforms.u_grassWind.value.set(hmWindParams[0], hmWindParams[1]);
-      }
       if (hmRoomVisible && Array.isArray(window._htResourceNodes)) {
         for (const rn of window._htResourceNodes) {
           if (rn.amount < rn.maxAmount) {
@@ -11922,6 +11944,94 @@ function frame() {
     + `<br><span style="opacity:.7">in: ${aff}</span>`
     + `<br><span style="opacity:.55">expr: ${EXPR_NAMES.map(n => `${n} ${curExpr[n].toFixed(2)}`).join(" · ")}${vrm ? "" : (vrmConfigured ? " (loading custom mesh…)" : " (built-in face)")}</span>`
     + `<br><span style="opacity:.4">drag=orbit · right-drag/shift-drag=pan · scroll=zoom · dblclick=reset</span>`;
+  // Unconditionally animate 3D SEL Wind Vector Field Arrows, Flowing Wind Streamlines, 26km Ocean Waves & 3D Grass Sway at 60 FPS!
+  if (hmRoomVisible) {
+    const [w0, wz0, sw] = hmWindParams;
+    const seaLvl = getActiveBiomeSeaLevel();
+    if (hmOceanUniforms) {
+      hmOceanUniforms.u_time.value = t;
+      hmOceanUniforms.u_wind.value.set(w0, wz0);
+    }
+    if (hmGrassUniforms) {
+      hmGrassUniforms.u_grassTime.value = t;
+      hmGrassUniforms.u_grassWind.value.set(w0, wz0);
+    }
+    if (hmWindArrowLines && hmWindArrowAnchors.length > 0) {
+      const aPos = hmWindArrowLines.geometry.attributes.position;
+      const aCol = hmWindArrowLines.geometry.attributes.color;
+      for (let i = 0; i < hmWindArrowAnchors.length; i++) {
+        const anc = hmWindArrowAnchors[i];
+        const surfY = Math.max(evalHairTriggerMeters(anc.x, anc.z), seaLvl);
+        const ay = surfY + anc.hOff + Math.sin(t * 1.15 + anc.phase) * 1.8;
+        const [rawWx, rawWy, rawWz] = evalSelWindFieldJS(anc.x, ay, anc.z, w0, wz0, sw);
+        const gust = 1.0 + 0.16 * Math.sin(t * 2.1 - anc.x * 0.008 + anc.z * 0.009 + anc.phase);
+        const wx = rawWx * gust, wy = rawWy * gust, wz = rawWz * gust;
+        const mag = Math.max(0.25, Math.hypot(wx, wy, wz));
+        const ux = wx / mag, uy = wy / mag, uz = wz / mag;
+        const arrowLen = clamp(16.0 + mag * 2.6, 18.0, 44.0);
+        const halfL = arrowLen * 0.5;
+        const tailX = anc.x - ux * halfL, tailY = ay - uy * halfL, tailZ = anc.z - uz * halfL;
+        const tipX = anc.x + ux * halfL, tipY = ay + uy * halfL, tipZ = anc.z + uz * halfL;
+        // Horizontal perpendicular unit vector for crisp 3D chevron arrowhead barbs visible from above and FPV Drone
+        const hMag = Math.hypot(ux, uz);
+        const px = hMag > 1e-3 ? (-uz / hMag) : 0.0;
+        const pz = hMag > 1e-3 ? (ux / hMag) : 1.0;
+        const barbBack = arrowLen * 0.30;
+        const barbSpread = arrowLen * 0.17;
+        const bxBase = tipX - ux * barbBack;
+        const byBase = tipY - uy * barbBack;
+        const bzBase = tipZ - uz * barbBack;
+        const vi = i * 6;
+        // Segment 1: shaft (tail -> tip)
+        aPos.setXYZ(vi, tailX, tailY, tailZ);
+        aPos.setXYZ(vi + 1, tipX, tipY, tipZ);
+        // Segment 2: left arrowhead barb (tip -> barbL)
+        aPos.setXYZ(vi + 2, tipX, tipY, tipZ);
+        aPos.setXYZ(vi + 3, bxBase + px * barbSpread, byBase + barbSpread * 0.22, bzBase + pz * barbSpread);
+        // Segment 3: right arrowhead barb (tip -> barbR)
+        aPos.setXYZ(vi + 4, tipX, tipY, tipZ);
+        aPos.setXYZ(vi + 5, bxBase - px * barbSpread, byBase - barbSpread * 0.22, bzBase - pz * barbSpread);
+
+        // Color-code by wind shear magnitude: cyan-sky in light breeze -> luminous gold-amber in strong ridge gusts
+        const heat = clamp((mag - 3.2) / 8.5, 0.0, 1.0);
+        const pulse = 0.86 + 0.14 * Math.sin(t * 2.8 - (anc.x * ux + anc.z * uz) * 0.015);
+        const tr = lerp(0.10, 0.55, heat) * 0.55;
+        const tg = lerp(0.46, 0.42, heat) * 0.55;
+        const tb = lerp(0.68, 0.18, heat) * 0.55;
+        const hr = lerp(0.28, 1.00, heat) * pulse;
+        const hg = lerp(0.92, 0.82, heat) * pulse;
+        const hb = lerp(1.00, 0.34, heat) * pulse;
+        aCol.setXYZ(vi, tr, tg, tb);
+        aCol.setXYZ(vi + 1, hr, hg, hb);
+        aCol.setXYZ(vi + 2, hr, hg, hb);
+        aCol.setXYZ(vi + 3, hr * 0.88, hg * 0.88, hb * 0.88);
+        aCol.setXYZ(vi + 4, hr, hg, hb);
+        aCol.setXYZ(vi + 5, hr * 0.88, hg * 0.88, hb * 0.88);
+      }
+      aPos.needsUpdate = true;
+      aCol.needsUpdate = true;
+    }
+    if (hmWindLines && hmWindParticles.length > 0) {
+      const wpAttr = hmWindLines.geometry.attributes.position;
+      for (let i = 0; i < hmWindParticles.length; i++) {
+        const pt = hmWindParticles[i];
+        const [wx, wy, wz] = evalSelWindFieldJS(pt.x, pt.y, pt.z, w0, wz0, sw);
+        pt.x += wx * dt * 7.2;
+        pt.y += wy * dt * 7.2;
+        pt.z += wz * dt * 7.2;
+        const floorY = Math.max(evalHairTriggerMeters(pt.x, pt.z), seaLvl) + 2.5;
+        if (Math.abs(pt.x) > 1080 || Math.abs(pt.z) > 760 || pt.y < floorY || pt.y > 240) {
+          pt.x = (Math.random() - 0.5) * 2100.0;
+          pt.z = (Math.random() - 0.5) * 1480.0;
+          const baseSurf = Math.max(evalHairTriggerMeters(pt.x, pt.z), seaLvl);
+          pt.y = baseSurf + 6.0 + Math.random() * 145.0;
+        }
+        wpAttr.setXYZ(i * 2, pt.x - wx * 3.6, pt.y - wy * 3.6, pt.z - wz * 3.6);
+        wpAttr.setXYZ(i * 2 + 1, pt.x, pt.y, pt.z);
+      }
+      wpAttr.needsUpdate = true;
+    }
+  }
   if (!renderer.xr?.isPresenting) {
     orbitControls.update();
   } else {

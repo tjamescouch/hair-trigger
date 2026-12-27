@@ -24,4 +24,13 @@ describe("Hair Trigger — FPV VR Strike/Recon Drone & Flattened 26km Horizon Oc
     assert.ok(html.includes("stepFpvDronePhysics("));
     assert.ok(html.includes("FPV STRIKE DRONE"));
   });
+
+  it("renders 270 3D Selection Calculus wind vector field chevron arrows and flowing streamlines unconditionally at 60 FPS", () => {
+    const html = readFileSync(join(repoRoot, "files", "avatar", "index.html"), "utf8");
+    assert.ok(html.includes("window._hmWindArrowLines = hmWindArrowLines;"));
+    assert.ok(html.includes("hmWindArrowAnchors.push("));
+    const vrmElseIdx = html.indexOf("primitiveFace.apply({");
+    const windArrowAnimIdx = html.indexOf("if (hmWindArrowLines && hmWindArrowAnchors.length > 0)");
+    assert.ok(vrmElseIdx > 0 && windArrowAnimIdx > vrmElseIdx, "3D wind vector field arrows and ocean waves must animate outside if (vrm)");
+  });
 });
