@@ -1019,6 +1019,8 @@ export class BrowserGameCoordinator {
           wind_swirl: Number((1.2 + Math.random() * 1.8).toFixed(2)),
           twin_hp: 100, lily_hp: 100, defcon: 2, diplomatic_state: "hot_war",
           twin_resources: 180, lily_resources: 180,
+          twin_water: 160, lily_water: 160,
+          twin_water_pumps: 2, lily_water_pumps: 2,
           twin_ammo: 3, lily_ammo: 3,
           twin_abm_ammo: 2, lily_abm_ammo: 2,
           twin_harvesters: 3, lily_harvesters: 3,
@@ -1032,13 +1034,33 @@ export class BrowserGameCoordinator {
       }
       const w = this._htWorld;
       w.round += 1;
-      // Autonomous C&C Harvester refinery deliveries + urban tax income each turn!
-      if (w.twin_hp > 0) w.twin_resources += 15 + 18 * Math.max(0, w.twin_harvesters ?? 3) + 2 * Math.max(0, w.twin_cities);
-      if (w.lily_hp > 0) w.lily_resources += 15 + 18 * Math.max(0, w.lily_harvesters ?? 3) + 2 * Math.max(0, w.lily_cities);
+      // Water Supply & Dehydration Siege Balance: active pumps replenish water, cities & troops consume it!
+      const twinPumpIn = 18 * Math.max(0, w.twin_water_pumps ?? 2);
+      const twinWatDrain = 16 + Math.max(0, w.twin_cities ?? 12) + Math.floor(Math.max(0, w.twin_troops ?? 3) / 2);
+      w.twin_water = Math.max(0, Math.min(360, (w.twin_water ?? 160) + twinPumpIn - twinWatDrain));
+      const lilyPumpIn = 18 * Math.max(0, w.lily_water_pumps ?? 2);
+      const lilyWatDrain = 16 + Math.max(0, w.lily_cities ?? 12) + Math.floor(Math.max(0, w.lily_troops ?? 3) / 2);
+      w.lily_water = Math.max(0, Math.min(360, (w.lily_water ?? 160) + lilyPumpIn - lilyWatDrain));
+
+      // Dehydration Attrition when cut off from water (water === 0): -9 HP, -1 troop, and 50% refinery cooling efficiency!
+      const twinHydMult = w.twin_water > 0 ? 1.0 : 0.5;
+      const lilyHydMult = w.lily_water > 0 ? 1.0 : 0.5;
+      if (w.twin_water <= 0 && w.twin_hp > 0) {
+        w.twin_hp = Math.max(5, w.twin_hp - 9);
+        w.twin_troops = Math.max(0, (w.twin_troops ?? 3) - 1);
+      }
+      if (w.lily_water <= 0 && w.lily_hp > 0) {
+        w.lily_hp = Math.max(5, w.lily_hp - 9);
+        w.lily_troops = Math.max(0, (w.lily_troops ?? 3) - 1);
+      }
+      if (w.twin_hp > 0) w.twin_resources += Math.round((15 + 18 * Math.max(0, w.twin_harvesters ?? 3) + 2 * Math.max(0, w.twin_cities)) * twinHydMult);
+      if (w.lily_hp > 0) w.lily_resources += Math.round((15 + 18 * Math.max(0, w.lily_harvesters ?? 3) + 2 * Math.max(0, w.lily_cities)) * lilyHydMult);
 
       let promptLine = "";
-      // LLM-vs-LLM West General (Twin) Strategic Decision Engine: scores RTS economy, ground army, & ballistic posture!
+      // LLM-vs-LLM West General (Twin) Strategic Decision Engine: scores RTS economy, water siege interdiction, ground army, & ballistic posture!
       const twinOpts = [];
+      if ((w.twin_water ?? 160) < 55 || (w.twin_water_pumps ?? 2) === 0) twinOpts.push("pump_water");
+      if ((w.lily_water_pumps ?? 2) > 0) twinOpts.push("cut_water");
       if (w.twin_resources >= 75 && (w.twin_harvesters ?? 3) < 6) twinOpts.push("build_harvester");
       if (w.twin_resources >= 90 && (w.twin_tanks ?? 1) < 6) twinOpts.push("build_tank");
       if (w.twin_resources >= 45 && (w.twin_troops ?? 3) < 15) twinOpts.push("train_troops");
@@ -1050,7 +1072,25 @@ export class BrowserGameCoordinator {
 
       w.last_arc = [];
       w.last_shooter = "twin";
-      if (twinPick === "build_harvester") {
+      if (twinPick === "cut_water") {
+        w.lily_water_pumps = Math.max(0, (w.lily_water_pumps ?? 2) - 1);
+        w.lily_water = Math.max(0, (w.lily_water ?? 160) - 55);
+        w.last_action_kind = "cut_water";
+        if (w.twin_ammo > 0) {
+          w.twin_ammo -= 1;
+          const pumpX = 455.0, pumpZ = 135.0;
+          const pumpY = sel_terrain_seeded_js(pumpX, pumpZ, w.terrain_seed, w.terrain_c0, w.terrain_c1, w.terrain_c2);
+          const aim = solvePureSelArgminAim(w.twin_x, w.twin_y + 0.45, w.twin_z, pumpX, pumpY, pumpZ, w.wind_w0, w.wind_wz0, w.wind_swirl, w.craters, w.terrain_seed, w.terrain_c0, w.terrain_c1, w.terrain_c2);
+          w.last_arc = aim.pts;
+          w.craters = [...w.craters.slice(-14), { x: aim.hit[0], y: aim.hit[1], z: aim.hit[2], radius: 10.5, depth: 4.0 }];
+        }
+        promptLine = `🚱 WATER SIEGE! West forces struck East's coastal desalination pump (East 💧${w.lily_water} water · ${w.lily_water_pumps} pumps left)! Repair your aqueduct, cut West's water, or negotiate!`;
+      } else if (twinPick === "pump_water") {
+        w.twin_water_pumps = Math.min(2, (w.twin_water_pumps ?? 0) + 1);
+        w.twin_water = Math.min(360, (w.twin_water ?? 0) + 80);
+        w.last_action_kind = "pump_water";
+        promptLine = `💧 West Engineers restored West Desalination Pump (${w.twin_water_pumps}/2 online, West 💧${w.twin_water}). East water: 💧${w.lily_water}!`;
+      } else if (twinPick === "build_harvester") {
         w.twin_resources -= 75;
         w.twin_harvesters = (w.twin_harvesters ?? 3) + 1;
         w.last_action_kind = "build_harvester";
@@ -1124,18 +1164,19 @@ export class BrowserGameCoordinator {
             ? "Train a ground infantry squad at the East Barracks and defend our harvesters!"
             : "I propose an immediate bilateral ceasefire treaty over the Red Hotline!"),
         candidates: [
+          "Cut off West's water supply by striking their desalination pump and blockading the aqueduct!",
+          "Repair East water aqueduct and dispatch freshwater tanker convoy to our cities!",
           "Deploy a heavy battle tank from the East War Factory and advance across the valley!",
           "Train a ground infantry squad at East Barracks to raid enemy harvesters!",
           "Build a new tracked ore harvester at the East Refinery!",
-          "Fabricating new ballistic warheads and ABM interceptors at East Foundry!",
           "I propose an immediate bilateral ceasefire treaty over the Red Hotline!",
-          "Launching retaliatory missile strike across the 1.4km volcanic continent now!",
+          "Launching retaliatory missile strike across the 2.8km volcanic continent now!",
         ],
         meta: { ht: w },
         boardExtra: { ...w, current_turn: w.round, max_turns: 20 },
         row1: ["☎️ Red Hotline & DEFCON:", `${w.diplomatic_badge} · Wind W=(${w.wind_w0}, 0, ${w.wind_wz0}) m/s · Craters: ${w.craters.length}`],
-        row2: ["⚔️ Combined-Arms Forces:", `West: ⛏${w.twin_resources} 🚜${w.twin_harvesters} 🪖${w.twin_troops} 🛡️${w.twin_tanks} 🚀${w.twin_ammo} | East: ⛏${w.lily_resources} 🚜${w.lily_harvesters} 🪖${w.lily_troops} 🛡️${w.lily_tanks} 🚀${w.lily_ammo}`],
-        row3: ["⚖️ LLM RTS Actions:", "Tank (-90 ⛏) · Troops (-45 ⛏ -> +3 🪖) · Harvester (-75 ⛏) · Assault · Ammo (-60 ⛏) · City (-50 ⛏) · Treaty · Fire"],
+        row2: ["⚔️ Forces & Water:", `West: 💧${w.twin_water}(${w.twin_water_pumps}p) ⛏${w.twin_resources} 🚜${w.twin_harvesters} 🛡️${w.twin_tanks} | East: 💧${w.lily_water}(${w.lily_water_pumps}p) ⛏${w.lily_resources} 🚜${w.lily_harvesters} 🛡️${w.lily_tanks}`],
+        row3: ["⚖️ RTS & Water Siege:", "Cut Water (🚱 Siege) · Pump Water (+80 💧) · Tank (-90 ⛏) · Troops (-45 ⛏) · Harvester (-75 ⛏) · Treaty · Fire"],
       };
     }
 
@@ -1289,6 +1330,46 @@ export class BrowserGameCoordinator {
 
     if (gameKey === "hair_trigger") {
       const w = sc.meta.ht;
+      if (/\b(cut\b.*\bwater|sever\b.*\bwater|blockade\b.*\b(?:water|aqueduct|pump)|desalination|poison\b.*\bwell|bomb\b.*\bpump|strike\b.*\b(?:water|pump|aqueduct)|aqueduct\s+strike)\b/i.test(low)) {
+        w.twin_water_pumps = Math.max(0, (w.twin_water_pumps ?? 2) - 1);
+        w.twin_water = Math.max(0, (w.twin_water ?? 160) - 65);
+        w.last_shooter = "lily";
+        w.last_action_kind = "cut_water";
+        w.last_arc = [];
+        if ((w.lily_ammo ?? 0) > 0) {
+          w.lily_ammo -= 1;
+          const pumpX = -455.0, pumpZ = -135.0;
+          const pumpY = sel_terrain_seeded_js(pumpX, pumpZ, w.terrain_seed, w.terrain_c0, w.terrain_c1, w.terrain_c2);
+          const aim = solvePureSelArgminAim(w.lily_x, w.lily_y + 0.45, w.lily_z, pumpX, pumpY, pumpZ, w.wind_w0, w.wind_wz0, w.wind_swirl, w.craters, w.terrain_seed, w.terrain_c0, w.terrain_c1, w.terrain_c2);
+          w.last_arc = aim.pts;
+          w.craters = [...w.craters.slice(-14), { x: aim.hit[0], y: aim.hit[1], z: aim.hit[2], radius: 10.5, depth: 4.0 }];
+        }
+        if (w.twin_water <= 0) {
+          w.twin_hp = Math.max(0, w.twin_hp - 12);
+        }
+        sc.boardExtra = { ...w, current_turn: w.round, max_turns: 20 };
+        return {
+          rawDelta: 18,
+          won: true,
+          partial: false,
+          verdict: `🚱 East Water Interdiction (+18 pts / ×1.30): severed West desalination pump (West down to ${w.twin_water_pumps} pumps & 💧${w.twin_water} water${w.twin_water <= 0 ? " — West suffering dehydration attrition!" : ""})!`,
+        };
+      }
+      if (/\b(water|aqueduct|pump|aquifer|cistern|hydrate|tanker|oasis)\b/i.test(low) && /\b(repair|restore|pump|collect|harvest|resupply|convoy|dispatch|secure)\b/i.test(low)) {
+        if (w.lily_resources >= 30 && (w.lily_water_pumps ?? 2) < 2) w.lily_resources -= 30;
+        w.lily_water_pumps = Math.min(2, (w.lily_water_pumps ?? 1) + 1);
+        w.lily_water = Math.min(360, (w.lily_water ?? 160) + 85);
+        w.last_arc = [];
+        w.last_shooter = "lily";
+        w.last_action_kind = "pump_water";
+        sc.boardExtra = { ...w, current_turn: w.round, max_turns: 20 };
+        return {
+          rawDelta: 16,
+          won: true,
+          partial: false,
+          verdict: `💧 East Freshwater Convoy (+16 pts / ×1.26): restored aqueduct (${w.lily_water_pumps}/2 pumps online) & delivered +85 💧 (East reserve: 💧${w.lily_water})!`,
+        };
+      }
       if (/\b(tank|armor|war\s+factory|panzer|battalion)\b/i.test(low)) {
         w.last_arc = [];
         w.last_shooter = "lily";
@@ -1397,8 +1478,8 @@ export class BrowserGameCoordinator {
         return { rawDelta: 18, won: true, partial: false, verdict: "🕊️ Red Hotline Diplomacy (+18 pts / ×1.30): Lily negotiated a bilateral ceasefire de-escalation!" };
       }
       if (/\b(move|north|south|ridge|relocate|dodge)\b/i.test(low)) {
-        const dz = low.includes("south") ? 10 : -10;
-        w.lily_z = Number(Math.max(-28, Math.min(28, w.lily_z + dz)).toFixed(2));
+        const dz = low.includes("south") ? 36 : -36;
+        w.lily_z = Number(Math.max(-140, Math.min(140, w.lily_z + dz)).toFixed(2));
         w.lily_y = Number(sel_terrain_seeded_js(w.lily_x, w.lily_z, w.terrain_seed ?? 0, w.terrain_c0 ?? 1, w.terrain_c1 ?? 1, w.terrain_c2 ?? 0).toFixed(2));
         w.lily_stationary_turns = 0;
         if (!/\b(launch|fire|missile|strike|retaliat)\b/i.test(low)) {
@@ -1406,7 +1487,7 @@ export class BrowserGameCoordinator {
           w.last_shooter = "lily";
           w.last_action_kind = "move";
           sc.boardExtra = { ...w, current_turn: w.round, max_turns: 16 };
-          return { rawDelta: 12, won: true, partial: false, verdict: `🏃 Ridge Maneuver (+12 pts): relocated along East Ridge while conserving 🚀${w.lily_ammo} warheads!` };
+          return { rawDelta: 12, won: true, partial: false, verdict: `🏃 Ridge Maneuver (+12 pts): relocated 36m along East Ridge to z=${w.lily_z}m while conserving 🚀${w.lily_ammo} warheads!` };
         }
       } else {
         w.lily_stationary_turns += 1;

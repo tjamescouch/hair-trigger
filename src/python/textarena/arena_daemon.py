@@ -5403,10 +5403,62 @@ class CustomMenagerieEnv:
                 return bh
 
             # Combine spoken hotline line + explicit user quick-coach override if user clicked/typed a direct tactical command
-            parse_src = hint_clean if re.search(r"\b(?:angle|move|ceasefire|treaty|betray|harvest|mine|ammo|craft|build|abm|tank|troop|troops|infantry|barracks|assault|advance|raid)\b", hint_clean, flags=re.I) else spoken_clean
+            parse_src = hint_clean if re.search(r"\b(?:angle|move|ceasefire|treaty|betray|harvest|mine|ammo|craft|build|abm|tank|troop|troops|infantry|barracks|assault|advance|raid|water|aqueduct|pump|desalination)\b", hint_clean, flags=re.I) else spoken_clean
 
-            # 0. Check Combined-Arms RTS Commands: Battle Tanks, Ground Troops, Ground Offensive, Harvesters, Munitions, Cities, ABM!
+            # Per-turn Water Supply & Dehydration Siege Attrition
+            d.setdefault("twin_water", 160)
+            d.setdefault("lily_water", 160)
+            d.setdefault("twin_water_pumps", 2)
+            d.setdefault("lily_water_pumps", 2)
+            d["twin_water"] = max(0, min(360, int(d["twin_water"]) + 18 * int(d["twin_water_pumps"]) - (15 + int(d.get("twin_cities", 12)))))
+            d["lily_water"] = max(0, min(360, int(d["lily_water"]) + 18 * int(d["lily_water_pumps"]) - (15 + int(d.get("lily_cities", 12)))))
+            if int(d["twin_water"]) <= 0 and int(d.get("twin_hp", 100)) > 0:
+                d["twin_hp"] = max(0, int(d["twin_hp"]) - 9)
+                d["twin_troops"] = max(0, int(d.get("twin_troops", 3)) - 1)
+            if int(d["lily_water"]) <= 0 and int(d.get("lily_hp", 100)) > 0:
+                d["lily_hp"] = max(0, int(d["lily_hp"]) - 9)
+                d["lily_troops"] = max(0, int(d.get("lily_troops", 3)) - 1)
+
+            # 0. Check Combined-Arms RTS & Water Siege Commands!
             low_sp_early = parse_src.lower()
+            if re.search(r"\b(cut\b.*\bwater|sever\b.*\bwater|blockade\b.*\b(?:water|aqueduct|pump)|desalination|strike\b.*\b(?:water|pump|aqueduct))\b", low_sp_early):
+                from sel_ballistics_compiled import sel_integrate_3d, sel_solve_argmin_aim
+                d["twin_water_pumps"] = max(0, int(d.get("twin_water_pumps", 2)) - 1)
+                d["twin_water"] = max(0, int(d.get("twin_water", 160)) - 65)
+                d["last_shooter"] = "lily"
+                d["last_action_kind"] = "cut_water"
+                d["last_arc"] = []
+                if int(d.get("lily_ammo", 0)) > 0:
+                    d["lily_ammo"] = int(d["lily_ammo"]) - 1
+                    px_w, pz_w = -455.0, -135.0
+                    py_w = float(_h_cur(px_w, pz_w))
+                    el_p, az_p, pw_p = sel_solve_argmin_aim(
+                        float(d["lily_x"]), float(d["lily_y"]) + 0.45, float(d["lily_z"]),
+                        px_w, py_w, pz_w,
+                        float(d["wind_w0"]), float(d["wind_wz0"]), float(d["wind_swirl"]),
+                        _h_cur,
+                    )
+                    pts_p, hit_p = sel_integrate_3d(
+                        float(d["lily_x"]), float(d["lily_y"]) + 0.45, float(d["lily_z"]),
+                        el_p, az_p, pw_p,
+                        float(d["wind_w0"]), float(d["wind_wz0"]), float(d["wind_swirl"]),
+                        _h_cur,
+                    )
+                    d["last_arc"] = [[round(p[0], 2), round(p[1], 2), round(p[2], 2)] for p in pts_p]
+                    d["craters"] = (list(d.get("craters") or []) + [{"x": round(hit_p[0], 2), "y": round(hit_p[1], 2), "z": round(hit_p[2], 2), "radius": 10.5, "depth": 4.0}])[-16:]
+                d["last_action_note"] = f"🚱 East severed West desalination pump (West down to {d['twin_water_pumps']} pumps & 💧{d['twin_water']} water)!"
+                return f"{spoken_clean or 'Cutting off West water supply!'} [Cut West Water -> 💧{d['twin_water']}]", 18, f"🚱 East Water Siege (+18 pts / ×1.30)! West reduced to {d['twin_water_pumps']} pumps & 💧{d['twin_water']} water!"
+
+            if re.search(r"\b(water|aqueduct|pump|aquifer|tanker|oasis)\b", low_sp_early) and re.search(r"\b(repair|restore|pump|convoy|resupply|secure|dispatch)\b", low_sp_early):
+                if int(d.get("lily_resources", 0)) >= 30 and int(d.get("lily_water_pumps", 2)) < 2:
+                    d["lily_resources"] = int(d["lily_resources"]) - 30
+                d["lily_water_pumps"] = min(2, int(d.get("lily_water_pumps", 1)) + 1)
+                d["lily_water"] = min(360, int(d.get("lily_water", 160)) + 85)
+                d["last_arc"] = []
+                d["last_shooter"] = "lily"
+                d["last_action_kind"] = "pump_water"
+                d["last_action_note"] = f"💧 East restored aqueduct ({d['lily_water_pumps']}/2 pumps) & delivered +85 freshwater (💧{d['lily_water']})!"
+                return f"{spoken_clean or 'Restoring East water aqueduct!'} [Water +85 💧]", 16, f"💧 East Freshwater Convoy (+16 pts / ×1.26)! Reserve rose to 💧{d['lily_water']}!"
             if re.search(r"\b(tank|tanks|armor|war\s+factory|battalion)\b", low_sp_early) and int(d.get("lily_resources", 0)) >= 90 and int(d.get("lily_tanks", 1)) < 8:
                 d["lily_resources"] = int(d["lily_resources"]) - 90
                 d["lily_tanks"] = int(d.get("lily_tanks", 1)) + 1
@@ -7526,6 +7578,32 @@ class LiveArenaSession:
                 d["twin_resources"] = int(d.get("twin_resources", 120)) + 15 + 2 * max(0, int(d.get("twin_cities", 12)))
             if int(d.get("lily_hp", 100)) > 0:
                 d["lily_resources"] = int(d.get("lily_resources", 120)) + 15 + 2 * max(0, int(d.get("lily_cities", 12)))
+            if re.search(r"\b(cut\b.*\bwater|sever\b.*\bwater|blockade\b.*\b(?:water|aqueduct|pump)|desalination|strike\b.*\b(?:water|pump|aqueduct))\b", low):
+                d["lily_water_pumps"] = max(0, int(d.get("lily_water_pumps", 2)) - 1)
+                d["lily_water"] = max(0, int(d.get("lily_water", 160)) - 65)
+                d["last_shooter"] = "twin"
+                d["last_action_kind"] = "cut_water"
+                d["last_arc"] = []
+                if int(d.get("twin_ammo", 0)) > 0:
+                    d["twin_ammo"] = int(d["twin_ammo"]) - 1
+                    px_e, pz_e = 455.0, 135.0
+                    py_e = float(_h_cur(px_e, pz_e))
+                    el_t, az_t, pw_t = sel_solve_argmin_aim(
+                        float(d["twin_x"]), float(d["twin_y"]) + 0.45, float(d["twin_z"]),
+                        px_e, py_e, pz_e,
+                        float(d["wind_w0"]), float(d["wind_wz0"]), float(d["wind_swirl"]),
+                        _h_cur,
+                    )
+                    pts_t, hit_t = sel_integrate_3d(
+                        float(d["twin_x"]), float(d["twin_y"]) + 0.45, float(d["twin_z"]),
+                        el_t, az_t, pw_t,
+                        float(d["wind_w0"]), float(d["wind_wz0"]), float(d["wind_swirl"]),
+                        _h_cur,
+                    )
+                    d["last_arc"] = [[round(p[0], 2), round(p[1], 2), round(p[2], 2)] for p in pts_t]
+                    d["craters"] = (craters + [{"x": round(hit_t[0], 2), "y": round(hit_t[1], 2), "z": round(hit_t[2], 2), "radius": 10.5, "depth": 4.0}])[-16:]
+                d["last_action_note"] = f"👤🚱 Human West Commander severed East coastal desalination pump (East down to {d['lily_water_pumps']} pumps & 💧{d['lily_water']} water)!"
+                return txt
             if re.search(r"\b(build|deploy|train)\b.*\bharvester\b", low) and int(d.get("twin_resources", 0)) >= 75:
                 d["twin_resources"] = int(d["twin_resources"]) - 75
                 d["twin_harvesters"] = min(7, int(d.get("twin_harvesters", 3)) + 1)

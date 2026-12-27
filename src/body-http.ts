@@ -669,11 +669,12 @@ export function startBodyServer(port: number): void {
       return;
     }
 
-    if (url === "/sel_ballistics_webgl.js") {
-      const data = avatarBinaryAsset("sel_ballistics_webgl.js");
+    if (url === "/sel_ballistics_webgl.js" || url === "/progressive_heightmap.js") {
+      const jsFile = url.slice(1);
+      const data = avatarBinaryAsset(jsFile);
       if (!data) {
         res.writeHead(404, { "Content-Type": "text/plain" });
-        res.end("sel_ballistics_webgl.js not found");
+        res.end(`${jsFile} not found`);
         return;
       }
       res.writeHead(200, { "Content-Type": "application/javascript; charset=utf-8", "Cache-Control": "no-store" });
