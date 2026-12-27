@@ -831,6 +831,35 @@
   <div class="tc-hdr"><span>💭🔊</span><span>Thought Soliloquy · Mouth Still</span></div>
   <div id="lily-thought-cloud-text"></div>
 </div>
+<div id="ht-tactical-overlay" style="display:none;position:fixed;inset:0;pointer-events:none;z-index:24;font:700 10px/1.25 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.04em">
+  <div id="ht-west-reticle" style="position:absolute;transform:translate(-50%,-100%);padding:3px 6px;border-radius:4px;background:rgba(24,10,12,.86);border:1px solid rgba(248,113,113,.75);color:#fecaca;box-shadow:0 0 14px rgba(220,38,38,.35);white-space:nowrap">⌖ WEST · TWIN 100%</div>
+  <div id="ht-east-reticle" style="position:absolute;transform:translate(-50%,-100%);padding:3px 6px;border-radius:4px;background:rgba(10,20,24,.86);border:1px solid rgba(94,234,212,.75);color:#ccfbf1;box-shadow:0 0 14px rgba(20,184,166,.35);white-space:nowrap">⌖ EAST · LILY 100%</div>
+  <div id="ht-gpu-banner" style="position:absolute;left:14px;top:12px;padding:5px 9px;border-radius:6px;background:rgba(12,11,15,.84);border:1px solid rgba(239,68,68,.48);color:#fca5a5;font-size:10px;backdrop-filter:blur(6px)">☢ HAIR TRIGGER · SEL→WebGL2 3D WIND FIELD STANDBY</div>
+  <div id="ht-hotline-ticker" style="position:absolute;left:50%;bottom:18px;transform:translateX(-50%);max-width:min(760px,calc(100vw - 290px));padding:7px 14px;border-radius:9px;background:rgba(10,11,16,.86);border:1px solid rgba(248,113,113,.45);color:#f8fafc;font:600 11.5px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;box-shadow:0 8px 28px rgba(0,0,0,.72);backdrop-filter:blur(8px);text-align:center">📡 RED HOTLINE · Initializing 360m trans-theatre ballistic radar…</div>
+</div>
+<div id="lily-retina-hud" style="display:none;position:fixed;left:12px;bottom:14px;z-index:26;width:236px;padding:7px 8px;border-radius:11px;background:rgba(12,12,16,.90);border:1px solid rgba(239,68,68,.42);box-shadow:0 8px 24px rgba(0,0,0,.68);backdrop-filter:blur(8px);font:10.5px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;color:#e2e8f0">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;gap:4px">
+    <span style="font-weight:700;color:#fca5a5">☢ Hair Trigger v1.0</span>
+    <div style="display:flex;gap:3px">
+      <button id="ht-hud-step-btn" type="button" title="Step next turn immediately" style="background:rgba(30,41,59,.85);border:1px solid rgba(148,163,184,.45);color:#e2e8f0;border-radius:5px;padding:1px 5px;font:700 9.5px ui-monospace,Menlo,monospace;cursor:pointer">⏭ Step</button>
+      <button id="ht-hud-split-btn" type="button" title="Toggle Full-Screen vs 50/50 Split Console" style="background:rgba(15,118,110,.35);border:1px solid rgba(45,212,191,.55);color:#ccfbf1;border-radius:5px;padding:1px 5px;font:700 9.5px ui-monospace,Menlo,monospace;cursor:pointer">◫ Split</button>
+    </div>
+  </div>
+  <div style="display:flex;gap:7px;align-items:center">
+    <img id="lily-retina-img" alt="Lily first-person mountain retina" width="64" height="64" style="width:64px;height:64px;border-radius:7px;border:1px solid rgba(248,113,113,.38);background:#0c0d12;object-fit:cover;flex-shrink:0" />
+    <div style="min-width:0;flex:1">
+      <div id="lily-retina-pos" style="color:#fecaca;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">260m massif ready</div>
+      <div id="lily-retina-vis" style="color:#94a3b8;font-size:9.5px;max-height:26px;overflow:hidden;margin:2px 0 4px">SEL→WebGL2 3D Wind</div>
+      <div style="display:flex;gap:3px;flex-wrap:wrap">
+        <button type="button" class="ht-cam-btn" data-htcam="auto" title="Automatic Turn-by-Turn &amp; Missile Tracking Camera Director" style="background:#3b0d11;color:#fecaca;border:1px solid #ef4444;border-radius:4px;padding:1px 5px;cursor:pointer;font-size:9.5px">🎬 Auto</button>
+        <button type="button" class="ht-cam-btn" data-htcam="rocket" title="First-Person Warhead Nose-Cone &amp; Tail-Fin Rocket Perspective!" style="background:#31102f;color:#f5d0fe;border:1px solid #d946ef;border-radius:4px;padding:1px 5px;cursor:pointer;font-size:9.5px">🚀 Rocket</button>
+        <button type="button" class="ht-cam-btn" data-htcam="wide" title="Wide Colossal Mountain Theatre" style="background:#1c1922;color:#fca5a5;border:1px solid #7f1d1d;border-radius:4px;padding:1px 5px;cursor:pointer;font-size:9.5px">🏔 Wide</button>
+        <button type="button" class="ht-cam-btn" data-htcam="west" title="Inspect Tiny Twin on West Ridge" style="background:#1c1922;color:#fde68a;border:1px solid #78350f;border-radius:4px;padding:1px 5px;cursor:pointer;font-size:9.5px">⌖ West</button>
+        <button type="button" class="ht-cam-btn" data-htcam="east" title="Inspect Tiny Lily on East Ridge" style="background:#1c1922;color:#99f6e4;border:1px solid #134e4a;border-radius:4px;padding:1px 5px;cursor:pointer;font-size:9.5px">⌖ East</button>
+      </div>
+    </div>
+  </div>
+</div>
 <div id="yt-play-overlay" role="button" tabindex="0" aria-label="Play">
   <button id="yt-play-btn" type="button" aria-label="Play">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.14v13.72a1 1 0 0 0 1.53.85l11.02-6.86a1 1 0 0 0 0-1.7L9.53 4.29A1 1 0 0 0 8 5.14z"/></svg>
@@ -865,6 +894,7 @@
         </label>
         <button class="g-tab flush-kv-tog" id="flush-kv-btn" title="Flush the active KV working window across Chat &amp; Games right now">Flush KV</button>
       </div>
+      <button class="g-tab" id="hm-room-btn" title="Toggle Colossal 3D Hair Trigger Mountain Range &amp; SEL WebGL Wind Field" style="margin-left:0">⛰️ Mountains</button>
       <button class="g-tab mech-tog active" id="mech-toggle-btn" title="Show/hide live weight &amp; activation matrices" style="margin-left:0">Matrices</button>
     </div>
   </div>
@@ -959,6 +989,7 @@
         <option value="corpus_sel_code">💻 SEL &amp; Code Corpus (Optional · Selection Calculus)</option>
       </optgroup>
       <optgroup label="Menagerie Worlds">
+        <option value="hair_trigger">🚀 Hair Trigger (3D SEL Wind-Field Ballistics)</option>
         <option value="whisper_chess">♟️ Whisper Chess (Hand &amp; Brain)</option>
         <option value="family_social">🏡 Family &amp; Friends (Kinship Graph)</option>
         <option value="charades_nav">🧭 Charades Nav (Taboo Doors)</option>
@@ -1213,10 +1244,11 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { VRMLoaderPlugin, VRMUtils } from "@pixiv/three-vrm";
+import { SelWebGLBallisticsEngine, sel_terrain_js, sel_wx_js, sel_wy_js, sel_wz_js } from "/sel_ballistics_webgl.js";
 
 // --- scene ---------------------------------------------------------------
 const scene = new THREE.Scene();
-let splitRatio = 0.50; // exact 50/50 default split across Worlds & Chat and Neural CT!
+let splitRatio = 1.0; // full-screen 3D Hair Trigger viewport by default (divider docked at right edge)!
 let initialPaneBooted = false;
 
 function applySplitRatio(nextRatio) {
@@ -1247,7 +1279,7 @@ function syncRendererViewport() {
   camera.updateProjectionMatrix();
   renderer.setSize(Math.max(1, w), innerHeight);
 }
-const camera = new THREE.PerspectiveCamera(38, innerWidth / innerHeight, 0.08, 100);
+const camera = new THREE.PerspectiveCamera(38, innerWidth / innerHeight, 0.08, 1600);
 camera.position.set(0, 0, 4.2); // frames the built-in face; reframed to 85mm portrait FOV when VRM loads
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -1273,15 +1305,56 @@ orbitControls.rotateSpeed = 0.65;
 orbitControls.panSpeed = 0.70;
 orbitControls.zoomSpeed = 0.75;
 orbitControls.minDistance = 0.30;
-orbitControls.maxDistance = 6.5;
+orbitControls.maxDistance = 320.0;
 orbitControls.target.set(0, 0, 0);
 orbitControls.update();
 const defaultCamPos = camera.position.clone();
 const defaultCamTarget = new THREE.Vector3(0, 0, 0);
 renderer.domElement.style.cursor = "grab";
+let htUserInteractingCam = false;
+let htManualCamHoldUntil = 0;
+let htLastDirectorPhase = "";
+let htDirectorTweenLeft = 0;
+const htKeysDown = new Set();
+const htRaycaster = new THREE.Raycaster();
+
+orbitControls.addEventListener("start", () => {
+  htUserInteractingCam = true;
+  htDirectorTweenLeft = 0;
+  if (hmRoomVisible) htManualCamHoldUntil = performance.now() + 20000;
+});
+orbitControls.addEventListener("end", () => {
+  htUserInteractingCam = false;
+  if (hmRoomVisible) htManualCamHoldUntil = performance.now() + 20000;
+});
+renderer.domElement.addEventListener("wheel", () => {
+  htDirectorTweenLeft = 0;
+  if (hmRoomVisible) htManualCamHoldUntil = performance.now() + 20000;
+}, { passive: true });
 renderer.domElement.addEventListener("pointerdown", () => { renderer.domElement.style.cursor = "grabbing"; });
 addEventListener("pointerup", () => { renderer.domElement.style.cursor = "grab"; });
-renderer.domElement.addEventListener("dblclick", () => {
+renderer.domElement.addEventListener("dblclick", (ev) => {
+  if (hmRoomVisible && hmTerrainMesh) {
+    // Raycast straight onto the 3D mountain terrain where the user double-clicked so orbiting pivots right around that peak/crater!
+    const vpW = Math.max(1, avatarViewportWidth());
+    const ndc = new THREE.Vector2((ev.clientX / vpW) * 2 - 1, -(ev.clientY / Math.max(1, innerHeight)) * 2 + 1);
+    htRaycaster.setFromCamera(ndc, camera);
+    const hits = htRaycaster.intersectObject(hmTerrainMesh, false);
+    if (hits && hits.length > 0) {
+      const hp = hits[0].point;
+      htManualCamHoldUntil = performance.now() + 30000;
+      htDirectorTweenLeft = 0.65;
+      const offsetDir = camera.position.clone().sub(hp);
+      const wantDist = clamp(offsetDir.length() * 0.55, 8.0, 95.0);
+      offsetDir.normalize().multiplyScalar(wantDist);
+      htCamGoalTarget.set(hp.x, hp.y + 0.6, hp.z);
+      htCamGoalPos.copy(hp).add(offsetDir);
+      htCamGoalPos.y = Math.max(htCamGoalPos.y, evalHairTriggerMeters(htCamGoalPos.x, htCamGoalPos.z) + 3.0);
+      return;
+    }
+    setHairTriggerCameraPreset("wide");
+    return;
+  }
   camera.position.copy(defaultCamPos);
   orbitControls.target.copy(defaultCamTarget);
   orbitControls.update();
@@ -2309,9 +2382,719 @@ function mountLoadedMainVrm(gltf) {
   }
   if (vrm.lookAt) vrm.lookAt.target = gazeTargetObj;
   if (twinOnStage) ensureTwinVrmLoaded();
+  ensureHeightMap3DRoomMounted();
+  syncHairTriggerWorldVisibility(currentMode === "hair_trigger" || hmManualMountainView);
   const hudEl = document.getElementById("hud-state");
   if (hudEl && /loading 3D mesh/i.test(hudEl.textContent || "")) hudEl.textContent = "ready";
 }
+
+// --- HAIR TRIGGER: Colossal 260m Dystopian Mountain Range + SEL->WebGL2 3D Wind Vector Field + Slow-Burn Ballistics ---
+let hmRoomGroup = null;
+let hmTerrainMesh = null;
+let hmBaseHeights = null;
+let hmLiveHeights = null;
+let hmPropMeshes = {};
+let hmShellMesh = null;
+let hmBlastMesh = null;
+let hmBlastRing = null;
+let hmBlastLight = null;
+let hmBlastAge = -1;
+let hmArcLine = null;
+let hmFullGhostArc = null;
+let hmActiveArc = null;
+let hmActiveArcT = 0;
+let hmActiveArcKey = "";
+let hmPendingCraters = null;
+let hmAppliedCraterCount = 0;
+let hmWindLines = null;
+let hmWindParticles = [];
+let hmWindParams = [3.8, -2.9, 2.8];
+let hmRoomVisible = false;
+let hmManualMountainView = false;
+let hmCamShake = 0;
+let selGpuEngine = null;
+let hmLastGpuAimSummary = "";
+let htAutoCamEnabled = true;
+let htRocketPovEnabled = false;
+let htCurrentTurnPlayer = "sam";
+let htCamGoalPos = new THREE.Vector3(0, 48, 152);
+let htCamGoalTarget = new THREE.Vector3(0, 15, -12);
+let htLastImpactPt = null;
+const HT_GRID_N = 192;
+const HT_WORLD_SPAN = 360.0;
+const HT_AVATAR_TINY_SCALE = 0.08; // 0.12m micro-human specks against 74m colossal peaks & 176m inter-theatre range (>580:1 scale!)
+let hmWorldAgentTarget = {
+  lily: { x: 88.0, y: 15.2, z: 0.0, yaw: -Math.PI * 0.5 },
+  twin: { x: -88.0, y: 15.0, z: 0.0, yaw: Math.PI * 0.5 },
+  lilyHp: 100,
+  twinHp: 100,
+  sittingDuck: 0,
+};
+let lilyWalkCycle = 0, twinWalkCycle = 0;
+
+// Exact 1:1 deterministic 360m x 360m trans-theatre mountain formula compiled directly from sel/hair_trigger_ballistics.sel!
+function evalHairTriggerMeters(xm, zm) {
+  return sel_terrain_js(xm, zm);
+}
+
+// Compiled SEL 3D wind vector field W(x, y, z) evaluated directly from sel/hair_trigger_ballistics.sel!
+function evalSelWindFieldJS(x, y, z, w0, wz0, swirl) {
+  return [sel_wx_js(x, y, z, w0, wz0, swirl), sel_wy_js(x, y, z, w0, wz0, swirl), sel_wz_js(x, y, z, w0, wz0, swirl)];
+}
+
+// Bleak, oppressive dystopian volcanic-basalt, iron-rust scree, ash-slate, and frost-ridge strata
+function htGrimStrataColor(h, xm, zm, craterHeat = 0) {
+  const grit = 0.9 * Math.sin(xm * 0.43 + zm * 0.29) + 0.5 * Math.cos(xm * 0.91 - zm * 0.77);
+  const hv = h + grit;
+  let r, g, b;
+  if (hv < 1.5) {
+    // Toxic gorge ash & wet obsidian silt
+    r = 0.075; g = 0.078; b = 0.088;
+  } else if (hv < 15.0) {
+    // Dark iron-stained basalt & weathered bunker slate
+    const t = clamp((hv - 1.5) / 13.5, 0, 1);
+    r = lerp(0.085, 0.20, t);
+    g = lerp(0.085, 0.165, t);
+    b = lerp(0.095, 0.155, t);
+  } else if (hv < 34.0) {
+    // Rusted scree & cold charcoal granite cliffs
+    const t = clamp((hv - 15.0) / 19.0, 0, 1);
+    r = lerp(0.20, 0.28, t);
+    g = lerp(0.165, 0.255, t);
+    b = lerp(0.155, 0.27, t);
+  } else {
+    // High-altitude ash-stained dirty glacier frost (never bright cartoon white!)
+    const t = clamp((hv - 34.0) / 26.0, 0, 1);
+    r = lerp(0.28, 0.56, t);
+    g = lerp(0.255, 0.55, t);
+    b = lerp(0.27, 0.58, t);
+  }
+  if (craterHeat > 0.01) {
+    // Charred slag rim + glowing molten ember core
+    const ember = Math.pow(clamp(craterHeat, 0, 1), 2.4);
+    r = lerp(r * (1.0 - 0.75 * craterHeat), 0.92, ember * 0.85);
+    g = lerp(g * (1.0 - 0.82 * craterHeat), 0.24, ember * 0.75);
+    b = lerp(b * (1.0 - 0.85 * craterHeat), 0.05, ember * 0.65);
+  }
+  return [r, g, b];
+}
+
+// --- Suspense Soundtrack Player (`/hair_trigger_lyria.mp3` Lyria 4 Track + Procedural Cold-War Suspense Synth) ---
+const htAudio = {
+  ctx: null,
+  droneGain: null,
+  pulseTimer: null,
+  lyriaEl: null,
+  lyriaChecked: false,
+  lyriaReady: false,
+  active: false,
+  ensure() {
+    if (this.ctx) return this.ctx;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    this.ctx = new AC();
+    return this.ctx;
+  },
+  async checkLyriaTrack() {
+    if (this.lyriaChecked) return this.lyriaReady;
+    this.lyriaChecked = true;
+    try {
+      const r = await fetch("./hair_trigger_lyria.mp3", { method: "GET" });
+      if (r.status === 200) {
+        const blob = await r.blob();
+        if (blob.size > 1024) {
+          const a = new Audio(URL.createObjectURL(blob));
+          a.loop = true;
+          a.volume = 0.34;
+          this.lyriaEl = a;
+          this.lyriaReady = true;
+        }
+      }
+    } catch {}
+    return this.lyriaReady;
+  },
+  setDystopianDrone(enable) {
+    if (!enable || !narrateZorkDm) {
+      if (this.lyriaEl) { try { this.lyriaEl.pause(); } catch {} }
+      if (this.pulseTimer) { clearInterval(this.pulseTimer); this.pulseTimer = null; }
+      this.active = false;
+      return;
+    }
+    this.active = true;
+    // Play real Lyria 4 soundtrack (`./hair_trigger_lyria.mp3`) when present; zero repeating synthetic beeps/chimes!
+    void this.checkLyriaTrack().then((hasLyria) => {
+      if (!this.active || !narrateZorkDm) return;
+      if (hasLyria && this.lyriaEl) {
+        this.lyriaEl.play().catch(() => {});
+      }
+    });
+  },
+  playMissileTransit(durationSec = 5.2) {
+    if (!narrateZorkDm) return;
+    const ctx = this.ensure();
+    if (!ctx) return;
+    if (ctx.state === "suspended") ctx.resume().catch(() => {});
+    const now = ctx.currentTime;
+    // Filtered noise rocket hiss ("shhhhhhhhh...") + eerie falling ballistic whistle across 5.2s
+    const bufLen = Math.floor(ctx.sampleRate * durationSec);
+    const nBuf = ctx.createBuffer(1, bufLen, ctx.sampleRate);
+    const ch = nBuf.getChannelData(0);
+    for (let i = 0; i < bufLen; i++) ch[i] = Math.random() * 2 - 1;
+    const src = ctx.createBufferSource();
+    src.buffer = nBuf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.frequency.setValueAtTime(1450, now);
+    bp.frequency.exponentialRampToValueAtTime(340, now + durationSec);
+    bp.Q.value = 2.4;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.075, now + 0.35);
+    g.gain.setValueAtTime(0.055, now + durationSec * 0.78);
+    g.gain.exponentialRampToValueAtTime(0.095, now + durationSec - 0.05);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + durationSec);
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(ctx.destination);
+    src.start(now);
+    src.stop(now + durationSec + 0.05);
+  },
+  playDetonation() {
+    if (!narrateZorkDm) return;
+    const ctx = this.ensure();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Deep concussive thermobaric sub-bass shockwave thud + harsh crackle
+    const osc = ctx.createOscillator();
+    const og = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(92, now);
+    osc.frequency.exponentialRampToValueAtTime(22, now + 1.25);
+    og.gain.setValueAtTime(0.28, now);
+    og.gain.exponentialRampToValueAtTime(0.0001, now + 1.35);
+    osc.connect(og);
+    og.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 1.4);
+
+    const bLen = Math.floor(ctx.sampleRate * 1.1);
+    const nb = ctx.createBuffer(1, bLen, ctx.sampleRate);
+    const d = nb.getChannelData(0);
+    for (let i = 0; i < bLen; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ctx.sampleRate * 0.28));
+    const ns = ctx.createBufferSource();
+    ns.buffer = nb;
+    const lp = ctx.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.setValueAtTime(520, now);
+    lp.frequency.exponentialRampToValueAtTime(95, now + 1.0);
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.18, now);
+    ng.gain.exponentialRampToValueAtTime(0.0001, now + 1.05);
+    ns.connect(lp);
+    lp.connect(ng);
+    ng.connect(ctx.destination);
+    ns.start(now);
+  },
+};
+
+function uploadCurrentHeightsToSelWebGL() {
+  if (!selGpuEngine || !hmTerrainMesh) return;
+  const texData = new Float32Array(HT_GRID_N * HT_GRID_N);
+  const craters = Array.isArray(hmPendingCraters) ? hmPendingCraters.slice(0, hmAppliedCraterCount) : [];
+  for (let iz = 0; iz < HT_GRID_N; iz++) {
+    const zm = ((iz / (HT_GRID_N - 1)) - 0.5) * HT_WORLD_SPAN;
+    for (let ix = 0; ix < HT_GRID_N; ix++) {
+      const xm = ((ix / (HT_GRID_N - 1)) - 0.5) * HT_WORLD_SPAN;
+      let h = evalHairTriggerMeters(xm, zm);
+      for (let c = 0; c < craters.length; c++) {
+        const cr = craters[c];
+        const dx = xm - (Number(cr.x) || 0), dz = zm - (Number(cr.z) || 0);
+        const r2 = Math.max(1.0, (Number(cr.radius) || 4.6) ** 2);
+        const d2 = dx * dx + dz * dz;
+        if (d2 < r2 * 4.0) h -= (Number(cr.depth) || 2.4) * Math.exp(-d2 / (0.65 * r2));
+      }
+      texData[iz * HT_GRID_N + ix] = h;
+    }
+  }
+  selGpuEngine.uploadHeightField(texData, HT_GRID_N, HT_WORLD_SPAN);
+}
+
+function ensureHeightMap3DRoomMounted() {
+  if (hmRoomGroup) return;
+  hmRoomGroup = new THREE.Group();
+  hmRoomGroup.visible = false; // Strictly hidden in Direct Chat so Lily NEVER sits in a cloud!
+
+  // 1. Colossal 760m Oppressive Bruised-Ash & Rust-Horizon Dystopian Sky Dome
+  const skyGeo = new THREE.SphereGeometry(760, 48, 32);
+  const skyPos = skyGeo.attributes.position;
+  const skyCols = new Float32Array(skyPos.count * 3);
+  for (let i = 0; i < skyPos.count; i++) {
+    const vx = skyPos.getX(i), vy = skyPos.getY(i), vz = skyPos.getZ(i);
+    const yn = clamp((vy / 760) * 1.45 + 0.08, 0, 1);
+    const horizonBand = Math.exp(-Math.pow(Math.max(0, yn) * 5.2, 2.0));
+    const westGlow = clamp((-vx / 760) * 0.5 + (-vz / 760) * 0.5, 0, 1) * horizonBand;
+    // Ash-obsidian zenith -> lead storm mid-sky -> bruised blood-rust warzone horizon
+    skyCols[i * 3]     = lerp(0.16, 0.018, yn) + westGlow * 0.22;
+    skyCols[i * 3 + 1] = lerp(0.085, 0.022, yn) + westGlow * 0.045;
+    skyCols[i * 3 + 2] = lerp(0.095, 0.038, yn) + westGlow * 0.02;
+  }
+  skyGeo.setAttribute("color", new THREE.BufferAttribute(skyCols, 3));
+  const skyDome = new THREE.Mesh(skyGeo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, depthWrite: false, fog: false }));
+  hmRoomGroup.add(skyDome);
+
+  // Dedicated wide-area directional warzone lighting for the 260m mountain massifs
+  const valleySun = new THREE.DirectionalLight(0xff8c61, 1.65);
+  valleySun.position.set(-95, 78, -55);
+  hmRoomGroup.add(valleySun);
+  const coldFill = new THREE.DirectionalLight(0x526b8a, 0.85);
+  coldFill.position.set(80, 65, 90);
+  hmRoomGroup.add(coldFill);
+
+  // 2. Colossal 260m x 260m High-Resolution Jagged Mountain Range (192 x 192 = 72,962 triangles, 68m peaks!)
+  const geo = new THREE.PlaneGeometry(HT_WORLD_SPAN, HT_WORLD_SPAN, HT_GRID_N - 1, HT_GRID_N - 1);
+  geo.rotateX(-Math.PI / 2);
+  const pos = geo.attributes.position;
+  hmBaseHeights = new Float32Array(pos.count);
+  hmLiveHeights = new Float32Array(pos.count);
+  const cols = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) {
+    const xm = pos.getX(i);
+    const zm = pos.getZ(i);
+    const hm = evalHairTriggerMeters(xm, zm);
+    hmBaseHeights[i] = hm;
+    hmLiveHeights[i] = hm;
+    pos.setY(i, hm);
+    const [r, g, b] = htGrimStrataColor(hm, xm, zm, 0);
+    cols[i * 3] = r; cols[i * 3 + 1] = g; cols[i * 3 + 2] = b;
+  }
+  geo.setAttribute("color", new THREE.BufferAttribute(cols, 3));
+  geo.computeVertexNormals();
+  hmTerrainMesh = new THREE.Mesh(
+    geo,
+    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.93, metalness: 0.08, flatShading: true })
+  );
+  hmTerrainMesh.receiveShadow = true;
+  hmRoomGroup.add(hmTerrainMesh);
+
+  // 3. 560 Live 3D Wind Vector Field Ash/Streamline Streaks across the 260m Canyon
+  const nStreaks = 560;
+  const wPos = new Float32Array(nStreaks * 6);
+  const wCol = new Float32Array(nStreaks * 6);
+  hmWindParticles = [];
+  for (let i = 0; i < nStreaks; i++) {
+    const px = (Math.random() - 0.5) * 190.0;
+    const pz = (Math.random() - 0.5) * 150.0;
+    const py = Math.max(2.0, evalHairTriggerMeters(px, pz) + 2.5 + Math.random() * 36.0);
+    hmWindParticles.push({ x: px, y: py, z: pz, life: Math.random() });
+    wCol[i * 6] = 0.22; wCol[i * 6 + 1] = 0.26; wCol[i * 6 + 2] = 0.30;
+    wCol[i * 6 + 3] = 0.62; wCol[i * 6 + 4] = 0.52; wCol[i * 6 + 5] = 0.48;
+  }
+  const wGeo = new THREE.BufferGeometry();
+  wGeo.setAttribute("position", new THREE.BufferAttribute(wPos, 3));
+  wGeo.setAttribute("color", new THREE.BufferAttribute(wCol, 3));
+  hmWindLines = new THREE.LineSegments(
+    wGeo,
+    new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.44, depthWrite: false })
+  );
+  hmRoomGroup.add(hmWindLines);
+
+  // 4. Slow-Burn Ballistic Missile Warhead + Plume Light + Thermobaric Detonation Sphere & Shockwave Ring
+  hmShellMesh = new THREE.Mesh(
+    new THREE.SphereGeometry(0.58, 14, 14),
+    new THREE.MeshBasicMaterial({ color: 0xfff1dc, fog: false })
+  );
+  hmShellMesh.visible = false;
+  const shGlow = new THREE.PointLight(0xff5522, 18.0, 42.0);
+  hmShellMesh.add(shGlow);
+  hmRoomGroup.add(hmShellMesh);
+
+  hmBlastMesh = new THREE.Mesh(
+    new THREE.SphereGeometry(1.0, 22, 18),
+    new THREE.MeshBasicMaterial({ color: 0xff6b2b, transparent: true, opacity: 0.92, fog: false })
+  );
+  hmBlastMesh.visible = false;
+  hmRoomGroup.add(hmBlastMesh);
+
+  const ringGeo = new THREE.RingGeometry(0.75, 1.0, 36);
+  ringGeo.rotateX(-Math.PI / 2);
+  hmBlastRing = new THREE.Mesh(
+    ringGeo,
+    new THREE.MeshBasicMaterial({ color: 0xffb478, side: THREE.DoubleSide, transparent: true, opacity: 0.85, fog: false })
+  );
+  hmBlastRing.visible = false;
+  hmRoomGroup.add(hmBlastRing);
+
+  hmBlastLight = new THREE.PointLight(0xff6a2b, 0.0, 120.0);
+  hmRoomGroup.add(hmBlastLight);
+
+  // 5. 96 Violent Ballistic Rock-Shrapnel & Glowing Molten-Slag Ejecta Chunks
+  window._htDebrisPool = [];
+  const debGeoRock = new THREE.DodecahedronGeometry(0.42, 0);
+  const debGeoEmber = new THREE.OctahedronGeometry(0.28, 0);
+  for (let i = 0; i < 96; i++) {
+    const isEmber = i % 3 === 0;
+    const mat = isEmber
+      ? new THREE.MeshBasicMaterial({ color: 0xff6b24, fog: false })
+      : new THREE.MeshStandardMaterial({ color: 0x262328, roughness: 0.92, metalness: 0.1, flatShading: true });
+    const dm = new THREE.Mesh(isEmber ? debGeoEmber : debGeoRock, mat);
+    dm.visible = false;
+    dm.scale.set(0.5 + Math.random() * 1.4, 0.4 + Math.random() * 1.2, 0.5 + Math.random() * 1.4);
+    hmRoomGroup.add(dm);
+    window._htDebrisPool.push({ mesh: dm, active: false, vx: 0, vy: 0, vz: 0, rx: 0, ry: 0, rz: 0, age: 0, maxAge: 3.5 });
+  }
+  window._htRagdoll = {
+    lily: { active: false, vx: 0, vy: 0, vz: 0, rx: 0, rz: 0, rvx: 0, rvz: 0, toppled: false },
+    twin: { active: false, vx: 0, vy: 0, vz: 0, rx: 0, rz: 0, rvx: 0, rvz: 0, toppled: false },
+  };
+
+  scene.add(hmRoomGroup);
+
+  // Initialize compiled SEL -> WebGL2 GPU Ballistics & 3D Wind Field Engine
+  try {
+    selGpuEngine = new SelWebGLBallisticsEngine(HT_WORLD_SPAN, HT_GRID_N);
+    uploadCurrentHeightsToSelWebGL();
+  } catch (err) {
+    console.warn("[sel2webgl] Fallback:", err);
+  }
+}
+
+function setHairTriggerCameraPreset(preset = "wide") {
+  for (const b of document.querySelectorAll(".ht-cam-btn")) {
+    const isAct = (b.getAttribute("data-htcam") || "") === preset;
+    b.style.outline = isAct ? "1.5px solid #fde68a" : "none";
+  }
+  if (preset === "rocket") {
+    htRocketPovEnabled = true;
+    htAutoCamEnabled = false;
+    htManualCamHoldUntil = 0;
+    htDirectorTweenLeft = 0;
+    camera.fov = 58;
+    camera.updateProjectionMatrix();
+    // If no missile is currently mid-air, stage nose-cam perched right on the active launcher's rail looking downrange!
+    const fromWest = htCurrentTurnPlayer === "sam";
+    const src = fromWest ? hmWorldAgentTarget.twin : hmWorldAgentTarget.lily;
+    const dst = fromWest ? hmWorldAgentTarget.lily : hmWorldAgentTarget.twin;
+    camera.position.set(src.x, src.y + 1.8, src.z);
+    orbitControls.target.set(dst.x, dst.y + 12.0, dst.z);
+    orbitControls.update();
+    return;
+  }
+  htRocketPovEnabled = false;
+  if (preset === "auto") {
+    htAutoCamEnabled = true;
+    htManualCamHoldUntil = 0;
+    htLastDirectorPhase = "";
+    camera.fov = 44;
+    camera.updateProjectionMatrix();
+    return;
+  }
+  htAutoCamEnabled = false;
+  htManualCamHoldUntil = performance.now() + 600000;
+  htDirectorTweenLeft = 0;
+  camera.fov = 44;
+  camera.updateProjectionMatrix();
+  if (preset === "west") {
+    // Grounded orbit pivot directly on Twin's West Ridge so mouse rotation pivots cleanly around Twin!
+    const tx = hmWorldAgentTarget.twin.x, ty = hmWorldAgentTarget.twin.y, tz = hmWorldAgentTarget.twin.z;
+    camera.position.set(tx - 16.0, ty + 7.5, tz + 14.0);
+    orbitControls.target.set(tx + 3.0, ty + 0.8, tz);
+  } else if (preset === "east") {
+    // Grounded orbit pivot directly on Lily's East Ridge so mouse rotation pivots cleanly around Lily!
+    const lx = hmWorldAgentTarget.lily.x, ly = hmWorldAgentTarget.lily.y, lz = hmWorldAgentTarget.lily.z;
+    camera.position.set(lx + 16.0, ly + 7.5, lz + 14.0);
+    orbitControls.target.set(lx - 3.0, ly + 0.8, lz);
+  } else {
+    // Sweeping Trans-Theatre Overlook: grounded center-map pivot at (0, 11, 0) so orbiting rotates smoothly around the whole valley!
+    camera.position.set(0, 52.0, 148.0);
+    orbitControls.target.set(0, 11.0, 0.0);
+  }
+  orbitControls.update();
+}
+
+function syncHairTriggerWorldVisibility(wantVisible) {
+  ensureHeightMap3DRoomMounted();
+  const nextVis = !!wantVisible;
+  const changed = hmRoomVisible !== nextVis;
+  hmRoomVisible = nextVis;
+  if (hmRoomGroup) hmRoomGroup.visible = nextVis;
+  const roomBtn = document.getElementById("hm-room-btn");
+  if (roomBtn) roomBtn.classList.toggle("active", nextVis);
+  const retHud = document.getElementById("lily-retina-hud");
+  if (retHud) retHud.style.display = nextVis ? "block" : "none";
+  const tacOv = document.getElementById("ht-tactical-overlay");
+  if (tacOv) tacOv.style.display = nextVis ? "block" : "none";
+
+  if (nextVis) {
+    scene.fog = new THREE.FogExp2(0x111218, 0.0028);
+    // Google-Earth / RTS 3D terrain camera ergonomics: horizontal world-plane panning, crisp zoom, no subterranean flip!
+    orbitControls.screenSpacePanning = false;
+    orbitControls.maxPolarAngle = Math.PI * 0.488;
+    orbitControls.minDistance = 1.2;
+    orbitControls.maxDistance = 340.0;
+    orbitControls.zoomSpeed = 1.45;
+    orbitControls.panSpeed = 1.35;
+    orbitControls.rotateSpeed = 0.85;
+    orbitControls.dampingFactor = 0.11;
+    if (vrm) vrm.scene.scale.setScalar(HT_AVATAR_TINY_SCALE);
+    if (vrmTwin) vrmTwin.scene.scale.setScalar(HT_AVATAR_TINY_SCALE);
+    setTwinOnStage(true);
+    if (changed) {
+      htAutoCamEnabled = true;
+      htManualCamHoldUntil = 0;
+      htLastDirectorPhase = "";
+      htDirectorTweenLeft = 0;
+      camera.fov = 44;
+      camera.updateProjectionMatrix();
+      camera.position.set(0, 52.0, 148.0);
+      orbitControls.target.set(0, 11.0, 0.0);
+      orbitControls.update();
+    }
+    htAudio.setDystopianDrone(currentMode === "hair_trigger");
+  } else {
+    scene.fog = null;
+    orbitControls.screenSpacePanning = true;
+    orbitControls.maxPolarAngle = Math.PI;
+    orbitControls.minDistance = 0.30;
+    orbitControls.maxDistance = 6.5;
+    orbitControls.zoomSpeed = 0.75;
+    orbitControls.panSpeed = 0.70;
+    orbitControls.rotateSpeed = 0.65;
+    orbitControls.dampingFactor = 0.08;
+    htAudio.setDystopianDrone(false);
+    if (vrm) {
+      vrm.scene.scale.setScalar(1.0);
+      vrm.scene.position.set(0, 0, 0);
+      vrm.scene.rotation.y = 0;
+    }
+    if (vrmTwin) {
+      vrmTwin.scene.scale.setScalar(1.0);
+      vrmTwin.scene.position.set(0.27, 0, -0.04);
+      vrmTwin.scene.rotation.y = -0.20;
+    }
+    if (changed && defaultCamPos.lengthSq() > 0.01) {
+      camera.fov = 25.5;
+      camera.updateProjectionMatrix();
+      camera.position.copy(defaultCamPos);
+      orbitControls.target.copy(defaultCamTarget);
+      orbitControls.update();
+    }
+  }
+}
+
+function deformHairTriggerMeshWithCraters(cratersList) {
+  if (!hmTerrainMesh || !hmBaseHeights) return;
+  const craters = Array.isArray(cratersList) ? cratersList : [];
+  const pos = hmTerrainMesh.geometry.attributes.position;
+  const cols = hmTerrainMesh.geometry.attributes.color;
+  for (let i = 0; i < pos.count; i++) {
+    const xm = pos.getX(i);
+    const zm = pos.getZ(i);
+    let dip = 0, scorch = 0;
+    for (let c = 0; c < craters.length; c++) {
+      const cr = craters[c];
+      const cx = Number(cr.x) || 0;
+      const cz = Number(cr.z) || 0;
+      const rad = Math.max(2.0, Number(cr.radius) || 4.6);
+      const d2 = (xm - cx) * (xm - cx) + (zm - cz) * (zm - cz);
+      if (d2 < rad * rad * 4.0) {
+        const w = Math.exp(-d2 / (0.65 * rad * rad));
+        dip += (Number(cr.depth) || 2.4) * w;
+        scorch = Math.max(scorch, w);
+      }
+    }
+    const hNew = hmBaseHeights[i] - dip;
+    hmLiveHeights[i] = hNew;
+    pos.setY(i, hNew);
+    const [r, g, b] = htGrimStrataColor(hNew, xm, zm, scorch);
+    cols.setXYZ(i, r, g, b);
+  }
+  pos.needsUpdate = true;
+  cols.needsUpdate = true;
+  hmTerrainMesh.geometry.computeVertexNormals();
+  uploadCurrentHeightsToSelWebGL();
+}
+
+function applyHairTriggerBoard(board, curPlayer = "sam") {
+  if (!board) return;
+  htCurrentTurnPlayer = curPlayer || "sam";
+  syncHairTriggerWorldVisibility(true);
+  const w0 = Number(board.wind_w0 ?? 3.8);
+  const wz0 = Number(board.wind_wz0 ?? -2.9);
+  const swirl = Number(board.wind_swirl ?? 2.8);
+  hmWindParams = [w0, wz0, swirl];
+
+  const tx = Number(board.twin_x ?? -40.0);
+  const ty = Number(board.twin_y ?? evalHairTriggerMeters(tx, 0));
+  const tz = Number(board.twin_z ?? 0.0);
+  const lx = Number(board.lily_x ?? 40.0);
+  const ly = Number(board.lily_y ?? evalHairTriggerMeters(lx, 0));
+  const lz = Number(board.lily_z ?? 0.0);
+
+  hmWorldAgentTarget.twin = {
+    x: tx,
+    y: ty,
+    z: tz,
+    yaw: Math.atan2(lx - tx, lz - tz),
+  };
+  hmWorldAgentTarget.lily = {
+    x: lx,
+    y: ly,
+    z: lz,
+    yaw: Math.atan2(tx - lx, tz - lz),
+  };
+  hmWorldAgentTarget.lilyHp = Number(board.lily_hp ?? 100);
+  hmWorldAgentTarget.twinHp = Number(board.twin_hp ?? 100);
+  hmWorldAgentTarget.sittingDuck = Number(board.lily_stationary_turns ?? 0);
+
+  const craters = Array.isArray(board.craters) ? board.craters : [];
+  hmPendingCraters = craters;
+
+  // Run the compiled .sel -> WebGL2 GPU @[u: [3]] parallel argmin solver live on the GPU!
+  if (selGpuEngine) {
+    try {
+      const gpuAim = selGpuEngine.solveOptimalAimGPU([lx, ly + 0.45, lz], [tx, ty, tz], hmWindParams);
+      hmLastGpuAimSummary = `SEL→WebGL2 GPU @[u] argmin: elev ${gpuAim.elevDeg}° · az ${gpuAim.azimDeg}° · pwr ${gpuAim.power} m/s`;
+      const mw = Array.isArray(board.mid_wind) ? board.mid_wind : [w0, 0, wz0];
+      const dipBadge = String(board.diplomatic_badge || `DEFCON ${board.defcon ?? 2}`);
+      if (bannerEl) {
+        bannerEl.textContent = `${dipBadge} · W(x,y,z)=(${Number(mw[0]).toFixed(1)}, ${Number(mw[1]).toFixed(1)}, ${Number(mw[2]).toFixed(1)}) m/s · ${hmLastGpuAimSummary}`;
+        bannerEl.style.borderColor = dipBadge.includes("PEACE") || dipBadge.includes("CEASEFIRE")
+          ? "rgba(52,211,153,.72)"
+          : (dipBadge.includes("BETRAYED") || dipBadge.includes("DEFCON 1") ? "rgba(248,113,113,.85)" : "rgba(251,191,36,.65)");
+        bannerEl.style.color = dipBadge.includes("PEACE") || dipBadge.includes("CEASEFIRE")
+          ? "#a7f3d0"
+          : (dipBadge.includes("BETRAYED") || dipBadge.includes("DEFCON 1") ? "#fecaca" : "#fde68a");
+      }
+    } catch {}
+  }
+
+  const rawArc = Array.isArray(board.last_arc) ? board.last_arc : [];
+  if (rawArc.length >= 2) {
+    const arcSig = `${board.last_shooter}:${rawArc[0].join(",")}:${rawArc[rawArc.length - 1].join(",")}:${craters.length}`;
+    if (arcSig !== hmActiveArcKey) {
+      hmActiveArcKey = arcSig;
+      // Hold back the newest crater deformation until the 5.2-second missile flight actually impacts!
+      hmAppliedCraterCount = Math.max(0, craters.length - 1);
+      deformHairTriggerMeshWithCraters(craters.slice(0, hmAppliedCraterCount));
+
+      // Execute compiled .sel -> WebGL2 Transform Feedback GPU trajectory integration when parameters match!
+      let pts = rawArc.map((p) => new THREE.Vector3(Number(p[0]) || 0, Number(p[1]) || 0, Number(p[2]) || 0));
+      if (selGpuEngine && pts.length >= 2) {
+        try {
+          const orig = board.last_shooter === "lily" ? [lx, ly + 0.45, lz] : [tx, ty + 0.45, tz];
+          const endP = pts[pts.length - 1];
+          const gpuAim = selGpuEngine.solveOptimalAimGPU(orig, [endP.x, endP.y, endP.z], hmWindParams);
+          const gpuTraj = selGpuEngine.integrateTrajectoryGPU(orig, gpuAim.elevDeg, gpuAim.azimDeg, gpuAim.power, hmWindParams);
+          if (gpuTraj && gpuTraj.points && gpuTraj.points.length >= 6) {
+            // Blend exact server impact endpoint with dense 260-step WebGL2 Transform Feedback wind-curved trajectory!
+            const rawEnd = pts[pts.length - 1];
+            const gEnd = gpuTraj.points[gpuTraj.points.length - 1];
+            pts = gpuTraj.points.map((gp, idx) => {
+              const u = idx / Math.max(1, gpuTraj.points.length - 1);
+              return new THREE.Vector3(
+                gp[0] + (rawEnd.x - gEnd[0]) * u,
+                Math.max(evalHairTriggerMeters(gp[0], gp[2]) + (idx === gpuTraj.points.length - 1 ? 0 : 0.15), gp[1] + (rawEnd.y - gEnd[1]) * u),
+                gp[2] + (rawEnd.z - gEnd[2]) * u
+              );
+            });
+          }
+        } catch {}
+      }
+
+      if (hmArcLine) hmRoomGroup.remove(hmArcLine);
+      const drawGeo = new THREE.BufferGeometry().setFromPoints(pts);
+      drawGeo.setDrawRange(0, 2);
+      hmArcLine = new THREE.Line(
+        drawGeo,
+        new THREE.LineBasicMaterial({
+          color: board.last_shooter === "lily" ? 0x5eead4 : 0xff5a36,
+          fog: false,
+        })
+      );
+      hmRoomGroup.add(hmArcLine);
+      hmActiveArc = pts;
+      hmActiveArcT = 0.001;
+      if (hmShellMesh) {
+        hmShellMesh.position.copy(pts[0]);
+        hmShellMesh.visible = true;
+      }
+      htAudio.playMissileTransit(5.2);
+    }
+  } else {
+    hmAppliedCraterCount = craters.length;
+    deformHairTriggerMeshWithCraters(craters);
+  }
+}
+
+async function refreshHeightMapWorldHUD(stepAction = "", agentName = "lily") {
+  try {
+    const r = stepAction
+      ? await fetch("/world/step", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ agent: agentName, action: stepAction, step_dist: 0.95 }),
+        })
+      : await fetch("/world/state");
+    if (!r.ok) return;
+    const d = await r.json();
+    if (!d || !d.ok) return;
+    const imgEl = document.getElementById("lily-retina-img");
+    const posEl = document.getElementById("lily-retina-pos");
+    const visEl = document.getElementById("lily-retina-vis");
+    if (imgEl && d.retinal_jpeg) imgEl.src = d.retinal_jpeg;
+    if (posEl) {
+      const distC = Math.hypot(hmWorldAgentTarget.lily.x - hmWorldAgentTarget.twin.x, hmWorldAgentTarget.lily.z - hmWorldAgentTarget.twin.z);
+      posEl.textContent = `Range ${distC.toFixed(1)}m · Elev ${hmWorldAgentTarget.lily.y.toFixed(1)}m`;
+    }
+    if (visEl) {
+      visEl.textContent = hmLastGpuAimSummary || "SEL→WebGL2 3D Wind Active";
+    }
+  } catch {}
+}
+
+setTimeout(() => {
+  const roomBtn = document.getElementById("hm-room-btn");
+  if (roomBtn) {
+    roomBtn.addEventListener("click", () => {
+      hmManualMountainView = !hmRoomVisible;
+      syncHairTriggerWorldVisibility(hmManualMountainView);
+    });
+  }
+  const artBtn = document.getElementById("hm-hair-trigger-launch-btn");
+  if (artBtn) {
+    artBtn.addEventListener("click", () => {
+      hmManualMountainView = true;
+      syncHairTriggerWorldVisibility(true);
+      if (typeof switchToGameMode === "function") void switchToGameMode("hair_trigger");
+    });
+  }
+  for (const b of document.querySelectorAll(".ht-cam-btn")) {
+    b.addEventListener("click", () => {
+      setHairTriggerCameraPreset(b.getAttribute("data-htcam") || "wide");
+    });
+  }
+  const hudStepBtn = document.getElementById("ht-hud-step-btn");
+  if (hudStepBtn) {
+    hudStepBtn.addEventListener("click", () => {
+      unlockVoice();
+      void sendGameAction("step");
+    });
+  }
+  const hudSplitBtn = document.getElementById("ht-hud-split-btn");
+  if (hudSplitBtn) {
+    hudSplitBtn.addEventListener("click", () => {
+      applySplitRatio(splitRatio > 0.75 ? 0.50 : 1.0);
+    });
+  }
+  // In full-screen Hair Trigger startup, hide the blocking giant play overlay immediately so the 3D battle is unobstructed, and unlock WebAudio/TTS on first canvas click/key!
+  if (currentMode === "hair_trigger" && ytOverlay) {
+    ytOverlay.classList.add("hidden");
+    const onceUnlock = () => { unlockVoice(); window.removeEventListener("pointerdown", onceUnlock); window.removeEventListener("keydown", onceUnlock); };
+    window.addEventListener("pointerdown", onceUnlock, { passive: true });
+    window.addEventListener("keydown", onceUnlock, { passive: true });
+  }
+  setInterval(() => { if (hmRoomVisible) void refreshHeightMapWorldHUD(); }, 4500);
+}, 150);
 
 function loadGltfPromise(url) {
   return new Promise((resolve, reject) => {
@@ -2867,17 +3650,23 @@ async function speakLocalWav(clean, marks, speaker = "lily") {
   }
 }
 
-function speakNarratorWebSpeech(clean) {
-  if (!window.speechSynthesis || !voiceUnlocked) return Promise.resolve();
+function speakNarratorWebSpeech(clean, driveTwin = false) {
+  if (!window.speechSynthesis || !voiceUnlocked) {
+    if (driveTwin) return visualLipSyncFallback(clean, [], true);
+    return Promise.resolve();
+  }
   return new Promise((resolve) => {
     const vs = speechSynthesis.getVoices() || [];
     const dmVoice = vs.find((v) => /daniel|reed|eddy|fred|alex/i.test(v.name)) || vs[0];
     const u = new SpeechSynthesisUtterance(clean);
     if (dmVoice) u.voice = dmVoice;
     u.rate = 1.05;
-    u.pitch = 0.9;
-    u.onend = () => resolve();
-    u.onerror = () => resolve();
+    u.pitch = driveTwin ? 1.02 : 0.9;
+    if (driveTwin) {
+      u.onboundary = () => { twinMouthDrive = 0.72 + Math.random() * 0.28; };
+    }
+    u.onend = () => { if (driveTwin) twinMouthDrive = 0; resolve(); };
+    u.onerror = () => { if (driveTwin) twinMouthDrive = 0; resolve(); };
     speechSynthesis.speak(u);
   });
 }
@@ -2892,15 +3681,17 @@ async function speakOne(text, speaker = "lily") {
   } else if (speaker === "lily") {
     setSilentThoughtOverlay(false, "", 0);
   }
-  updateSpeakerBadge(speaker);
-  speaking = (speaker === "lily");
-  twinSpeaking = (speaker === "twin");
+  const isTwinVoice = (speaker === "twin") || (speaker === "sam" && twinOnStage);
+  const effSpeaker = isTwinVoice ? "twin" : speaker;
+  updateSpeakerBadge(effSpeaker);
+  speaking = (effSpeaker === "lily");
+  twinSpeaking = isTwinVoice;
   if (twinSpeaking) setTwinOnStage(true);
   if (!speaking) mouthDrive = 0;
   if (!twinSpeaking) twinMouthDrive = 0;
   try {
     if (voiceUnlocked && localTtsAvailable) {
-      try { return await speakLocalWav(clean, isThoughtSoliloquy ? [] : marks, speaker); } catch (e) { console.warn("local /tts fallback:", e); }
+      try { return await speakLocalWav(clean, isThoughtSoliloquy ? [] : marks, effSpeaker); } catch (e) { console.warn("local /tts fallback:", e); }
     }
     if (!voiceUnlocked) {
       if (isThoughtSoliloquy) {
@@ -2908,14 +3699,19 @@ async function speakOne(text, speaker = "lily") {
         await new Promise((r) => setTimeout(r, holdMs));
         return;
       }
-      // Animate mouth visually until user clicks once to unlock browser WebAudio
-      if (speaker === "lily") return await visualLipSyncFallback(clean, marks);
+      // Animate Lily OR Twin mouth visually even before browser WebAudio is clicked!
+      if (effSpeaker === "lily" || isTwinVoice) return await visualLipSyncFallback(clean, marks, isTwinVoice);
       return;
     }
-    if (speaker === "narrator" || speaker === "sam") return await speakNarratorWebSpeech(clean);
+    if (effSpeaker === "narrator" || effSpeaker === "sam") return await speakNarratorWebSpeech(clean, isTwinVoice);
+    if (isTwinVoice) return await speakNarratorWebSpeech(clean, true);
     if (kokoroState === "ready" && kokoro) return await speakKokoro(clean, isThoughtSoliloquy ? [] : marks, isThoughtSoliloquy);
     return await speakWebSpeech(clean, isThoughtSoliloquy ? [] : marks, isThoughtSoliloquy);
   } finally {
+    if (isTwinVoice) {
+      twinMouthDrive = 0;
+      twinSpeaking = false;
+    }
     if (isThoughtSoliloquy) {
       setSilentThoughtOverlay(false, "", 0);
     }
@@ -3003,19 +3799,21 @@ async function speakKokoro(clean, marks, muteMouth = false) {
   for (const t of timers) clearTimeout(t);
 }
 
-function visualLipSyncFallback(clean, marks) {
+function visualLipSyncFallback(clean, marks, isTwin = false) {
   const durMs = Math.min(4500, Math.max(700, clean.length * 55));
-  const timers = marks.map((mk) => setTimeout(() => {
+  const timers = isTwin ? [] : marks.map((mk) => setTimeout(() => {
     for (const p of mk.pulses) pulseExpr(p.dim, p.intensity);
   }, durMs * (mk.offset / Math.max(1, clean.length))));
   const iv = setInterval(() => {
-    mouthDrive = 0.35 + Math.random() * 0.55;
+    if (isTwin) twinMouthDrive = 0.38 + Math.random() * 0.55;
+    else mouthDrive = 0.35 + Math.random() * 0.55;
   }, 95);
   return new Promise((resolve) => {
     setTimeout(() => {
       clearInterval(iv);
       for (const t of timers) clearTimeout(t);
-      mouthDrive = 0;
+      if (isTwin) twinMouthDrive = 0;
+      else mouthDrive = 0;
       resolve();
     }, durMs);
   });
@@ -3487,7 +4285,7 @@ const diagTabBtn = document.getElementById("diag-tab-btn");
 const wsWorldsBtn = document.getElementById("ws-worlds-btn");
 const ctFrame = document.getElementById("ct-frame");
 
-let currentMode = "chat";
+let currentMode = "hair_trigger";
 let zorkAutoPlaying = false;
 let ctTabActive = false;
 let ctxTabActive = false;
@@ -4129,8 +4927,15 @@ function setActiveTabUI(mode, forceExitCt = false) {
       zTurbo.textContent = mode === "zork" ? "⚡ Zip Moves" : "⚡ Zip Games";
     }
   }
-  if (mode !== "whisper_chess" && mode !== "charades_nav" && mode !== "telephone" && mode !== "word_bag" && mode !== "synonyms_antonyms" && mode !== "vocab_puzzle" && mode !== "define_and_recall" && mode !== "math_puzzle" && mode !== "word_count" && !String(mode || "").startsWith("repeat_") && !String(mode || "").startsWith("preschool_") && !String(mode || "").startsWith("gt_")) {
+  if (mode !== "hair_trigger" && mode !== "whisper_chess" && mode !== "charades_nav" && mode !== "telephone" && mode !== "word_bag" && mode !== "synonyms_antonyms" && mode !== "vocab_puzzle" && mode !== "define_and_recall" && mode !== "math_puzzle" && mode !== "word_count" && !String(mode || "").startsWith("repeat_") && !String(mode || "").startsWith("preschool_") && !String(mode || "").startsWith("gt_")) {
     setTwinOnStage(false);
+  }
+  if (typeof syncHairTriggerWorldVisibility === "function") {
+    if (mode === "hair_trigger") {
+      syncHairTriggerWorldVisibility(true);
+    } else if (!hmManualMountainView) {
+      syncHairTriggerWorldVisibility(false);
+    }
   }
   const chessWrapEl = document.getElementById("chess-board-wrap");
   if (chessWrapEl && mode !== "whisper_chess") {
@@ -4176,7 +4981,9 @@ function setActiveTabUI(mode, forceExitCt = false) {
             ? "Help Detective Lily track Suspect, Room, or Stack Top…"
             : mode === "truth_and_deception"
               ? "Coach Lily vs Sam's bluff (e.g. Pick [Fact 1])…"
-              : "Coach Lily's trade (e.g. !accept or counter for Ore)…";
+              : mode === "hair_trigger"
+                ? "Command missile ('angle 42 azimuth -178 power 34') or ridge move ('move north 10') — empty = sitting duck…"
+                : "Coach Lily's trade (e.g. !accept or counter for Ore)…";
 }
 
 const ALL_GAME_MODES = [
@@ -4213,6 +5020,7 @@ const ALL_GAME_MODES = [
   "corpus_simplewiki",
   "corpus_chess",
   "corpus_sel_code",
+  "hair_trigger",
   "whisper_chess",
   "family_social",
   "charades_nav",
@@ -5404,9 +6212,6 @@ function updateScrollableLog(html, scopeKey) {
 
 function setGamePaneOpen(open) {
   document.body.classList.toggle("game-open", !!open);
-  if (open && splitRatio > 0.96) {
-    splitRatio = 0.50;
-  }
   applySplitRatio(splitRatio);
 }
 
@@ -5784,12 +6589,34 @@ function renderArenaState(st) {
   }
 
   const b = st.board || {};
-  const showTwinNow = (gk === "whisper_chess" || gk === "charades_nav" || gk === "telephone" || gk === "word_bag" || gk === "synonyms_antonyms" || gk === "vocab_puzzle" || gk === "math_puzzle" || gk.startsWith("gt_")) && (
+  const showTwinNow = gk === "sam_and_lily" || gk === "hair_trigger" || ((gk === "whisper_chess" || gk === "charades_nav" || gk === "telephone" || gk === "word_bag" || gk === "synonyms_antonyms" || gk === "vocab_puzzle" || gk === "math_puzzle" || gk.startsWith("gt_")) && (
     Number(b.hint_rung ?? 0) >= 2 ||
     String(b.brain_source || "").includes("Twin") ||
     (st.transcript || []).some((t) => t.speaker === "twin")
-  );
+  ));
   setTwinOnStage(showTwinNow);
+  if (gk === "hair_trigger") {
+    applyHairTriggerBoard(b, st.currentPlayer || "sam");
+    const tickerEl = document.getElementById("ht-hotline-ticker");
+    if (tickerEl) {
+      const rawTr = Array.isArray(st.transcript) ? st.transcript : [];
+      let lastDial = null;
+      for (let i = rawTr.length - 1; i >= 0; i--) {
+        if (rawTr[i] && (rawTr[i].speaker === "twin" || rawTr[i].speaker === "lily") && String(rawTr[i].text || "").trim()) {
+          lastDial = rawTr[i];
+          break;
+        }
+      }
+      const whoBadge = lastDial
+        ? (lastDial.speaker === "twin" ? "📡 WEST SILO (TWIN)" : "📡 EAST SILO (LILY)")
+        : "📡 RED HOTLINE";
+      const msgTxt = lastDial ? String(lastDial.text || "").trim().slice(0, 145) : String(b.row1_val || "Standoff active");
+      const statusSuffix = hmActiveArc
+        ? " · 🚀 WARHEAD IN FLIGHT"
+        : (st.thinking ? ` · 🧠 ${(st.currentPlayer || "lily").toUpperCase()} COMPUTING…` : "");
+      tickerEl.textContent = `${whoBadge}: "${msgTxt}"${statusSuffix}`;
+    }
+  }
   renderChessBoardCard(gk === "whisper_chess" ? b : null);
   zwLbl1.textContent = b.row1_label || "📜 Row 1:";
   zInv.textContent = b.row1_val || b.fact1 || b.lily_resources || "—";
@@ -6030,7 +6857,8 @@ if (splitDivider) {
   splitDivider.addEventListener("pointercancel", endSplitDrag);
   splitDivider.addEventListener("dblclick", () => applySplitRatio(0.50));
 }
-applySplitRatio(0.50);
+applySplitRatio(1.0);
+setActiveTabUI("hair_trigger");
 zAuto.addEventListener("click", () => {
   if (zorkAutoPlaying) clearSpeechQueue();
   sendGameAction(zorkAutoPlaying ? "pause" : "auto");
@@ -6324,7 +7152,17 @@ zHint.addEventListener("keydown", (e) => {
 const TESTS = { j:"joy", c:"calm", a:"anger", s:"sadness", f:"fear", u:"surprise",
                 x:"excitement", d:"confidence", r:"curiosity", v:"affection", z:"confusion" };
 addEventListener("keydown", (e) => {
+  const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : "";
+  if (tag === "input" || tag === "textarea" || tag === "select") return;
   const k = e.key.toLowerCase();
+  if (hmRoomVisible) {
+    if (["w", "a", "s", "d", "q", "e", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(k)) {
+      htKeysDown.add(k);
+      htDirectorTweenLeft = 0;
+      htManualCamHoldUntil = performance.now() + 20000;
+    }
+    return;
+  }
   if (k === " " || k === "l") { testing = false; return; }          // back to live
   const dim = TESTS[k];
   if (!dim) return;
@@ -6334,6 +7172,10 @@ addEventListener("keydown", (e) => {
   applyState({ affect: { [dim]: 0.9 }, dominant: dim + " (test)",
     head: { tilt, degrees: 12 }, gaze: "you", breath: { periodMs: 3200 } });
 });
+addEventListener("keyup", (e) => {
+  htKeysDown.delete(e.key.toLowerCase());
+});
+addEventListener("blur", () => htKeysDown.clear());
 
 // --- animate -------------------------------------------------------------
 const hudState = document.getElementById("hud-state");
@@ -6529,11 +7371,21 @@ function frame() {
     gestureEnv = lerp(gestureEnv, gestTarget, 1 - Math.exp(-dt * 1.45));
     const kBody = 1 - Math.exp(-dt * 1.7);
 
-    // Slide Lily gently left when her 3D Twin steps onto the stage beside her!
-    const targetLilyX = twinOnStage ? -0.25 : 0.0;
-    const targetLilyRotY = twinOnStage ? 0.16 : 0.0;
-    vrm.scene.position.x = lerp(vrm.scene.position.x, targetLilyX, 1 - Math.exp(-dt * 2.2));
-    vrm.scene.rotation.y = lerp(vrm.scene.position.y * 0 + vrm.scene.rotation.y, targetLilyRotY, 1 - Math.exp(-dt * 2.2));
+    // Embodied 3D Hair Trigger Locomotion (Tiny 0.16x silhouette on 68m ridge!) + Bipedal Leg Walking Gait!
+    vrm.scene.scale.setScalar(hmRoomVisible ? HT_AVATAR_TINY_SCALE : 1.0);
+    const baseStageX = (!hmRoomVisible && twinOnStage) ? -0.27 : 0.0;
+    const targetLilyX = hmRoomVisible ? hmWorldAgentTarget.lily.x : baseStageX;
+    const targetLilyZ = hmRoomVisible ? hmWorldAgentTarget.lily.z : 0;
+    const targetLilyY = hmRoomVisible ? hmWorldAgentTarget.lily.y : 0;
+    const targetLilyRotY = hmRoomVisible ? hmWorldAgentTarget.lily.yaw : (twinOnStage ? 0.16 : 0.0);
+    const prevLx = vrm.scene.position.x, prevLz = vrm.scene.position.z;
+    const kLoc = hmRoomVisible ? (1 - Math.exp(-dt * 1.8)) : (1 - Math.exp(-dt * 2.6));
+    vrm.scene.position.x = lerp(vrm.scene.position.x, targetLilyX, kLoc);
+    vrm.scene.position.z = lerp(vrm.scene.position.z, targetLilyZ, kLoc);
+    const lilySpeed = Math.hypot(vrm.scene.position.x - prevLx, vrm.scene.position.z - prevLz) / Math.max(1e-4, dt);
+    const lilyWalkBlend = clamp(lilySpeed * (hmRoomVisible ? 0.45 : 2.6), 0, 1);
+    if (lilyWalkBlend > 0.02) lilyWalkCycle += dt * (4.8 + Math.min(8.0, lilySpeed * 0.9));
+    vrm.scene.rotation.y = lerp(vrm.scene.rotation.y, targetLilyRotY, 1 - Math.exp(-dt * 2.6));
 
     const gestArm = gestLive;
     const leftUp = gestArm === "raise_left_hand" || gestArm === "raise_both_arms";
@@ -6654,17 +7506,351 @@ function frame() {
       vrm.expressionManager?.setValue("happy", Math.max(curExpr.happy, 0.48) * EXPR_DAMP);
     }
 
-    // Lower-body contrapposto knee/ankle weight shift coupled to Mid-Early Residual lateral dipole
+    // Lower-body contrapposto + active bipedal walking gait across the 3D HeightMap terrain!
     const rightRelax = clamp(0.45 - sway * 0.22 - nb.trunkLateralZ * 2.4, 0.12, 0.74);
     const leftRelax = clamp(0.35 + sway * 0.22 + nb.trunkLateralZ * 2.4, 0.12, 0.72);
-    if (bodyBones.rightUpperLeg) bodyBones.rightUpperLeg.rotation.x = lerp(bodyBones.rightUpperLeg.rotation.x, -0.035 * rightRelax, kBody);
-    if (bodyBones.rightLowerLeg) bodyBones.rightLowerLeg.rotation.x = lerp(bodyBones.rightLowerLeg.rotation.x, 0.070 * rightRelax, kBody);
-    if (bodyBones.rightFoot) bodyBones.rightFoot.rotation.x = lerp(bodyBones.rightFoot.rotation.x, -0.035 * rightRelax, kBody);
-    if (bodyBones.leftUpperLeg) bodyBones.leftUpperLeg.rotation.x = lerp(bodyBones.leftUpperLeg.rotation.x, -0.025 * leftRelax, kBody);
-    if (bodyBones.leftLowerLeg) bodyBones.leftLowerLeg.rotation.x = lerp(bodyBones.leftLowerLeg.rotation.x, 0.050 * leftRelax, kBody);
-    if (bodyBones.leftFoot) bodyBones.leftFoot.rotation.x = lerp(bodyBones.leftFoot.rotation.x, -0.025 * leftRelax, kBody);
+    const wSinR = Math.sin(lilyWalkCycle) * lilyWalkBlend;
+    const wSinL = Math.sin(lilyWalkCycle + Math.PI) * lilyWalkBlend;
+    const kLeg = lilyWalkBlend > 0.04 ? (1 - Math.exp(-dt * 10.0)) : kBody;
+    if (bodyBones.rightUpperLeg) bodyBones.rightUpperLeg.rotation.x = lerp(bodyBones.rightUpperLeg.rotation.x, -0.035 * rightRelax + wSinR * 0.42, kLeg);
+    if (bodyBones.rightLowerLeg) bodyBones.rightLowerLeg.rotation.x = lerp(bodyBones.rightLowerLeg.rotation.x, 0.070 * rightRelax + Math.max(0, -wSinR) * 0.58, kLeg);
+    if (bodyBones.rightFoot) bodyBones.rightFoot.rotation.x = lerp(bodyBones.rightFoot.rotation.x, -0.035 * rightRelax - wSinR * 0.18, kLeg);
+    if (bodyBones.leftUpperLeg) bodyBones.leftUpperLeg.rotation.x = lerp(bodyBones.leftUpperLeg.rotation.x, -0.025 * leftRelax + wSinL * 0.42, kLeg);
+    if (bodyBones.leftLowerLeg) bodyBones.leftLowerLeg.rotation.x = lerp(bodyBones.leftLowerLeg.rotation.x, 0.050 * leftRelax + Math.max(0, -wSinL) * 0.58, kLeg);
+    if (bodyBones.leftFoot) bodyBones.leftFoot.rotation.x = lerp(bodyBones.leftFoot.rotation.x, -0.025 * leftRelax - wSinL * 0.18, kLeg);
 
-    vrm.scene.position.y = 0;
+    vrm.scene.position.y = lerp(vrm.scene.position.y || 0, targetLilyY + Math.abs(Math.sin(lilyWalkCycle)) * (hmRoomVisible ? 0.06 : 0.018) * lilyWalkBlend, 1 - Math.exp(-dt * 6.0));
+
+    // Animate 560 3D SEL Wind Vector Field Ash/Streamline Streaks + 5.2-Second Slow-Burn Ballistic Missile Transit!
+    if (hmRoomVisible && hmWindLines && hmWindParticles.length > 0) {
+      const wpAttr = hmWindLines.geometry.attributes.position;
+      const [w0, wz0, sw] = hmWindParams;
+      for (let i = 0; i < hmWindParticles.length; i++) {
+        const pt = hmWindParticles[i];
+        const [wx, wy, wz] = evalSelWindFieldJS(pt.x, pt.y, pt.z, w0, wz0, sw);
+        pt.x += wx * dt * 1.45;
+        pt.y += wy * dt * 1.45;
+        pt.z += wz * dt * 1.45;
+        if (Math.abs(pt.x) > 105 || Math.abs(pt.z) > 85 || pt.y < evalHairTriggerMeters(pt.x, pt.z) + 0.6 || pt.y > 72) {
+          pt.x = (Math.random() - 0.5) * 190.0;
+          pt.z = (Math.random() - 0.5) * 150.0;
+          pt.y = Math.max(2.0, evalHairTriggerMeters(pt.x, pt.z) + 2.5 + Math.random() * 34.0);
+        }
+        wpAttr.setXYZ(i * 2, pt.x - wx * 0.42, pt.y - wy * 0.42, pt.z - wz * 0.42);
+        wpAttr.setXYZ(i * 2 + 1, pt.x, pt.y, pt.z);
+      }
+      wpAttr.needsUpdate = true;
+    }
+
+    if (hmActiveArc && hmShellMesh && hmShellMesh.visible) {
+      // Slow, tense 5.2-second inter-ridge ballistic flight ("shhhhhhhhh...") before detonation!
+      hmActiveArcT += dt * 0.192;
+      if (hmActiveArcT >= 1.0) {
+        const impactPt = hmActiveArc[hmActiveArc.length - 1];
+        htLastImpactPt = impactPt.clone();
+        hmShellMesh.visible = false;
+        if (hmArcLine) hmArcLine.geometry.setDrawRange(0, hmActiveArc.length);
+        hmActiveArc = null;
+        if (hmBlastMesh && hmBlastRing && hmBlastLight) {
+          hmBlastMesh.position.copy(impactPt);
+          hmBlastRing.position.set(impactPt.x, impactPt.y + 0.25, impactPt.z);
+          hmBlastLight.position.set(impactPt.x, impactPt.y + 4.5, impactPt.z);
+          hmBlastMesh.visible = true;
+          hmBlastRing.visible = true;
+          hmBlastAge = 0.001;
+        }
+        hmCamShake = 2.85;
+        renderer.toneMappingExposure = 2.75;
+        htAudio.playDetonation();
+        if (Array.isArray(hmPendingCraters)) {
+          hmAppliedCraterCount = hmPendingCraters.length;
+          deformHairTriggerMeshWithCraters(hmPendingCraters);
+        }
+        // Violently blast 96 jagged rock boulders & glowing molten slag chunks outward into the air!
+        if (Array.isArray(window._htDebrisPool)) {
+          for (let di = 0; di < window._htDebrisPool.length; di++) {
+            const db = window._htDebrisPool[di];
+            const az = Math.random() * Math.PI * 2;
+            const spdH = 7.0 + Math.random() * 28.0;
+            db.active = true;
+            db.age = 0;
+            db.maxAge = 2.8 + Math.random() * 2.4;
+            db.mesh.visible = true;
+            db.mesh.position.set(
+              impactPt.x + (Math.random() - 0.5) * 2.2,
+              impactPt.y + 0.35 + Math.random() * 0.8,
+              impactPt.z + (Math.random() - 0.5) * 2.2
+            );
+            db.vx = Math.cos(az) * spdH;
+            db.vz = Math.sin(az) * spdH;
+            db.vy = 13.0 + Math.random() * 29.0;
+            db.rx = (Math.random() - 0.5) * 16.0;
+            db.ry = (Math.random() - 0.5) * 16.0;
+            db.rz = (Math.random() - 0.5) * 16.0;
+          }
+        }
+        // Violently hurl Lily or Twin flying through the air if within shockwave blast radius!
+        if (window._htRagdoll) {
+          for (const who of ["lily", "twin"]) {
+            const ag = hmWorldAgentTarget[who];
+            const dx = ag.x - impactPt.x, dz = ag.z - impactPt.z;
+            const dist = Math.hypot(dx, dz);
+            if (dist < 16.5) {
+              const force = Math.pow(clamp(1.0 - dist / 16.5, 0.12, 1.0), 0.7);
+              const dirX = dist > 0.2 ? dx / dist : (who === "lily" ? 1 : -1);
+              const dirZ = dist > 0.2 ? dz / dist : (Math.random() - 0.5);
+              const rg = window._htRagdoll[who];
+              rg.active = true;
+              rg.vx = dirX * (14.0 + 26.0 * force);
+              rg.vz = dirZ * (14.0 + 26.0 * force);
+              rg.vy = 12.0 + 24.0 * force;
+              rg.rvx = (Math.random() < 0.5 ? -1 : 1) * (9.0 + 14.0 * force);
+              rg.rvz = -dirX * (10.0 + 15.0 * force);
+            }
+          }
+        }
+      } else {
+        const fIdx = hmActiveArcT * (hmActiveArc.length - 1);
+        const i0 = Math.floor(fIdx), i1 = Math.min(hmActiveArc.length - 1, i0 + 1);
+        hmShellMesh.position.lerpVectors(hmActiveArc[i0], hmActiveArc[i1], fIdx - i0);
+        if (hmArcLine) hmArcLine.geometry.setDrawRange(0, Math.max(2, i1 + 1));
+      }
+    }
+
+    if (hmBlastAge >= 0 && hmBlastMesh && hmBlastRing && hmBlastLight) {
+      hmBlastAge += dt;
+      if (hmBlastAge > 1.55) {
+        hmBlastMesh.visible = false;
+        hmBlastRing.visible = false;
+        hmBlastLight.intensity = 0;
+        hmBlastAge = -1;
+      } else {
+        const u = hmBlastAge / 1.55;
+        const coreR = 0.8 + 6.4 * Math.pow(u, 0.42);
+        hmBlastMesh.scale.setScalar(coreR);
+        hmBlastMesh.material.opacity = Math.max(0, (1 - u) * 0.92);
+        hmBlastMesh.material.color.setRGB(1.0, lerp(0.88, 0.16, u), lerp(0.55, 0.03, u));
+        hmBlastRing.scale.setScalar(1.2 + 15.5 * Math.pow(u, 0.55));
+        hmBlastRing.material.opacity = Math.max(0, (1 - u) * 0.82);
+        hmBlastLight.intensity = Math.max(0, (1 - u) * (1 - u) * 140.0);
+      }
+    }
+
+    if (renderer.toneMappingExposure > 1.055) {
+      renderer.toneMappingExposure = lerp(renderer.toneMappingExposure, 1.05, 1 - Math.exp(-dt * 7.5));
+    }
+
+    // Step 96 flying 3D rock boulders & molten ejecta fragments with mountainside bounce physics!
+    if (hmRoomVisible && Array.isArray(window._htDebrisPool)) {
+      const [w0, wz0] = hmWindParams;
+      for (let di = 0; di < window._htDebrisPool.length; di++) {
+        const db = window._htDebrisPool[di];
+        if (!db.active) continue;
+        db.age += dt;
+        if (db.age >= db.maxAge) {
+          db.active = false;
+          db.mesh.visible = false;
+          continue;
+        }
+        db.vy -= 22.0 * dt;
+        db.vx += (w0 * 0.25 - db.vx * 0.12) * dt;
+        db.vz += (wz0 * 0.25 - db.vz * 0.12) * dt;
+        db.mesh.position.x += db.vx * dt;
+        db.mesh.position.y += db.vy * dt;
+        db.mesh.position.z += db.vz * dt;
+        db.mesh.rotation.x += db.rx * dt;
+        db.mesh.rotation.y += db.ry * dt;
+        db.mesh.rotation.z += db.rz * dt;
+        const groundY = evalHairTriggerMeters(db.mesh.position.x, db.mesh.position.z) + 0.18;
+        if (db.mesh.position.y < groundY) {
+          db.mesh.position.y = groundY;
+          db.vy = Math.abs(db.vy) * 0.36;
+          db.vx *= 0.58;
+          db.vz *= 0.58;
+          db.rx *= 0.6;
+          db.rz *= 0.6;
+        }
+      }
+    }
+
+    // Step violent blast ragdoll flight & mountain tumble for Lily & Twin!
+    if (hmRoomVisible && window._htRagdoll) {
+      for (const [who, avatarObj, hpVal] of [["lily", vrm?.scene, hmWorldAgentTarget.lilyHp], ["twin", vrmTwin?.scene, hmWorldAgentTarget.twinHp]]) {
+        const rg = window._htRagdoll[who];
+        const tgt = hmWorldAgentTarget[who];
+        if (hpVal === 100 && !rg.active) {
+          rg.rx = lerp(rg.rx || 0, 0, 1 - Math.exp(-dt * 5));
+          rg.rz = lerp(rg.rz || 0, 0, 1 - Math.exp(-dt * 5));
+          rg.toppled = false;
+        }
+        if (rg.active) {
+          rg.vy -= 24.0 * dt;
+          tgt.x = clamp(tgt.x + rg.vx * dt, -155, 155);
+          tgt.z = clamp(tgt.z + rg.vz * dt, -135, 135);
+          tgt.y += rg.vy * dt;
+          rg.rx += rg.rvx * dt;
+          rg.rz += rg.rvz * dt;
+          const gY = evalHairTriggerMeters(tgt.x, tgt.z);
+          if (tgt.y <= gY) {
+            tgt.y = gY;
+            if (Math.abs(rg.vy) > 3.2) {
+              rg.vy = Math.abs(rg.vy) * 0.34;
+              rg.vx *= 0.52;
+              rg.vz *= 0.52;
+              rg.rvx *= 0.55;
+              rg.rvz *= 0.55;
+            } else {
+              rg.active = false;
+              rg.vx = rg.vy = rg.vz = 0;
+              rg.toppled = hpVal <= 0;
+              if (!rg.toppled) { rg.rx = 0; rg.rz = 0; }
+            }
+          }
+          if (avatarObj) {
+            avatarObj.position.set(tgt.x, tgt.y, tgt.z);
+          }
+        }
+        if (avatarObj) {
+          const wantRx = rg.active ? rg.rx : (hpVal <= 0 ? -Math.PI * 0.48 : 0);
+          const wantRz = rg.active ? rg.rz : (hpVal <= 0 ? 0.35 : 0);
+          avatarObj.rotation.x = lerp(avatarObj.rotation.x || 0, wantRx, rg.active ? 0.65 : (1 - Math.exp(-dt * 5)));
+          avatarObj.rotation.z = lerp(avatarObj.rotation.z || 0, wantRz, rg.active ? 0.65 : (1 - Math.exp(-dt * 5)));
+        }
+      }
+    } else if (!hmRoomVisible) {
+      if (vrm?.scene) { vrm.scene.rotation.x = 0; vrm.scene.rotation.z = 0; }
+      if (vrmTwin?.scene) { vrmTwin.scene.rotation.x = 0; vrmTwin.scene.rotation.z = 0; }
+    }
+
+    if (hmCamShake > 0.005) {
+      camera.position.x += (Math.random() - 0.5) * hmCamShake * 0.55;
+      camera.position.y += (Math.random() - 0.5) * hmCamShake * 0.45;
+      hmCamShake *= Math.exp(-dt * 4.2);
+    }
+
+    // Update 2D Military Radar Reticles tracking Tiny Twin & Tiny Lily on the Colossal Ridges
+    if (hmRoomVisible) {
+      const vpW = avatarViewportWidth();
+      const projLabel = (elId, wx, wy, wz, text) => {
+        const el = document.getElementById(elId);
+        if (!el) return;
+        const v3 = new THREE.Vector3(wx, wy + 0.52, wz).project(camera);
+        if (v3.z > 1.0 || v3.z < -1.0) {
+          el.style.display = "none";
+          return;
+        }
+        el.style.display = "block";
+        el.style.left = `${clamp((v3.x * 0.5 + 0.5) * vpW, 56, Math.max(60, vpW - 56))}px`;
+        el.style.top = `${clamp((-v3.y * 0.5 + 0.5) * innerHeight - 8, 42, innerHeight - 28)}px`;
+        el.textContent = text;
+      };
+      const duckWarn = hmWorldAgentTarget.sittingDuck >= 1 ? " · ⚠ SITTING DUCK" : "";
+      projLabel("ht-west-reticle", hmWorldAgentTarget.twin.x, hmWorldAgentTarget.twin.y, hmWorldAgentTarget.twin.z,
+        `⌖ WEST · TWIN ${hmWorldAgentTarget.twinHp}%`);
+      projLabel("ht-east-reticle", hmWorldAgentTarget.lily.x, hmWorldAgentTarget.lily.y, hmWorldAgentTarget.lily.z,
+        `⌖ EAST · LILY ${hmWorldAgentTarget.lilyHp}%${duckWarn}`);
+
+      // Smooth WASD / Arrow-Key / Q-E Free-Flight Camera Navigation + Non-Intrusive Turn Transition Director!
+      if (htKeysDown.size > 0) {
+        const fwd = new THREE.Vector3();
+        camera.getWorldDirection(fwd);
+        fwd.y = 0;
+        if (fwd.lengthSq() < 1e-4) fwd.set(0, 0, -1);
+        fwd.normalize();
+        const right = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0)).normalize();
+        const camDist = clamp(camera.position.distanceTo(orbitControls.target), 6.0, 220.0);
+        const moveSpd = (18.0 + camDist * 0.55) * dt;
+        const deltaMove = new THREE.Vector3();
+        if (htKeysDown.has("w") || htKeysDown.has("arrowup")) deltaMove.addScaledVector(fwd, moveSpd);
+        if (htKeysDown.has("s") || htKeysDown.has("arrowdown")) deltaMove.addScaledVector(fwd, -moveSpd);
+        if (htKeysDown.has("d") || htKeysDown.has("arrowright")) deltaMove.addScaledVector(right, moveSpd);
+        if (htKeysDown.has("a") || htKeysDown.has("arrowleft")) deltaMove.addScaledVector(right, -moveSpd);
+        if (htKeysDown.has("e")) deltaMove.y += moveSpd * 0.7;
+        if (htKeysDown.has("q")) deltaMove.y -= moveSpd * 0.7;
+        camera.position.add(deltaMove);
+        orbitControls.target.add(deltaMove);
+      }
+
+      // First-Person Warhead Nose-Cone / Tail-Chase Perspective (`🚀 Rocket` View)!
+      if (htRocketPovEnabled && hmRoomVisible) {
+        if (hmActiveArc && hmShellMesh && hmShellMesh.visible && hmActiveArc.length >= 3) {
+          const fIdx = clamp(hmActiveArcT, 0, 0.999) * (hmActiveArc.length - 1);
+          const i0 = Math.floor(fIdx);
+          const iNext = Math.min(hmActiveArc.length - 1, i0 + 2);
+          const iPrev = Math.max(0, i0 - 1);
+          const tang = new THREE.Vector3().subVectors(hmActiveArc[iNext], hmActiveArc[iPrev]);
+          if (tang.lengthSq() < 1e-5) tang.set(1, 0, 0);
+          tang.normalize();
+          // Mount camera just behind & slightly above the glowing warhead nose-cone looking straight down the trajectory!
+          const chasePos = hmShellMesh.position.clone().addScaledVector(tang, -4.2);
+          chasePos.y = Math.max(evalHairTriggerMeters(chasePos.x, chasePos.z) + 1.2, chasePos.y + 1.35);
+          const lookAhead = hmShellMesh.position.clone().addScaledVector(tang, 28.0);
+          camera.position.lerp(chasePos, 1 - Math.exp(-dt * 14.0));
+          orbitControls.target.lerp(lookAhead, 1 - Math.exp(-dt * 16.0));
+        } else if (hmBlastAge >= 0 && htLastImpactPt) {
+          // On detonation, pull up into an overhead blast aftermath view watching the 96 boulders & target fly!
+          const hitEast = htLastImpactPt.x > 0;
+          const postPos = new THREE.Vector3(htLastImpactPt.x + (hitEast ? -16.0 : 16.0), htLastImpactPt.y + 12.0, htLastImpactPt.z + 18.0);
+          camera.position.lerp(postPos, 1 - Math.exp(-dt * 4.5));
+          orbitControls.target.lerp(htLastImpactPt, 1 - Math.exp(-dt * 6.0));
+        }
+      }
+
+      // Trigger discrete 1.1s camera glide ONLY when turn phase changes AND user hasn't manually moved the camera recently!
+      const nowCamMs = performance.now();
+      if (!htRocketPovEnabled && htAutoCamEnabled && currentMode === "hair_trigger" && !htUserInteractingCam && nowCamMs >= htManualCamHoldUntil) {
+        const tx = hmWorldAgentTarget.twin.x, ty = hmWorldAgentTarget.twin.y, tz = hmWorldAgentTarget.twin.z;
+        const lx = hmWorldAgentTarget.lily.x, ly = hmWorldAgentTarget.lily.y, lz = hmWorldAgentTarget.lily.z;
+        let phaseKey = `turn_${htCurrentTurnPlayer}`;
+        if (hmActiveArc && hmShellMesh && hmShellMesh.visible) {
+          phaseKey = hmActiveArcT < 0.18 ? "arc_launch" : (hmActiveArcT < 0.80 ? "arc_wide" : "arc_terminal");
+        } else if (hmBlastAge >= 0 && htLastImpactPt) {
+          phaseKey = "blast_impact";
+        }
+        if (phaseKey !== htLastDirectorPhase) {
+          htLastDirectorPhase = phaseKey;
+          htDirectorTweenLeft = 1.15;
+          if (phaseKey === "arc_launch" && hmActiveArc) {
+            const s0 = hmActiveArc[0];
+            const fromWest = s0.x < 0;
+            htCamGoalPos.set(s0.x + (fromWest ? -18.0 : 18.0), s0.y + 8.5, s0.z + 18.0);
+            htCamGoalTarget.set(s0.x + (fromWest ? 4.0 : -4.0), s0.y + 1.5, s0.z);
+          } else if (phaseKey === "arc_wide") {
+            htCamGoalPos.set(0, 52.0, 148.0);
+            htCamGoalTarget.set(0, 12.0, 0.0);
+          } else if ((phaseKey === "arc_terminal" && hmActiveArc) || (phaseKey === "blast_impact" && htLastImpactPt)) {
+            const imp = (phaseKey === "arc_terminal" && hmActiveArc) ? hmActiveArc[hmActiveArc.length - 1] : htLastImpactPt;
+            const hitEast = imp.x > 0;
+            htCamGoalPos.set(imp.x + (hitEast ? 18.0 : -18.0), imp.y + 10.5, imp.z + 22.0);
+            htCamGoalTarget.set(imp.x, imp.y + 1.0, imp.z);
+          } else if (htCurrentTurnPlayer === "sam") {
+            // Grounded pivot right on Twin's West Ridge (zero mid-air 70m pivot swing!)
+            htCamGoalPos.set(tx - 16.0, ty + 7.5, tz + 14.0);
+            htCamGoalTarget.set(tx + 3.0, ty + 0.8, tz);
+          } else if (htCurrentTurnPlayer === "lily") {
+            // Grounded pivot right on Lily's East Ridge
+            htCamGoalPos.set(lx + 16.0, ly + 7.5, lz + 14.0);
+            htCamGoalTarget.set(lx - 3.0, ly + 0.8, lz);
+          } else {
+            htCamGoalPos.set(0, 52.0, 148.0);
+            htCamGoalTarget.set(0, 11.0, 0.0);
+          }
+        }
+      }
+
+      if (htDirectorTweenLeft > 0 && !htUserInteractingCam) {
+        htDirectorTweenLeft = Math.max(0, htDirectorTweenLeft - dt);
+        const kCam = 1 - Math.exp(-dt * 3.4);
+        camera.position.lerp(htCamGoalPos, kCam);
+        orbitControls.target.lerp(htCamGoalTarget, kCam);
+      }
+
+      // Terrain floor collision guard so orbiting/zooming never clips underground beneath a mountain peak!
+      const camGroundY = evalHairTriggerMeters(camera.position.x, camera.position.z) + 1.6;
+      if (camera.position.y < camGroundY) {
+        camera.position.y = camGroundY;
+      }
+    }
 
     key.intensity = lerp(1.4 + Math.max(0, curExpr.happy) * 0.4, 0.68, sleepBlend);
     vrm.update(dt);
@@ -6780,8 +7966,26 @@ function frame() {
       twinGestureEnv = lerp(twinGestureEnv, twinSpeaking ? (0.58 + 0.32 * twinMouthSmooth) : 0.08, 1 - Math.exp(-dt * 1.4));
       const gT = Math.sin(t * 1.12 + 0.7) * twinGestureEnv;
 
-      vrmTwin.scene.position.x = lerp(vrmTwin.scene.position.x, 0.25, 1 - Math.exp(-dt * 2.2));
-      vrmTwin.scene.rotation.y = lerp(vrmTwin.scene.rotation.y, -0.18, 1 - Math.exp(-dt * 2.2));
+      vrmTwin.scene.scale.setScalar(hmRoomVisible ? HT_AVATAR_TINY_SCALE : 1.0);
+      const tgtTx = hmRoomVisible ? hmWorldAgentTarget.twin.x : 0.25;
+      const tgtTy = hmRoomVisible ? hmWorldAgentTarget.twin.y : 0.0;
+      const tgtTz = hmRoomVisible ? hmWorldAgentTarget.twin.z : -0.04;
+      const tgtTRot = hmRoomVisible ? hmWorldAgentTarget.twin.yaw : -0.18;
+      const prevTx = vrmTwin.scene.position.x, prevTz = vrmTwin.scene.position.z;
+      const kTwinLoc = hmRoomVisible ? (1 - Math.exp(-dt * 1.8)) : (1 - Math.exp(-dt * 2.2));
+      vrmTwin.scene.position.x = lerp(vrmTwin.scene.position.x, tgtTx, kTwinLoc);
+      vrmTwin.scene.position.z = lerp(vrmTwin.scene.position.z, tgtTz, kTwinLoc);
+      const twinSpd = Math.hypot(vrmTwin.scene.position.x - prevTx, vrmTwin.scene.position.z - prevTz) / Math.max(1e-4, dt);
+      const twinWalkBlend = clamp(twinSpd * (hmRoomVisible ? 0.45 : 2.2), 0, 1);
+      if (twinWalkBlend > 0.02) twinWalkCycle += dt * (4.8 + Math.min(8.0, twinSpd * 0.9));
+      vrmTwin.scene.position.y = lerp(vrmTwin.scene.position.y || 0, tgtTy + Math.abs(Math.sin(twinWalkCycle)) * 0.06 * twinWalkBlend, 1 - Math.exp(-dt * 6.0));
+      vrmTwin.scene.rotation.y = lerp(vrmTwin.scene.rotation.y, tgtTRot, 1 - Math.exp(-dt * 2.2));
+      const twSinR = Math.sin(twinWalkCycle) * twinWalkBlend;
+      const twSinL = Math.sin(twinWalkCycle + Math.PI) * twinWalkBlend;
+      if (twinBones.rightUpperLeg) twinBones.rightUpperLeg.rotation.x = twSinR * 0.42;
+      if (twinBones.rightLowerLeg) twinBones.rightLowerLeg.rotation.x = Math.max(0, -twSinR) * 0.58;
+      if (twinBones.leftUpperLeg) twinBones.leftUpperLeg.rotation.x = twSinL * 0.42;
+      if (twinBones.leftLowerLeg) twinBones.leftLowerLeg.rotation.x = Math.max(0, -twSinL) * 0.58;
       if (twinBones.head) {
         twinBones.head.rotation.y = lerp(twinBones.head.rotation.y, twinSpeaking ? -0.06 : -0.10, kBody);
         twinBones.head.rotation.x = lerp(twinBones.head.rotation.x, Math.sin(t * 0.09 + 1.2) * 0.018, kBody);

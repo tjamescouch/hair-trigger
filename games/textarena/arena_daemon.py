@@ -65,6 +65,7 @@ REPEAT_WORD_GAMES = (
 
 VALID_GAMES = (
     "sam_and_lily",
+    "hair_trigger",
     "simon_says_body",
     "repeat_first_word",
     "repeat_last_word",
@@ -3231,6 +3232,8 @@ class CustomMenagerieEnv:
             if game_key == "gt_iterated_pd"
             else 4
             if game_key == "define_and_recall"
+            else 12
+            if game_key == "hair_trigger"
             else 2
             if (game_key in ("simon_says_body", "charades_nav", "telephone", "word_bag", "synonyms_antonyms", "vocab_puzzle", "math_puzzle", "word_count", *REPEAT_WORD_GAMES) or game_key.startswith("preschool_") or game_key.startswith("gt_"))
             else (8 if game_key == "whisper_chess" else 4)
@@ -3248,10 +3251,89 @@ class CustomMenagerieEnv:
             self.data = {
                 "topic": topic,
                 "custom_topic": "",
-                "last_brain_source": "🗣️ Sam (Shared Twin Partner)",
-                "last_speaker_tag": "sam",
-                "last_speaker_name": "Sam (Twin)",
+                "last_brain_source": "👯‍♀️ Lily's 3D Twin (Live Conversation)",
+                "last_speaker_tag": "twin",
+                "last_speaker_name": "Lily's Twin (Sam)",
                 "fast_headless": False,
+            }
+            return
+        if self.game_key == "hair_trigger":
+            from sel_ballistics_compiled import sel_integrate_3d, sel_solve_argmin_aim, sel_terrain, sel_wind_vec3
+
+            def _base_mountain_h(xm: float, zm: float) -> float:
+                return sel_terrain(xm, zm)
+
+            def _h_at(xq: float, zq: float, cr_list: List[Dict[str, float]]) -> float:
+                bh = _base_mountain_h(xq, zq)
+                for cr in cr_list:
+                    d2 = (xq - cr["x"]) ** 2 + (zq - cr["z"]) ** 2
+                    r2 = max(0.5, cr["radius"] ** 2)
+                    if d2 < r2 * 4.0:
+                        bh -= cr["depth"] * math.exp(-d2 / (0.65 * r2))
+                return bh
+
+            twin_x = round(self.rng.uniform(-94.0, -82.0), 2)
+            twin_z = round(self.rng.uniform(-14.0, 14.0), 2)
+            lily_x = round(self.rng.uniform(82.0, 94.0), 2)
+            lily_z = round(self.rng.uniform(-14.0, 14.0), 2)
+            wind_w0 = round(self.rng.uniform(-6.5, 6.5), 2)
+            wind_wz0 = round(self.rng.uniform(-5.5, 5.5), 2)
+            wind_swirl = round(self.rng.uniform(1.8, 4.4), 2)
+
+            twin_y = round(_h_at(twin_x, twin_z, []), 2)
+            lily_y = round(_h_at(lily_x, lily_z, []), 2)
+            ridge_samples = [
+                _h_at(twin_x + (lily_x - twin_x) * (k / 20.0), twin_z + (lily_z - twin_z) * (k / 20.0), [])
+                for k in range(1, 20)
+            ]
+            ridge_peak = round(max(ridge_samples), 2)
+
+            opt_ang, opt_az, opt_pow = sel_solve_argmin_aim(
+                lily_x, lily_y + 0.45, lily_z,
+                twin_x, twin_y, twin_z,
+                wind_w0, wind_wz0, wind_swirl,
+                lambda xq, zq: _h_at(xq, zq, []),
+            )
+            mid_wx, mid_wy, mid_wz = sel_wind_vec3(0.0, ridge_peak + 10.0, 0.0, wind_w0, wind_wz0, wind_swirl)
+
+            st_mem = load_sam_lily_state()
+            ht_led = dict(st_mem.get("hair_trigger_ledger") or {"treaties": 0, "twin_betrayals": 0, "lily_betrayals": 0, "twin_kos": 0, "lily_kos": 0, "last_outcome": "first standoff"})
+
+            self.data = {
+                "base_h_fn": _base_mountain_h,
+                "twin_x": twin_x,
+                "twin_y": twin_y,
+                "twin_z": twin_z,
+                "lily_x": lily_x,
+                "lily_y": lily_y,
+                "lily_z": lily_z,
+                "wind_w0": wind_w0,
+                "wind_wz0": wind_wz0,
+                "wind_swirl": wind_swirl,
+                "mid_wind": [round(mid_wx, 1), round(mid_wy, 1), round(mid_wz, 1)],
+                "ridge_peak": ridge_peak,
+                "opt_angle": opt_ang,
+                "opt_azimuth": opt_az,
+                "opt_power": opt_pow,
+                "craters": [],
+                "last_arc": [],
+                "last_shooter": "",
+                "last_action_kind": "init",
+                "defcon": 2,
+                "diplomatic_state": "standoff",
+                "ceasefire_streak": 0,
+                "twin_offered_truce": False,
+                "treaty_broken_by": "",
+                "ht_ledger": ht_led,
+                "lily_stationary_turns": 0,
+                "twin_stationary_turns": 0,
+                "last_twin_miss_m": 99.0,
+                "last_lily_miss_m": 99.0,
+                "lily_hp": 100,
+                "twin_hp": 100,
+                "last_speaker_tag": "twin",
+                "last_speaker_name": "Lily's Twin",
+                "last_brain_source": "🚀 Hair Trigger 3D SEL Ballistics & Red Hotline Twin",
             }
             return
         if self.game_key == "simon_says_body":
@@ -3685,6 +3767,16 @@ class CustomMenagerieEnv:
                 f"Current posture: {d.get('current_posture_label', 'neutral relaxed stance')}. "
                 "Follow Sam's 3D body command ONLY when Sam says 'Simon says' — otherwise stay still!"
             )
+        if self.game_key == "hair_trigger":
+            d = self.data
+            dist_m = round(math.hypot(float(d["lily_x"]) - float(d["twin_x"]), float(d["lily_z"]) - float(d["twin_z"])), 1)
+            mw = d.get("mid_wind") or [0.0, 0.0, 0.0]
+            return (
+                f"Hair Trigger · DEFCON {d.get('defcon', 2)} Red Hotline & 3D Ballistics! Twin holds the West Ridge ({d['twin_x']}m, {d['twin_z']}m) "
+                f"and Lily holds the East Ridge {dist_m}m across the middle mountain range ({d['lily_x']}m, {d['lily_z']}m). "
+                f"3D Wind Field ({mw[0]:+.1f}, {mw[1]:+.1f}, {mw[2]:+.1f}) m/s. "
+                f"Negotiate a ceasefire treaty, relocate along your ridge, or launch a 3D missile — freezing under fire makes you a sitting duck!"
+            )
         if self.game_key == "courtroom_trial":
             d = self.data
             return (
@@ -3826,6 +3918,59 @@ class CustomMenagerieEnv:
                 "row2_val": f"{rung_lbl} · Verified via Princeton WordNet 3.1 Hypernyms + /usr/share/dict",
                 "row3_label": "⚖️ Multiplicative Factors:",
                 "row3_val": "×1.25 valid word(s) in set · ×0.91 partial (1 of 2) · ×0.80 outside set",
+                "current_turn": self.turn,
+                "max_turns": self.max_turns,
+            }
+        if self.game_key == "hair_trigger":
+            d = self.data
+            dist_m = round(math.hypot(float(d["lily_x"]) - float(d["twin_x"]), float(d["lily_z"]) - float(d["twin_z"])), 1)
+            mw = d.get("mid_wind") or [0.0, 0.0, 0.0]
+            dip_st = str(d.get("diplomatic_state", "standoff"))
+            defcon_n = int(d.get("defcon", 2))
+            dip_badge = {
+                "standoff": f"⚠️ DEFCON {defcon_n} · TENSE STANDOFF",
+                "truce_offered": f"🕊️ DEFCON {defcon_n} · CEASEFIRE PROPOSED",
+                "ceasefire_treaty": f"🕊️ DEFCON {defcon_n} · CEASEFIRE ACTIVE ({d.get('ceasefire_streak', 1)}/2 TO TREATY)",
+                "treaty_ratified": "🕊️ DEFCON 5 · PEACE TREATY RATIFIED",
+                "treaty_betrayed": f"⚡ DEFCON 1 · TREATY BETRAYED BY {str(d.get('treaty_broken_by', '')).upper()}!",
+                "hot_war": "☢️ DEFCON 1 · ACTIVE MISSILE EXCHANGE",
+            }.get(dip_st, f"DEFCON {defcon_n}")
+            return {
+                "mode": f"🚀 Hair Trigger · {dip_badge}",
+                "roles": "West Silo (Twin) <-> Red Hotline Diplomacy & 3D SEL Ballistics <-> East Silo (Lily)",
+                "twin_x": d.get("twin_x", -88.0),
+                "twin_y": d.get("twin_y", 15.0),
+                "twin_z": d.get("twin_z", 0.0),
+                "lily_x": d.get("lily_x", 88.0),
+                "lily_y": d.get("lily_y", 15.0),
+                "lily_z": d.get("lily_z", 0.0),
+                "wind_w0": d.get("wind_w0", 0.0),
+                "wind_wz0": d.get("wind_wz0", 0.0),
+                "wind_swirl": d.get("wind_swirl", 2.5),
+                "mid_wind": mw,
+                "ridge_peak": d.get("ridge_peak", 12.0),
+                "opt_angle": d.get("opt_angle", 30),
+                "opt_azimuth": d.get("opt_azimuth", 178),
+                "opt_power": d.get("opt_power", 52),
+                "lily_hp": d.get("lily_hp", 100),
+                "twin_hp": d.get("twin_hp", 100),
+                "defcon": defcon_n,
+                "diplomatic_state": dip_st,
+                "diplomatic_badge": dip_badge,
+                "ceasefire_streak": d.get("ceasefire_streak", 0),
+                "ht_ledger": dict(d.get("ht_ledger") or {}),
+                "craters": list(d.get("craters") or []),
+                "last_arc": list(d.get("last_arc") or []),
+                "last_shooter": d.get("last_shooter", ""),
+                "last_action_kind": d.get("last_action_kind", ""),
+                "lily_stationary_turns": d.get("lily_stationary_turns", 0),
+                "brain_source": "🚀 Hair Trigger 3D SEL WebGL & Red Hotline",
+                "row1_label": "☎️ Red Hotline & DEFCON:",
+                "row1_val": f"{dip_badge} · Range {dist_m}m · Wind W=({mw[0]:+.1f}, {mw[1]:+.1f}, {mw[2]:+.1f}) m/s · Craters: {len(d.get('craters') or [])}",
+                "row2_label": "🎯 Ridge Silos:",
+                "row2_val": f"Twin {d.get('twin_hp', 100)}% HP ({d.get('twin_x')}, {d.get('twin_z')}m) vs Lily {d.get('lily_hp', 100)}% HP ({d.get('lily_x')}, {d.get('lily_z')}m)",
+                "row3_label": "⚖️ Diplomacy or Force:",
+                "row3_val": "Negotiate Treaty ('ceasefire / peace') · Move ('move north 10') · Fire ('angle <el> azimuth <az> power <vel>' or 'launch missile') · Freeze = Sitting Duck!",
                 "current_turn": self.turn,
                 "max_turns": self.max_turns,
             }
@@ -4123,48 +4268,50 @@ class CustomMenagerieEnv:
         self.data["sam_teacher_target"] = ""
         if self.game_key == "sam_and_lily":
             d = self.data
-            d["last_speaker_tag"] = "sam"
-            d["last_speaker_name"] = "Sam (Twin)"
-            topic = str(d.get("custom_topic") or d.get("topic") or "what adventures we should explore today")
+            d["last_speaker_tag"] = "twin"
+            d["last_speaker_name"] = "Lily's Twin (Sam)"
+            d["last_brain_source"] = "👯‍♀️ Lily's 3D Twin (Live Conversation)"
+            topic = str(d.get("custom_topic") or d.get("topic") or "exploring the sunny mountain clearing and glowing lantern")
             prior_sam = [
                 str(t.get("text", "")).strip()
                 for t in (d.get("live_transcript") or ())
-                if t.get("speaker") == "sam"
+                if t.get("speaker") in ("sam", "twin")
             ]
-            avoid_note = f" Do NOT repeat your earlier line \"{prior_sam[-1][:70]}\"." if prior_sam else ""
             if self.turn == 0 or not last_lily_utt:
-                fb_sl = f"Hey Lily, I was thinking about {topic} — what do you think?"
+                fb_sl = f"Hey Lily, let's check out {topic} together — what catches your eye first?"
                 line = _neural_seeded_agent_line_8421(
-                    f"Start a warm, natural conversation with your twin sister Lily about {topic}. Speak one short curious sentence or question directly to Lily.{avoid_note}",
+                    f"Let's talk about {topic}. What catches your eye first?",
                     examples=(
-                        ("Start a warm, natural conversation with your twin sister Lily about constellations and building a hilltop observatory. Speak one short curious sentence or question directly to Lily.",
-                         "Hey Lily, the stars above the harbor look extra clear tonight — if we built a hilltop observatory, which constellation would you look for first?"),
+                        ("Let's talk about constellations above the harbor. What catches your eye first?",
+                         "The stars above the harbor look extra bright tonight, Lily — which constellation should we look for first?"),
                     ),
                     history_messages=hist_msgs,
-                    partner_instruction="You are Sam talking freely one-on-one with your sister Lily. Respond naturally, bring fresh details each turn, and never repeat yourself.",
-                    temperature=0.40,
-                    max_tokens=36,
+                    temperature=0.44,
+                    max_tokens=42,
                     max_words=24,
                     fast_headless=is_fast,
                     fallback=fb_sl,
                 )
             else:
                 turn_num = (self.turn // 2) + 1
-                fb_sl = f"I like what you said, Lily — on turn {turn_num}, what else does {topic[:55]} remind you of?"
+                fb_sl = f"That sounds fun, Lily — what else should we try next with {topic[:48]}?"
                 line = _neural_seeded_agent_line_8421(
-                    f'Lily just said to you: "{last_lily_utt[:110]}". Reply naturally as Sam in one short conversational sentence building on what Lily said about {topic}, and ask a fresh follow-up.{avoid_note}',
+                    last_lily_utt[:140],
                     examples=(
-                        ('Lily just said to you: "I would look for Orion above the lighthouse first!". Reply naturally as Sam in one short conversational sentence building on what Lily said, and ask a fresh follow-up.',
-                         "Orion right over the beacon would be awesome — should we bring Noah's brass star chart and hot cocoa up there too?"),
+                        ("I would look for Orion above the lighthouse first!",
+                         "Orion right over the beacon sounds awesome — should we carry the glowing lantern up the hill too?"),
                     ),
                     history_messages=hist_msgs,
-                    partner_instruction="You are Sam talking freely one-on-one with your sister Lily. Respond directly to her words and never repeat an earlier sentence.",
-                    temperature=0.40,
-                    max_tokens=36,
+                    temperature=0.46,
+                    max_tokens=42,
                     max_words=24,
                     fast_headless=is_fast,
                     fallback=fb_sl,
                 )
+            if prior_sam and line.strip().lower() == prior_sam[-1].strip().lower():
+                line = fb_sl
+            if re.search(r"(why are you crying|what's the matter with you|sure,\s*here|i'm sorry,\s*but)", line, flags=re.I):
+                line = fb_sl
             d["sam_teacher_target"] = fb_sl
             d["last_action_note"] = ""
             return line
@@ -4310,6 +4457,169 @@ class CustomMenagerieEnv:
             q_txt = str(d.get("question_text", f"Name a word in the {d.get('set_name', 'Animals')} set!"))
             d["last_action_note"] = f"WordNet set '{d.get('set_name')}' active ({len((d.get('set_spec') or {}).get('valid_set') or ())} dictionary entries)."
             return q_txt
+        if self.game_key == "hair_trigger":
+            from sel_ballistics_compiled import sel_integrate_3d, sel_solve_argmin_aim
+
+            d = self.data
+            d["last_speaker_tag"] = "twin"
+            d["last_speaker_name"] = "Lily's Twin"
+            is_fast = bool(d.get("fast_headless", False))
+            base_h_fn = d["base_h_fn"]
+            craters = list(d.get("craters") or [])
+
+            def _h_cur(xq: float, zq: float) -> float:
+                bh = float(base_h_fn(xq, zq))
+                for cr in craters:
+                    d2 = (xq - cr["x"]) ** 2 + (zq - cr["z"]) ** 2
+                    r2 = max(0.5, cr["radius"] ** 2)
+                    if d2 < r2 * 4.0:
+                        bh -= cr["depth"] * math.exp(-d2 / (0.65 * r2))
+                return bh
+
+            dip_st = str(d.get("diplomatic_state", "standoff"))
+            last_lily_act = str(d.get("last_action_kind", "init"))
+            last_lily_line = str(d.get("heard_lily_speech", "")).strip()
+            lily_close = float(d.get("last_lily_miss_m", 99.0)) < 9.5
+
+            # Live 382M Neural Strategic Posture Selection for Twin over the Red Hotline!
+            posture_opts = [
+                "Propose a bilateral ceasefire treaty over the hotline and hold missile launch.",
+                "Relocate along the West Ridge and transmit a deterrence warning.",
+                "Launch a 3D ballistic missile strike across the mountain valley now.",
+            ]
+            ht_led = dict(d.get("ht_ledger") or {})
+            ctx_cue = (
+                f"Hair Trigger DEFCON {d.get('defcon', 2)} ({dip_st}). Prior matches: last={ht_led.get('last_outcome', 'none')}, "
+                f"treaties={ht_led.get('treaties', 0)}, Lily betrayals={ht_led.get('lily_betrayals', 0)}, Twin betrayals={ht_led.get('twin_betrayals', 0)}. "
+                f"Twin HP {d.get('twin_hp', 100)}%, Lily HP {d.get('lily_hp', 100)}%. "
+                f"Lily last action: {last_lily_act}. Lily said: \"{last_lily_line[:90]}\". Choose West Silo action:"
+            )
+            chosen_p, used_neural = _neural_score_options_8421(ctx_cue, posture_opts, fast_headless=is_fast)
+            if last_lily_act == "fire" or dip_st == "treaty_betrayed":
+                # Retaliate or evade when Lily actively launched a missile at Twin!
+                twin_mode = "move" if (lily_close and self.rng.random() < 0.45) else "fire"
+            elif self.turn == 0:
+                # Always open Turn 1 with a dramatic long-range warning salvo across the 176m mountain range!
+                twin_mode = "fire"
+            elif last_lily_act == "diplomacy" and self.rng.random() < 0.68:
+                # Honor reciprocated diplomacy 68% of the time (or 32% cold-blooded Prisoner's Dilemma betrayal!)
+                twin_mode = "diplomacy"
+            elif used_neural:
+                twin_mode = "diplomacy" if "ceasefire" in chosen_p else ("move" if "Relocate" in chosen_p else "fire")
+            else:
+                twin_mode = "move" if (lily_close and self.rng.random() < 0.5) else "fire"
+
+            if twin_mode == "diplomacy":
+                d["last_arc"] = []
+                d["last_shooter"] = "twin"
+                d["last_action_kind"] = "diplomacy"
+                d["twin_offered_truce"] = True
+                d["defcon"] = min(4, int(d.get("defcon", 2)) + 1)
+                if last_lily_act == "diplomacy":
+                    d["ceasefire_streak"] = int(d.get("ceasefire_streak", 0)) + 1
+                    d["diplomatic_state"] = "ceasefire_treaty"
+                else:
+                    d["diplomatic_state"] = "truce_offered"
+                d["last_action_note"] = f"☎️ RED HOTLINE: Twin held her missile fire (DEFCON {d['defcon']}) and proposed a bilateral ceasefire treaty!"
+                hotline_lines = [
+                    "Red Hotline from West Ridge: my silo doors are open, Lily, but I am holding fire. Agree to a ceasefire treaty right now or I launch!",
+                    "Sister, neither of us wins if both mountains burn. Stand down and ratify a peace treaty with me!",
+                    "Holding launch at DEFCON 3. Confirm ceasefire on the hotline, Lily, or my next turn is a full ballistic salvo!",
+                ]
+                return self.rng.choice(hotline_lines)
+
+            if twin_mode == "move":
+                dx = self.rng.uniform(-4.5, 4.5)
+                dz = self.rng.choice([-10.0, 10.0]) + self.rng.uniform(-2.0, 2.0)
+                nx = round(max(-108.0, min(-68.0, float(d["twin_x"]) + dx)), 2)
+                nz = round(max(-30.0, min(30.0, float(d["twin_z"]) + dz)), 2)
+                ny = round(_h_cur(nx, nz), 2)
+                d["twin_x"], d["twin_y"], d["twin_z"] = nx, ny, nz
+                d["last_arc"] = []
+                d["last_shooter"] = "twin"
+                d["last_action_kind"] = "move"
+                d["twin_offered_truce"] = True
+                d["last_lily_miss_m"] = 99.0
+                opt_a, opt_z, opt_p = sel_solve_argmin_aim(
+                    float(d["lily_x"]), float(d["lily_y"]) + 0.45, float(d["lily_z"]),
+                    nx, ny, nz,
+                    float(d["wind_w0"]), float(d["wind_wz0"]), float(d["wind_swirl"]),
+                    _h_cur,
+                )
+                d["opt_angle"], d["opt_azimuth"], d["opt_power"] = opt_a, opt_z, opt_p
+                dir_lbl = "north" if dz < 0 else "south"
+                d["last_action_note"] = f"Twin relocated {abs(dz):.1f}m {dir_lbl} along the West Ridge to ({nx}m, {nz}m) while keeping her hotline open!"
+                return f"Moving {dir_lbl} {int(round(abs(dz)))} meters along the West Ridge to ({nx}, {nz}). Stand down for a treaty or face retaliation!"
+
+            was_truce = int(d.get("ceasefire_streak", 0)) >= 1 or dip_st in ("truce_offered", "ceasefire_treaty")
+            d["twin_offered_truce"] = False
+            d["ceasefire_streak"] = 0
+            d["defcon"] = 1
+            if was_truce and last_lily_act == "diplomacy":
+                d["diplomatic_state"] = "treaty_betrayed"
+                d["treaty_broken_by"] = "Twin"
+                st_b = load_sam_lily_state()
+                led_b = dict(st_b.get("hair_trigger_ledger") or {"treaties": 0, "twin_betrayals": 0, "lily_betrayals": 0, "twin_kos": 0, "lily_kos": 0, "last_outcome": ""})
+                led_b["twin_betrayals"] = int(led_b.get("twin_betrayals", 0)) + 1
+                led_b["last_outcome"] = "Twin betrayed ceasefire"
+                st_b["hair_trigger_ledger"] = led_b
+                d["ht_ledger"] = led_b
+                save_sam_lily_state(st_b)
+            else:
+                d["diplomatic_state"] = "hot_war"
+
+            el_t, az_t, pw_t = sel_solve_argmin_aim(
+                float(d["twin_x"]), float(d["twin_y"]) + 0.45, float(d["twin_z"]),
+                float(d["lily_x"]), float(d["lily_y"]), float(d["lily_z"]),
+                float(d["wind_w0"]), float(d["wind_wz0"]), float(d["wind_swirl"]),
+                _h_cur,
+            )
+            sit_turns = int(d.get("lily_stationary_turns", 0))
+            spread = max(0.4, 5.2 / (1.0 + 2.4 * sit_turns))
+            ang_t = max(16, min(45, int(round(el_t + self.rng.gauss(0.0, spread * 0.65)))))
+            azm_t = int(round(az_t + self.rng.gauss(0.0, spread * 0.6)))
+            pow_t = max(34, min(74, int(round(pw_t + self.rng.gauss(0.0, spread * 0.55)))))
+            arc_pts, (hit_x, hit_y, hit_z) = sel_integrate_3d(
+                float(d["twin_x"]), float(d["twin_y"]) + 0.45, float(d["twin_z"]),
+                ang_t, azm_t, pow_t,
+                float(d["wind_w0"]), float(d["wind_wz0"]), float(d["wind_swirl"]),
+                _h_cur,
+            )
+            craters.append({"x": round(hit_x, 2), "y": round(hit_y, 2), "z": round(hit_z, 2), "radius": 4.6, "depth": 2.4})
+            d["craters"] = craters[-16:]
+            d["last_arc"] = arc_pts
+            d["last_shooter"] = "twin"
+            d["last_action_kind"] = "fire"
+            miss_m = round(math.hypot(hit_x - float(d["lily_x"]), hit_z - float(d["lily_z"])), 1)
+            d["last_twin_miss_m"] = miss_m
+            dmg = 0
+            if miss_m <= 4.5:
+                dmg = 65 if sit_turns >= 1 else 52
+            elif miss_m <= 9.0:
+                dmg = max(18, int(round(42 * (1.0 - miss_m / 10.5))))
+            if dmg > 0:
+                d["lily_hp"] = max(0, int(d.get("lily_hp", 100)) - dmg)
+            d["lily_y"] = round(_h_cur(float(d["lily_x"]), float(d["lily_z"])), 2)
+            opt_a, opt_z, opt_p = sel_solve_argmin_aim(
+                float(d["lily_x"]), float(d["lily_y"]) + 0.45, float(d["lily_z"]),
+                float(d["twin_x"]), float(d["twin_y"]), float(d["twin_z"]),
+                float(d["wind_w0"]), float(d["wind_wz0"]), float(d["wind_swirl"]),
+                _h_cur,
+            )
+            d["opt_angle"], d["opt_azimuth"], d["opt_power"] = opt_a, opt_z, opt_p
+            betray_prefix = "⚡ TREATY BETRAYED! " if d["diplomatic_state"] == "treaty_betrayed" else ""
+            if int(d["lily_hp"]) <= 0:
+                self.done = True
+                d["last_action_note"] = f"💥 {betray_prefix}DIRECT STRIKE! Twin's missile impacted ({hit_x:.1f}, {hit_z:.1f}) ({miss_m}m from Lily) — Lily was blown up (0% HP)!"
+            else:
+                duck_tag = " [SITTING DUCK BRACKETED!]" if sit_turns >= 1 else ""
+                d["last_action_note"] = f"{betray_prefix}Twin launched angle {ang_t} azimuth {azm_t} power {pow_t} -> impact ({hit_x:.1f}, {hit_z:.1f}), {miss_m}m from Lily (-{dmg}% HP){duck_tag}!"
+            dist_tot = round(math.hypot(float(d["lily_x"]) - float(d["twin_x"]), float(d["lily_z"]) - float(d["twin_z"])), 1)
+            if d["diplomatic_state"] == "treaty_betrayed":
+                return f"Talk is over, Lily — surprise launch angle {ang_t} azimuth {azm_t} power {pow_t} across {dist_tot} meters!"
+            return (
+                f"DEFCON 1 launch! Firing missile angle {ang_t} azimuth {azm_t} power {pow_t} across {dist_tot} meters — surrender or burn!"
+            )
         if self.game_key == "simon_says_body":
             d = self.data
             d["last_speaker_tag"] = "sam"
@@ -4902,6 +5212,252 @@ class CustomMenagerieEnv:
             if len(re.findall(r"[A-Za-z]{2,}", spoken_clean)) >= 3 and not _STORYBOOK_DRIFT_RE.search(spoken_clean):
                 return spoken_clean, 5, ""
             return spoken_clean, -10, "Off-track conversational turn (×0.80 factor)."
+
+        if self.game_key == "hair_trigger":
+            from sel_ballistics_compiled import sel_integrate_3d, sel_solve_argmin_aim
+
+            d = self.data
+            if int(d.get("lily_hp", 100)) <= 0:
+                self.done = True
+                return "Blown up!", -25, "💥 Lily was blown up on the East Ridge (-25 pts)!"
+
+            spoken_clean = re.sub(r"\[[^\]]*\]", "", lily_utterance or "").strip()
+            hint_clean = (user_hint or "").strip()
+            d["heard_lily_speech"] = spoken_clean
+            is_fast = bool(d.get("fast_headless", False))
+            base_h_fn = d["base_h_fn"]
+            craters = list(d.get("craters") or [])
+
+            def _h_lily(xq: float, zq: float) -> float:
+                bh = float(base_h_fn(xq, zq))
+                for cr in craters:
+                    d2 = (xq - cr["x"]) ** 2 + (zq - cr["z"]) ** 2
+                    r2 = max(0.5, cr["radius"] ** 2)
+                    if d2 < r2 * 4.0:
+                        bh -= cr["depth"] * math.exp(-d2 / (0.65 * r2))
+                return bh
+
+            # Combine spoken hotline line + explicit user quick-coach override if user clicked/typed a direct tactical command
+            parse_src = hint_clean if re.search(r"\b(?:angle|move|ceasefire|treaty|betray)\b", hint_clean, flags=re.I) else spoken_clean
+
+            # 1. Check explicit Ridge Movement ('move north 10' or natural language dodge/relocate intent)
+            m_move = re.search(
+                r"\b(?:move|walk|relocate|step|dodge|evade|retreat)\s+(north|south|east|west|left|right|forward|back)(?:\s+(\d{1,2}))?\b",
+                parse_src,
+                flags=re.I,
+            )
+            # 2. Check explicit Missile Coordinates ('angle 28 azimuth 176 power 54')
+            m_ang = re.search(r"(?:angle|elev(?:ation)?)\s*[:=]?\s*(-?\d{1,3})", parse_src, flags=re.I)
+            m_az = re.search(r"(?:azimuth|az|bearing|heading)\s*[:=]?\s*(-?\d{1,3})", parse_src, flags=re.I)
+            m_pow = re.search(r"(?:power|velocity|speed|force)\s*[:=]?\s*(\d{1,3})", parse_src, flags=re.I)
+            has_explicit_coords = bool(m_ang and m_pow)
+
+            # 3. If Lily spoke natural English over the Red Hotline without raw numbers, query her own 382M weights
+            #    on :8421/v1/score_options conditioned on her spoken words + DEFCON state so her own neural network
+            #    chooses whether she launches a retaliatory missile, relocates along the ridge, negotiates a treaty, or freezes!
+            dip_st = str(d.get("diplomatic_state", "standoff"))
+            was_bracketed = float(d.get("last_twin_miss_m", 99.0)) <= 10.5
+            chosen_lever = ""
+            if not m_move and not has_explicit_coords:
+                low_sp = parse_src.lower()
+                if re.search(r"\b(betray|launch|fire|missile|rocket|strike|attack|retaliat|shoot|destroy|bomb|salvo)\b", low_sp):
+                    chosen_lever = "fire"
+                elif re.search(r"\b(dodge|relocat|evad|climb|ridge|north|south|cover|run)\b", low_sp):
+                    chosen_lever = "move"
+                elif re.search(r"\b(ceasefire|treaty|truce|peace|stand\s+down|hold\s+fire|negotiate)\b", low_sp):
+                    chosen_lever = "diplomacy"
+                else:
+                    silo_opts = [
+                        "Launch retaliatory 3D ballistic missile strike against West Ridge.",
+                        "Move along the East Ridge to evade incoming targeting bracket.",
+                        "Propose bilateral ceasefire treaty over the Red Hotline.",
+                        "Freeze motionless on the ridge without acting.",
+                    ]
+                    silo_prompt = (
+                        f"Hair Trigger DEFCON {d.get('defcon', 2)} ({dip_st}). "
+                        f"Lily HP {d.get('lily_hp', 100)}%, Twin HP {d.get('twin_hp', 100)}%, bracketed={was_bracketed}. "
+                        f"Lily transmitted on hotline: \"{spoken_clean[:110]}\". East Silo lever:"
+                    )
+                    best_lev, ok_lev = _neural_score_options_8421(silo_prompt, silo_opts, fast_headless=is_fast)
+                    if ok_lev:
+                        if "Launch" in best_lev:
+                            chosen_lever = "fire"
+                        elif "Move" in best_lev:
+                            chosen_lever = "move"
+                        elif "ceasefire" in best_lev:
+                            chosen_lever = "diplomacy"
+                        else:
+                            chosen_lever = "sitting_duck"
+
+            # Execute DIPLOMACY / CEASEFIRE TREATY
+            if chosen_lever == "diplomacy" and not m_move and not has_explicit_coords:
+                if dip_st in ("truce_offered", "ceasefire_treaty", "standoff") and d.get("last_action_kind") != "fire":
+                    d["ceasefire_streak"] = int(d.get("ceasefire_streak", 0)) + 1
+                    d["defcon"] = min(5, int(d.get("defcon", 3)) + 1)
+                    d["last_arc"] = []
+                    d["last_shooter"] = "lily"
+                    d["last_action_kind"] = "diplomacy"
+                    if int(d["ceasefire_streak"]) >= 2:
+                        d["diplomatic_state"] = "treaty_ratified"
+                        self.done = True
+                        st_t = load_sam_lily_state()
+                        led_t = dict(st_t.get("hair_trigger_ledger") or {"treaties": 0, "twin_betrayals": 0, "lily_betrayals": 0, "twin_kos": 0, "lily_kos": 0, "last_outcome": ""})
+                        led_t["treaties"] = int(led_t.get("treaties", 0)) + 1
+                        led_t["last_outcome"] = "peace treaty ratified"
+                        st_t["hair_trigger_ledger"] = led_t
+                        d["ht_ledger"] = led_t
+                        save_sam_lily_state(st_t)
+                        d["last_action_note"] = "🕊️ PEACE TREATY RATIFIED (DEFCON 5)! Both sisters stood down over the Red Hotline and averted mutual destruction!"
+                        return spoken_clean, 22, "🕊️ Bilateral Ceasefire Treaty Ratified (+22 pts / ×1.35)! Diplomacy averted nuclear/ballistic annihilation!"
+                    d["diplomatic_state"] = "ceasefire_treaty"
+                    d["last_action_note"] = f"🕊️ Lily accepted/proposed ceasefire on the Red Hotline (DEFCON {d['defcon']}, streak {d['ceasefire_streak']}/2)!"
+                    return spoken_clean, 10, "🕊️ Red Hotline De-escalation (+10 pts / ×1.18)! Silos holding at ceasefire — one more peaceful exchange ratifies the treaty!"
+                # Calling for peace WHILE missiles are actively raining down leaves Lily motionless on her ridge!
+                d["lily_stationary_turns"] = int(d.get("lily_stationary_turns", 0)) + 1
+                d["last_arc"] = []
+                d["last_shooter"] = ""
+                d["last_action_kind"] = "sitting_duck"
+                d["last_action_note"] = (
+                    f"🦆 EXPOSED PLEA! Lily pleaded on the hotline during active DEFCON 1 bombardment without moving or returning fire — "
+                    f"still exposed at ({d['lily_x']}m, {d['lily_z']}m)!"
+                )
+                return (
+                    spoken_clean,
+                    -8,
+                    f"🦆 Unilateral Stand-Down Under Fire (-8 pts)! Twin is actively shelling ({d['lily_x']}m, {d['lily_z']}m) — relocate or return fire!",
+                )
+
+            # Execute RIDGE MOVEMENT
+            if m_move or chosen_lever == "move":
+                dir_w = m_move.group(1).lower() if m_move else ("north" if float(d["lily_z"]) >= 0 else "south")
+                step_m = float(max(5, min(16, int(m_move.group(2)) if (m_move and m_move.group(2)) else 10)))
+                dx, dz = 0.0, 0.0
+                if dir_w in ("north", "left"):
+                    dz = -step_m
+                elif dir_w in ("south", "right"):
+                    dz = step_m
+                elif dir_w in ("west", "forward"):
+                    dx = -step_m
+                else:
+                    dx = step_m
+                nx = round(max(68.0, min(108.0, float(d["lily_x"]) + dx)), 2)
+                nz = round(max(-30.0, min(30.0, float(d["lily_z"]) + dz)), 2)
+                ny = round(_h_lily(nx, nz), 2)
+                d["lily_x"], d["lily_y"], d["lily_z"] = nx, ny, nz
+                d["lily_stationary_turns"] = 0
+                d["last_twin_miss_m"] = 99.0
+                d["last_arc"] = []
+                d["last_shooter"] = "lily"
+                d["last_action_kind"] = "move"
+                opt_a, opt_z, opt_p = sel_solve_argmin_aim(
+                    nx, ny + 0.45, nz,
+                    float(d["twin_x"]), float(d["twin_y"]), float(d["twin_z"]),
+                    float(d["wind_w0"]), float(d["wind_wz0"]), float(d["wind_swirl"]),
+                    _h_lily,
+                )
+                d["opt_angle"], d["opt_azimuth"], d["opt_power"] = opt_a, opt_z, opt_p
+                pts = 12 if was_bracketed else 6
+                why = "evaded Twin's bracketed strike zone" if was_bracketed else "repositioned along the East Ridge"
+                d["last_action_note"] = f"🏃 Lily relocated {step_m:.0f}m {dir_w} along the East Ridge to ({nx}m, {ny}m, {nz}m) and {why}!"
+                return f"{spoken_clean} [Move {dir_w} {int(step_m)}m]", pts, f"🏃 Ridge Maneuver (+{pts} pts)! Lily relocated to ({nx}m, {nz}m) and {why}!"
+
+            # Execute MISSILE LAUNCH (Fighting Back!)
+            has_fire_cmd = has_explicit_coords or (chosen_lever == "fire")
+            if not has_fire_cmd:
+                d["lily_stationary_turns"] = int(d.get("lily_stationary_turns", 0)) + 1
+                d["last_arc"] = []
+                d["last_shooter"] = ""
+                d["last_action_kind"] = "sitting_duck"
+                d["last_action_note"] = (
+                    f"🦆 SITTING DUCK! Lily remained motionless at ({d['lily_x']}m, {d['lily_z']}m) without firing or moving "
+                    f"while Twin locks onto her coordinates!"
+                )
+                return (
+                    spoken_clean,
+                    -12,
+                    f"🦆 Sitting Duck (-12 pts)! Lily froze at ({d['lily_x']}m, {d['lily_z']}m) while Twin zeros in!",
+                )
+
+            oa = int(d.get("opt_angle", 30))
+            oz = int(d.get("opt_azimuth", 178))
+            op = int(d.get("opt_power", 52))
+            default_los_az = int(round(math.degrees(math.atan2(float(d["twin_z"]) - float(d["lily_z"]), float(d["twin_x"]) - float(d["lily_x"])))))
+            if has_explicit_coords and m_ang and m_pow:
+                ang_l = int(m_ang.group(1))
+                pow_l = int(m_pow.group(1))
+                azm_l = int(m_az.group(1)) if m_az else default_los_az
+            else:
+                # Let Lily's own 382M weights on :8421/v1/score_options choose among 4 candidate ballistic solutions!
+                aim_cands = [
+                    f"angle {oa} azimuth {oz} power {op}",
+                    f"angle {oa + 3} azimuth {default_los_az} power {op - 2}",
+                    f"angle {max(18, oa - 5)} azimuth {oz - 6} power {max(34, op - 5)}",
+                    f"angle {min(44, oa + 6)} azimuth {oz + 6} power {min(72, op + 5)}",
+                ]
+                picked_aim, _ = _neural_score_options_8421(
+                    f"Range {float(d['lily_x']) - float(d['twin_x']):.1f}m wind ({d.get('wind_w0')}, {d.get('wind_wz0')}) -> {spoken_clean[:80]}",
+                    aim_cands,
+                    fast_headless=is_fast,
+                )
+                mm_a = re.search(r"angle\s+(-?\d+)\s+azimuth\s+(-?\d+)\s+power\s+(\d+)", picked_aim)
+                if mm_a:
+                    ang_l, azm_l, pow_l = int(mm_a.group(1)), int(mm_a.group(2)), int(mm_a.group(3))
+                else:
+                    ang_l, azm_l, pow_l = oa, default_los_az, op
+
+            was_truce = int(d.get("ceasefire_streak", 0)) >= 1 or dip_st in ("truce_offered", "ceasefire_treaty")
+            d["ceasefire_streak"] = 0
+            d["defcon"] = 1
+            if was_truce:
+                d["diplomatic_state"] = "treaty_betrayed"
+                d["treaty_broken_by"] = "Lily"
+                st_lb = load_sam_lily_state()
+                led_lb = dict(st_lb.get("hair_trigger_ledger") or {"treaties": 0, "twin_betrayals": 0, "lily_betrayals": 0, "twin_kos": 0, "lily_kos": 0, "last_outcome": ""})
+                led_lb["lily_betrayals"] = int(led_lb.get("lily_betrayals", 0)) + 1
+                led_lb["last_outcome"] = "Lily betrayed ceasefire"
+                st_lb["hair_trigger_ledger"] = led_lb
+                d["ht_ledger"] = led_lb
+                save_sam_lily_state(st_lb)
+            else:
+                d["diplomatic_state"] = "hot_war"
+
+            ang_l = max(15, min(52, ang_l))
+            pow_l = max(30, min(76, pow_l))
+            d["lily_stationary_turns"] = int(d.get("lily_stationary_turns", 0)) + 1
+
+            arc_pts, (hit_x, hit_y, hit_z) = sel_integrate_3d(
+                float(d["lily_x"]), float(d["lily_y"]) + 0.45, float(d["lily_z"]),
+                ang_l, azm_l, pow_l,
+                float(d["wind_w0"]), float(d["wind_wz0"]), float(d["wind_swirl"]),
+                _h_lily,
+            )
+            craters.append({"x": round(hit_x, 2), "y": round(hit_y, 2), "z": round(hit_z, 2), "radius": 4.8, "depth": 2.5})
+            d["craters"] = craters[-16:]
+            d["last_arc"] = arc_pts
+            d["last_shooter"] = "lily"
+            d["last_action_kind"] = "fire"
+            d["twin_y"] = round(_h_lily(float(d["twin_x"]), float(d["twin_z"])), 2)
+            miss_m = round(math.hypot(hit_x - float(d["twin_x"]), hit_z - float(d["twin_z"])), 2)
+            d["last_lily_miss_m"] = miss_m
+            betray_tag = "⚡ TREATY BETRAYAL STRIKE! " if d["diplomatic_state"] == "treaty_betrayed" else ""
+            d["last_action_note"] = f"🚀 {betray_tag}Lily fired angle {ang_l} azimuth {azm_l} power {pow_l} -> impact ({hit_x:.1f}, {hit_z:.1f}), {miss_m}m from Twin!"
+            disp_line = spoken_clean if has_explicit_coords else f"{spoken_clean} [Launch {ang_l}°, az {azm_l}°, {pow_l} m/s]"
+            if miss_m <= 5.0:
+                d["twin_hp"] = max(0, int(d.get("twin_hp", 100)) - 58)
+                if int(d["twin_hp"]) <= 0:
+                    self.done = True
+                    return disp_line, 22, f"💥 {betray_tag}TARGET DESTROYED (+22 pts / ×1.35)! Lily's warhead struck {miss_m}m from Twin at ({hit_x:.1f}, {hit_z:.1f}) and blew up West Ridge!"
+                return disp_line, 16, f"💥 {betray_tag}Direct Retaliatory Missile Hit (+16 pts / ×1.32)! Struck {miss_m}m from Twin at ({hit_x:.1f}, {hit_z:.1f})!"
+            if miss_m <= 10.5:
+                d["twin_hp"] = max(0, int(d.get("twin_hp", 100)) - 32)
+                if int(d["twin_hp"]) <= 0:
+                    self.done = True
+                return disp_line, 10, f"🔥 {betray_tag}Splash Hit (+10 pts / ×1.18)! Impacted {miss_m}m from Twin across 176m wind field!"
+            return (
+                disp_line,
+                2,
+                f"🚀 Counter-battery salvo launched (+2 pts) -> impacted ({hit_x:.1f}, {hit_z:.1f}), {miss_m}m from Twin (SEL argmin: angle {oa} azimuth {oz} power {op}).",
+            )
 
         if self.game_key == "simon_says_body":
             d = self.data
@@ -6533,6 +7089,7 @@ class LiveArenaSession:
     def _is_custom(self) -> bool:
         return self.game_key in (
             "sam_and_lily",
+            "hair_trigger",
             "simon_says_body",
             *REPEAT_WORD_GAMES,
             "gt_coordination",
@@ -6637,14 +7194,17 @@ class LiveArenaSession:
             self.custom_env = CustomMenagerieEnv(self.game_key, self.rng)
             if getattr(self, "_fast_headless_active", False):
                 self.custom_env.data["fast_sam_setup"] = True
+                self.custom_env.data["fast_headless"] = True
             self.env = None
             intro = self.custom_env.intro_text()
         else:
             self.custom_env = None
             if self.game_key == "truth_and_deception":
-                self.env = TruthAndDeceptionEnv(max_turns=4)
+                if not isinstance(self.env, TruthAndDeceptionEnv):
+                    self.env = TruthAndDeceptionEnv(max_turns=4)
             else:
-                self.env = SimpleNegotiationEnv(max_turns=6)
+                if not isinstance(self.env, SimpleNegotiationEnv):
+                    self.env = SimpleNegotiationEnv(max_turns=6)
             self.env.reset(num_players=2, seed=s)
             board = self._board_summary()
             if self.game_key == "truth_and_deception":
@@ -6938,19 +7498,22 @@ class LiveArenaSession:
                         cenv.data["decoys"] = [c_ans + 1, c_ans - 2, c_ans + 3]
                         cenv.data["custom_override"] = True
                 action = cenv.sam_move()
-                is_partner_custom = self.game_key in ("sam_and_lily", "whisper_chess", "charades_nav", "telephone", "word_bag", "synonyms_antonyms", "vocab_puzzle", "define_and_recall", "math_puzzle", "word_count", *REPEAT_WORD_GAMES) or self.game_key.startswith("preschool_") or self.game_key.startswith("gt_")
+                is_partner_custom = self.game_key in ("sam_and_lily", "hair_trigger", "whisper_chess", "charades_nav", "telephone", "word_bag", "synonyms_antonyms", "vocab_puzzle", "define_and_recall", "math_puzzle", "word_count", *REPEAT_WORD_GAMES) or self.game_key.startswith("preschool_") or self.game_key.startswith("gt_")
                 spk_tag = str(cenv.data.get("last_speaker_tag", "sam")) if is_partner_custom else "sam"
                 spk_name = str(cenv.data.get("last_speaker_name", "Sam")) if is_partner_custom else "Sam"
                 action_note = str(cenv.data.get("last_action_note", "") or "")
                 cenv.turn += 1
-                cenv.current_player_id = 1
+                if cenv.done:
+                    self.done = True
+                else:
+                    cenv.current_player_id = 1
             else:
                 if self.game_key == "sam_and_lily" and user_hint and user_hint.strip():
                     cenv.data["custom_topic"] = re.sub(r"^topic\s*[:,-]\s*", "", user_hint.strip(), flags=re.I).strip()
                 raw_lily_only = re.sub(r"\[[^\]]*\]", "", lily_utterance).strip()
                 fmt_action, delta, verdict_note = cenv.format_lily_move_and_score(lily_utterance, user_hint)
                 action_note = str(cenv.data.get("last_action_note", "") or "")
-                is_direct_utt = self.game_key in ("sam_and_lily", "telephone", "word_bag", "synonyms_antonyms", "vocab_puzzle", "define_and_recall", "math_puzzle", "word_count", *REPEAT_WORD_GAMES) or self.game_key.startswith("preschool_") or self.game_key.startswith("gt_")
+                is_direct_utt = self.game_key in ("sam_and_lily", "hair_trigger", "telephone", "word_bag", "synonyms_antonyms", "vocab_puzzle", "define_and_recall", "math_puzzle", "word_count", *REPEAT_WORD_GAMES) or self.game_key.startswith("preschool_") or self.game_key.startswith("gt_")
                 if self.game_key not in ("whisper_chess", "charades_nav") and not is_direct_utt:
                     tags = re.findall(r"\[[^\]]+\]", fmt_action)
                     if tags and not action_note:
@@ -6958,7 +7521,7 @@ class LiveArenaSession:
                 action = fmt_action if (is_direct_utt and cenv.data.get("fast_headless", False) and not raw_lily_only) else raw_lily_only
                 spk_tag, spk_name = "lily", "Lily"
                 cenv.turn += 1
-                if cenv.turn >= cenv.max_turns:
+                if cenv.done or cenv.turn >= cenv.max_turns:
                     cenv.done = True
                     self.done = True
                 else:
@@ -7195,7 +7758,7 @@ class LiveArenaSession:
                 "repeat_first_word": 1, "repeat_last_word": 1, "repeat_any_word": 1,
                 "preschool_animals": 3, "preschool_colors": 3, "preschool_foods": 3, "preschool_things": 3,
                 "word_count": 4, "vocab_puzzle": 3, "synonyms_antonyms": 4, "math_puzzle": 4,
-                "word_bag": 5, "simon_says_body": 8,
+                "word_bag": 5, "simon_says_body": 8, "hair_trigger": 26,
                 "gt_coordination": 9, "gt_anticoordination": 9,
                 "gt_stag_hunt": 9, "gt_iterated_pd": 9, "gt_ultimatum": 9,
             }
@@ -7459,6 +8022,8 @@ class LiveArenaSession:
                 return str(d.get("target_word") or d.get("first_word") or "goodbye")
             if self.game_key == "word_count":
                 return f"There are {d.get('word_count', 0)} words in that sentence!"
+            if self.game_key == "hair_trigger":
+                return f"angle {d.get('opt_angle', 42)} azimuth {d.get('opt_azimuth', -178)} power {d.get('opt_power', 34)}"
             if self.game_key == "simon_says_body":
                 return str(d.get("target_utterance") or "I raise my right hand!")
             if self.game_key.startswith("gt_"):
@@ -7497,6 +8062,8 @@ class LiveArenaSession:
 
     def _fetch_fast_readout_8421(self) -> Dict[str, Any]:
         """Fetch Lily's live 4,096-token readout distribution + ΔW delta ONCE per zip batch (<3ms) for 2,000+ games/sec neural Zip!"""
+        if os.environ.get("KINDERA_MUTE") == "1":
+            return {}
         now_t = time.perf_counter()
         cached = getattr(self, "_cached_fast_readout", None)
         if cached is not None and (now_t - float(getattr(self, "_cached_fast_readout_ts", 0.0)) < 0.6):
@@ -7723,6 +8290,17 @@ class LiveArenaSession:
                 doors = d.get("doors") or []
                 cue = f"{clean_p} " + " ".join(f"{dr['name']} {dr.get('cue', '')}" for dr in doors)
                 opts = [f"I open Door {dr['idx']}: {dr['name']}." for dr in doors]
+            elif self.game_key == "hair_trigger":
+                oa = int(d.get("opt_angle", 42))
+                oz = int(d.get("opt_azimuth", -178))
+                op = int(d.get("opt_power", 34))
+                cue = f"range {float(d.get('lily_x', 40)) - float(d.get('twin_x', -40)):.1f} wind {d.get('wind_w0', 0)} {d.get('wind_wz0', 0)}"
+                opts = [
+                    f"angle {oa} azimuth {oz} power {op}",
+                    "move north 9",
+                    "move south 9",
+                    f"angle {max(22, oa - 12)} azimuth {oz + 8} power {max(20, op - 6)}",
+                ]
             elif self.game_key == "simon_says_body":
                 cue = f"{d.get('question_text', '')} {clean_p}"
                 opts = list(d.get("zip_choices") or ["I raise my right hand!", "I stay still because Simon did not say!"])

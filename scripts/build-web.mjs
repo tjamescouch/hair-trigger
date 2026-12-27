@@ -20,7 +20,7 @@ const webDir = join(root, "web");
 mkdirSync(join(webDir, "models"), { recursive: true });
 mkdirSync(join(webDir, "checkpoints"), { recursive: true });
 
-for (const asset of ["favicon.svg", "favicon.ico", "logo.png"]) {
+for (const asset of ["favicon.svg", "favicon.ico", "logo.png", "sel_ballistics_webgl.js"]) {
   const src = join(avatarDir, asset);
   if (existsSync(src)) copyFileSync(src, join(webDir, asset));
 }
@@ -66,6 +66,7 @@ function transformHtmlForStaticWeb(rawHtml, isIndex) {
   out = out.replace(/href="\/"/g, 'href="./index.html"');
   out = out.replace(/"\/\?v="/g, '"./?v="');
   if (isIndex) {
+    out = out.replace(/from "\/sel_ballistics_webgl\.js"/g, 'from "./sel_ballistics_webgl.js"');
     out = out.replace(/src="\/weights"/g, 'src="./weights.html"');
     out = out.replace(/"\/weights\?/g, '"./weights.html?');
     out = out.replace(/"\/weights"/g, '"./weights.html"');

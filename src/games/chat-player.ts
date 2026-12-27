@@ -249,6 +249,82 @@ class DirectChatController {
       const friendsLine = `My family is Mom Clara, Dad Arthur, twin Sam, Nana Rose, Aunt Evelyn, Uncle Marcus, Cousins Maya and Leo, and Great-Uncle Tobias. Today my friends are ${socialSnap.friends.join(", ") || "Sam"}, and I am not friends with ${socialSnap.not_friends.join(", ") || "nobody"}.`;
       const asksAboutSocialOrFamily = /\b(family|friends?|mom|mother|dad|father|sister|brother|twin|uncle|aunt|cousins?|nana|grandma|tobias|clara|arthur|sam|maya|leo|evelyn|marcus|rose)\b/i.test(cleanUser);
       const asksAboutBodyOrProprioception = /\b(body|muscles?|hands?|arms?|fingers?|elbows?|shoulders?|spine|back|hips?|legs?|head|neck|eyes?|gaze|mouth|breath|breathing|posture|standing|moving|move|gesture|feel|feeling|propriocept\w*|conscious\w*|aware\w*)\b/i.test(cleanUser);
+      const asksAboutVisionOrRoom = /\b(see|seeing|look|looking|watch|around|room|world|terrain|hill|mountain|ground|walk|step|go|move|turn|approach|come|lantern|table|mailbox|crystal|emerald|sphere|ball|pedestal|stone|pick|grab|hold|holding|carry|open|drop|set down|where are you|in front of)\b/i.test(cleanUser);
+
+      // Embodied 3D HeightMap locomotion & object interaction when user directs Lily or Twin in the room!
+      let roomVisionLine = "";
+      if (process.env.NODE_ENV !== "test") {
+        try {
+          const lowU = cleanUser.toLowerCase();
+          const targetAgent = /\b(twin|sam)\b/.test(lowU) && /\b(walk|move|go|step|turn|pick|open|lantern|mailbox|crystal|sphere|table|pedestal)\b/.test(lowU)
+            ? "twin"
+            : "lily";
+          const propMap: Array<[RegExp, string]> = [
+            [/\blantern\b/, "glowing_lantern"],
+            [/\btable\b/, "wooden_table"],
+            [/\bmailbox\b/, "small_mailbox"],
+            [/\b(crystal|emerald|gem)\b/, "emerald_crystal"],
+            [/\b(sphere|ball|orb)\b/, "blue_sphere"],
+            [/\bpedestal\b/, "stone_pedestal"],
+          ];
+          let matchedProp = "";
+          for (const [rx, pk] of propMap) {
+            if (rx.test(lowU)) { matchedProp = pk; break; }
+          }
+          let worldAct = "";
+          if (/\b(drop|put down|set down)\b/.test(lowU)) {
+            worldAct = "drop";
+          } else if (matchedProp && /\b(pick|grab|take|hold|open|close|touch|inspect|use|interact)\b/.test(lowU)) {
+            // Approach first, then interact!
+            await fetch(`${bbtBaseUrl()}/world/step`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ agent: targetAgent, action: `approach:${matchedProp}`, step_dist: 1.65 }),
+              signal: AbortSignal.timeout(1200),
+            }).catch(() => {});
+            worldAct = `interact:${matchedProp}`;
+          } else if (matchedProp && /\b(walk|go|move|step|come|approach|look at|near|toward|to)\b/.test(lowU)) {
+            worldAct = `approach:${matchedProp}`;
+          } else if (/\bturn\s+left\b/.test(lowU)) {
+            worldAct = "turn_left";
+          } else if (/\bturn\s+right\b/.test(lowU)) {
+            worldAct = "turn_right";
+          } else if (/\b(walk|step|move|go)\s+(back|backward)\b/.test(lowU)) {
+            worldAct = "backward";
+          } else if (/\b(walk|step|move|go)\b/.test(lowU)) {
+            worldAct = "forward";
+          }
+          const wResp = worldAct
+            ? await fetch(`${bbtBaseUrl()}/world/step`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ agent: targetAgent, action: worldAct, step_dist: 1.25 }),
+                signal: AbortSignal.timeout(1400),
+              })
+            : (asksAboutVisionOrRoom
+                ? await fetch(`${bbtBaseUrl()}/world/state?observer=lily`, { signal: AbortSignal.timeout(1200) })
+                : null);
+          if (wResp && wResp.ok) {
+            const wJson = (await wResp.json()) as {
+              ok?: boolean;
+              agents?: Record<string, { x: number; y: number; z: number; holding?: string | null; last_action?: string }>;
+              visible?: Array<{ id: string; dist_m: number; bearing_deg: number; state: string }>;
+            };
+            if (wJson && wJson.ok) {
+              const me = wJson.agents?.lily;
+              const visList = (wJson.visible || []).slice(0, 4).map((v) => {
+                const dir = v.bearing_deg < -12 ? "left" : v.bearing_deg > 12 ? "right" : "ahead";
+                return `${v.id.replace(/_/g, " ")} (${v.state}, ${v.dist_m}m ${dir})`;
+              });
+              roomVisionLine =
+                `3D HeightMap room retina: standing at (${me?.x ?? 0}, elev ${me?.y ?? 0}m, ${me?.z ?? 0})` +
+                `${me?.holding ? `, holding ${me.holding.replace(/_/g, " ")}` : ""}` +
+                `${visList.length ? `, seeing ${visList.join(", ")}` : ""}.`;
+            }
+          }
+        } catch { /* non-fatal if world offline */ }
+      }
+
       const liveProp = bodyStream.latestProprioception();
       const freshProp = liveProp && Date.now() - liveProp.ts < 20000 ? liveProp : null;
       const proprioSystemLine = freshProp
@@ -256,7 +332,11 @@ class DirectChatController {
         : "";
 
       const sysPromptNow = getSystemPrompt();
-      const combinedSys = [sysPromptNow, asksAboutBodyOrProprioception ? proprioSystemLine : ""]
+      const combinedSys = [
+        sysPromptNow,
+        asksAboutBodyOrProprioception ? proprioSystemLine : "",
+        (asksAboutVisionOrRoom && roomVisionLine) ? roomVisionLine : "",
+      ]
         .filter(Boolean)
         .join(" ")
         .trim();

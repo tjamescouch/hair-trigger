@@ -43,6 +43,7 @@ const __dirname_resolved = dirname(fileURLToPath(import.meta.url));
 const SERVER_BOOT_ID = String(Date.now());
 const VALID_ARENA_MODES = new Set<ArenaGameKey>([
   "sam_and_lily",
+  "hair_trigger",
   "simon_says_body",
   "repeat_first_word",
   "repeat_last_word",
@@ -71,7 +72,7 @@ const VALID_ARENA_MODES = new Set<ArenaGameKey>([
   "truth_and_deception",
   "simple_negotiation",
 ]);
-let activeGameMode: "chat" | "zork" | ArenaGameKey | CorpusModeKey = "chat";
+let activeGameMode: "chat" | "zork" | ArenaGameKey | CorpusModeKey = "hair_trigger";
 bodyStream.setActiveModeFilter(activeGameMode);
 let forcedSleepActive = false;
 let forcedSleepWakeTimer: ReturnType<typeof setTimeout> | null = null;
@@ -83,6 +84,7 @@ let trainAllTotalStages = 0;
 let trainAllGamesZipped = 0;
 
 const TRAIN_ALL_ARENA_CURRICULUM: ReadonlyArray<{ key: ArenaGameKey; episodes: number; label: string }> = [
+  { key: "hair_trigger", episodes: 80, label: "Hair Trigger 3D SEL Wind-Field Ballistics" },
   { key: "simon_says_body", episodes: 100, label: "Simon Says Body Proprioception" },
   { key: "repeat_first_word", episodes: 100, label: "Repeat First Word" },
   { key: "repeat_last_word", episodes: 100, label: "Repeat Last Word" },
@@ -577,6 +579,30 @@ export function startBodyServer(port: number): void {
         game: currentGameState(),
         mech: bodyStream.latestMech(),
       }));
+      return;
+    }
+
+    if (url === "/hair_trigger_lyria.mp3") {
+      const data = avatarBinaryAsset("hair_trigger_lyria.mp3");
+      if (!data) {
+        res.writeHead(204, { "Cache-Control": "no-store" });
+        res.end();
+        return;
+      }
+      res.writeHead(200, { "Content-Type": "audio/mpeg", "Cache-Control": "no-store" });
+      res.end(data);
+      return;
+    }
+
+    if (url === "/sel_ballistics_webgl.js") {
+      const data = avatarBinaryAsset("sel_ballistics_webgl.js");
+      if (!data) {
+        res.writeHead(404, { "Content-Type": "text/plain" });
+        res.end("sel_ballistics_webgl.js not found");
+        return;
+      }
+      res.writeHead(200, { "Content-Type": "application/javascript; charset=utf-8", "Cache-Control": "no-store" });
+      res.end(data);
       return;
     }
 
@@ -1283,8 +1309,50 @@ export function startBodyServer(port: number): void {
       return;
     }
 
+    // Embodied 3D HeightMap Room & Pure-SEL Layer-0 Retinal Vision proxy (`/world/state`, `/world/step`)
+    if (url === "/world/state" && req.method === "GET") {
+      void (async () => {
+        const bbtBase = (process.env.KINDERA_BIGBABYTALK_URL || "http://127.0.0.1:8421/v1").replace(/\/+$/, "");
+        try {
+          const r = await fetch(`${bbtBase}/world/state?observer=lily`, { signal: AbortSignal.timeout(2200) });
+          const data = await r.json();
+          res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+          res.end(JSON.stringify(data));
+        } catch (e: unknown) {
+          res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+          res.end(JSON.stringify({ ok: false, error: e instanceof Error ? e.message : String(e) }));
+        }
+      })();
+      return;
+    }
+
+    if (url === "/world/step" && req.method === "POST") {
+      let body = "";
+      req.on("data", (c: Buffer) => { body += c; if (body.length > 4096) req.destroy(); });
+      req.on("end", async () => {
+        const bbtBase = (process.env.KINDERA_BIGBABYTALK_URL || "http://127.0.0.1:8421/v1").replace(/\/+$/, "");
+        try {
+          const parsed = body.trim() ? JSON.parse(body) : {};
+          const r = await fetch(`${bbtBase}/world/step`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(parsed),
+            signal: AbortSignal.timeout(2500),
+          });
+          const data = await r.json();
+          void fetchAndBroadcastMechInterp();
+          res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+          res.end(JSON.stringify(data));
+        } catch (e: unknown) {
+          res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+          res.end(JSON.stringify({ ok: false, error: e instanceof Error ? e.message : String(e) }));
+        }
+      });
+      return;
+    }
+
     // The Eye — the person deliberately drops/pastes an image on the avatar page;
-    // this is the ONLY visual input path. Held in memory, never written to disk.
+    // held in memory and projected directly through Lily's pure-SEL Layer-0 `vision0.Wv` retinal matrix!
     if (url === "/vision/frame" && req.method === "POST") {
       const MAX = 12 * 1024 * 1024;
       let size = 0;
@@ -1304,7 +1372,14 @@ export function startBodyServer(port: number): void {
             return;
           }
           const frame = EyeStore.setFrame(m[1], m[2]);
-          Logger.info(`[eye] frame received (${(size / 1024).toFixed(0)}kB, ${m[1]})`);
+          const bbtBase = (process.env.KINDERA_BIGBABYTALK_URL || "http://127.0.0.1:8421/v1").replace(/\/+$/, "");
+          void fetch(`${bbtBase}/vision/frame`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ image }),
+            signal: AbortSignal.timeout(2500),
+          }).then(() => fetchAndBroadcastMechInterp()).catch(() => {});
+          Logger.info(`[eye] frame received & projected to vision0.Wv (${(size / 1024).toFixed(0)}kB, ${m[1]})`);
           res.writeHead(200, { "Content-Type": "application/json" });
           res.end(JSON.stringify({ ok: true, id: frame.id }));
         } catch {
