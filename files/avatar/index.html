@@ -6313,6 +6313,9 @@ function unlockVoice() {
 }
 
 async function handleYoutubePlayStart(e) {
+  if (e && e.target && e.target.closest && e.target.closest("#kw-compute-card") && e.target.id !== "yt-play-btn") {
+    return;
+  }
   if (e) e.stopPropagation();
   unlockVoice();
   setGamePaneOpen(true);
@@ -6324,13 +6327,14 @@ async function handleYoutubePlayStart(e) {
   htAudio.setDystopianDrone(isHairTriggerMode(currentMode));
   if (currentMode === "chat") {
     await sendGameAction("switch", undefined, "chat");
-    zHint.focus();
+    if (document.activeElement?.tagName !== "SELECT") zHint.focus();
   } else {
     await sendGameAction("auto");
   }
 }
 ytOverlay.addEventListener("click", handleYoutubePlayStart);
 ytOverlay.addEventListener("keydown", (e) => {
+  if (e.target && e.target.closest && e.target.closest("#kw-compute-card")) return;
   if (e.key === "Enter" || e.key === " ") {
     e.preventDefault();
     handleYoutubePlayStart(e);
@@ -8303,7 +8307,7 @@ async function switchToGameMode(nextMode) {
   setActiveTabUI(nextMode, true);
   if (nextMode === "chat") {
     await sendGameAction("switch", undefined, "chat");
-    zHint.focus();
+    if (document.activeElement?.tagName !== "SELECT") zHint.focus();
   } else if (String(nextMode).startsWith("corpus_")) {
     renderCorpusState({
       gameKind: "corpus",
