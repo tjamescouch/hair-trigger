@@ -404,7 +404,8 @@
     background: rgba(20, 184, 166, 0.18); color: #ecfeff; border-color: rgba(45, 212, 191, 0.58);
     box-shadow: none;
   }
-  body.left-collapsed #kw-ckpt-bar { display: none !important; }
+  /* Never hide `#kw-ckpt-bar` when left pane collapses — it docks inline inside `#workspace-tier` so File & Model picker stay visible in Scanner! */
+  #workspace-tier #kw-ckpt-bar { position: relative !important; top: auto !important; left: auto !important; z-index: 60 !important; display: inline-flex !important; align-items: center; }
   @media (max-width: 1680px) {
     #workspace-tier { padding: 5px 9px; gap: 5px 6px; }
     .kindera-brand-pill span { display: none; }

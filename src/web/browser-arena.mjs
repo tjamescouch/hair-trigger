@@ -341,11 +341,12 @@ const ZORK_WORLD = {
 };
 
 export class BrowserGameCoordinator {
-  constructor(engine, { nonTwinEngine = null, onBodyEvent, onSpeakEvent, onGameEvent, onMechEvent } = {}) {
+  constructor(engine, { nonTwinEngine = null, onBodyEvent, onSpeakEvent, onThoughtEvent, onGameEvent, onMechEvent } = {}) {
     this.engine = engine;
     this.nonTwinEngine = nonTwinEngine;
     this.onBodyEvent = onBodyEvent;
     this.onSpeakEvent = onSpeakEvent;
+    this.onThoughtEvent = onThoughtEvent;
     this.onGameEvent = onGameEvent;
     this.onMechEvent = onMechEvent;
 
@@ -495,6 +496,9 @@ export class BrowserGameCoordinator {
     const { thought, reply } = typeof this.engine.generateThoughtAndReply === "function"
       ? await this.engine.generateThoughtAndReply(msgs, { maxThoughtTokens: 22, maxNewTokens: 40, temperature: 0.42 })
       : { thought: "", reply: await this.engine.generateReply(msgs, { maxNewTokens: 44, temperature: 0.42 }) };
+    if (thought) {
+      this.onThoughtEvent?.({ active: true, text: thought, durationMs: 4800 });
+    }
     this.chatMessages.push({ role: "assistant", content: reply, thought, delta: 0 });
 
     // Multi-layer premotor pathway (`L_early + L_mid + L_late -> motor0.Wm`): couple turn activations directly to 3D VRM skeleton!
