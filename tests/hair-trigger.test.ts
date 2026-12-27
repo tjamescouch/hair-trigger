@@ -28,7 +28,7 @@ describe("Hair Trigger v1.0.0 — 3D SEL->WebGL2 Wind-Field Ballistics & Red Hot
   it("defaults bare root to full-screen Tensor Scanner, routes ?g=ht to Wide Hair Trigger, and compiles pure-SEL island & lowered ocean", () => {
     const indexHtml = readFileSync(join(process.cwd(), "avatar", "index.html"), "utf8");
     assert.ok(indexHtml.includes('ht: "hair_trigger"'));
-    assert.ok(indexHtml.includes("const BOOT_TENSOR_DEFAULT = !BOOT_GAME_PARAM;"));
+    assert.ok(indexHtml.includes('|| "hair_trigger"'));
     assert.ok(indexHtml.includes('setHairTriggerCameraPreset("wide")'));
     assert.ok(!indexHtml.includes("Mouth Still"));
 

@@ -1,8 +1,8 @@
 {
-  "name": "@tjamescouch/kindera",
-  "version": "0.1.0",
+  "name": "@tjamescouch/hair-trigger",
+  "version": "1.0.0",
   "license": "MIT",
-  "description": "Kindera — exclusive 4,000-character-native local coding harness for BigBabyTalk",
+  "description": "Hair Trigger — 3D Pure-SEL Wind-Field Ballistics, Red Hotline Diplomacy, Civilian Cities & ABM Missile Defense",
   "bin": {
     "kindera": "./dist/main.js",
     "kindera-supervised": "./dist/supervisor.js"
