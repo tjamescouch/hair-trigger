@@ -328,6 +328,8 @@
     </div>
     <div id="series-tabs">
       <button class="s-tab active" data-grp="all">All</button>
+      <button class="s-tab" data-grp="vision" style="color:#67e8f9;border-color:rgba(34,211,238,.45)" title="Isolate Layer-0 Retinal Vision Center (vision0.Wv, vision0.Wf)">👁 Vision</button>
+      <button class="s-tab" data-grp="body" style="color:#c4b5fd;border-color:rgba(167,139,250,.4)" title="Isolate Layer-0 Proprioception &amp; Premotor Cortex (proprio0.Wp, proprio0.Wf, motor0.Wm)">🦴 Body</button>
       <button class="s-tab" data-grp="W1">FFN W1</button>
       <button class="s-tab" data-grp="W2">FFN W2</button>
       <button class="s-tab" data-grp="Wq">Attn</button>
@@ -1553,8 +1555,15 @@ if (window.__KINDERA_BOOT_PROMISE__) await window.__KINDERA_BOOT_PROMISE__;
       // Default to full-resolution 2D weight matrix (`ffn{NL-1}.W2`) rather than tiny 6-row activation strip,
       // and automatically switch & re-fit whenever a new checkpoint (e.g. 1.87M -> 84.29M) is hot-swapped!
       if (!activeName || modelSwapped || !tensors.some((t) => t.name === activeName)) {
-        const preferredW = `ffn${data.layers - 1}.W2`;
-        const found = tensors.find((t) => t.name === preferredW) || tensors.find((t) => !t.is_activation) || tensors[0];
+        const urlFocus = new URLSearchParams(window.location.search).get("focus") || new URLSearchParams(window.location.search).get("tensor") || "";
+        const wantVision = urlFocus.toLowerCase().includes("vision");
+        if (wantVision) {
+          activeGroupFilter = "vision";
+          document.querySelectorAll(".s-tab").forEach((el) => el.classList.toggle("active", el.dataset.grp === "vision"));
+          renderTensorList();
+        }
+        const preferredW = wantVision ? "vision0.Wv" : `ffn${data.layers - 1}.W2`;
+        const found = tensors.find((t) => t.name === preferredW) || (wantVision ? tensors.find((t) => t.name.startsWith("vision")) : null) || tensors.find((t) => !t.is_activation) || tensors[0];
         if (found) await selectTensor(found.name, { resetCamera: true, autoWindow: true });
       }
     } catch {
@@ -1575,6 +1584,12 @@ if (window.__KINDERA_BOOT_PROMISE__) await window.__KINDERA_BOOT_PROMISE__;
     if (activeGroupFilter === "io") {
       return t.group === "embed" || t.group === "posenc" || t.group === "out" ||
              t.group === "act_embed" || t.group === "act_logits";
+    }
+    if (activeGroupFilter === "vision") {
+      return t.name.startsWith("vision") || t.group === "vision" || t.name.includes("vision");
+    }
+    if (activeGroupFilter === "body") {
+      return t.name.startsWith("proprio") || t.name.startsWith("motor") || t.group === "proprio" || t.group === "motor";
     }
     if (activeGroupFilter === "dw") return !!t.has_delta;
     return t.group === activeGroupFilter;
@@ -2858,6 +2873,13 @@ if (window.__KINDERA_BOOT_PROMISE__) await window.__KINDERA_BOOT_PROMISE__;
       tab.classList.add("active");
       activeGroupFilter = tab.dataset.grp;
       renderTensorList();
+      if (activeGroupFilter === "vision") {
+        const vt = tensors.find((t) => t.name === "vision0.Wv") || tensors.find((t) => t.name.startsWith("vision"));
+        if (vt) void selectTensor(vt.name, { resetCamera: true, autoWindow: true });
+      } else if (activeGroupFilter === "body") {
+        const bt = tensors.find((t) => t.name === "proprio0.Wp") || tensors.find((t) => t.name.startsWith("proprio") || t.name.startsWith("motor"));
+        if (bt) void selectTensor(bt.name, { resetCamera: true, autoWindow: true });
+      }
     });
   });
   searchBox.addEventListener("input", renderTensorList);
