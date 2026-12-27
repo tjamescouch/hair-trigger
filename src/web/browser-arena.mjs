@@ -2438,7 +2438,7 @@ export class BrowserGameCoordinator {
         // Sequential post-completion scheduling guarantees slow CPU-f32 turns NEVER overlap or starve the main UI thread!
         if (this._autoPlayEnabled) {
           const isHt = String(this.activeMode || "").includes("hair_trigger");
-          const nextDelay = isHt ? 3800 : ((!this.engine.gpu && this.engine.paramCount >= 20_000_000) ? 1400 : 2600);
+          const nextDelay = isHt ? 6500 : ((!this.engine.gpu && this.engine.paramCount >= 20_000_000) ? 1400 : 2600);
           scheduleNextAutoTick(nextDelay);
         }
       }, delayMs);

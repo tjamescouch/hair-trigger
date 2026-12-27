@@ -1963,7 +1963,8 @@ class ArenaGameController {
           stepBaseKey === "hair_trigger" &&
           Array.isArray(this.state.board.last_arc) &&
           (this.state.board.last_arc as unknown[]).length > 2;
-        const flightHoldMs = isHairTriggerFlight ? 6200 : (stepBaseKey === "hair_trigger" ? 3800 : 0);
+        // Neural throttle: space Hair Trigger LLM turns further apart so Metal GPU inference never starves the WebGL2 render loop.
+        const flightHoldMs = isHairTriggerFlight ? 9000 : (stepBaseKey === "hair_trigger" ? 6500 : 0);
         const minHoldMs = this.state.done ? (refMuted ? 1850 : 2600) : Math.max(flightHoldMs, refMuted ? 220 : 2200);
         this.scheduleNextAutoStep(Math.max(minHoldMs, totalWaitMs));
       }
