@@ -30,6 +30,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   createHairTriggerWorld, advanceHairTriggerRoundEconomy, executeHairTriggerSideAction, parseHairTriggerOrder,
   hairTriggerTurbineWindSpeed, hairTriggerSeaLevel, HT_POWER, HT_DAMAGE, HT_ACCURACY, HT_FACTION, HT_SILO, HT_PLACE, HT_MAX_ROUNDS, HT_SALVO,
+  HT_POP, HT_SKYLINE,
 } from "../web/browser-arena.mjs";
 import { sel_terrain_seeded_js } from "../../files/avatar/sel_ballistics_webgl.js";
 import { mulberry32, writeNpz, readNpz, findSel2Metal, checkExactDivision } from "./sel_io.mjs";
@@ -79,12 +80,14 @@ export const OUTCOMES = [
   "launch_decoys", "launch_decoys_denied", "build_heavy_tank", "build_heavy_tank_denied", "build_laser", "build_laser_denied",
   ...["salvo", "rocket_barrage", "precision_strike"].flatMap((k) => [k, `${k}_no_ammo`, `${k}_no_ore`, `${k}_no_energy`, `${k}_no_silo`]),
   ...["build_drones", "drone_strike", "launch_decoys", "rocket_barrage", "build_heavy_tank", "build_laser", "precision_strike"].map((k) => `${k}_wrong_tree`),
+  // population cap (HT_POP)
+  "train_troops_no_population", "build_tank_no_population", "build_heavy_tank_no_population", "build_drones_no_population",
 ];
 const OUTCOME_CODE = Object.fromEntries(OUTCOMES.map((k, i) => [k, i]));
 /** `diplomacy` treats the opponent's last action as an attack when it is one of these (the list in the JS). */
 const ATTACK_KINDS = ["fire", "cut_water", "ground_offensive", "fire_abm_intercepted", "strike_reactor", "reactor_meltdown", "strike_silo", "salvo"];
 /** Outcome kinds of the ported orders that random play must reach. */
-export const BASIC_OUTCOMES = [...OUTCOMES.slice(1, OUTCOME_CODE.move + 1), "harden_silo", "harden_silo_denied"];
+export const BASIC_OUTCOMES = [...OUTCOMES.slice(1, OUTCOME_CODE.move + 1), "harden_silo", "harden_silo_denied", "train_troops_no_population", "build_tank_no_population"];
 export const MISSILE_OUTCOMES = [
   ...OUTCOMES.slice(OUTCOME_CODE.fire, OUTCOME_CODE.reactor_meltdown + 1),
   ...OUTCOMES.slice(OUTCOME_CODE.strike_silo, OUTCOME_CODE.strike_silo_laser_intercepted + 1),
@@ -102,15 +105,22 @@ export const SIDE_FIELDS = [
 /** Per-game state at X[b, OG + j]. `outcome` / `reward` are the acting side's actionKind code and rawDelta. */
 export const GAME_FIELDS = ["rnd", "done", "winner", "defcon", "dipl", "outcome", "reward"];
 export const CRATER_FIELDS = ["x", "z", "radius", "depth", "occupied"];
+/** City slots (HT_POP.maxCities), after the craters: owner (0 West, 1 East, -1 no city), population, unrest. */
+export const CITY_FIELDS = ["owner", "pop", "unrest"];
+export const NCY = HT_POP.maxCities;
+/** Skyline building slots (static inputs): every map has at most nCitiesMax x perCityMax buildings. */
+export const NB = HT_SKYLINE.nCitiesMax * HT_SKYLINE.perCityMax;
 const NP = SIDE_FIELDS.length;
 const NG = GAME_FIELDS.length;
 const OG = 2 * NP;
 const OC = OG + NG;
-const NX = OC + NC * CRATER_FIELDS.length;
+const OY = OC + NC * CRATER_FIELDS.length;
+const NX = OY + NCY * CITY_FIELDS.length;
 /** Names of the NX state columns, for reports. */
 export const X_NAMES = [
   ...SIDE_FIELDS.map((f) => `w.${f}`), ...SIDE_FIELDS.map((f) => `e.${f}`), ...GAME_FIELDS,
   ...Array.from({ length: NC }, (_, i) => CRATER_FIELDS.map((f) => `crater${i}.${f}`)).flat(),
+  ...Array.from({ length: NCY }, (_, i) => CITY_FIELDS.map((f) => `city${i}.${f}`)).flat(),
 ];
 const STATIC_FIELDS = [
   { name: "lasers", shape: [2] }, { name: "laser_upkeep", shape: [2] }, { name: "laser_shots", shape: [2] },
@@ -122,6 +132,8 @@ const STATIC_FIELDS = [
   { name: "rea_x", shape: [2, 2] }, { name: "rea_y", shape: [2, 2] }, { name: "rea_z", shape: [2, 2] },
   { name: "wind_w0", shape: [] }, { name: "wind_wz0", shape: [] }, { name: "wind_swirl", shape: [] },
   { name: "tseed", shape: [] }, { name: "sea", shape: [] }, { name: "tc0", shape: [] }, { name: "tc1", shape: [] }, { name: "tc2", shape: [] },
+  // skyline buildings: centre, half-diagonal (Math.hypot(w, d) / 2, as the JS computes it), city slot (-1 = empty)
+  { name: "bx", shape: [NB] }, { name: "bz", shape: [NB] }, { name: "brad", shape: [NB] }, { name: "bcity", shape: [NB] },
 ];
 /**
  * Relative tolerance for state values: |js - sel| <= VALUE_TOL * max(1, |js|, |sel|). This absorbs float64 rounding
@@ -218,6 +230,25 @@ export function randomWorld(rng) {
     const [cx, cz] = pick([[w.twin_x, w.twin_z], [w.lily_x, w.lily_z], [455, 135], [-455, -135]]);
     w.craters.push({ x: cx + rng() * 60 - 30, y: 0, z: cz + rng() * 60 - 30, radius: [4.6, 8.5, 10.5, 16][kind], depth: [2.4, 3.2, 4.0, 5.5][kind] });
   }
+  // Cities: about half of them moved next to a base or a pump (whole city, buildings keep their layout) so warheads
+  // land on and near them; random owner, population and unrest (so the unit cap binds and cities defect). Drawn from
+  // their OWN generator (seeded by the map), so the shared rng, and with it every world and order of a given seed,
+  // is the same as before the city rules existed.
+  const crng = mulberry32((w.terrain_seed * 7919) ^ 0x5c17);
+  const cInt = (lo, hi) => lo + Math.floor(crng() * (hi - lo + 1));
+  for (const c of w.cities) {
+    if (crng() < 0.5) {
+      const [tx, tz] = [[w.twin_x, w.twin_z], [w.lily_x, w.lily_z], [455, 135], [-455, -135]][Math.floor(crng() * 4)];
+      const dx = tx + crng() * 120 - 60 - c.x;
+      const dz = tz + crng() * 120 - 60 - c.z;
+      for (const b of w.skyline) if (b.city === c.id) { b.x = Number((b.x + dx).toFixed(2)); b.z = Number((b.z + dz).toFixed(2)); }
+      c.x = Number((c.x + dx).toFixed(2));
+      c.z = Number((c.z + dz).toFixed(2));
+    }
+    c.owner = crng() < 0.5 ? "west" : "east";
+    c.pop = cInt(0, c.pop0);
+    c.unrest = crng() < 0.3 ? cInt(HT_POP.defectAt - 15, HT_POP.unrestMax) : cInt(0, HT_POP.unrestMax);
+  }
   return w;
 }
 
@@ -272,6 +303,14 @@ export function encodeState(w, outcome = 0, reward = 0) {
   };
   GAME_FIELDS.forEach((f, j) => { X[OG + j] = g[f]; });
   X.set(encodeCraters(w.craters || []), OC);
+  const cities = Array.isArray(w.cities) ? w.cities : [];
+  if (cities.length > NCY) throw new Error(`${cities.length} cities > ${NCY} slots`);
+  for (let i = 0; i < NCY; i++) {
+    const c = cities[i];
+    X[OY + 3 * i] = c ? (c.owner === "west" ? 0 : 1) : -1;
+    X[OY + 3 * i + 1] = c ? c.pop : 0;
+    X[OY + 3 * i + 2] = c ? c.unrest : 0;
+  }
   return X;
 }
 
@@ -292,6 +331,18 @@ function encodeStatic(w) {
     rea_x: slots(2, (s, si, i) => rsite(si, i).x), rea_y: slots(2, (s, si, i) => rsite(si, i).y), rea_z: slots(2, (s, si, i) => rsite(si, i).z),
     wind_w0: [w.wind_w0], wind_wz0: [w.wind_wz0], wind_swirl: [w.wind_swirl],
     tseed: [w.terrain_seed], sea: [hairTriggerSeaLevel(w)], tc0: [w.terrain_c0], tc1: [w.terrain_c1], tc2: [w.terrain_c2],
+    ...encodeBuildings(w),
+  };
+}
+
+/** Skyline buildings as NB static slots (padding: far away, city -1). */
+function encodeBuildings(w) {
+  const sky = w.skyline || [];
+  if (sky.length > NB) throw new Error(`${sky.length} buildings > ${NB} slots`);
+  const slot = (b) => (w.cities || []).findIndex((c) => c.id === b.city);
+  const pad = (f, dflt) => Array.from({ length: NB }, (_, i) => (i < sky.length ? f(sky[i]) : dflt));
+  return {
+    bx: pad((b) => b.x, 1e6), bz: pad((b) => b.z, 1e6), brad: pad((b) => Math.hypot(b.w, b.d) / 2, 0), bcity: pad(slot, -1),
   };
 }
 
@@ -307,6 +358,9 @@ function header(steps, games, rows = HT_SALVO.maxMissiles) {
     ...Object.entries(HT_DAMAGE).filter(([, v]) => typeof v === "number").map(([k, v]) => `D_${k} = ${v}`),
     ...Object.entries(HT_SILO).filter(([, v]) => typeof v === "number").map(([k, v]) => `HS_${k} = ${v}`),
     ...Object.entries(HT_ACCURACY).map(([k, v]) => `ACC_${k} = ${v}`),
+    ...Object.entries(HT_POP).filter(([, v]) => typeof v === "number").map(([k, v]) => `PO_${k} = ${v}`),
+    `NCY = ${NCY}`,
+    `NB = ${NB}`,
     ...ORDERS.map((o) => `A_${o.kind} = ${o.code}`),
     ...OUTCOMES.map((k, i) => `O_${k} = ${i}`),
     `isatk(c) = ${ATTACK_KINDS.map((k) => `(c = O_${k})`).join(" + ")}`,
@@ -318,7 +372,10 @@ function header(steps, games, rows = HT_SALVO.maxMissiles) {
     `setP(X, j0, v)[b, m: 0..${NX - 1}] = select(m = j0, v[b, 0], select(m = ${NP} + j0, v[b, 1], X[b, m]))`,
     `putG(v, j0)[b, m: 0..${NX - 1}] = (m = ${OG} + j0) * v[b]`,
     `crs(X)[b, i: 0..${NC - 1}, f: 0..4] = X[b, ${OC} + 5 * i + f]`,
-    `setC(X, C)[b, m: 0..${NX - 1}] = select(m < ${OC}, X[b, m], ${sum(Array.from({ length: NC * 5 }, (_, q) => `(m = ${OC + q}) * C[b, ${Math.floor(q / 5)}, ${q % 5}]`))})`,
+    `setC(X, C)[b, m: 0..${NX - 1}] = select(m < ${OC}, X[b, m], select(m < ${OY}, ${sum(Array.from({ length: NC * 5 }, (_, q) => `(m = ${OC + q}) * C[b, ${Math.floor(q / 5)}, ${q % 5}]`))}, X[b, m]))`,
+    // city slots: owner, pop, unrest
+    `cys(X)[b, c: 0..${NCY - 1}, f: 0..2] = X[b, ${OY} + 3 * c + f]`,
+    `setY(X, Y)[b, m: 0..${NX - 1}] = select(m < ${OY}, X[b, m], ${sum(Array.from({ length: NCY * 3 }, (_, q) => `(m = ${OY + q}) * Y[b, ${Math.floor(q / 3)}, ${q % 3}]`))})`,
     // [...slice(-14), new]: slot i takes slot i + 1, the last slot takes the new crater (when `on`).
     `crpush(C, on, cx, cz, r, d)[b, i: 0..${NC - 1}, f: 0..4] = select(on[b] > 0, ${sum(Array.from({ length: NC - 1 }, (_, i) => `(i = ${i}) * C[b, ${i + 1}, f]`))} + (i = ${NC - 1}) * ((f = 0) * cx[b] + (f = 1) * cz[b] + (f = 2) * r[b] + (f = 3) * d[b] + (f = 4)), C[b, i, f])`,
     "MZ(X)[b, j: 0..5] = 0 * X[b, 0]",
@@ -375,6 +432,24 @@ function fireCoords(rng, w, side) {
     throw new Error(`order text ${JSON.stringify(text)} parses as ${JSON.stringify(p)}`);
   }
   return { text, ex: [el, hasAz ? az : 0, hasAz ? 1 : 0, spd] };
+}
+
+/** How much the city rules did in the JS run: defections (owner changes), population lost, unrest rises. */
+function cityTally(jsX, T1, B) {
+  const t = { ownerChanges: 0, popLost: 0, unrestRises: 0 };
+  for (let s = 1; s < T1; s++) {
+    for (let b = 0; b < B; b++) {
+      for (let i = 0; i < NCY; i++) {
+        const k0 = ((s - 1) * B + b) * NX + OY + 3 * i;
+        const k1 = (s * B + b) * NX + OY + 3 * i;
+        if (jsX[k0] < 0) continue;
+        if (jsX[k1] !== jsX[k0]) t.ownerChanges += 1;
+        if (jsX[k1 + 1] < jsX[k0 + 1]) t.popLost += 1;
+        if (jsX[k1 + 2] > jsX[k0 + 2]) t.unrestRises += 1;
+      }
+    }
+  }
+  return t;
 }
 
 /** Per-missile results of a salvo, read from the JS verdict ("3 missiles from 2 silos ... -> 1 base hit, 2 intercepted, ..."). */
@@ -501,7 +576,7 @@ export function runRulesDiff({ games = 40, rounds = 8, seed = 1, backend = "cpu"
     execFileSync(sel2metal, ["run", join(dir, "hub.sel"), "HUB", "--data", join(dir, "in.npz"), "--backend", backend, "--out", join(dir, "hub.npz")], { stdio: ["ignore", "pipe", "pipe"] });
     const hub = readNpz(join(dir, "hub.npz")).HUB.data;
 
-    const field = (m) => (m < OG ? SIDE_FIELDS[m % NP] : (m < OC ? GAME_FIELDS[m - OG] : `crater.${CRATER_FIELDS[(m - OC) % 5]}`));
+    const field = (m) => (m < OG ? SIDE_FIELDS[m % NP] : (m < OC ? GAME_FIELDS[m - OG] : (m < OY ? `crater.${CRATER_FIELDS[(m - OC) % 5]}` : `city.${CITY_FIELDS[(m - OY) % 3]}`)));
     const perField = {};
     const examples = [];
     let compared = 0;
@@ -528,7 +603,7 @@ export function runRulesDiff({ games = 40, rounds = 8, seed = 1, backend = "cpu"
     }
     let windMaxAbsDiff = 0;
     for (let k = 0; k < jsHub.length; k++) windMaxAbsDiff = Math.max(windMaxAbsDiff, Math.abs(jsHub[k] - hub[k]));
-    return { games, rounds, steps: T, mode, backend, compared, mismatches, perField, examples, coverage, salvoTally, salvoRows, windMaxAbsDiff, jsMs, selMs, js: jsX, NX, OG, dir: keepDir ? dir : null };
+    return { games, rounds, steps: T, mode, backend, compared, mismatches, perField, examples, coverage, salvoTally, salvoRows, windMaxAbsDiff, jsMs, selMs, js: jsX, NX, OG, OY, cityTally: cityTally(jsX, T1, B), dir: keepDir ? dir : null };
   } finally {
     if (!keepDir) rmSync(dir, { recursive: true, force: true });
   }
@@ -571,6 +646,7 @@ function main() {
     console.log(`Outcome coverage (JS side): ${Object.entries(r.coverage).sort((a, c) => c[1] - a[1]).map(([k, n]) => `${k}=${n}`).join(" ")}`);
     console.log(missing.length ? `NOT REACHED: ${missing.join(" ")}` : `All ${want.length} outcome kinds of the ported orders were reached.`);
   }
+  console.log(`Cities (JS side, slot-steps): ${r.cityTally.ownerChanges} owner changes (defections), ${r.cityTally.popLost} population losses, ${r.cityTally.unrestRises} unrest rises.`);
   console.log(`Missile rows per game in the SEL program: ${r.salvoRows}${r.salvoRows === 1 ? " (no salvo drawn: every order but salvo uses row 0 only)" : ""}`);
   if (r.salvoTally.salvos) console.log(`Salvo missiles (JS verdicts, ${r.salvoTally.salvos} salvos): ${Object.entries(r.salvoTally).filter(([k]) => k !== "salvos").map(([k, n]) => `${k}=${n}`).join(" ")}`);
   console.log(`Time (not a like-for-like benchmark): JS ${r.jsMs.toFixed(0)} ms incl. state encoding; sel2metal process ${r.selMs.toFixed(0)} ms incl. compile and file I/O.`);

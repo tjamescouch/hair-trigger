@@ -52,6 +52,11 @@ function reasonFor(w, side, order) {
   const en = w[`${me}_energy`] ?? 0;
   const ore = w[`${me}_resources`] ?? 0;
   const ammo = w[`${me}_ammo`] ?? 0;
+  // population labels (HT_POP): the reference player protects a city whose unrest reached protectAt
+  if (/restless/.test(order)) {
+    const u = A.hairTriggerPopulation(w, me).maxUnrest;
+    return k === "abm_defense" ? `A city's unrest is ${u}, so I arm the ABM to protect it.` : `A city's unrest is ${u}, so I garrison it with troops.`;
+  }
   switch (k) {
     case "pump_water": return `Water is ${w[`${me}_water`]} with ${w[`${me}_water_pumps`]} pumps, so I need water first.`;
     case "abm_defense": return `They just used ${oppLast} and have ${w[`${opp}_ammo`]} missiles, so I arm the ABM.`;

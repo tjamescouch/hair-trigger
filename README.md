@@ -20,7 +20,9 @@ The model runs in the browser on WebGPU. The physics (terrain, wind field, balli
 
 - **The model:** the default is [`tjamescouch/hair-trigger-lily-85m`](https://huggingface.co/tjamescouch/hair-trigger-lily-85m).
   It was trained to imitate a hand-written reference player and agrees with it on 88.9% of 144 held-out boards.
-  **No win rate against any opponent has been measured.**
+  **No win rate against any opponent has been measured.** **It was trained before the population rules** (cities, unit
+  cap, unrest; see below): it has never seen the `units=` / `unrest=` board fields and needs retraining
+  ([plan](src/training/README.md)).
 - **No fakes:** speech and thought bubbles show the model's raw output. There is no canned fallback text and no
   hand-tuned logit mask. The 3D view shows only what the rules resolved.
 - **Vision is wired in but untrained:** the eye image is added to the model's input in the browser engine. The
@@ -28,8 +30,8 @@ The model runs in the browser on WebGPU. The physics (terrain, wind field, balli
   turn it off.
 - **Move order matters more than faction:** between the two reference players the second mover won every probe game
   (it answers inside the same round), so fair comparisons alternate who moves first.
-- **SEL port of the rules (for GPU self-play) is partial:** the economy, basic orders, missiles and salvos match the
-  JavaScript rulebook exactly in differential tests. Building, placement and faction specials are not ported yet.
+- **SEL port of the rules (for GPU self-play) is partial:** the economy, basic orders, missiles, salvos and the city
+  rules (population cap, hits, unrest, defection) match the JavaScript rulebook exactly in differential tests. Building, placement and faction specials are not ported yet.
 
 The details, numbers and limits are in [docs/rules-and-engine.md](docs/rules-and-engine.md).
 
@@ -43,6 +45,10 @@ The details, numbers and limits are in [docs/rules-and-engine.md](docs/rules-and
   and rebuilt. A **salvo** fires up to 24 missiles from every ready silo at once.
 - **Two tech trees:** West plays **Swarm** (cheap missiles, drones, decoys, rocket barrages) and East plays **Heavy**
   (expensive missiles, lasers, heavy tanks, precision strikes).
+- **Cities are the civilian resource:** the skyscraper clusters belong to the nearer base at the start. Their
+  population (from building size) sets a cap on troops, tanks and drones. Warheads landing on or near a city cost
+  population and raise unrest, as do lost ground battles, drone strikes and being outgunned; an armed ABM, lasers and a
+  garrison calm it. A city whose unrest stays at 80 or more defects to the other side.
 - A match lasts at most 32 rounds; a side at 0 HP loses.
 
 ## Documentation
