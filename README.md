@@ -23,6 +23,8 @@ The model runs in the browser on WebGPU. The physics (terrain, wind field, balli
   reference player and agrees with it on 85.4% of 144 held-out boards (123/144; the 88.9% quoted here before was v2's).
   **It was trained before the population rules** (cities, unit cap, unrest; see below): it has never seen the
   `units=` / `unrest=` board fields and needs retraining ([plan](src/training/README.md)).
+  **It was also trained before the tank-loss rules** (tanks destroyed in ground combat and by missile base hits within
+  10 m, [docs](docs/rules-and-engine.md#tank-losses)): no tank was ever lost in its training games.
 - **Win rates (measured 2026-12-28 with `src/training/eval_winrate.mjs`, rules at commit `64d6ce9`):** these rules are
   from before the population rules. They already differ from the rules the model card says it was trained on (PR #44):
   later changes include cannon accuracy, base placement, sea level and East taking 1.5x damage. Blank eyes, seats and first mover
@@ -31,7 +33,7 @@ The model runs in the browser on WebGPU. The physics (terrain, wind field, balli
   It beats a random legal player 21 of 24 (88%, 69–96%). The reference player beats the same random player
   195 of 200 (98%, 94–99%). The model never wrote an unparseable order (0 of 1,899 moves), but the rules refused about
   10% of its orders (for example `drone_strike` with no drones), and they never refused the reference player's.
-  Not measured: the current rules (population, the human commander), play against humans, with vision on, or other
+  Not measured: the current rules (population, the human commander, tank losses), play against humans, with vision on, or other
   checkpoints. The details are in [docs/rules-and-engine.md](docs/rules-and-engine.md#win-rates).
 - **Playing as a human, you are on the ground:** your commander avatar walks the map in first person and can be
   killed by what the rules resolve (warheads, salvos, shrapnel, drone strikes, enemy troops); that loses the match.

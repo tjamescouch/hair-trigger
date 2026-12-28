@@ -1668,7 +1668,7 @@
       <span style="font-size:10.5px;font-weight:600;color:#e2e8f0">🧱 Building Textures (SEL Concrete &amp; Steel)</span>
       <input id="ht-building-tex-chk" type="checkbox" checked aria-label="Procedural SEL building textures" style="accent-color:#a3a3a3;cursor:pointer;margin:0;width:15px;height:15px" />
     </label>
-    <label title="When the rules remove units (a troop or tank count falls during a match), leave a remnant: a burnt-out hull for a tank, a figure lying in a red circle for a troop. Only rule-resolved losses (ground offensive, repulsed assault, ABM shrapnel, dehydration) leave one; units the view's own skirmish animation removes do not. Placed where the view drew the unit; the rules track counts, not individual positions. No rule removes tanks today, so tank wrecks do not appear yet. Kept for the whole match (at most 200 wrecks and 400 casualties, oldest removed first), cleared at a new match. Shown on both sides. The frame-rate governor drops the smoke first, then the remnants (this session only)." style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 8px;margin-bottom:5px;border-radius:7px;background:rgba(14,34,52,.48);border:1px solid rgba(148,163,184,.28);cursor:pointer;user-select:none">
+    <label title="When the rules remove units (a troop or tank count falls during a match), leave a remnant: a burnt-out hull for a tank, a figure lying in a red circle for a troop. Only rule-resolved losses leave one: troops from a ground offensive, a repulsed assault, ABM shrapnel or dehydration; tanks from a ground offensive (either side, won or repulsed) or a missile base hit within 10 m (a heavy tank counts as 4 tanks, so it leaves 4 hulls). Units the view's own skirmish animation removes do not. Placed where the view drew the unit; the rules track counts, not individual positions. Kept for the whole match (at most 200 wrecks and 400 casualties, oldest removed first), cleared at a new match. Shown on both sides. The frame-rate governor drops the smoke first, then the remnants (this session only)." style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 8px;margin-bottom:5px;border-radius:7px;background:rgba(14,34,52,.48);border:1px solid rgba(148,163,184,.28);cursor:pointer;user-select:none">
       <span style="font-size:10.5px;font-weight:600;color:#e2e8f0">🪦 Keep destroyed units (wrecks &amp; casualties)</span>
       <input id="ht-keep-remnants-chk" type="checkbox" aria-label="Keep destroyed units as wrecks and casualty markers" style="accent-color:#b91c1c;cursor:pointer;margin:0;width:15px;height:15px" />
     </label>
@@ -9105,7 +9105,9 @@ function animateHtFactions(t, dt) {
 // troop count that fell leaves a figure lying in a red circle. In the rules (src/web/browser-arena.mjs) troop
 // counts fall only through casualties: ground_offensive (defender -2), ground_offensive_repulsed (attacker -1),
 // fire_abm_intercepted (defender -0/1 from shrapnel) and dehydration in the economy tick (-1); no order spends or
-// converts troops. No rule removes tanks today, so tank wrecks only appear if a future rule does. The rules track
+// converts troops. Tank counts fall only through HT_TANK_LOSS: a ground_offensive (both sides can lose tanks, won or
+// repulsed) and a fire / salvo / precision_strike base hit within 10 m; a heavy tank is 4 tank-equivalents in the
+// count, so its loss leaves 4 hulls. Nothing else removes tanks. The rules track
 // counts, not individual positions: the remnant goes where the view was drawing the lost unit (the drawn unit of
 // that side and kind nearest the enemy base), and that unit stops being drawn. Units the view's own skirmish
 // animation removes leave nothing. Instanced: 9 draw calls in all (10 with the scorch marks of the modelled
@@ -9130,15 +9132,22 @@ function htRemnantSnapshot(board) {
 }
 
 /**
- * Why the rules lowered side `key`'s troops between two boards: the orders resolved in between (the rules' order_log,
- * counted by action_count) whose outcome kind removes troops, plus dehydration when an economy tick ran with no water.
+ * Why the rules lowered side `key`'s troops or tanks between two boards: the orders resolved in between (the rules'
+ * order_log, counted by action_count) whose outcome kind can remove them, plus dehydration (troops) when an economy
+ * tick ran with no water.
  */
 function htLossCause(prev, next, key, kind) {
-  if (kind !== "troop") return "count fell (cause not identified)";
   const me = key === "twin" ? "west" : "east";
   const n = Number(next.action_count ?? 0) - Number(prev.action_count ?? 0);
   const orders = n > 0 ? (next.order_log || []).slice(-n) : [];
   const c = [];
+  if (kind === "tank") {
+    // HT_TANK_LOSS: either side of a ground offensive (won or repulsed), or an enemy missile base hit
+    for (const o of orders) {
+      if (o.k === "ground_offensive" || o.k === "ground_offensive_repulsed" || (o.s !== me && ["fire", "salvo", "precision_strike"].includes(o.k))) c.push(o.k);
+    }
+    return c.length ? c.join(" + ") : "count fell (cause not identified)";
+  }
   for (const o of orders) {
     if ((o.s === me && o.k === "ground_offensive_repulsed") || (o.s !== me && (o.k === "ground_offensive" || o.k === "fire_abm_intercepted"))) c.push(o.k);
   }

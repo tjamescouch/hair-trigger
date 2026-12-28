@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 // JS rulebook vs the SEL port (src/sel/hair_trigger_rules.sel + hair_trigger_aim.sel): the economy tick, the basic orders,
-// single missiles, harden_silo and salvos (stages 0-4b). Needs the sel2metal binary (SEL2METAL=/path, ../sel2metal/build/sel2metal, or on
+// single missiles, harden_silo and salvos (stages 0-4b), the population rules and the tank losses. Needs the sel2metal binary (SEL2METAL=/path, ../sel2metal/build/sel2metal, or on
 // PATH). Without it the tests are SKIPPED with a message, never passed: nothing was compared. A binary that divides
 // wrongly (beyond float64 rounding) is an ERROR, not a skip. The missile runs are small (an aim solve per game per step is slow in SEL); the
 // larger runs are in docs/rules-and-engine.md. Runs without salvos build the program with 1 missile row per game; a run with salvos
@@ -31,7 +31,9 @@ describe("Hair Trigger — SEL rules port vs the JS rulebook (economy, basic ord
   });
 
   it("matches the JS (to float64 rounding, VALUE_TOL) on 200 random games x 32 rounds of random basic orders (cpu, float64)", { skip }, () => {
-    const r = diff.runRulesDiff({ games: 200, rounds: 32, seed: 7, backend: "cpu", sel2metal, mode: "nomissile" });
+    // seed 8: with tank losses a round-cap draw (an exact score tie) became rare (0-1 in 200 games on seeds 1-8; 0 on
+    // seed 7, used before); seed 8 reaches all three results, every basic outcome, city changes and heavy tank losses.
+    const r = diff.runRulesDiff({ games: 200, rounds: 32, seed: 8, backend: "cpu", sel2metal, mode: "nomissile" });
     assert.equal(r.compared, 200 * (32 * 2 + 1) * diff.X_NAMES.length);
     assert.equal(r.mismatches, 0, `first differences: ${JSON.stringify(r.examples.slice(0, 3))}`);
     assert.ok(r.windMaxAbsDiff <= diff.WIND_TOL, `hub wind speed differs by ${r.windMaxAbsDiff}`);
@@ -40,6 +42,8 @@ describe("Hair Trigger — SEL rules port vs the JS rulebook (economy, basic ord
     assert.deepEqual(missing, [], `outcomes never reached: ${missing.join(", ")}`);
     // the city rules (HT_POP) act in this run: defections in the tick; the cap outcomes are in BASIC_OUTCOMES above
     assert.ok(r.cityTally.ownerChanges > 0 && r.cityTally.unrestRises > 0, JSON.stringify(r.cityTally));
+    // tank losses (HT_TANK_LOSS) act in this run, heavy tanks included
+    assert.ok(r.tankTally.sideSteps > 0 && r.tankTally.heavy > 0, JSON.stringify(r.tankTally));
     const winners = new Set<number>();
     for (let b = 0; b < 200; b++) winners.add(winnerAt(r, r.steps, b, 200));
     for (const code of [1, 2, 3]) assert.ok(winners.has(code), `winner code ${code} occurs`);
@@ -55,6 +59,8 @@ describe("Hair Trigger — SEL rules port vs the JS rulebook (economy, basic ord
     }
     // warheads land on cities (population lost) in this run (measured: 5 losses on this seed)
     assert.ok(r.cityTally.popLost > 0, JSON.stringify(r.cityTally));
+    // fire base hits within 10 m destroy tanks in this run (measured: 6 side-steps on this seed)
+    assert.ok(r.tankTally.byOrder.fire > 0, JSON.stringify(r.tankTally));
   });
 
   it("matches the JS with salvos: 8 random games x 1 round, every missile order a salvo (cpu, float64)", { skip }, () => {
@@ -67,6 +73,8 @@ describe("Hair Trigger — SEL rules port vs the JS rulebook (economy, basic ord
     assert.ok(t.salvos >= 5 && t.missiles >= 20, JSON.stringify(t));
     for (const k of ["base", "miss", "laser", "abm", "decoyed", "silo_hit", "silo_killed", "meltdown"]) assert.ok(t[k] > 0, `salvo missiles: no ${k} (${JSON.stringify(t)})`);
     for (const k of ["salvo_no_ammo", "salvo_no_silo"]) assert.ok(r.coverage[k], `outcome ${k} was not reached`);
+    // salvo base hits within 10 m destroy tanks (measured: 2 side-steps on this seed)
+    assert.ok(r.tankTally.byOrder.salvo > 0, JSON.stringify(r.tankTally));
   });
 
   it("still matches the economy tick alone (stages 0-1 mode)", { skip }, () => {
@@ -105,10 +113,25 @@ describe("Hair Trigger — SEL rules port vs the JS rulebook (economy, basic ord
     assert.ok(hit.perField["city.pop"].mismatches > 0);
   });
 
+  it("goes red when a bug is planted in the SEL tank-loss rules (ground combat, heavy armour)", { skip }, () => {
+    const run = (from: string, to: string) => diff.runRulesDiff({ games: 60, rounds: 16, seed: 7, sel2metal, mode: "nomissile", mutateProgram: plant(from, to) });
+    // the loser's hits per margin, the winner's hits per loser power
+    assert.ok(run("floor(abs(gpow(X) - sw(gpow(X))) / TL_marginPerHit)", "floor(abs(gpow(X) - sw(gpow(X))) / (TL_marginPerHit + 1))").perField.tanks.mismatches > 0);
+    assert.ok(run("floor(sw(gpow(X)) / TL_winnerPowPerHit)", "floor(sw(gpow(X)) / (2 * TL_winnerPowPerHit))").perField.tanks.mismatches > 0);
+    // heavy armour one hit tougher; heavy damage not carried over; heavy tanks counted as 3 tank-equivalents
+    assert.ok(run("floor(tldm(T, H, Q, G, N) / max(1, A))", "floor(tldm(T, H, Q, G, N) / max(1, A + 1))").perField.heavy.mismatches > 0);
+    assert.ok(run("(max(0, H) > 0) * max(0, Q) +", "(max(0, H) > 0) * 0 * max(0, Q) +").perField.hdmg.mismatches > 0);
+    assert.ok(run("max(0, max(0, T) - max(0, H) * G), tlN(N))", "max(0, max(0, T) - max(0, H) * (G - 1)), tlN(N))").perField.tanks.mismatches > 0);
+  });
+
   it("goes red when a bug is planted in the SEL missile rules or the aim solver", { skip }, () => {
     const run = (from: string, to: string) => diff.runRulesDiff({ games: 16, rounds: 2, seed: 5, sel2metal, mode: "full", salvoShare: 0, mutateProgram: plant(from, to) });
     // the fire crater radius
     assert.ok(run("select(kfire(k) > 0, 4.6,", "select(kfire(k) > 0, 4.7,").perField["crater.radius"].mismatches > 0);
+    // a fire base hit never destroys tanks; the tank-kill radius 6 m wider (HT_TANK_LOSS)
+    const opts5 = { games: 24, rounds: 4, seed: 5, sel2metal, mode: "full", salvoShare: 0 };
+    assert.ok(diff.runRulesDiff({ ...opts5, mutateProgram: plant("wtkh(W) = wfhit(W) *", "wtkh(W) = 0 * wfhit(W) *") }).perField.tanks.mismatches > 0);
+    assert.ok(diff.runRulesDiff({ ...opts5, mutateProgram: plant("(wmiss(W) < TL_baseHitRadius)", "(wmiss(W) < TL_baseHitRadius + 6)") }).perField.tanks.mismatches > 0);
     // points for a fire order that hits (strike_silo's 9 -> 8 was used before salvos joined the draw; this run no longer
     // has a strike_silo hit that does not destroy the silo)
     assert.ok(run("kfire(k) * select(wmiss(W) < 24, 15,", "kfire(k) * select(wmiss(W) < 24, 14,").perField.reward.mismatches > 0);
@@ -131,6 +154,8 @@ describe("Hair Trigger — SEL rules port vs the JS rulebook (economy, basic ord
     assert.ok(run("min(14, 7 * sqrt(ktj(PG)))", "min(14, 6 * sqrt(ktj(PG)))").perField["crater.x"].mismatches > 0);
     // salvo missiles that land must hit / shake cities (planted: they never do)
     assert.ok(run("yimp(cys(Z), sumside(mi * simp(V))", "yimp(cys(Z), 0 * sumside(mi * simp(V))").perField["city.pop"].mismatches > 0);
+    // salvo base hits never destroy tanks (HT_TANK_LOSS)
+    assert.ok(run("stkh(V) = sbh(V) *", "stkh(V) = 0 * sbh(V) *").perField.tanks.mismatches > 0);
   });
 
   it("shrapnel lands on the map's own sea level, not a fixed -8.5 m (high-sea worlds; planted old clamp goes red)", { skip }, () => {

@@ -59,10 +59,16 @@ describe("Hair Trigger: remnants of destroyed units (opt-in)", () => {
     const b = { terrain_seed: 7, round: 3, twin_troops: 6, lily_troops: 3, twin_tanks: 2, lily_tanks: 1, twin_water: 50, lily_water: 50, action_count: 2, order_log: log };
     const r = f(snap(b), snap({ ...b, lily_troops: 1, twin_tanks: 1, action_count: 3, order_log: [...log, { s: "west", k: "ground_offensive" }] }));
     assert.equal(r.newMatch, false);
+    // West's own (won or repulsed) offensive can cost it tanks (HT_TANK_LOSS); East's troops fell to it
     assert.deepEqual(r.losses, [
-      { side: "west", kind: "tank", n: 1, cause: "count fell (cause not identified)" },
+      { side: "west", kind: "tank", n: 1, cause: "ground_offensive" },
       { side: "east", kind: "troop", n: 2, cause: "ground_offensive" },
     ]);
+    // a tank count that fell with no offensive and no enemy missile order in between: cause not identified
+    assert.deepEqual(f(snap(b), snap({ ...b, lily_tanks: 0, action_count: 3, order_log: [...log, { s: "east", k: "salvo" }] })).losses,
+      [{ side: "east", kind: "tank", n: 1, cause: "count fell (cause not identified)" }]);
+    assert.deepEqual(f(snap(b), snap({ ...b, lily_tanks: 0, action_count: 3, order_log: [...log, { s: "west", k: "salvo" }] })).losses,
+      [{ side: "east", kind: "tank", n: 1, cause: "salvo" }]);
     // only orders resolved since the previous board count: East's older ground_offensive is not a cause now
     const rep = f(snap(b), snap({ ...b, twin_troops: 5, action_count: 3, order_log: [...log, { s: "west", k: "ground_offensive_repulsed" }] }));
     assert.deepEqual(rep.losses, [{ side: "west", kind: "troop", n: 1, cause: "ground_offensive_repulsed" }]);
@@ -72,7 +78,7 @@ describe("Hair Trigger: remnants of destroyed units (opt-in)", () => {
     assert.deepEqual(f(snap(b), snap({ ...b, twin_troops: 5 })).losses, [{ side: "west", kind: "troop", n: 1, cause: "count fell (cause not identified)" }]);
   });
 
-  it("real rules: ground_offensive and its repulse lower troops and are seen as losses; builds are not", async () => {
+  it("real rules: ground_offensive and its repulse lower troops and tanks and are seen as losses; builds are not", async () => {
     const A = await import(arenaUrl);
     const { htRulesUnitLosses: f, htRemnantSnapshot: snap } = fns;
     const w = A.createHairTriggerWorld(4242);
@@ -81,7 +87,9 @@ describe("Hair Trigger: remnants of destroyed units (opt-in)", () => {
     A.executeHairTriggerSideAction(w, "west", "[ACTION: ground_offensive] Advance!");
     assert.equal(w.last_west_action, "ground_offensive");
     const r = f(before, snap(w));
-    assert.deepEqual(r.losses.map((l: any) => [l.side, l.kind, l.n, l.cause]), [["east", "troop", 2, "ground_offensive"]]);
+    // West 150 vs East 42 ground power: East loses 2 troops and max(1, floor(108 / 48)) = 2 tank hits (it has 1 tank);
+    // West loses floor(42 / 96) = 0 tank hits (HT_TANK_LOSS)
+    assert.deepEqual(r.losses.map((l: any) => [l.side, l.kind, l.n, l.cause]), [["east", "troop", 2, "ground_offensive"], ["east", "tank", 1, "ground_offensive"]]);
     // East now weaker: its offensive is repulsed and East loses a trooper
     const b2 = snap(w);
     A.executeHairTriggerSideAction(w, "east", "[ACTION: ground_offensive] Counter-attack!");

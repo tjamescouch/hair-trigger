@@ -2260,7 +2260,7 @@ async function _bootKinderaInBrowserImpl() {
             </summary>
             <div style="margin-top:6px">
               <select id="kw-model-tier-select" style="width:100%;padding:6px 8px;border-radius:6px;background:rgba(7,13,20,0.95);border:1px solid rgba(148,163,184,0.35);color:#f1f5f9;font:600 11.2px ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer">
-                <option value="ht" ${defaultTier === "ht" ? "selected" : ""}>🎯 Hair Trigger Lily 85M (plays the game; trained before the population rules · 338 MB · Recommended)</option>
+                <option value="ht" ${defaultTier === "ht" ? "selected" : ""}>🎯 Hair Trigger Lily 85M (plays the game; trained before the population and tank-loss rules · 338 MB · Recommended)</option>
                 <option value="gen1" ${defaultTier === "gen1" ? "selected" : ""}>🕰️ 84.3M Gen-1 Baseline (Fluent English${hasWebGpu ? " · Recommended Default" : ""})</option>
                 <option value="84m" ${defaultTier === "84m" ? "selected" : ""}>⚡ 85.2M Gen-2 Sawtooth (338 MB · 512 ctx · Experimental)</option>
                 <option value="1.6b" ${defaultTier === "1.6b" ? "selected" : ""}>👑 1.61B Biggest-Lily Top-of-the-Line (3.22 GB fp16)</option>
@@ -2338,7 +2338,7 @@ async function _bootKinderaInBrowserImpl() {
           if (st) st.textContent = "👑 Optional 1.61B Biggest-Lily selected (3.22 GB fp16 · enters & streams on click)";
           if (sb) sb.textContent = "⬇ Download & Enter Hair Trigger (1.61B · 3.22 GB)";
         } else if (tier === "ht") {
-          if (st) st.textContent = "🎯 Hair Trigger Lily 85M selected (fine-tuned to play: reads the board, writes a reason and an order). Trained BEFORE the population rules (cities, unit cap, unrest): it has never seen the units= / unrest= fields and does not know about them.";
+          if (st) st.textContent = "🎯 Hair Trigger Lily 85M selected (fine-tuned to play: reads the board, writes a reason and an order). Trained BEFORE the population rules (cities, unit cap, unrest) and the tank-loss rules (tanks destroyed in ground combat and by close missile hits): it has never seen the units= / unrest= fields, and its training games never lost a tank.";
           if (sb) sb.textContent = "⬇ Download & Enter Hair Trigger (Lily 85M · 338 MB)";
         } else if (tier === "gen1") {
           if (st) st.textContent = "🕰️ 84.3M Gen-1 Baseline (v1.0-gen1 · 128 ctx) selected";
@@ -2412,7 +2412,7 @@ async function _bootKinderaInBrowserImpl() {
     bar.innerHTML = `
       <div style="display:flex;align-items:center;gap:6px;width:100%">
         <select id="kw-live-hf-select" aria-label="Select Hugging Face Model" title="Hot-swap live between any Kindera / Lily model on Hugging Face (Gen-2 85.2M, Gen-1 84.3M, Biggest-Lily 1.61B, or custom HF repo)" style="flex:1;min-width:0;padding:5px 8px;border-radius:7px;background:rgba(15,23,36,0.95);border:1px solid rgba(94,234,212,0.42);color:#e2e8f0;font:600 11px ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer">
-          <option value="ht" ${activeHfTierKey === "ht" ? "selected" : ""}>🎯 Hair Trigger Lily 85M (plays the game; trained before the population rules)</option>
+          <option value="ht" ${activeHfTierKey === "ht" ? "selected" : ""}>🎯 Hair Trigger Lily 85M (plays the game; trained before the population and tank-loss rules)</option>
           <option value="84m" ${activeHfTierKey === "84m" ? "selected" : ""}>🤗 Gen-2 Sawtooth 85.2M</option>
           <option value="gen1" ${activeHfTierKey === "gen1" ? "selected" : ""}>🕰️ Gen-1 Baseline 84.3M</option>
           <option value="1.6b" ${activeHfTierKey === "1.6b" ? "selected" : ""}>👑 Biggest-Lily 1.61B</option>
