@@ -218,6 +218,9 @@ export function solvePureSelArgminAim(
 
 /** Single round cap used by the world, the prompt, the end-of-match check, the probes, and the UIs. */
 export const HT_MAX_ROUNDS = 32;
+// Reply budget for a Hair Trigger turn: '[ACTION: name] short flavour text' is ~20-30 BPE tokens; 24 clipped it mid-sentence.
+// Prompt (<=400) + thought (<=28 + wrapper) + this must stay inside the 512-token context (a test checks it).
+export const HT_REPLY_TOKENS = 40;
 
 /**
  * Power rules (⚡ energy). All numbers live here so the README, prompt, and tests share one source.
@@ -3780,7 +3783,7 @@ export class BrowserGameCoordinator {
                   {
                     conciseBudget: 16,
                     maxThoughtTokens: baseKey === "hair_trigger" ? 28 : 16,
-                    maxNewTokens: 22,
+                    maxNewTokens: baseKey === "hair_trigger" ? HT_REPLY_TOKENS : 22,
                     temperature: 0.42,
                     fullContext: baseKey === "hair_trigger",
                     onStream: ({ thought: pt, reply: pr }) => {
@@ -3885,7 +3888,7 @@ export class BrowserGameCoordinator {
           lilyThought = "";
           lilyText = await this.engine.generateReply(
             [{ role: "user", content: eastPromptForLily }],
-            { maxNewTokens: baseKey === "hair_trigger" ? 28 : 16, temperature: 0.34, skipCaptureProbe: true, fullContext: baseKey === "hair_trigger" },
+            { maxNewTokens: baseKey === "hair_trigger" ? HT_REPLY_TOKENS : 16, temperature: 0.34, skipCaptureProbe: true, fullContext: baseKey === "hair_trigger" },
           );
         } else {
           const eStreamEntry = { speaker: "lily", name: "Lily", text: "", thought: "", streaming: true, delta: 0 };
@@ -3897,7 +3900,7 @@ export class BrowserGameCoordinator {
             {
               conciseBudget: bBudget,
               maxThoughtTokens: baseKey === "hair_trigger" ? 28 : 16,
-              maxNewTokens: 24,
+              maxNewTokens: baseKey === "hair_trigger" ? HT_REPLY_TOKENS : 24,
               temperature: 0.34,
               fullContext: baseKey === "hair_trigger",
               onStream: ({ thought: pt, reply: pr }) => {

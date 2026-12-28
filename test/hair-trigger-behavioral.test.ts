@@ -1461,4 +1461,15 @@ describe("Hair Trigger — Behavioral Physics, Strict Command Evaluation & Unpat
     const host = readFileSync(join(repoRoot, "src", "web", "inbrowser-host.mjs"), "utf-8");
     assert.ok(/const hasWebGpu = Boolean\(engine\.gpu \|\| engine\._workerHasGpu/.test(host));
   });
+  it("Hair Trigger reply budget: worst-case prompt + thought + reply fits the 512-token context and orders are not clipped", async () => {
+    const arenaMod = await import(pathToFileURL(join(repoRoot, "src", "web", "browser-arena.mjs")).href);
+    const bpeMod = await import(pathToFileURL(join(repoRoot, "src", "web", "bpe.mjs")).href);
+    const tok = new bpeMod.BPETokenizer(JSON.parse(readFileSync(join(repoRoot, "src", "web", "default-bpe.json"), "utf-8")));
+    assert.ok(arenaMod.HT_REPLY_TOKENS >= 36, "reply budget must hold a full order line");
+    // Longest canned order line the training data teaches, plus the closing wrapper the model writes.
+    const longest = "[ACTION: build_silo] Dig a second missile silo on the ridge!\" said Lily.";
+    assert.ok(tok.encode(" " + longest).length <= arenaMod.HT_REPLY_TOKENS, "a full order line fits in the reply budget");
+    // 400-token prompt cap + 'Lily thought, "<=28 tokens"' wrapper (~8) + reply budget + 2 must be < 512.
+    assert.ok(400 + 8 + 28 + arenaMod.HT_REPLY_TOKENS + 2 < 512, "prompt + thought + reply fits the context");
+  });
 });
