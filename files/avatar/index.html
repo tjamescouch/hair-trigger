@@ -1088,10 +1088,6 @@
   <div id="lily-thought-cloud-text"></div>
 </div>
 <div id="ht-tactical-overlay" style="display:none;position:fixed;inset:0;pointer-events:none;z-index:24;font:700 10px/1.25 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.04em">
-  <svg id="ht-bubble-tethers" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible">
-    <line id="ht-west-tether-line" x1="140" y1="170" x2="240" y2="320" stroke="rgba(251,146,60,0.48)" stroke-width="1.6" stroke-dasharray="4 4" />
-    <line id="ht-east-tether-line" x1="900" y1="170" x2="780" y2="320" stroke="rgba(45,212,191,0.48)" stroke-width="1.6" stroke-dasharray="4 4" />
-  </svg>
   <div id="ht-west-chat-bubble" class="ht-cmd-bubble" aria-live="polite">
     <div class="ht-cb-hdr" style="color:#fdba74">
       <span id="ht-west-bubble-title">👯‍♀️ WEST · LILY'S TWIN</span>
@@ -1645,6 +1641,18 @@
         <option value="257">65→257 Balanced</option>
         <option value="385">65→385 Ultra (5.4m ridges)</option>
         <option value="65">65×65 Ultra-Lean</option>
+      </select>
+    </div>
+    <div title="Purely visual day/night lighting for the 3D world (sun & moon, sky, fog, ocean tint, glowing city lights). Never affects game rules or outcomes." style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:5px 8px;margin-bottom:6px;border-radius:7px;background:rgba(14,34,52,.48);border:1px solid rgba(148,163,184,.28)">
+      <label style="display:flex;align-items:center;gap:6px;cursor:pointer;user-select:none;font-size:10.5px;font-weight:600;color:#e2e8f0">
+        <input id="ht-daynight-chk" type="checkbox" checked aria-label="Day/Night cycle" style="accent-color:#fbbf24;cursor:pointer;margin:0;width:15px;height:15px" />
+        <span>🌗 Day/Night cycle</span>
+      </label>
+      <select id="ht-daynight-speed" aria-label="Day/Night cycle speed" style="background:rgba(15,23,36,.95);color:#e2e8f0;border:1px solid rgba(94,234,212,.36);border-radius:5px;padding:2px 6px;font:600 10px ui-monospace,Menlo,monospace;cursor:pointer">
+        <option value="off">Off (paused)</option>
+        <option value="slow">Slow (15 min)</option>
+        <option value="normal" selected>Normal (6 min)</option>
+        <option value="fast">Fast (2 min)</option>
       </select>
     </div>
     <div style="display:flex;gap:6px;margin-bottom:6px;flex-wrap:wrap">
@@ -3259,7 +3267,7 @@ const HT_BIOME_STYLES = {
   beach: {
     label: "🏝️ TROPICAL ARCHIPELAGO",
     fogHex: 0x1a3548, fogDensity: 0.00018,
-    waterOffset: 4.2, hasWater: true,
+    waterOffset: 0.0, hasWater: true,
     skyHorizon: [0.36, 0.58, 0.72], skyTop: [0.05, 0.16, 0.34], skyGlow: [0.38, 0.24, 0.10],
     shallowCol: [0.08, 0.62, 0.64], deepCol: [0.018, 0.12, 0.28], skyReflect: [0.42, 0.68, 0.82],
     eyeSkyTop: [38, 98, 158], eyeSkyBot: [128, 184, 212],
@@ -3267,7 +3275,7 @@ const HT_BIOME_STYLES = {
   desert: {
     label: "🏜️ RED-ROCK BADLANDS",
     fogHex: 0x3b2316, fogDensity: 0.00021,
-    waterOffset: -5.5, hasWater: true,
+    waterOffset: 0.0, hasWater: true,
     skyHorizon: [0.56, 0.33, 0.17], skyTop: [0.16, 0.09, 0.08], skyGlow: [0.34, 0.16, 0.04],
     shallowCol: [0.14, 0.48, 0.44], deepCol: [0.04, 0.16, 0.20], skyReflect: [0.58, 0.36, 0.20],
     eyeSkyTop: [96, 56, 38], eyeSkyBot: [182, 118, 72],
@@ -3275,7 +3283,7 @@ const HT_BIOME_STYLES = {
   jungle: {
     label: "🌴 EMERALD RAINFOREST",
     fogHex: 0x142822, fogDensity: 0.00022,
-    waterOffset: 2.4, hasWater: true,
+    waterOffset: 0.0, hasWater: true,
     skyHorizon: [0.22, 0.38, 0.32], skyTop: [0.04, 0.11, 0.14], skyGlow: [0.18, 0.24, 0.10],
     shallowCol: [0.06, 0.42, 0.34], deepCol: [0.015, 0.11, 0.14], skyReflect: [0.24, 0.42, 0.36],
     eyeSkyTop: [32, 68, 62], eyeSkyBot: [92, 138, 118],
@@ -3283,7 +3291,7 @@ const HT_BIOME_STYLES = {
   volcanic: {
     label: "🌋 OBSIDIAN CALDERA",
     fogHex: 0x151118, fogDensity: 0.00021,
-    waterOffset: 0.5, hasWater: true,
+    waterOffset: 0.0, hasWater: true,
     skyHorizon: [0.24, 0.10, 0.11], skyTop: [0.025, 0.028, 0.048], skyGlow: [0.28, 0.07, 0.03],
     shallowCol: [0.065, 0.205, 0.255], deepCol: [0.015, 0.042, 0.078], skyReflect: [0.24, 0.12, 0.115],
     eyeSkyTop: [78, 52, 58], eyeSkyBot: [132, 86, 90],
@@ -3291,15 +3299,15 @@ const HT_BIOME_STYLES = {
   arctic: {
     label: "❄️ GLACIAL FJORD",
     fogHex: 0x1a2636, fogDensity: 0.00019,
-    waterOffset: 2.0, hasWater: true,
+    waterOffset: 0.0, hasWater: true,
     skyHorizon: [0.28, 0.40, 0.54], skyTop: [0.04, 0.08, 0.18], skyGlow: [0.14, 0.26, 0.32],
     shallowCol: [0.14, 0.42, 0.56], deepCol: [0.02, 0.08, 0.19], skyReflect: [0.36, 0.50, 0.66],
     eyeSkyTop: [46, 72, 108], eyeSkyBot: [122, 156, 192],
   },
   martian: {
-    label: "🪐 MARTIAN CANYON",
+    label: "🪐 MARTIAN BRINE SEA",
     fogHex: 0x2c1614, fogDensity: 0.00022,
-    waterOffset: -45.0, hasWater: false,
+    waterOffset: 0.0, hasWater: true,
     skyHorizon: [0.46, 0.21, 0.16], skyTop: [0.11, 0.05, 0.08], skyGlow: [0.32, 0.10, 0.05],
     shallowCol: [0.20, 0.14, 0.18], deepCol: [0.07, 0.04, 0.08], skyReflect: [0.44, 0.22, 0.18],
     eyeSkyTop: [88, 42, 44], eyeSkyBot: [158, 84, 66],
@@ -3337,6 +3345,276 @@ const hmGrassUniforms = {
   u_grassTime: { value: 0.0 },
   u_grassWind: { value: new THREE.Vector2(3.8, -2.9) },
 };
+
+// --- 🌗 Day/Night cycle -------------------------------------------------------
+// Purely visual: animates light colors/intensities, fog/sky/ocean/mist tints and
+// emissive glow via cheap per-frame math. It never reads or writes game state,
+// never regenerates textures, and allocates nothing per frame.
+const HT_DN_PERIODS = { off: 0, slow: 900, normal: 360, fast: 120 }; // seconds per full day ("off" = paused)
+let htDayNightEnabled = (() => { try { return localStorage.getItem("ht_daynight") !== "0"; } catch { return true; } })();
+let htDayNightSpeed = (() => {
+  try {
+    const v = localStorage.getItem("ht_daynight_speed");
+    return (v && Object.prototype.hasOwnProperty.call(HT_DN_PERIODS, v)) ? v : "normal";
+  } catch { return "normal"; }
+})();
+let htDnPhase = 0.32; // 0 = midnight, 0.25 = sunrise, 0.5 = noon, 0.75 = sunset
+const htDn = {
+  valleySun: null, coldFill: null, sunSprite: null, moonSprite: null, stars: null,
+  lights: [], mats: [], gen: 0, lastCollectT: -1e9, identityApplied: false,
+  sunDir: new THREE.Vector3(), moonDir: new THREE.Vector3(), specDir: new THREE.Vector3(), tmpV: new THREE.Vector3(),
+  baseSunPos: new THREE.Vector3(-640, 420, -340), baseFillPos: new THREE.Vector3(540, 340, 560),
+  baseSunCol: new THREE.Color(0xffb48a), baseFillCol: new THREE.Color(0x7398bf),
+  baseSpecDir: new THREE.Vector3(-0.68, 0.52, -0.42).normalize(),
+  sunCol: new THREE.Color(), tmpCol: new THREE.Color(),
+  warmSun: new THREE.Color(1.0, 0.55, 0.32), noonSun: new THREE.Color(1.0, 0.96, 0.90),
+  moonCol: new THREE.Color(0.58, 0.70, 1.0), coolCol: new THREE.Color(0.55, 0.66, 1.0),
+  tDisp: new THREE.Vector3(1, 1, 1), // display-space tint (raw ShaderMaterial outputs)
+  tLin: new THREE.Color(1, 1, 1),    // linear-space tint (three.js Colors)
+  mistBase: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()],
+  mistBaseReady: false,
+};
+function htDnSmooth(a, b, x) {
+  const k = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return k * k * (3 - 2 * k);
+}
+function htDnCaptureMistBase() {
+  htDn.mistBase[0].copy(hmHorizonMistUniforms.u_mistCol.value);
+  htDn.mistBase[1].copy(hmHorizonMistUniforms.u_ridgeCol.value);
+  htDn.mistBase[2].copy(hmHorizonMistUniforms.u_peakGlow.value);
+  htDn.mistBaseReady = true;
+}
+function htDnMakeGlowTexture() {
+  const cv = document.createElement("canvas");
+  cv.width = cv.height = 64;
+  const g = cv.getContext("2d");
+  const grd = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grd.addColorStop(0.0, "rgba(255,255,255,1)");
+  grd.addColorStop(0.22, "rgba(255,255,255,0.95)");
+  grd.addColorStop(0.34, "rgba(255,255,255,0.35)");
+  grd.addColorStop(1.0, "rgba(255,255,255,0)");
+  g.fillStyle = grd;
+  g.fillRect(0, 0, 64, 64);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+// One-time setup (called when the 3D world is mounted): sun/moon discs + a static star field
+// parented to the sky dome so they follow it (incl. the WebXR rig re-centering).
+function htDnMountSky(valleySun, coldFill) {
+  htDn.valleySun = valleySun;
+  htDn.coldFill = coldFill;
+  if (!hmSkyDomeMesh) return;
+  const glowTex = htDnMakeGlowTexture();
+  const mkSprite = (scale) => {
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: glowTex, transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending,
+    }));
+    sp.scale.set(scale, scale, 1);
+    sp.visible = false;
+    sp.renderOrder = 1;
+    hmSkyDomeMesh.add(sp);
+    return sp;
+  };
+  htDn.sunSprite = mkSprite(2600);
+  htDn.moonSprite = mkSprite(1300);
+  const N_STARS = 900;
+  const pos = new Float32Array(N_STARS * 3);
+  const rng = htMakeSeededRng(4242);
+  for (let i = 0; i < N_STARS; i++) {
+    const y = 0.06 + 0.94 * rng();
+    const r = Math.sqrt(Math.max(0, 1 - y * y));
+    const a = rng() * Math.PI * 2;
+    pos[i * 3] = Math.cos(a) * r * 20500;
+    pos[i * 3 + 1] = y * 20500;
+    pos[i * 3 + 2] = Math.sin(a) * r * 20500;
+  }
+  const sg = new THREE.BufferGeometry();
+  sg.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+  htDn.stars = new THREE.Points(sg, new THREE.PointsMaterial({
+    color: 0xdfe8ff, size: 1.8, sizeAttenuation: false, transparent: true, opacity: 0, depthWrite: false, fog: false,
+  }));
+  htDn.stars.visible = false;
+  htDn.stars.frustumCulled = false;
+  hmSkyDomeMesh.add(htDn.stars);
+}
+function htDnCollectMat(m) {
+  if (!m || !m.isMeshStandardMaterial || m.userData.dnGen === htDn.gen) return;
+  m.userData.dnGen = htDn.gen;
+  if (m.userData.dnBaseE === undefined) {
+    m.userData.dnBaseE = m.emissiveIntensity; m.userData.dnLastE = m.emissiveIntensity;
+    m.userData.dnBaseEnv = m.envMapIntensity; m.userData.dnLastEnv = m.envMapIntensity;
+  }
+  htDn.mats.push(m);
+}
+function htDnCollectVisit(o) {
+  if (o.isLight) {
+    if (o === htDn.valleySun || o === htDn.coldFill || o.userData.dnGen === htDn.gen) return;
+    o.userData.dnGen = htDn.gen;
+    if (o.userData.dnBaseI === undefined) {
+      o.userData.dnBaseI = o.intensity; o.userData.dnLastI = o.intensity;
+      o.userData.dnBaseCol = o.color.clone();
+    }
+    htDn.lights.push(o);
+  }
+}
+function htDnCollectRoomVisit(o) {
+  if (!o.isMesh) return;
+  if (Array.isArray(o.material)) { for (let i = 0; i < o.material.length; i++) htDnCollectMat(o.material[i]); }
+  else htDnCollectMat(o.material);
+}
+// Refreshed every few seconds (not per frame) so newly spawned units/buildings join the cycle.
+function htDnCollect() {
+  htDn.gen++;
+  htDn.lights.length = 0;
+  htDn.mats.length = 0;
+  scene.traverse(htDnCollectVisit);
+  if (hmRoomGroup) hmRoomGroup.traverse(htDnCollectRoomVisit);
+}
+function htDnApplyState(identity) {
+  const bStyle = HT_BIOME_STYLES[htTerrainParams.biome] || HT_BIOME_STYLES.volcanic;
+  let sinEl = 1, dayF = 1, warmF = 0;
+  if (!identity) {
+    const th = (htDnPhase - 0.25) * Math.PI * 2;
+    sinEl = Math.sin(th);
+    htDn.sunDir.set(Math.cos(th) * 0.82, sinEl, -0.48).normalize();
+    htDn.moonDir.set(-htDn.sunDir.x, Math.max(0.38, -htDn.sunDir.y), 0.3).normalize();
+    dayF = htDnSmooth(-0.10, 0.22, sinEl);
+    const wd = (sinEl - 0.04) / 0.16;
+    warmF = Math.exp(-wd * wd);
+  }
+  const nightF = 1 - dayF;
+  // Night keeps ~42% of day brightness (display space), blue-shifted; sunrise/sunset warm.
+  const tD = htDn.tDisp;
+  tD.set(0.40 + 0.60 * dayF, 0.44 + 0.56 * dayF, 0.66 + 0.34 * dayF);
+  tD.x *= 1 + 0.10 * warmF; tD.y *= 1 - 0.10 * warmF; tD.z *= 1 - 0.24 * warmF;
+  htDn.tLin.setRGB(Math.pow(tD.x, 2.2), Math.pow(tD.y, 2.2), Math.pow(tD.z, 2.2));
+  const lightMul = 0.22 + 0.78 * dayF;   // linear light scale (~0.5 perceived at night with moon fill)
+  const glowMul = 1 + 1.2 * nightF;      // city windows / base lights glow brighter at night
+
+  // Sun (valleySun) & moon / cool sky fill (coldFill)
+  const sun = htDn.valleySun, fill = htDn.coldFill;
+  if (sun) {
+    if (identity) {
+      sun.position.copy(htDn.baseSunPos); sun.color.copy(htDn.baseSunCol); sun.intensity = 1.92;
+    } else {
+      htDn.sunCol.copy(htDn.warmSun).lerp(htDn.noonSun, htDnSmooth(0.02, 0.45, sinEl));
+      sun.color.copy(htDn.sunCol);
+      sun.intensity = 2.05 * dayF;
+      sun.position.set(htDn.sunDir.x * 800, Math.max(0.06, htDn.sunDir.y) * 800, htDn.sunDir.z * 800);
+    }
+  }
+  if (fill) {
+    if (identity) {
+      fill.position.copy(htDn.baseFillPos); fill.color.copy(htDn.baseFillCol); fill.intensity = 1.12;
+    } else {
+      htDn.tmpV.copy(htDn.moonDir).multiplyScalar(800);
+      fill.position.copy(htDn.baseFillPos).lerp(htDn.tmpV, nightF);
+      fill.color.copy(htDn.baseFillCol).lerp(htDn.moonCol, nightF);
+      fill.intensity = 1.12 - 0.32 * nightF;
+    }
+  }
+  // Every other light in the scene: scale intensity; hemisphere/ambient drift toward cool blue at night.
+  for (let i = 0; i < htDn.lights.length; i++) {
+    const L = htDn.lights[i], ud = L.userData;
+    if (L.intensity !== ud.dnLastI) ud.dnBaseI = L.intensity; // changed elsewhere -> adopt as new base
+    L.intensity = ud.dnBaseI * lightMul;
+    ud.dnLastI = L.intensity;
+    if (L.isHemisphereLight || L.isAmbientLight) L.color.copy(ud.dnBaseCol).lerp(htDn.coolCol, 0.55 * nightF);
+  }
+  for (let i = 0; i < htDn.mats.length; i++) {
+    const m = htDn.mats[i], ud = m.userData;
+    if (m.emissiveIntensity !== ud.dnLastE) ud.dnBaseE = m.emissiveIntensity;
+    m.emissiveIntensity = ud.dnBaseE * glowMul;
+    ud.dnLastE = m.emissiveIntensity;
+    if (m.envMapIntensity !== ud.dnLastEnv) ud.dnBaseEnv = m.envMapIntensity;
+    m.envMapIntensity = ud.dnBaseEnv * lightMul;
+    ud.dnLastEnv = m.envMapIntensity;
+  }
+  // Fog & background (only while the 3D world owns them)
+  if (hmRoomVisible) {
+    if (scene.fog && scene.fog.color) {
+      scene.fog.color.setHex(bStyle.fogHex).multiply(htDn.tLin);
+      scene.fog.color.r += 0.004 * nightF; scene.fog.color.g += 0.007 * nightF; scene.fog.color.b += 0.018 * nightF;
+      if (scene.background && scene.background.isColor) scene.background.copy(scene.fog.color);
+    }
+  }
+  // Sky dome: tint the cached procedural texture through the material color (no texture regeneration).
+  if (hmSkyDomeMesh && hmSkyDomeMesh.material && hmSkyDomeMesh.material.map) {
+    hmSkyDomeMesh.material.color.copy(htDn.tLin);
+  }
+  if (htDn.sunSprite) {
+    const sunVis = !identity && sinEl > -0.10;
+    htDn.sunSprite.visible = sunVis;
+    if (sunVis) {
+      htDn.sunSprite.position.copy(htDn.sunDir).multiplyScalar(19000);
+      htDn.sunSprite.material.color.copy(htDn.sunCol).multiplyScalar(0.55 + 0.45 * htDnSmooth(-0.10, 0.10, sinEl));
+    }
+  }
+  if (htDn.moonSprite) {
+    const moonVis = !identity && nightF > 0.02;
+    htDn.moonSprite.visible = moonVis;
+    if (moonVis) {
+      htDn.tmpV.copy(htDn.sunDir).negate();
+      htDn.moonSprite.position.copy(htDn.tmpV).multiplyScalar(19000);
+      htDn.moonSprite.material.color.copy(htDn.moonCol).multiplyScalar(0.75 * nightF);
+    }
+  }
+  if (htDn.stars) {
+    const starVis = !identity && nightF > 0.02;
+    htDn.stars.visible = starVis;
+    if (starVis) {
+      htDn.stars.material.opacity = 0.85 * nightF * nightF;
+      htDn.stars.rotation.y = htDnPhase * Math.PI * 0.5;
+    }
+  }
+  // Ocean: tint water colors + move the specular highlight with the sun (moonlight at night).
+  if (hmOceanUniforms) {
+    const sc = bStyle.shallowCol, dc = bStyle.deepCol, rc = bStyle.skyReflect;
+    if (hmOceanUniforms.u_shallowCol) hmOceanUniforms.u_shallowCol.value.set(sc[0] * tD.x, sc[1] * tD.y, sc[2] * tD.z);
+    if (hmOceanUniforms.u_deepCol) hmOceanUniforms.u_deepCol.value.set(dc[0] * tD.x, dc[1] * tD.y, dc[2] * tD.z);
+    if (hmOceanUniforms.u_skyReflect) hmOceanUniforms.u_skyReflect.value.set(rc[0] * tD.x, rc[1] * tD.y, rc[2] * tD.z);
+    if (hmOceanUniforms.u_sunDir && hmOceanUniforms.u_sunCol) {
+      if (identity) {
+        hmOceanUniforms.u_sunDir.value.copy(htDn.baseSpecDir);
+        hmOceanUniforms.u_sunCol.value.set(0.96, 0.84, 0.66);
+      } else {
+        htDn.specDir.copy(htDn.moonDir).lerp(htDn.sunDir, dayF);
+        htDn.specDir.y = Math.max(0.05, htDn.specDir.y);
+        hmOceanUniforms.u_sunDir.value.copy(htDn.specDir).normalize();
+        hmOceanUniforms.u_sunCol.value.set(
+          htDn.sunCol.r * 0.96 * dayF + htDn.moonCol.r * 0.42 * nightF,
+          htDn.sunCol.g * 0.88 * dayF + htDn.moonCol.g * 0.42 * nightF,
+          htDn.sunCol.b * 0.72 * dayF + htDn.moonCol.b * 0.42 * nightF,
+        );
+      }
+    }
+  }
+  // Horizon mountains & sea mist
+  if (htDn.mistBaseReady) {
+    const mb = htDn.mistBase;
+    hmHorizonMistUniforms.u_mistCol.value.set(mb[0].x * tD.x, mb[0].y * tD.y, mb[0].z * tD.z);
+    hmHorizonMistUniforms.u_ridgeCol.value.set(mb[1].x * tD.x, mb[1].y * tD.y, mb[1].z * tD.z);
+    hmHorizonMistUniforms.u_peakGlow.value.set(mb[2].x * tD.x, mb[2].y * tD.y, mb[2].z * tD.z);
+  }
+}
+// Called once per frame. When disabled or the 3D world is hidden, restores the original look once and then idles.
+function htDnUpdate(dt, t) {
+  if (!hmRoomGroup) return;
+  if (!htDayNightEnabled || !hmRoomVisible) {
+    if (!htDn.identityApplied) { htDnApplyState(true); htDn.identityApplied = true; }
+    return;
+  }
+  htDn.identityApplied = false;
+  const period = HT_DN_PERIODS[htDayNightSpeed] || 0;
+  if (period > 0) {
+    htDnPhase += dt / period;
+    if (htDnPhase >= 1) htDnPhase -= 1;
+  }
+  if (t - htDn.lastCollectT > 3.0) { htDnCollect(); htDn.lastCollectT = t; }
+  htDnApplyState(false);
+}
+window.htSetDayPhase = (p) => { const v = Number(p); if (Number.isFinite(v)) htDnPhase = ((v % 1) + 1) % 1; return htDnPhase; };
 
 // 100% MIT Pure-Procedural Seamless 2D Value/FBM Noise & Biome Texture/Skybox/Grass Synthesizers (0 external image assets!)
 function htHash2D(ix, iy, seedOff) {
@@ -4171,6 +4449,7 @@ const UNIT_MAX_GRADIENT = Object.freeze({
 window.UNIT_MAX_GRADIENT = UNIT_MAX_GRADIENT;
 
 // Seeded & constant-randomized 2.8 km landmass & analytical ('[x], '[z]) gradients compiled from sel/hair_trigger_ballistics.sel!
+// One constant sea level on every map: the ocean always fills the horizon; only the amount of land varies by seed.
 function getActiveBiomeSeaLevel() {
   const bStyle = HT_BIOME_STYLES[htTerrainParams.biome] || HT_BIOME_STYLES.volcanic;
   if (bStyle.hasWater === false) return -999.0;
@@ -4547,6 +4826,7 @@ function applyActiveBiomeAtmosphere() {
     clamp(lerp(horCol.b, glowCol.b, 0.48) + 0.16, 0, 1),
   );
   hmHorizonMistUniforms.u_seaLevel.value = -8.5 + (bStyle.waterOffset ?? 0.0);
+  htDnCaptureMistBase();
   if (hmHorizonMountainsGroup?.userData?.rebuildRanges && hmHorizonMountainsGroup.userData.lastSeed !== htTerrainParams.seed) {
     hmHorizonMountainsGroup.userData.lastSeed = htTerrainParams.seed;
     hmHorizonMountainsGroup.userData.rebuildRanges();
@@ -4973,6 +5253,7 @@ function ensureHeightMap3DRoomMounted() {
   const coldFill = new THREE.DirectionalLight(0x7398bf, 1.12);
   coldFill.position.set(540, 340, 560);
   hmRoomGroup.add(coldFill);
+  htDnMountSky(valleySun, coldFill);
 
   // 2. Progressive Multi-Resolution & C^1 Island-Graded Continental Heightmap (65x65 instant Frame-0 -> 129 -> 257 -> 385x385 background refinement!)
   const oceanHeightData = new Uint8Array(HT_GRID_N * HT_GRID_N * 4);
@@ -5239,6 +5520,8 @@ function ensureHeightMap3DRoomMounted() {
     u_highFidelityOcean: { value: htUseNicePhysics ? 1.0 : 0.0 },
     u_pdeTex: { value: oceanHeightTex },
     u_pdeTexel: { value: 1.0 / HT_PDE_N },
+    u_sunDir: { value: new THREE.Vector3(-0.68, 0.52, -0.42).normalize() },
+    u_sunCol: { value: new THREE.Vector3(0.96, 0.84, 0.66) },
   };
   const oceanMat = new THREE.ShaderMaterial({
     transparent: false,
@@ -5293,6 +5576,8 @@ function ensureHeightMap3DRoomMounted() {
       uniform float u_highFidelityOcean;
       uniform sampler2D u_pdeTex;
       uniform float u_pdeTexel;
+      uniform vec3 u_sunDir;
+      uniform vec3 u_sunCol;
       varying vec3 v_worldPos;
       varying float v_waveH;
       varying vec2 v_waveGrad;
@@ -5338,9 +5623,9 @@ function ensureHeightMap3DRoomMounted() {
         float depthM = clamp(waterDepth / 15.0, 0.0, 1.0);
         vec3 col = mix(u_shallowCol, u_deepCol, depthM);
         col = mix(col, u_skyReflect, clamp(fresnel * 0.72, 0.0, 0.78));
-        vec3 sunDir = normalize(vec3(-0.68, 0.52, -0.42));
+        vec3 sunDir = u_sunDir;
         float spec = pow(max(0.0, dot(reflect(-sunDir, nrm), viewDir)), 48.0);
-        col += vec3(0.96, 0.84, 0.66) * spec * 0.48 * gradAtten;
+        col += u_sunCol * spec * 0.48 * gradAtten;
         float surfPhase = waterDepth * 2.8 - u_time * 2.7 + 0.018 * (v_worldPos.x * 0.78 + v_worldPos.z * 0.62) + 0.6 * sin(v_worldPos.z * 0.013 - v_worldPos.x * 0.009);
         float surfWave = 0.5 + 0.5 * sin(surfPhase);
         float shoreFoam = (u_noGroundDiscard < 0.5) ? (smoothstep(3.4, 0.08, waterDepth) * (0.46 + 0.54 * surfWave)) : 0.0;
@@ -6361,6 +6646,22 @@ function applyHairTriggerBoard(board, curPlayer = "sam") {
         })
       );
       hmRoomGroup.add(hmArcLine);
+      // Dotted aim ray straight out of the launcher along the solved launch direction (elevation + azimuth):
+      // shows where the cannon is pointed; the solid arc shows how wind bends the shot away from that line.
+      if (pts.length >= 2) {
+        if (window._htAimRay) { hmRoomGroup.remove(window._htAimRay); window._htAimRay.geometry.dispose(); }
+        const dir = pts[1].clone().sub(pts[0]);
+        if (dir.lengthSq() > 1e-6) {
+          dir.normalize();
+          const rayGeo = new THREE.BufferGeometry().setFromPoints([pts[0].clone(), pts[0].clone().addScaledVector(dir, 180)]);
+          window._htAimRay = new THREE.Line(rayGeo, new THREE.LineDashedMaterial({
+            color: board.last_shooter === "lily" ? 0x5eead4 : 0xff5a36,
+            dashSize: 4, gapSize: 4, transparent: true, opacity: 0.75, fog: false,
+          }));
+          window._htAimRay.computeLineDistances();
+          hmRoomGroup.add(window._htAimRay);
+        }
+      }
       hmActiveArc = pts;
       hmActiveArcT = 0.001;
       if (hmShellMesh) {
@@ -6376,14 +6677,15 @@ function applyHairTriggerBoard(board, curPlayer = "sam") {
       if (hmAbmState.mesh) hmAbmState.mesh.visible = false;
       if (hmAbmState.trailLine) hmAbmState.trailLine.visible = false;
       const defAbmStock = incomingToEast ? (hmWorldAgentTarget.lilyAbmAmmo ?? 2) : (hmWorldAgentTarget.twinAbmAmmo ?? 2);
-      if (defenderAlive && !defenderDuck && defAbmStock > 0 && Math.random() < 0.46) {
-        if (incomingToEast) hmWorldAgentTarget.lilyAbmAmmo = Math.max(0, defAbmStock - 1);
-        else hmWorldAgentTarget.twinAbmAmmo = Math.max(0, defAbmStock - 1);
+      // Show an interception only when the game rules actually intercepted this shot (no random coin flip).
+      const rulesIntercepted = /abm_intercepted/.test(String(board.last_action_kind || ""));
+      void defenderAlive; void defenderDuck; void defAbmStock;
+      if (rulesIntercepted) {
         const defAg = incomingToEast ? hmWorldAgentTarget.lily : hmWorldAgentTarget.twin;
         hmAbmState.origin.set(defAg.x + (incomingToEast ? -2.5 : 2.5), defAg.y + 1.2, defAg.z + 2.2);
         hmAbmState.pos.copy(hmAbmState.origin);
         hmAbmState.trailPts = [hmAbmState.origin.clone()];
-        hmAbmState.interceptAtT = 0.56 + Math.random() * 0.14;
+        hmAbmState.interceptAtT = 0.64; // same arc fraction the rules use for the shrapnel fallout
         hmAbmState.active = true;
       }
     }
@@ -6872,18 +7174,8 @@ setTimeout(() => {
         if (tickerEl) tickerEl.textContent = "⚠️ ABM BATTERY OUT OF INTERCEPTORS (🛡0)! Click 🏭 to forge munitions (-60 ⛏)!";
         return;
       }
-      if (hmActiveArc && hmActiveArcT < 0.90) {
-        hmWorldAgentTarget.lilyAbmAmmo = Math.max(0, (hmWorldAgentTarget.lilyAbmAmmo ?? 2) - 1);
-        const econEl = document.getElementById("ht-economy-hud");
-        if (econEl) econEl.textContent = `WEST ⛏${hmWorldAgentTarget.twinResources ?? 120} · 🚀${hmWorldAgentTarget.twinAmmo ?? 3} · 🛡${hmWorldAgentTarget.twinAbmAmmo ?? 2}  |  EAST ⛏${hmWorldAgentTarget.lilyResources ?? 120} · 🚀${hmWorldAgentTarget.lilyAmmo ?? 3} · 🛡${hmWorldAgentTarget.lilyAbmAmmo}`;
-        const incomingToEast = hmActiveArc[hmActiveArc.length - 1].x > 0;
-        const defAg = incomingToEast ? hmWorldAgentTarget.lily : hmWorldAgentTarget.twin;
-        hmAbmState.origin.set(defAg.x + (incomingToEast ? -2.5 : 2.5), defAg.y + 1.2, defAg.z + 2.2);
-        hmAbmState.pos.copy(hmAbmState.origin);
-        hmAbmState.trailPts = [hmAbmState.origin.clone()];
-        hmAbmState.interceptAtT = Math.min(0.92, Math.max(0.38, hmActiveArcT + 0.18));
-        hmAbmState.active = true;
-      } else {
+      {
+        // Arming goes through the game rules; the 3D view only shows an intercept the rules actually resolve.
         hmAbmState.armedEast = true;
         void sendGameAction("step", "Activating East City ABM missile defense radar battery and proposing bilateral ceasefire!");
       }
@@ -9665,6 +9957,25 @@ function setWorkspaceView(view) {
     });
   }
   applyHairTriggerPerfProfile();
+  const dayNightChk = document.getElementById("ht-daynight-chk");
+  const dayNightSel = document.getElementById("ht-daynight-speed");
+  if (dayNightChk) {
+    dayNightChk.checked = htDayNightEnabled;
+    dayNightChk.addEventListener("change", () => {
+      htDayNightEnabled = Boolean(dayNightChk.checked);
+      try { localStorage.setItem("ht_daynight", htDayNightEnabled ? "1" : "0"); } catch {}
+      if (dayNightSel) dayNightSel.disabled = !htDayNightEnabled;
+    });
+  }
+  if (dayNightSel) {
+    dayNightSel.value = htDayNightSpeed;
+    dayNightSel.disabled = !htDayNightEnabled;
+    dayNightSel.addEventListener("change", () => {
+      const v = String(dayNightSel.value || "normal");
+      htDayNightSpeed = Object.prototype.hasOwnProperty.call(HT_DN_PERIODS, v) ? v : "normal";
+      try { localStorage.setItem("ht_daynight_speed", htDayNightSpeed); } catch {}
+    });
+  }
   const bubblesChk = document.getElementById("ht-chat-bubbles-chk");
   if (bubblesChk) {
     bubblesChk.checked = htShowChatBubbles;
@@ -14070,36 +14381,7 @@ function frame() {
         `⌖ WEST · TWIN ${Math.round(hmWorldAgentTarget.twinHp)}% · ⛏${Math.round(hmWorldAgentTarget.twinResources ?? 180)} · 🚜${hmWorldAgentTarget.twinHarvesters ?? 3} · 🪖${hmWorldAgentTarget.twinTroops ?? 3} · 🛡️${hmWorldAgentTarget.twinTanks ?? 1}`);
       projLabel("ht-east-reticle", hmWorldAgentTarget.lily.x, hmWorldAgentTarget.lily.y, hmWorldAgentTarget.lily.z,
         `⌖ EAST · LILY ${Math.round(hmWorldAgentTarget.lilyHp)}% · ⛏${Math.round(hmWorldAgentTarget.lilyResources ?? 180)} · 🚜${hmWorldAgentTarget.lilyHarvesters ?? 3} · 🪖${hmWorldAgentTarget.lilyTroops ?? 3} · 🛡️${hmWorldAgentTarget.lilyTanks ?? 1}${duckWarn}`);
-      if (htShowChatBubbles) {
-        // Sample bubble box rects lazily once every 16 frames BEFORE any DOM style mutations to prevent 60Hz forced synchronous layout reflows!
-        window._htTetherTick = ((window._htTetherTick || 0) + 1) % 16;
-        if (!window._htCachedBubbleAnchor || window._htTetherTick === 1) {
-          const wb = document.getElementById("ht-west-chat-bubble");
-          const eb = document.getElementById("ht-east-chat-bubble");
-          const wr = (wb && wb.style.display !== "none") ? wb.getBoundingClientRect() : null;
-          const er = (eb && eb.style.display !== "none") ? eb.getBoundingClientRect() : null;
-          window._htCachedBubbleAnchor = {
-            west: (wr && wr.width >= 4) ? { x: Math.round(wr.left + wr.width * 0.5), y: Math.round(wr.bottom) } : null,
-            east: (er && er.width >= 4) ? { x: Math.round(er.left + er.width * 0.5), y: Math.round(er.bottom) } : null,
-          };
-        }
-        const applyTetherLine = (lineId, bAnchor, rCoord) => {
-          const lEl = document.getElementById(lineId);
-          if (!lEl) return;
-          if (!bAnchor || !rCoord) {
-            if (lEl._vis !== false) { lEl.setAttribute("visibility", "hidden"); lEl._vis = false; }
-            return;
-          }
-          if (lEl._vis !== true) { lEl.setAttribute("visibility", "visible"); lEl._vis = true; }
-          if (lEl._x1 !== bAnchor.x) { lEl.setAttribute("x1", String(bAnchor.x)); lEl._x1 = bAnchor.x; }
-          if (lEl._y1 !== bAnchor.y) { lEl.setAttribute("y1", String(bAnchor.y)); lEl._y1 = bAnchor.y; }
-          if (lEl._x2 !== rCoord.x) { lEl.setAttribute("x2", String(rCoord.x)); lEl._x2 = rCoord.x; }
-          const ry = rCoord.y - 10;
-          if (lEl._y2 !== ry) { lEl.setAttribute("y2", String(ry)); lEl._y2 = ry; }
-        };
-        applyTetherLine("ht-west-tether-line", window._htCachedBubbleAnchor?.west, projCoords["ht-west-reticle"]);
-        applyTetherLine("ht-east-tether-line", window._htCachedBubbleAnchor?.east, projCoords["ht-east-reticle"]);
-      }
+      // (Bubble-to-commander dotted tether lines removed: they lagged the camera and read as aiming lines.)
 
       // FPV Recon & Strike Drone Update (Autonomous Orbit in 3rd-Person, Keyboard FPV Pilot in `🚁 Drone` Mode!)
       if (!renderer.xr?.isPresenting && hmRoomVisible) {
@@ -14470,6 +14752,7 @@ function frame() {
     }
     animateHairTriggerPowerStructures(t, dt);
   }
+  htDnUpdate(dt, t);
   if (!renderer.xr?.isPresenting) {
     orbitControls.update();
   } else {

@@ -2650,9 +2650,10 @@ export class BrowserGameCoordinator {
                   [{ role: "user", content: westPromptMsg }],
                   {
                     conciseBudget: 16,
-                    maxThoughtTokens: 16,
+                    maxThoughtTokens: baseKey === "hair_trigger" ? 28 : 16,
                     maxNewTokens: 22,
                     temperature: 0.42,
+                    fullContext: baseKey === "hair_trigger",
                     onStream: ({ thought: pt, reply: pr }) => {
                       if (typeof pt === "string") wStreamEntry.thought = pt;
                       if (typeof pr === "string") wStreamEntry.text = pr;
@@ -2735,7 +2736,7 @@ export class BrowserGameCoordinator {
           lilyThought = "";
           lilyText = await this.engine.generateReply(
             [{ role: "user", content: eastPromptForLily }],
-            { maxNewTokens: 16, temperature: 0.34, skipCaptureProbe: true },
+            { maxNewTokens: baseKey === "hair_trigger" ? 28 : 16, temperature: 0.34, skipCaptureProbe: true, fullContext: baseKey === "hair_trigger" },
           );
         } else {
           const eStreamEntry = { speaker: "lily", name: "Lily", text: "", thought: "", streaming: true, delta: 0 };
@@ -2746,9 +2747,10 @@ export class BrowserGameCoordinator {
             [{ role: "user", content: eastPromptForLily }],
             {
               conciseBudget: bBudget,
-              maxThoughtTokens: 16,
+              maxThoughtTokens: baseKey === "hair_trigger" ? 28 : 16,
               maxNewTokens: 24,
               temperature: 0.34,
+              fullContext: baseKey === "hair_trigger",
               onStream: ({ thought: pt, reply: pr }) => {
                 if (typeof pt === "string") eStreamEntry.thought = pt;
                 if (typeof pr === "string") eStreamEntry.text = pr;

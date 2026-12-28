@@ -705,4 +705,22 @@ describe("Hair Trigger — Behavioral Physics, Strict Command Evaluation & Unpat
     assert.deepEqual(calls[0].map((e) => e.reward), [-10 + 3, -10 - 1]);
     assert.equal(coord._htExperience.length, 0);
   });
+  it("CPU path: Hair Trigger's board prompt is not cut to 96 tokens when fullContext is requested", async () => {
+    const bpeMod = await import(pathToFileURL(join(repoRoot, "src", "web", "bpe.mjs")).href);
+    const engMod = await import(pathToFileURL(join(repoRoot, "src", "web", "webgpu-bpe-engine.mjs")).href);
+    const arenaMod = await import(pathToFileURL(join(repoRoot, "src", "web", "browser-arena.mjs")).href);
+    const bpeSpec = JSON.parse(readFileSync(join(repoRoot, "src", "web", "default-bpe.json"), "utf-8"));
+    const engine = new engMod.KinderaBrowserEngine(new bpeMod.BPETokenizer(bpeSpec));
+    // Pretend to be a >=20M-param model on the CPU path (the "heavy CPU" branch that used to keep only 96 tokens).
+    Object.defineProperty(engine, "paramCount", { get: () => 85_000_000 });
+    const w = arenaMod.createHairTriggerWorld();
+    const prompt = arenaMod.formatHairTriggerPrompt(w, "east", "Standing by.", "init");
+    await engine.generateReply([{ role: "user", content: prompt }], { maxNewTokens: 4, temperature: 0, skipCaptureProbe: true, rawBootstrapWeights: true });
+    const cut = engine.kvCachedIds.length;
+    engine.clearKvCache("test");
+    await engine.generateReply([{ role: "user", content: prompt }], { maxNewTokens: 4, temperature: 0, skipCaptureProbe: true, rawBootstrapWeights: true, fullContext: true });
+    const full = engine.kvCachedIds.length;
+    assert.ok(cut <= 96, `default heavy-CPU path keeps <=96 tokens, got ${cut}`);
+    assert.ok(full > 250, `fullContext must keep the whole board prompt (~330 tokens), got ${full}`);
+  });
 });
