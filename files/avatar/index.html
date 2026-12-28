@@ -1142,7 +1142,7 @@
   <div style="display:flex;gap:2px;justify-content:space-between">
     <button type="button" class="ht-cam-btn" data-htcam="auto" title="Automatic Camera Director" style="flex:1;background:rgba(59,13,17,.75);color:#fecaca;border:1px solid rgba(239,68,68,.55);border-radius:4px;padding:2px 3px;cursor:pointer;font-size:9px">🎬</button>
     <button type="button" class="ht-cam-btn" data-htcam="wide" title="Wide Continental Theatre View" style="flex:1;background:rgba(28,25,34,.85);color:#cbd5e1;border:1px solid rgba(148,163,184,.35);border-radius:4px;padding:2px 3px;cursor:pointer;font-size:9px">🏔</button>
-    <button type="button" class="ht-cam-btn" data-htcam="drone" title="FPV Recon &amp; Strike Drone (WASD · ←/→ Yaw · Q/E Alt · F Strike · G Recon · Mouse Look · C Recenter)" style="flex:1;background:rgba(15,41,66,.85);color:#7dd3fc;border:1px solid rgba(56,189,248,.55);border-radius:4px;padding:2px 3px;cursor:pointer;font-size:9px">🚁</button>
+    <button type="button" class="ht-cam-btn" data-htcam="drone" title="FPV Recon &amp; Strike Drone (Mode 2 · W/S Throttle · A/D Yaw · ↑/↓ Pitch · ←/→ Roll · Mouse Look · C Recenter)" style="flex:1;background:rgba(15,41,66,.85);color:#7dd3fc;border:1px solid rgba(56,189,248,.55);border-radius:4px;padding:2px 3px;cursor:pointer;font-size:9px">🚁</button>
     <button type="button" class="ht-cam-btn" data-htcam="rocket" title="Warhead Nose-Cone Perspective" style="flex:1;background:rgba(49,16,47,.8);color:#f5d0fe;border:1px solid rgba(217,70,239,.5);border-radius:4px;padding:2px 3px;cursor:pointer;font-size:9px">🚀</button>
     <button type="button" class="ht-cam-btn" data-htcam="west" title="Inspect West Commander &amp; Base" style="flex:1;background:rgba(28,25,34,.85);color:#fde68a;border:1px solid rgba(180,83,9,.55);border-radius:4px;padding:2px 3px;cursor:pointer;font-size:9px">W</button>
     <button type="button" class="ht-cam-btn" data-htcam="east" title="Inspect East Commander (Lily) &amp; Base" style="flex:1;background:rgba(28,25,34,.85);color:#99f6e4;border:1px solid rgba(19,78,74,.75);border-radius:4px;padding:2px 3px;cursor:pointer;font-size:9px">E</button>
@@ -1684,6 +1684,17 @@
         <option value="normal" selected>Normal (6 min)</option>
         <option value="fast">Fast (2 min)</option>
       </select>
+    </div>
+    <div title="Keyboard layout for flying the 🚁 drone camera, named after radio-transmitter stick modes. Saved in this browser." style="padding:5px 8px;margin-bottom:6px;border-radius:7px;background:rgba(14,34,52,.48);border:1px solid rgba(148,163,184,.28)">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:6px">
+        <label for="ht-drone-keys-select" style="font-size:10.5px;font-weight:600;color:#e2e8f0">🚁 Drone keys</label>
+        <select id="ht-drone-keys-select" aria-label="Drone keyboard layout" style="background:rgba(15,23,36,.95);color:#e2e8f0;border:1px solid rgba(94,234,212,.36);border-radius:5px;padding:2px 6px;font:600 10px ui-monospace,Menlo,monospace;cursor:pointer">
+          <option value="mode2" selected>Mode 2 (default)</option>
+          <option value="mode1">Mode 1</option>
+          <option value="classic">Classic</option>
+        </select>
+      </div>
+      <div id="ht-drone-keys-help" style="color:#94a3b8;font-size:10px;margin-top:3px">Mode 2: left hand W/S throttle, A/D yaw; right hand ↑/↓ pitch, ←/→ roll. Mode 1: W/S pitch, A/D yaw; ↑/↓ throttle, ←/→ roll. Classic: WASD pitch/roll, ←/→ yaw, E/Q up/down. Not acro: let go of the keys and the drone levels, slows to a drift with the wind and holds altitude (vertical wind still moves it); the throttle keys set a climb rate, and pitch/roll push the drone along its nose/side axes (the tilt you see follows the keys; it does not steer). No F/G strike keys on the keyboard.</div>
     </div>
     <div style="display:flex;gap:6px;margin-bottom:6px;flex-wrap:wrap">
       <label style="flex:1;display:flex;align-items:center;gap:5px;font-size:10px;color:#cbd5e1;cursor:pointer;user-select:none">
@@ -3411,6 +3422,43 @@ window._htDroneLook = htDroneLook; // diagnostics (yaw > 0 = looking left of the
 function htDroneLookRecenter() {
   htDroneLook.yaw = 0;
   htDroneLook.pitch = 0;
+}
+// 🚁 Drone keyboard layouts (Settings → Drone keys), named after radio-transmitter stick modes. Each maps held keys to the
+// four stick axes of stepFpvDronePhysics(dt, pitch, roll, yaw, throttle), whose signs are:
+//   pitch -1 = nose down, fly forward; +1 = back · roll +1 = right · yaw +1 = turn left · throttle +1 = climb, -1 = descend.
+// Mode 2 (default): left hand = throttle + yaw (W/S, A/D), right hand = pitch + roll (arrows).
+// Mode 1: left hand = pitch + yaw (W/S, A/D), right hand = throttle + roll (arrows).
+// Classic: this game's original layout. C (recenter view) is the same in every layout. F/G are not keyboard keys: the
+// keydown handler never tracks them, and the strike they would fire edits unit HP outside the rules (VR triggers only).
+const HT_DRONE_KEY_LAYOUTS = {
+  mode2: { fwd: ["arrowup"], back: ["arrowdown"], left: ["arrowleft"], right: ["arrowright"],
+    yawL: ["a"], yawR: ["d"], up: ["w"], down: ["s"],
+    hint: "Mode 2 · [W/S] Throttle · [A/D] Yaw · [↑/↓] Pitch · [←/→] Roll" },
+  mode1: { fwd: ["w"], back: ["s"], left: ["arrowleft"], right: ["arrowright"],
+    yawL: ["a"], yawR: ["d"], up: ["arrowup"], down: ["arrowdown"],
+    hint: "Mode 1 · [W/S] Pitch · [A/D] Yaw · [↑/↓] Throttle · [←/→] Roll" },
+  classic: { fwd: ["w", "arrowup"], back: ["s"], left: ["a"], right: ["d"],
+    yawL: ["arrowleft"], yawR: ["arrowright"], up: ["e"], down: ["q", "arrowdown"],
+    hint: "Classic · [WASD] Pitch/Roll · [←/→] Yaw · [E/Q] Alt" },
+};
+function htDroneStickInputs(keys, layout) {
+  const L = HT_DRONE_KEY_LAYOUTS[layout] || HT_DRONE_KEY_LAYOUTS.mode2;
+  const any = (list) => (list.some((k) => keys.has(k)) ? 1 : 0);
+  return {
+    pitch: any(L.back) - any(L.fwd),
+    roll: any(L.right) - any(L.left),
+    yaw: any(L.yawL) - any(L.yawR),
+    throttle: any(L.up) - any(L.down),
+  };
+}
+let htDroneKeyLayout = "mode2";
+try {
+  const savedDroneKeys = localStorage.getItem("ht_drone_keys");
+  if (savedDroneKeys && HT_DRONE_KEY_LAYOUTS[savedDroneKeys]) htDroneKeyLayout = savedDroneKeys;
+} catch {}
+function htDroneKeysTitle(layout) {
+  const hint = (HT_DRONE_KEY_LAYOUTS[layout] || HT_DRONE_KEY_LAYOUTS.mode2).hint.replace(/[[\]]/g, "");
+  return `FPV Recon & Strike Drone (${hint} · Mouse Look · C Recenter)`;
 }
 let htCurrentTurnPlayer = "sam";
 let htCamGoalPos = new THREE.Vector3(0, 48, 152);
@@ -11145,6 +11193,20 @@ function setWorkspaceView(view) {
       try { localStorage.setItem("ht_daynight_speed", htDayNightSpeed); } catch {}
     });
   }
+  const droneKeysSel = document.getElementById("ht-drone-keys-select");
+  const droneCamBtn = document.querySelector('.ht-cam-btn[data-htcam="drone"]');
+  if (droneCamBtn) droneCamBtn.title = htDroneKeysTitle(htDroneKeyLayout);
+  if (droneKeysSel) {
+    droneKeysSel.value = htDroneKeyLayout;
+    droneKeysSel.addEventListener("change", () => {
+      const v = String(droneKeysSel.value || "mode2");
+      htDroneKeyLayout = HT_DRONE_KEY_LAYOUTS[v] ? v : "mode2";
+      try { localStorage.setItem("ht_drone_keys", htDroneKeyLayout); } catch {}
+      if (droneCamBtn) droneCamBtn.title = htDroneKeysTitle(htDroneKeyLayout);
+      htKeysDown.clear();
+      droneKeysSel.blur(); // hand the keys back to the drone (keydown ignores a focused <select>)
+    });
+  }
   const bubblesChk = document.getElementById("ht-chat-bubbles-chk");
   if (bubblesChk) {
     bubblesChk.checked = htShowChatBubbles;
@@ -15595,10 +15657,8 @@ function frame() {
       // FPV Recon & Strike Drone Update (Autonomous Orbit in 3rd-Person, Keyboard FPV Pilot in `🚁 Drone` Mode!)
       if (!renderer.xr?.isPresenting && hmRoomVisible) {
         if (htDroneFpvEnabled) {
-          const pIn = (htKeysDown.has("s") ? 1 : 0) - (htKeysDown.has("w") || htKeysDown.has("arrowup") ? 1 : 0);
-          const rIn = (htKeysDown.has("d") ? 1 : 0) - (htKeysDown.has("a") ? 1 : 0);
-          const yIn = (htKeysDown.has("arrowleft") ? 1 : 0) - (htKeysDown.has("arrowright") ? 1 : 0);
-          const tIn = (htKeysDown.has("e") ? 1 : 0) - (htKeysDown.has("q") || htKeysDown.has("arrowdown") ? 1 : 0);
+          const stick = htDroneStickInputs(htKeysDown, htDroneKeyLayout);
+          const pIn = stick.pitch, rIn = stick.roll, yIn = stick.yaw, tIn = stick.throttle;
           if (htKeysDown.has("f")) firePlayerDroneKineticStrike();
           if (htKeysDown.has("g")) { htKeysDown.delete("g"); triggerPlayerDroneLaserReconPing(); }
           stepFpvDronePhysics(dt, pIn, rIn, yIn, tIn);
@@ -15619,7 +15679,7 @@ function frame() {
           const lockTxt = htPlayerDrone.lockedTarget
             ? `⊕ LOCK: ${htPlayerDrone.lockedTarget.side.toUpperCase()} ${htPlayerDrone.lockedKind.toUpperCase()} (${Math.round(htPlayerDrone.lockedDist)}m)`
             : "⊕ RETICLE SCANNING";
-          htDroneOsdEl.innerHTML = `🚁 <b>FPV STRIKE DRONE</b> · AGL <b>${Math.round(agl)}m</b> · SPD <b>${htPlayerDrone.vel.length().toFixed(1)}m/s</b> · WIND <b>${windMag.toFixed(1)}m/s</b> · <span style="color:#fde047">${lockTxt}</span><br><span style="color:#94a3b8;font-size:10px">${htPlayerDrone.lastStatusMsg} · [WASD] Pitch/Roll · [←/→] Yaw · [Q/E] Alt · [F] Strike · [G] Recon Ping</span><br><span style="color:#7dd3fc;font-size:10px">🖱 ${document.pointerLockElement === renderer.domElement ? "Mouse-look ON (free look, does not steer) · [Esc] Release mouse" : "Click the view to look around with the mouse (or drag) · free look, does not steer"} · [C] Recenter view</span>`;
+          htDroneOsdEl.innerHTML = `🚁 <b>FPV STRIKE DRONE</b> · AGL <b>${Math.round(agl)}m</b> · SPD <b>${htPlayerDrone.vel.length().toFixed(1)}m/s</b> · WIND <b>${windMag.toFixed(1)}m/s</b> · <span style="color:#fde047">${lockTxt}</span><br><span style="color:#94a3b8;font-size:10px">${htPlayerDrone.lastStatusMsg} · ${(HT_DRONE_KEY_LAYOUTS[htDroneKeyLayout] || HT_DRONE_KEY_LAYOUTS.mode2).hint}</span><br><span style="color:#7dd3fc;font-size:10px">🖱 ${document.pointerLockElement === renderer.domElement ? "Mouse-look ON (free look, does not steer) · [Esc] Release mouse" : "Click the view to look around with the mouse (or drag) · free look, does not steer"} · [C] Recenter view</span>`;
         } else if (htUseNicePhysics) {
           stepFpvDronePhysics(dt, 0, 0, 0, 0);
         }
