@@ -42792,7 +42792,7 @@ window.applyHairTriggerPerfProfile = applyHairTriggerPerfProfile;
 const _htGapWindow = [];
 let _htGapStatsLastUiMs = 0;
 function recordHairTriggerFrameGap(gapMs, nowMs) {
-  if (!Number.isFinite(gapMs) || gapMs <= 0 || gapMs > 5000) return;
+  if (!Number.isFinite(gapMs) || gapMs <= 0 || gapMs > 60000) return;
   _htGapWindow.push([nowMs, gapMs]);
   while (_htGapWindow.length && nowMs - _htGapWindow[0][0] > 30000) _htGapWindow.shift();
   if (nowMs - _htGapStatsLastUiMs < 1000 || _htGapWindow.length < 10) return;
@@ -47337,16 +47337,64 @@ function ensureAudioCtx() {
   if (audioCtx.state === "suspended") audioCtx.resume();
   return audioCtx;
 }
+// Kokoro runs in its own Web Worker. On the main thread, each spoken line was an
+// 3–10 s ONNX/WASM synthesis that froze rendering (CPU profile: ort-wasm on the
+// main thread during every freeze). The worker returns PCM; the page only plays it.
+const KOKORO_WORKER_SRC = `
+let tts = null;
+self.onmessage = async (ev) => {
+  const m = ev.data || {};
+  try {
+    if (m.type === "init") {
+      const { KokoroTTS } = await import("https://cdn.jsdelivr.net/npm/kokoro-js@1/+esm");
+      tts = await KokoroTTS.from_pretrained("onnx-community/Kokoro-82M-v1.0-ONNX", { dtype: "q8", device: "wasm" });
+      self.postMessage({ id: m.id, ok: true });
+    } else if (m.type === "generate") {
+      const out = await tts.generate(m.text, m.opts || {});
+      const audio = out.audio instanceof Float32Array ? out.audio : Float32Array.from(out.audio);
+      self.postMessage({ id: m.id, ok: true, audio, sampling_rate: out.sampling_rate }, [audio.buffer]);
+    }
+  } catch (e) {
+    self.postMessage({ id: m.id, ok: false, error: String((e && e.message) || e) });
+  }
+};`;
+function createKokoroWorkerClient() {
+  const url = URL.createObjectURL(new Blob([KOKORO_WORKER_SRC], { type: "text/javascript" }));
+  const w = new Worker(url, { type: "module" });
+  let seq = 0;
+  const pending = new Map();
+  w.onmessage = (ev) => {
+    const d = ev.data || {};
+    const p = pending.get(d.id);
+    if (!p) return;
+    pending.delete(d.id);
+    if (d.ok) p.resolve(d); else p.reject(new Error(d.error || "kokoro worker error"));
+  };
+  w.onerror = (e) => {
+    for (const p of pending.values()) p.reject(new Error(e?.message || "kokoro worker crashed"));
+    pending.clear();
+  };
+  const call = (msg) => new Promise((resolve, reject) => {
+    const id = ++seq;
+    pending.set(id, { resolve, reject });
+    w.postMessage({ ...msg, id });
+  });
+  return {
+    init: () => call({ type: "init" }),
+    generate: async (text, opts) => {
+      const d = await call({ type: "generate", text, opts });
+      return { audio: d.audio, sampling_rate: d.sampling_rate };
+    },
+  };
+}
 async function initKokoro() {
   if (kokoroState !== "off") return;
   kokoroState = "loading";
   setVoiceChip("◌ loading her voice…");
   try {
-    const { KokoroTTS } = await import("https://cdn.jsdelivr.net/npm/kokoro-js@1/+esm");
-    kokoro = await KokoroTTS.from_pretrained("onnx-community/Kokoro-82M-v1.0-ONNX", {
-      dtype: "q8",
-      device: "wasm",
-    });
+    const client = createKokoroWorkerClient();
+    await client.init();
+    kokoro = client;
     kokoroState = "ready";
   } catch (e) {
     console.warn("Kokoro unavailable — staying on Web Speech:", e);
