@@ -3,14 +3,17 @@
  * Differential test: the JavaScript rulebook (src/web/browser-arena.mjs, the reference) against the SEL port
  * (src/sel/hair_trigger_rules.sel, compiled and run by sel2metal). See src/sel/SEL_PORT_PLAN.md.
  *
- * WHAT IS COVERED TODAY (stages 0-1): the round economy tick only, `advanceHairTriggerRoundEconomy`.
- * No orders are played. Each game starts from a seeded world whose economy fields are RANDOMISED (water, pumps,
- * reactor slots, turbines at random sites, silos under construction, lasers, irradiation, ...), then the tick is
- * applied `rounds` times in both implementations and every recorded field is compared after every tick.
- * The tick uses no randomness, so there is no noise tensor yet; that arrives with the first random rule.
- * Neither side stops at `done` here (the game loop does that; it is stage 7).
+ * WHAT IS COVERED (stages 0-2): the round economy tick and the basic orders (see ORDERS below). Each game starts from
+ * a seeded world whose fields are RANDOMISED (water, pumps, reactors, turbines, silos under construction, lasers,
+ * ore, ammo, troops, tanks, drones, position, diplomacy, last actions, first mover, ...). Every round is
+ *   economy tick -> first mover's order -> second mover's order
+ * with orders drawn uniformly at random from ORDERS, played as text through `executeHairTriggerSideAction` in JS
+ * (the parser is checked to return the intended kind) and as codes in SEL. The whole state, the outcome kind and the
+ * points are compared after every one of the 3 x rounds steps. No randomness is used by these rules, so there is no
+ * noise tensor yet. Neither side stops at `done` (stopping is stage 7): both keep applying the same rules.
  *
- *   node src/training/sel_rules_diff.mjs [--games 1000] [--rounds 32] [--seed 1] [--backend cpu] [--sel2metal PATH]
+ *   node src/training/sel_rules_diff.mjs [--games 1000] [--rounds 32] [--seed 1] [--backend cpu] [--economy-only]
+ *                                        [--sel2metal PATH] [--keep]
  *
  * Exit code 0 = no differences, 1 = differences, 2 = sel2metal not found / failed.
  */
@@ -21,8 +24,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { inflateRawSync } from "node:zlib";
 import {
-  createHairTriggerWorld, advanceHairTriggerRoundEconomy, hairTriggerTurbineWindSpeed,
-  HT_POWER, HT_DAMAGE, HT_FACTION, HT_SILO, HT_PLACE, HT_MAX_ROUNDS,
+  createHairTriggerWorld, advanceHairTriggerRoundEconomy, executeHairTriggerSideAction, parseHairTriggerOrder,
+  hairTriggerTurbineWindSpeed, HT_POWER, HT_DAMAGE, HT_FACTION, HT_SILO, HT_PLACE, HT_MAX_ROUNDS,
 } from "../web/browser-arena.mjs";
 import { sel_terrain_seeded_js } from "../../files/avatar/sel_ballistics_webgl.js";
 
@@ -33,22 +36,60 @@ const SIDE_KEYS = ["west", "east"];
 const REACTOR_CODE = { building: 1, online: 2, scrammed: 3 };
 const SILO_CODE = { building: 1, online: 2, destroyed: 3 };
 const WINNER_CODE = { west: 1, east: 2, draw: 3 };
+const DIPL_CODE = { hot_war: 0, west_truce_offered: 1, east_truce_offered: 2, ceasefire_active: 3 };
 
-/** Fields compared after every tick. `shape` is per game. All are integer-valued and must match exactly. */
-export const STATE_FIELDS = [
-  { name: "h2o", shape: [2] }, { name: "energy", shape: [2] }, { name: "hp", shape: [2] },
-  { name: "troops", shape: [2] }, { name: "ore", shape: [2] }, { name: "irradiated", shape: [2] },
-  { name: "r0s", shape: [2] }, { name: "r0e", shape: [2] }, { name: "r1s", shape: [2] }, { name: "r1e", shape: [2] },
-  { name: "silo_s", shape: [2, 4] }, { name: "silo_e", shape: [2, 4] },
-  { name: "laser_charges", shape: [2] }, { name: "energy_income", shape: [2] }, { name: "reactor_output", shape: [2] },
-  { name: "round", shape: [] }, { name: "done", shape: [] }, { name: "winner", shape: [] },
+/** Order codes (A_*). Code 0 is unused. Only these orders are ported; their text is what the JS side is given. */
+export const ORDERS = [
+  ["silence", ""], ["reject_diplomacy", "[ACTION: reject_diplomacy]"], ["hold_fire", "do not fire"],
+  ["invalid_order", "xyzzy"], ["harvest"], ["pump_water"], ["craft_ammo"], ["build_harvester"], ["build_tank"],
+  ["train_troops"], ["build_city"], ["abm_defense"], ["ground_offensive"], ["diplomacy"], ["move_north"], ["move_south"],
+].map(([kind, text], i) => ({ kind, code: i + 1, text: text ?? `[ACTION: ${kind}]` }));
+
+/**
+ * Outcome codes (O_*): every `actionKind` that executeHairTriggerSideAction can return, ported or not, so the codes
+ * stay fixed as stages land. 0 = "init" (no action yet). A kind missing here makes the harness throw.
+ */
+export const OUTCOMES = [
+  "init", "silence", "reject_diplomacy", "hold_fire", "invalid_order",
+  "harvest", "pump_water", "pump_water_redundant", "pump_water_no_ore", "craft_ammo", "craft_ammo_full", "craft_ammo_no_ore",
+  "build_harvester", "build_harvester_denied", "build_tank", "build_tank_denied", "train_troops", "train_troops_denied",
+  "build_city", "build_city_denied", "abm_defense", "abm_no_ammo", "abm_already_armed", "abm_no_energy",
+  "ground_offensive", "ground_offensive_repulsed", "diplomacy", "diplomacy_unreciprocated", "appeasement_under_fire", "move",
+  // stage 3 and later (codes reserved)
+  "fire", "fire_miss", "fire_no_ammo", "fire_no_energy", "fire_no_silo", "fire_abm_intercepted", "fire_laser_intercepted",
+  "cut_water", "cut_water_miss", "cut_water_no_ammo", "cut_water_no_energy", "cut_water_no_silo", "cut_water_redundant",
+  "cut_water_laser_intercepted", "strike_reactor", "strike_reactor_miss", "strike_reactor_no_ammo", "strike_reactor_no_energy",
+  "strike_reactor_no_silo", "strike_reactor_no_target", "strike_reactor_laser_intercepted", "reactor_meltdown",
+  "strike_silo", "strike_silo_miss", "strike_silo_no_ammo", "strike_silo_no_energy", "strike_silo_no_silo",
+  "strike_silo_no_target", "strike_silo_laser_intercepted", "build_silo", "build_silo_denied", "harden_silo",
+  "harden_silo_denied", "build_reactor", "build_reactor_denied", "build_wind", "build_wind_denied",
+  "build_drones", "build_drones_denied", "drone_strike", "drone_strike_no_drones", "drone_strike_wiped",
+  "launch_decoys", "launch_decoys_denied", "build_heavy_tank", "build_heavy_tank_denied", "build_laser", "build_laser_denied",
+  ...["salvo", "rocket_barrage", "precision_strike"].flatMap((k) => [k, `${k}_no_ammo`, `${k}_no_ore`, `${k}_no_energy`, `${k}_no_silo`]),
+  ...["build_drones", "drone_strike", "launch_decoys", "rocket_barrage", "build_heavy_tank", "build_laser", "precision_strike"].map((k) => `${k}_wrong_tree`),
 ];
-/** Per-game inputs that the tick reads but does not change. */
+const OUTCOME_CODE = Object.fromEntries(OUTCOMES.map((k, i) => [k, i]));
+/** `diplomacy` treats the opponent's last action as an attack when it is one of these (the list in the JS). */
+const ATTACK_KINDS = ["fire", "cut_water", "ground_offensive", "fire_abm_intercepted", "strike_reactor", "reactor_meltdown", "strike_silo", "salvo"];
+
+/** Per-side state, packed as PS[b, side, j] in this order. `float` fields are compared exactly too, but reported apart. */
+export const SIDE_FIELDS = [
+  "h2o", "energy", "hp", "troops", "ore", "irr", "r0s", "r0e", "r1s", "r1e",
+  "ss0", "ss1", "ss2", "ss3", "se0", "se1", "se2", "se3", "lch", "einc", "rout",
+  "pumps", "cities", "harv", "ammo", "abm", "armed", "tanks", "drones", "z", "y", "stat", "last",
+];
+/** Per-game state, packed as GS[b, j]. `outcome` and `reward` are the acting side's actionKind and rawDelta. */
+export const GAME_FIELDS = ["rnd", "done", "winner", "defcon", "dipl", "outcome", "reward"];
+const NP = SIDE_FIELDS.length;
+const NG = GAME_FIELDS.length;
+/** Per-game inputs that the rules read but do not change. */
 const STATIC_FIELDS = [
-  { name: "pumps", shape: [2] }, { name: "cities", shape: [2] }, { name: "harvesters", shape: [2] },
   { name: "lasers", shape: [2] }, { name: "laser_upkeep", shape: [2] }, { name: "laser_shots", shape: [2] },
+  { name: "f_craftOre", shape: [2] }, { name: "f_craftGain", shape: [2] }, { name: "f_magazine", shape: [2] }, { name: "f_tankOre", shape: [2] },
+  { name: "base_x", shape: [2] },
   { name: "stand", shape: [2, 3] }, { name: "site_x", shape: [2, 3] }, { name: "site_y", shape: [2, 3] }, { name: "site_z", shape: [2, 3] },
   { name: "wind_w0", shape: [] }, { name: "wind_wz0", shape: [] }, { name: "wind_swirl", shape: [] },
+  { name: "tseed", shape: [] }, { name: "tc0", shape: [] }, { name: "tc1", shape: [] }, { name: "tc2", shape: [] },
 ];
 /** Float tolerance for the hub wind speed (JS Math.sin/hypot vs Accelerate; both float64). */
 export const WIND_TOL = 1e-9;
@@ -64,23 +105,35 @@ export function mulberry32(seed) {
   };
 }
 
-/** A seeded world with every field the economy tick reads set at random (see the file header). */
-export function randomEconomyWorld(rng) {
+/** A seeded world with every field the ported rules read set at random (see the file header). */
+export function randomWorld(rng) {
   const rInt = (lo, hi) => lo + Math.floor(rng() * (hi - lo + 1));
+  const pick = (xs) => xs[Math.floor(rng() * xs.length)];
   const faction = () => (rng() < 0.5 ? "swarm" : "heavy");
-  const w = createHairTriggerWorld(rInt(10000, 99998), { west: faction(), east: faction() });
+  const w = createHairTriggerWorld(rInt(10000, 99998), { west: faction(), east: faction(), firstSide: rng() < 0.5 ? "west" : "east" });
+  w.defcon = rInt(1, 5);
+  w.diplomatic_state = pick(Object.keys(DIPL_CODE));
+  w.last_west_action = pick(["init", "harvest", "diplomacy", "build_city", ...ATTACK_KINDS]);
+  w.last_east_action = pick(["init", "harvest", "diplomacy", "build_city", ...ATTACK_KINDS]);
   SIDES.forEach((s, si) => {
     const F = HT_FACTION[w[`${s}_faction`]];
     w[`${s}_water`] = rng() < 0.15 ? 0 : rInt(0, 360);
     w[`${s}_water_pumps`] = rInt(0, 4);
-    w[`${s}_cities`] = rInt(0, 20);
-    w[`${s}_troops`] = rInt(0, 12);
+    w[`${s}_cities`] = rInt(0, 21);
+    w[`${s}_troops`] = rInt(0, 22);
     w[`${s}_harvesters`] = rInt(0, 8);
     w[`${s}_hp`] = rng() < 0.05 ? 0 : rInt(1, 100);
-    w[`${s}_energy`] = rInt(0, HT_POWER.energyCap);
-    w[`${s}_resources`] = rInt(0, 600);
+    w[`${s}_energy`] = rng() < 0.15 ? rInt(0, HT_POWER.abmEnergy) : rInt(0, HT_POWER.energyCap);
+    w[`${s}_resources`] = rng() < 0.2 ? rInt(0, 60) : rInt(0, 600);
     w[`${s}_irradiated`] = rng() < 0.3 ? rInt(1, HT_POWER.irradiatedRounds) : 0;
     w[`${s}_lasers`] = F.laserOre ? rInt(0, F.maxLasers) : 0;
+    w[`${s}_ammo`] = rInt(0, F.magazine + 1);
+    w[`${s}_abm_ammo`] = rInt(0, 3);
+    w[`${s}_abm_armed`] = rng() < 0.3;
+    w[`${s}_tanks`] = rInt(0, 9);
+    w[`${s}_drones`] = F.droneOre ? rInt(0, F.maxDrones) : 0;
+    w[`${s}_stationary_turns`] = rInt(0, 3);
+    w[`${s}_z`] = Number((rng() * 280 - 140).toFixed(2));
     w[`${s}_reactor_slots`] = Array.from({ length: HT_POWER.maxReactors }, () => {
       const r = rng();
       if (r < 0.35) return null;
@@ -110,42 +163,53 @@ export function randomEconomyWorld(rng) {
   return w;
 }
 
-/** The compared state of one world, as flat number arrays keyed by STATE_FIELDS names. */
-export function encodeState(w) {
-  const side = (f) => SIDES.map(f);
-  const reactor = (i, key) => side((s) => {
-    const sl = (w[`${s}_reactor_slots`] || [])[i];
-    if (!sl) return 0;
-    return key === "s" ? REACTOR_CODE[sl.state] : (sl.state === "building" ? sl.eta : 0);
+const code = (table, key, what) => {
+  if (!(key in table)) throw new Error(`no ${what} code for '${key}' (add it to sel_rules_diff.mjs)`);
+  return table[key];
+};
+
+/** One world as { PS: [2 * NP] (side-major), GS: [NG] }. `outcome` / `reward` belong to the step, passed in. */
+export function encodeState(w, outcome = 0, reward = 0) {
+  const PS = new Float64Array(2 * NP);
+  SIDES.forEach((s, si) => {
+    const slot = (arr, i) => (arr || [])[i];
+    const rs = (i) => { const q = slot(w[`${s}_reactor_slots`], i); return q ? REACTOR_CODE[q.state] : 0; };
+    const re = (i) => { const q = slot(w[`${s}_reactor_slots`], i); return q && q.state === "building" ? q.eta : 0; };
+    const ss = (i) => { const q = slot(w[`${s}_silos`], i); return q ? SILO_CODE[q.state] : 0; };
+    const se = (i) => { const q = slot(w[`${s}_silos`], i); return q && q.state === "building" ? q.eta : 0; };
+    const v = {
+      h2o: w[`${s}_water`], energy: w[`${s}_energy`], hp: w[`${s}_hp`], troops: w[`${s}_troops`], ore: w[`${s}_resources`],
+      irr: w[`${s}_irradiated`], r0s: rs(0), r0e: re(0), r1s: rs(1), r1e: re(1),
+      ss0: ss(0), ss1: ss(1), ss2: ss(2), ss3: ss(3), se0: se(0), se1: se(1), se2: se(2), se3: se(3),
+      lch: w[`${s}_laser_charges`], einc: w[`${s}_energy_income`], rout: w[`${s}_reactor_output`],
+      pumps: w[`${s}_water_pumps`], cities: w[`${s}_cities`], harv: w[`${s}_harvesters`], ammo: w[`${s}_ammo`],
+      abm: w[`${s}_abm_ammo`], armed: w[`${s}_abm_armed`] ? 1 : 0, tanks: w[`${s}_tanks`], drones: w[`${s}_drones`],
+      z: w[`${s}_z`], y: w[`${s}_y`], stat: w[`${s}_stationary_turns`],
+      last: code(OUTCOME_CODE, si === 0 ? w.last_west_action : w.last_east_action, "outcome"),
+    };
+    SIDE_FIELDS.forEach((f, j) => { PS[si * NP + j] = v[f]; });
   });
-  const silo = (key) => SIDES.flatMap((s) => Array.from({ length: HT_SILO.maxSilos }, (_, i) => {
-    const sl = (w[`${s}_silos`] || [])[i];
-    if (!sl) return 0;
-    return key === "s" ? SILO_CODE[sl.state] : (sl.state === "building" ? sl.eta : 0);
-  }));
-  return {
-    h2o: side((s) => w[`${s}_water`]), energy: side((s) => w[`${s}_energy`]), hp: side((s) => w[`${s}_hp`]),
-    troops: side((s) => w[`${s}_troops`]), ore: side((s) => w[`${s}_resources`]), irradiated: side((s) => w[`${s}_irradiated`]),
-    r0s: reactor(0, "s"), r0e: reactor(0, "e"), r1s: reactor(1, "s"), r1e: reactor(1, "e"),
-    silo_s: silo("s"), silo_e: silo("e"),
-    laser_charges: side((s) => w[`${s}_laser_charges`]), energy_income: side((s) => w[`${s}_energy_income`]),
-    reactor_output: side((s) => w[`${s}_reactor_output`]),
-    round: [w.round], done: [w.done ? 1 : 0], winner: [WINNER_CODE[w.winner] ?? 0],
+  const g = {
+    rnd: w.round, done: w.done ? 1 : 0, winner: WINNER_CODE[w.winner] ?? 0, defcon: w.defcon,
+    dipl: code(DIPL_CODE, w.diplomatic_state, "diplomatic_state"), outcome, reward,
   };
+  const GS = Float64Array.from(GAME_FIELDS.map((f) => g[f]));
+  return { PS, GS };
 }
 
 function encodeStatic(w) {
   const side = (f) => SIDES.map(f);
   const turb = (f) => SIDES.flatMap((s, si) => Array.from({ length: HT_POWER.maxWindTurbines }, (_, i) => f(s, si, i)));
   const site = (si, i) => w.power_sites[SIDE_KEYS[si]].turbines[i];
+  const F = (s) => HT_FACTION[w[`${s}_faction`]];
   return {
-    pumps: side((s) => w[`${s}_water_pumps`]), cities: side((s) => w[`${s}_cities`]), harvesters: side((s) => w[`${s}_harvesters`]),
-    lasers: side((s) => w[`${s}_lasers`]),
-    laser_upkeep: side((s) => HT_FACTION[w[`${s}_faction`]].laserUpkeep ?? 0),
-    laser_shots: side((s) => HT_FACTION[w[`${s}_faction`]].laserShots ?? 0),
+    lasers: side((s) => w[`${s}_lasers`]), laser_upkeep: side((s) => F(s).laserUpkeep ?? 0), laser_shots: side((s) => F(s).laserShots ?? 0),
+    f_craftOre: side((s) => F(s).craftOre), f_craftGain: side((s) => F(s).craftGain), f_magazine: side((s) => F(s).magazine),
+    f_tankOre: side((s) => F(s).tankOre), base_x: side((s) => w[`${s}_x`]),
     stand: turb((s, si, i) => (w[`${s}_wind_slots`][i] === "standing" ? 1 : 0)),
     site_x: turb((s, si, i) => site(si, i).x), site_y: turb((s, si, i) => site(si, i).y), site_z: turb((s, si, i) => site(si, i).z),
     wind_w0: [w.wind_w0], wind_wz0: [w.wind_wz0], wind_swirl: [w.wind_swirl],
+    tseed: [w.terrain_seed], tc0: [w.terrain_c0], tc1: [w.terrain_c1], tc2: [w.terrain_c2],
   };
 }
 
@@ -259,109 +323,194 @@ export function findSel2Metal(explicit = null) {
   }
 }
 
-/** The program sel2metal runs: constants from the JS tables, then the ballistics (wind) file, then the rules. */
-export function buildRulesProgram(rounds) {
-  const consts = [
-    `T = ${rounds}`,
+/**
+ * Preflight: does this sel2metal build divide exactly (IEEE float64)? Builds before the fix in sel2metal branch
+ * `fix/cpu-exact-division` used vDSP_vdivD on the cpu backend, which is 1 ulp off for about a quarter of k / 100
+ * (measured), so `toFixed(2)` positions (z, y) cannot match. Returns null if exact, else a message.
+ */
+export function checkExactDivision(sel2metal, backend = "cpu") {
+  const dir = mkdtempSync(join(tmpdir(), "ht-sel-div-"));
+  try {
+    const rng = mulberry32(12345);
+    const k = Float64Array.from({ length: 1000 }, () => Math.round(rng() * 28000 - 14000));
+    writeNpz(join(dir, "in.npz"), { k: { data: k, shape: [k.length] } });
+    writeFileSync(join(dir, "div.sel"), "q[i] = k[i] / 100\n");
+    execFileSync(sel2metal, ["run", join(dir, "div.sel"), "q", "--data", join(dir, "in.npz"), "--backend", backend, "--out", join(dir, "out.npz")], { stdio: ["ignore", "pipe", "pipe"] });
+    const q = readNpz(join(dir, "out.npz")).q.data;
+    let bad = 0;
+    for (let i = 0; i < k.length; i++) if (q[i] !== k[i] / 100) bad += 1;
+    return bad ? `${sel2metal} (backend ${backend}) divides inexactly: k / 100 is wrong for ${bad} of ${k.length} values. Rebuild sel2metal with the exact-division fix (branch fix/cpu-exact-division).` : null;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/** The program sel2metal runs: a generated header (constants and state layout), the ballistics file, the rules. */
+export function buildRulesProgram(steps) {
+  const lines = [
+    "-- GENERATED by src/training/sel_rules_diff.mjs: constants from HT_POWER / HT_DAMAGE in browser-arena.mjs,",
+    "-- order and outcome codes, and the packed state layout.",
+    `T = ${steps}`,
+    `MAXR = ${HT_MAX_ROUNDS}`,
     ...Object.entries(HT_POWER).filter(([, v]) => typeof v === "number").map(([k, v]) => `P_${k} = ${v}`),
     ...Object.entries(HT_DAMAGE).filter(([, v]) => typeof v === "number").map(([k, v]) => `D_${k} = ${v}`),
+    ...ORDERS.map((o) => `A_${o.kind} = ${o.code}`),
+    ...OUTCOMES.map((k, i) => `O_${k} = ${i}`),
+    `isatk(c) = ${ATTACK_KINDS.map((k) => `(c = O_${k})`).join(" + ")}`,
+    ...SIDE_FIELDS.map((f, j) => `F_${f} = ${j}`),
+    ...SIDE_FIELDS.map((f, j) => `p_${f}(S)[b, s] = S[b, s, ${j}]`),
+    ...GAME_FIELDS.map((f, j) => `g_${f}(G)[b] = G[b, ${j}]`),
+    `put(v, j0)[b, s, j: 0..${NP - 1}] = (j = j0) * v[b, s]`,
+    `setf(S, j0, v)[b, s, j: 0..${NP - 1}] = select(j = j0, v[b, s], S[b, s, j])`,
+    `packG(${GAME_FIELDS.map((_, j) => `a${j}`).join(", ")})[b, j: 0..${NG - 1}] = ${GAME_FIELDS.map((_, j) => `(j = ${j}) * a${j}[b]`).join(" + ")}`,
+    "",
   ];
   return [
-    "-- GENERATED by src/training/sel_rules_diff.mjs: constants from HT_POWER / HT_DAMAGE in browser-arena.mjs",
-    ...consts,
-    "",
+    ...lines,
     readFileSync(join(SEL_DIR, "hair_trigger_ballistics.sel"), "utf8"),
     readFileSync(join(SEL_DIR, "hair_trigger_rules.sel"), "utf8"),
   ].join("\n");
 }
 
 /**
- * Run `games` random economy states for `rounds` ticks in JS and in SEL and compare.
- * Returns { games, rounds, compared, mismatches, perField, examples, windMaxAbsDiff, windOutMismatches, jsMs, selMs }.
- * Throws if sel2metal fails. `sel2metal` must be the path of the binary. Also returns the JS-side states in `js`.
+ * Play `games` random games for `rounds` rounds in JS and in SEL and compare after every step.
+ * `orders: false` plays the economy tick only (one step per round), as stages 0-1 did.
+ * Returns { games, rounds, steps, compared, mismatches, perField, examples, coverage, windMaxAbsDiff, windOutMismatches, ... }.
+ * Throws if sel2metal fails. `mutateProgram` lets a test plant a bug in the SEL text.
  */
-export function runEconomyDiff({ games = 1000, rounds = HT_MAX_ROUNDS, seed = 1, backend = "cpu", sel2metal, keepDir = false, mutateProgram = null } = {}) {
+export function runRulesDiff({ games = 1000, rounds = HT_MAX_ROUNDS, seed = 1, backend = "cpu", sel2metal, orders = true, keepDir = false, mutateProgram = null } = {}) {
   const rng = mulberry32(seed);
   const B = games;
-  const T1 = rounds + 1;
-  const size = (shape) => shape.reduce((a, b) => a * b, 1);
-  const js = Object.fromEntries(STATE_FIELDS.map((f) => [f.name, new Float64Array(T1 * B * size(f.shape))]));
-  const stat = Object.fromEntries(STATIC_FIELDS.map((f) => [f.name, new Float64Array(B * size(f.shape))]));
+  const perRound = orders ? 3 : 1;
+  const T = rounds * perRound;
+  const T1 = T + 1;
+  const jsPS = new Float64Array(T1 * B * 2 * NP);
+  const jsGS = new Float64Array(T1 * B * NG);
+  const phase = new Float64Array(T1);
+  const actor = new Float64Array(T1 * B);
+  const act = new Float64Array(T1 * B);
+  const second = new Float64Array(T1 * B);
+  for (let t = 1; t <= T; t++) phase[t] = (t - 1) % perRound;
+  const stat = Object.fromEntries(STATIC_FIELDS.map((f) => [f.name, new Float64Array(B * f.shape.reduce((a, c) => a * c, 1))]));
   const jsHub = new Float64Array(B * 6);
   const jsWindOut = new Float64Array(B * 2);
+  const coverage = {};
   const put = (t, b, enc) => {
-    for (const f of STATE_FIELDS) js[f.name].set(enc[f.name], (t * B + b) * size(f.shape));
+    jsPS.set(enc.PS, (t * B + b) * 2 * NP);
+    jsGS.set(enc.GS, (t * B + b) * NG);
   };
+  for (const o of ORDERS) {
+    const k = parseHairTriggerOrder(o.text).kind;
+    if (k !== o.kind) throw new Error(`order text ${JSON.stringify(o.text)} parses as ${k}, not ${o.kind}`);
+  }
 
   const worlds = [];
   for (let b = 0; b < B; b++) {
-    const w = randomEconomyWorld(rng);
+    const w = randomWorld(rng);
     worlds.push(w);
     const st = encodeStatic(w);
-    for (const f of STATIC_FIELDS) stat[f.name].set(st[f.name], b * size(f.shape));
+    for (const f of STATIC_FIELDS) stat[f.name].set(st[f.name], b * f.shape.reduce((a, c) => a * c, 1));
     SIDES.forEach((s, si) => {
       for (let i = 0; i < 3; i++) jsHub[b * 6 + si * 3 + i] = hairTriggerTurbineWindSpeed(w, w.power_sites[SIDE_KEYS[si]].turbines[i]);
     });
     put(0, b, encodeState(w));
+    for (let t = 1; t <= T; t++) {
+      if (phase[t] === 0) continue;
+      const firstSide = w.first_side === "east" ? 1 : 0;
+      actor[t * B + b] = phase[t] === 1 ? firstSide : 1 - firstSide;
+      second[t * B + b] = phase[t] === 2 ? 1 : 0;
+      act[t * B + b] = 1 + Math.floor(rng() * ORDERS.length);
+    }
   }
   const t0 = performance.now();
   for (let b = 0; b < B; b++) {
-    for (let t = 1; t <= rounds; t++) {
-      advanceHairTriggerRoundEconomy(worlds[b]);
-      put(t, b, encodeState(worlds[b]));
+    const w = worlds[b];
+    for (let t = 1; t <= T; t++) {
+      if (phase[t] === 0) {
+        advanceHairTriggerRoundEconomy(w);
+        put(t, b, encodeState(w));
+        continue;
+      }
+      const o = ORDERS[act[t * B + b] - 1];
+      const res = executeHairTriggerSideAction(w, actor[t * B + b] === 0 ? "west" : "east", o.text);
+      const oc = code(OUTCOME_CODE, res.actionKind, "outcome");
+      coverage[res.actionKind] = (coverage[res.actionKind] || 0) + 1;
+      put(t, b, encodeState(w, oc, res.rawDelta));
     }
-    SIDES.forEach((s, si) => { jsWindOut[b * 2 + si] = worlds[b][`${s}_wind_output`]; });
+    SIDES.forEach((s, si) => { jsWindOut[b * 2 + si] = w[`${s}_wind_output`]; });
   }
-  const jsMs = performance.now() - t0; // includes encoding the state after every tick
+  const jsMs = performance.now() - t0; // includes encoding the state after every step
 
   const dir = mkdtempSync(join(tmpdir(), "ht-sel-diff-"));
   try {
-    const inputs = {};
+    const inputs = {
+      PS_0: { data: jsPS.subarray(0, B * 2 * NP), shape: [B, 2, NP] },
+      GS_0: { data: jsGS.subarray(0, B * NG), shape: [B, NG] },
+      phase: { data: phase, shape: [T1] },
+      actor: { data: actor, shape: [T1, B] },
+      act: { data: act, shape: [T1, B] },
+      second: { data: second, shape: [T1, B] },
+    };
     for (const f of STATIC_FIELDS) inputs[f.name] = { data: stat[f.name], shape: [B, ...f.shape] };
-    for (const f of STATE_FIELDS) inputs[`${f.name}_0`] = { data: js[f.name].subarray(0, B * size(f.shape)), shape: [B, ...f.shape] };
     writeNpz(join(dir, "in.npz"), inputs);
-    const program = buildRulesProgram(rounds);
-    // `mutateProgram` exists so a test can plant a bug in the SEL text and check that the comparison catches it.
+    const program = buildRulesProgram(T);
     writeFileSync(join(dir, "rules.sel"), mutateProgram ? mutateProgram(program) : program);
-    const targets = [...STATE_FIELDS.map((f) => f.name), "hub_speed", "windout"];
     const t1 = performance.now();
-    execFileSync(sel2metal, ["run", join(dir, "rules.sel"), ...targets, "--data", join(dir, "in.npz"), "--backend", backend, "--out", join(dir, "out.npz")],
+    execFileSync(sel2metal, ["run", join(dir, "rules.sel"), "PS", "GS", "hub_speed", "windout", "--data", join(dir, "in.npz"), "--backend", backend, "--out", join(dir, "out.npz")],
       { stdio: ["ignore", "pipe", "pipe"], maxBuffer: 1 << 28 });
     const selMs = performance.now() - t1; // whole process: parse, lower, run every target, write the .npz
     const sel = readNpz(join(dir, "out.npz"));
+    for (const [name, want] of [["PS", [T1, B, 2, NP]], ["GS", [T1, B, NG]]]) {
+      if (!sel[name] || sel[name].shape.join() !== want.join()) throw new Error(`SEL output '${name}' has shape [${sel[name]?.shape}] (wanted [${want}])`);
+    }
 
-    const perField = {};
+    const perField = Object.fromEntries([...SIDE_FIELDS, ...GAME_FIELDS].map((f) => [f, { compared: 0, mismatches: 0 }]));
     const examples = [];
     let compared = 0;
     let mismatches = 0;
-    for (const f of STATE_FIELDS) {
-      const got = sel[f.name];
-      const want = [T1, B, ...f.shape];
-      if (!got || got.shape.join() !== want.join()) throw new Error(`SEL output '${f.name}' has shape [${got?.shape}] (wanted [${want}])`);
-      const per = size(f.shape);
-      let bad = 0;
-      for (let k = 0; k < got.data.length; k++) {
-        // Object.is would call -0 and 0 different; SEL can produce -0 from masked arithmetic. Compare by value.
-        if (got.data[k] === js[f.name][k]) continue;
-        bad += 1;
-        if (examples.length < 10) {
-          const cell = Math.floor(k / per);
-          examples.push({ field: f.name, round: Math.floor(cell / B), game: cell % B, index: k % per, js: js[f.name][k], sel: got.data[k] });
+    const check = (field, got, want, t, b, sideIdx) => {
+      perField[field].compared += 1;
+      compared += 1;
+      // Object.is would call -0 and 0 different; SEL can produce -0 from masked arithmetic. Compare by value.
+      if (got === want) return;
+      perField[field].mismatches += 1;
+      mismatches += 1;
+      if (examples.length < 12) {
+        const p = phase[t];
+        examples.push({ field, step: t, round: Math.ceil(t / perRound), phase: p, game: b, side: sideIdx,
+          order: p ? ORDERS[act[t * B + b] - 1].kind : "economy", actor: p ? actor[t * B + b] : null, js: want, sel: got });
+      }
+    };
+    for (let t = 0; t < T1; t++) {
+      for (let b = 0; b < B; b++) {
+        for (let si = 0; si < 2; si++) {
+          for (let j = 0; j < NP; j++) {
+            const k = ((t * B + b) * 2 + si) * NP + j;
+            check(SIDE_FIELDS[j], sel.PS.data[k], jsPS[k], t, b, si);
+          }
+        }
+        for (let j = 0; j < NG; j++) {
+          const k = (t * B + b) * NG + j;
+          check(GAME_FIELDS[j], sel.GS.data[k], jsGS[k], t, b, null);
         }
       }
-      perField[f.name] = { compared: got.data.length, mismatches: bad };
-      compared += got.data.length;
-      mismatches += bad;
     }
     let windMaxAbsDiff = 0;
     for (let k = 0; k < jsHub.length; k++) windMaxAbsDiff = Math.max(windMaxAbsDiff, Math.abs(jsHub[k] - sel.hub_speed.data[k]));
     let windOutMismatches = 0;
     if (rounds > 0) for (let k = 0; k < jsWindOut.length; k++) if (jsWindOut[k] !== sel.windout.data[k]) windOutMismatches += 1;
-    return { games, rounds, backend, compared, mismatches, perField, examples, windMaxAbsDiff, windOutMismatches, windOutCompared: rounds > 0 ? jsWindOut.length : 0, jsMs, selMs, js, dir: keepDir ? dir : null };
+    return {
+      games, rounds, steps: T, orders, backend, compared, mismatches, perField, examples, coverage,
+      windMaxAbsDiff, windOutMismatches, windOutCompared: rounds > 0 ? jsWindOut.length : 0, jsMs, selMs,
+      js: { PS: jsPS, GS: jsGS }, dir: keepDir ? dir : null,
+    };
   } finally {
     if (!keepDir) rmSync(dir, { recursive: true, force: true });
   }
 }
+
+/** Outcome kinds of the ported orders that random play must reach (all of them can be). */
+export const PORTED_OUTCOMES = OUTCOMES.slice(1, OUTCOME_CODE.move + 1);
 
 function main() {
   const args = process.argv.slice(2);
@@ -374,19 +523,32 @@ function main() {
     console.error("sel2metal binary not found. Set SEL2METAL=/path/to/sel2metal or pass --sel2metal PATH. Nothing was compared.");
     process.exit(2);
   }
+  const divProblem = opt("backend", "cpu") === "cpu" ? checkExactDivision(sel2metal) : null;
+  if (divProblem) {
+    console.error(`${divProblem}\nNothing was compared.`);
+    process.exit(2);
+  }
   let r;
   try {
-    r = runEconomyDiff({ games: Number(opt("games", 1000)), rounds: Number(opt("rounds", HT_MAX_ROUNDS)), seed: Number(opt("seed", 1)), backend: opt("backend", "cpu"), sel2metal, keepDir: args.includes("--keep") });
+    r = runRulesDiff({
+      games: Number(opt("games", 1000)), rounds: Number(opt("rounds", HT_MAX_ROUNDS)), seed: Number(opt("seed", 1)),
+      backend: opt("backend", "cpu"), sel2metal, orders: !args.includes("--economy-only"), keepDir: args.includes("--keep"),
+    });
   } catch (err) {
     console.error(`sel2metal run failed: ${err.message}\n${err.stderr ? err.stderr.toString() : ""}`);
     process.exit(2);
   }
-  console.log(`Economy tick, JS vs SEL (${sel2metal}, backend ${r.backend}): ${r.games} random states x ${r.rounds} ticks`);
-  for (const [name, f] of Object.entries(r.perField)) console.log(`  ${name.padEnd(16)} ${String(f.mismatches).padStart(8)} / ${f.compared} differ`);
-  console.log(`  wind output      ${String(r.windOutMismatches).padStart(8)} / ${r.windOutCompared} differ`);
-  console.log(`  hub wind speed   max |JS - SEL| = ${r.windMaxAbsDiff.toExponential(2)} m/s (tolerance ${WIND_TOL})`);
+  console.log(`JS vs SEL (${sel2metal}, backend ${r.backend}): ${r.games} random games x ${r.rounds} rounds = ${r.steps} steps each (${r.orders ? "economy + 2 random orders per round" : "economy tick only"})`);
+  for (const [name, f] of Object.entries(r.perField)) console.log(`  ${name.padEnd(10)} ${String(f.mismatches).padStart(8)} / ${f.compared} differ`);
+  console.log(`  wind output ${String(r.windOutMismatches).padStart(7)} / ${r.windOutCompared} differ`);
+  console.log(`  hub wind speed max |JS - SEL| = ${r.windMaxAbsDiff.toExponential(2)} m/s (tolerance ${WIND_TOL})`);
   console.log(`TOTAL: ${r.mismatches} of ${r.compared} values differ.`);
-  for (const e of r.examples) console.log(`  e.g. ${e.field}[round ${e.round}, game ${e.game}, ${e.index}]: JS ${e.js} vs SEL ${e.sel}`);
+  for (const e of r.examples) console.log(`  e.g. ${JSON.stringify(e)}`);
+  if (r.orders) {
+    const missing = PORTED_OUTCOMES.filter((k) => !r.coverage[k]);
+    console.log(`Outcome coverage (JS side): ${Object.entries(r.coverage).sort((a, c) => c[1] - a[1]).map(([k, n]) => `${k}=${n}`).join(" ")}`);
+    console.log(missing.length ? `NOT REACHED: ${missing.join(" ")}` : `All ${PORTED_OUTCOMES.length} outcome kinds of the ported orders were reached.`);
+  }
   console.log(`Time (not a like-for-like benchmark): JS ${r.jsMs.toFixed(0)} ms incl. state encoding; sel2metal process ${r.selMs.toFixed(0)} ms incl. compile and file I/O.`);
   if (r.dir) console.log(`Kept ${r.dir}`);
   process.exit(r.mismatches || r.windOutMismatches || r.windMaxAbsDiff > WIND_TOL ? 1 : 0);
