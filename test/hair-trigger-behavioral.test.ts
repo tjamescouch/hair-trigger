@@ -1002,7 +1002,12 @@ describe("Hair Trigger — Behavioral Physics, Strict Command Evaluation & Unpat
     assert.equal(r.actionKind, "build_silo", r.verdict);
     assert.deepEqual([w.silo_sites.west[0].x, w.silo_sites.west[0].z], [good.x, good.z]);
     // Spacing: the same spot is now taken.
-    r = A.executeHairTriggerSideAction(w, "west", `Build a missile silo at ${good.x + 10},${good.z}`);
+    // (a nearby spot that is otherwise valid; bases are placed per seed, so search a few offsets)
+    const near = [[10, 0], [-10, 0], [0, 10], [0, -10], [20, 0], [-20, 0], [0, 20], [0, -20]]
+      .map(([dx, dz]) => ({ x: good.x + dx, z: good.z + dz }))
+      .find((p) => A.hairTriggerPlacementCheck(w, "west", "silo", p.x, p.z, { structures: false }).ok);
+    assert.ok(near, "found an otherwise-valid site next to the new silo");
+    r = A.executeHairTriggerSideAction(w, "west", `Build a missile silo at ${near.x},${near.z}`);
     assert.equal(r.actionKind, "build_silo_denied");
     assert.match(r.verdict, /too close to West silo #2/);
     // Auto placement without coordinates is valid and picks a different, valid, spaced site.
@@ -1123,7 +1128,8 @@ describe("Hair Trigger — Behavioral Physics, Strict Command Evaluation & Unpat
     assert.equal(w.last_drone_strike.target.kind, "turbine");
     assert.equal(w.lily_wind_turbines, 0, "a turbine is destroyed first");
     assert.equal(w.twin_drones, n - w.last_drone_strike.lost - 3);
-    assert.equal(w.lily_hp, hp - Math.round(w.last_drone_strike.survivors * F.droneDmg));
+    // Lily (East) takes HT_DAMAGE.lilyTakenMult x damage.
+    assert.equal(w.lily_hp, hp - Math.round(Math.round(w.last_drone_strike.survivors * F.droneDmg) * A.HT_DAMAGE.lilyTakenMult));
     // With no turbine left, enough drones take out a pump instead.
     A.advanceHairTriggerRoundEconomy(w);
     w.twin_drones = 20;
