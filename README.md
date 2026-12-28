@@ -49,6 +49,7 @@ The details, numbers and limits are in [docs/rules-and-engine.md](docs/rules-and
 
 | | |
 |---|---|
+| [examples/](examples/README.md) | Gallery: screenshots of the in-browser game with the 85M model playing, each captioned with what is and isn't model output |
 | [docs/rules-and-engine.md](docs/rules-and-engine.md) | The rules in full (power, silos and salvos, tech trees, placement), engine features, prompt budget, baselines and known limitations |
 | [src/sel/SEL_PORT_PLAN.md](src/sel/SEL_PORT_PLAN.md) | Porting the rules to SEL for batched GPU self-play: stages, status and measurements |
 | [src/training/README.md](src/training/README.md) | Training data and the SEL training toolchain |
