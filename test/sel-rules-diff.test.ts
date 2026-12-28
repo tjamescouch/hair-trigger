@@ -98,4 +98,15 @@ describe("Hair Trigger — SEL rules port vs the JS rulebook (economy, basic ord
     const old = diff.runRulesDiff({ ...opts, mutateProgram: plant("max(sea[n], terrain_seeded(", "max(0 - 8.5, terrain_seeded(") });
     assert.ok(old.mismatches > 0, "the pre-fix -8.5 m clamp is caught");
   });
+  // ABM shrapnel on its own: the full-game runs reach an intercept only a few times per run. The old fixed -8.5 m
+  // fragment ground changes the fallout of 3 of these 300 shots (and 0 of 639,200 values in a 200 x 8 full-game run).
+  it("matches the JS missile flight and ABM shrapnel fallout on 300 random shots, per-map sea level (cpu)", { skip }, async () => {
+    const { runFalloutDiff } = await import(join(repoRoot, "src", "training", "sel_fallout_diff.mjs"));
+    const r = runFalloutDiff({ shots: 300, seed: 1, sel2metal });
+    assert.ok(r.highSea >= 50, `too few high-sea maps (${r.highSea})`);
+    assert.equal(r.hitSame, r.shots, JSON.stringify(r.examples));
+    assert.equal(r.falloutSame, r.shots, JSON.stringify(r.examples));
+    const old = runFalloutDiff({ shots: 300, seed: 1, sel2metal, mutateProgram: plant("max(sea[n], terrain_seeded", "max(0 - 8.5 + 0 * sea[n], terrain_seeded") });
+    assert.ok(old.falloutSame < old.shots, "a fixed -8.5 m sea level for the fragments must be caught");
+  });
 });
