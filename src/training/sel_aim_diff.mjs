@@ -7,7 +7,7 @@
  * random point on the far half), the world's wind, and 0-15 craters on the target half. Compared per shot: the solved
  * elevation, azimuth and speed (as the JS reports them, toFixed(2)), the final hit point, and the miss distance.
  *
- *   node src/training/sel_aim_diff.mjs [--shots 200] [--seed 1] [--backend cpu] [--sel2metal PATH]
+ *   node src/training/sel_aim_diff.mjs [--shots 200] [--seed 1] [--backend cpu] [--sel2metal PATH] [--keep]
  */
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -51,7 +51,7 @@ export function encodeCraters(craters) {
   return out;
 }
 
-export function runAimDiff({ shots = 200, seed = 1, backend = "cpu", sel2metal } = {}) {
+export function runAimDiff({ shots = 200, seed = 1, backend = "cpu", sel2metal, keepDir = false } = {}) {
   const rng = mulberry32(seed);
   const N = shots;
   const cols = ["SX", "SY", "SZ", "TX", "TY", "TZ", "wind_w0", "wind_wz0", "wind_swirl", "tseed", "tc0", "tc1", "tc2"];
@@ -109,7 +109,8 @@ export function runAimDiff({ shots = 200, seed = 1, backend = "cpu", sel2metal }
     }
     return res;
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    if (keepDir) console.log(`Kept ${dir}`);
+    else rmSync(dir, { recursive: true, force: true });
   }
 }
 
@@ -118,7 +119,7 @@ function main() {
   const opt = (name, dflt) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : dflt; };
   const sel2metal = findSel2Metal(opt("sel2metal", null));
   if (!sel2metal) { console.error("sel2metal binary not found. Nothing was compared."); process.exit(2); }
-  const r = runAimDiff({ shots: Number(opt("shots", 200)), seed: Number(opt("seed", 1)), backend: opt("backend", "cpu"), sel2metal });
+  const r = runAimDiff({ shots: Number(opt("shots", 200)), seed: Number(opt("seed", 1)), backend: opt("backend", "cpu"), sel2metal, keepDir: args.includes("--keep") });
   console.log(`Aim solver JS vs SEL (backend ${r.backend}), ${r.shots} random shots:`);
   console.log(`  solved el/az/speed identical (toFixed(2)): ${r.aimSame} / ${r.shots}`);
   console.log(`  final hit point identical (toFixed(2)):    ${r.hitSame} / ${r.shots}`);
