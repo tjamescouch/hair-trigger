@@ -3629,8 +3629,9 @@ export class BrowserGameCoordinator {
 
     if (gameKey === "hair_trigger") {
       if (!this._htWorld || this._htWorld.done) {
-        // Move order alternates per game (HT_FIRST_MOVER); `htWorldOpts` lets tests/benchmarks pick factions or a side.
-        this._htWorld = createHairTriggerWorld(undefined, { ...(this.htWorldOpts || {}), gameIndex: this._htGameCount || 0 });
+        // Move order alternates per game (HT_FIRST_MOVER); `htWorldOpts` lets tests/benchmarks pick factions, a side or
+        // the map `seed` (the seed also fixes every shot's HT_ACCURACY deviation, so hit or miss becomes repeatable).
+        this._htWorld = createHairTriggerWorld(this.htWorldOpts?.seed ?? null, { ...(this.htWorldOpts || {}), gameIndex: this._htGameCount || 0 });
         this._htGameCount = (this._htGameCount || 0) + 1;
         this._htExperience = [];
       }
