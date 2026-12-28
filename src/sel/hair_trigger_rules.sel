@@ -1,107 +1,162 @@
--- Hair Trigger rules in SEL, stages 0-1 of src/sel/SEL_PORT_PLAN.md: THE ROUND ECONOMY TICK ONLY.
+-- Hair Trigger rules in SEL. Stages 0-2 of src/sel/SEL_PORT_PLAN.md: the round economy tick and the basic orders.
 --
--- Mirrors `advanceHairTriggerRoundEconomy` in src/web/browser-arena.mjs (and the helpers it calls:
--- `_htAdvancePower`, `hairTriggerWindOutput`, `_htAdvanceSilos`, `_htAdvanceLasers`). Orders, missiles,
--- placement and factions' special orders are NOT ported yet. The JavaScript stays the reference rulebook;
--- src/training/sel_rules_diff.mjs runs both on the same states and compares every field.
+-- Mirrors, in src/web/browser-arena.mjs:
+--   advanceHairTriggerRoundEconomy (+ _htAdvancePower, hairTriggerWindOutput, _htAdvanceSilos, _htAdvanceLasers)
+--   executeHairTriggerSideAction for: silence, reject_diplomacy, hold_fire, invalid_order, harvest, pump_water,
+--     craft_ammo, build_harvester, build_tank, train_troops, build_city, abm_defense (arming), ground_offensive,
+--     diplomacy, move_north, move_south; and its `finalize` (KO, winner, round cap after the second mover, the
+--     outcome kind and the points `rawDelta`).
+-- NOT ported yet: missiles (fire, cut_water, strike_*), salvos, silos/reactors/turbines as orders, placement,
+-- faction specials (drones, decoys, lasers, heavy tanks, precision), stopping play once `done` (stage 7).
+-- The JavaScript stays the reference rulebook; src/training/sel_rules_diff.mjs runs both and compares every field.
 --
 -- This file is not run on its own. sel_rules_diff.mjs builds the program as
---   [generated header]  T (rounds) and the P_* / D_* constants, written from the JS tables HT_POWER / HT_DAMAGE
---   [hair_trigger_ballistics.sel]  for the wind field wx / wz
+--   [generated header]  T, MAXR, the P_* / D_* constants (from HT_POWER / HT_DAMAGE), order codes A_*, outcome
+--                       codes O_*, the state layout (accessors p_*/g_*, put, setf, packG, isatk)
+--   [hair_trigger_ballistics.sel]  terrain_seeded (moves) and the wind field wx / wz (turbines)
 --   [this file]
--- so costs and damage numbers have one source (the JS tables). Literals below (18, 16, 360, 15, 2) are the
--- same literals the JS function uses.
+-- Literals below (18, 16, 360, 30, 85, 45, 75, ...) are the same literals the JS uses.
 --
--- Shapes: B games. Per-side tensors are [B, 2] with side 0 = West ("twin"), side 1 = East ("lily").
--- Turbine slots are [B, 2, 3], silo slots [B, 2, 4]. The two reactor slots are separate [B, 2] tensors because
--- slot 0 draws its cooling water before slot 1. Every recurrence runs over rounds t = 0..T; index 0 is the
--- state before the first tick.
+-- STATE. Two recurrences over steps t = 0..T:
+--   PS[t]  [B, 2, NP]  per-side fields (side 0 = West "twin", side 1 = East "lily"), read with p_<field>(S)
+--   GS[t]  [B, NG]     per-game fields, read with g_<field>(G)
+-- Packing is needed because sel2metal lets a recurrence read other recurrences only at t-1: with one tensor per
+-- field every helper would need every field as an argument.
 --
--- Codes:  reactor slot  0 = none, 1 = building, 2 = online, 3 = scrammed   (eta = 0 unless building)
---         silo slot     0 = none, 1 = building, 2 = online, 3 = destroyed  (eta = 0 unless building)
---         winner        0 = none, 1 = west, 2 = east, 3 = draw
+-- STEPS. One round is three steps, chosen by the input phase[t]:
+--   phase 0 = economy tick, phase 1 = the first mover's order, phase 2 = the second mover's order.
+-- Per step inputs: actor[t] [B] (side that acts, 0/1), act[t] [B] (order code A_*), second[t] [B] (1 if the actor is
+-- the second mover this round). On economy steps they are ignored.
 --
--- Inputs (data): pumps, cities, harvesters, lasers, laser_upkeep, laser_shots [B, 2];
---   stand, site_x, site_y, site_z [B, 2, 3]; wind_w0, wind_wz0, wind_swirl [B]; and the *_0 starting states.
+-- Codes: reactor slot 0 none, 1 building, 2 online, 3 scrammed; silo slot 0 none, 1 building, 2 online, 3 destroyed;
+--        winner 0 none, 1 west, 2 east, 3 draw; dipl 0 hot_war, 1 west_truce_offered, 2 east_truce_offered,
+--        3 ceasefire_active.
+--
+-- BROADCASTING: sel2metal aligns shapes from the trailing axis (like numpy), so a [B] tensor next to a [B, 2] one is
+-- read as if indexed by the side. Every helper that mixes ranks uses explicit indices (bs, sw, mine, sid).
+--
+-- Static inputs: lasers, laser_upkeep, laser_shots, f_craftOre, f_craftGain, f_magazine, f_tankOre, base_x [B, 2];
+--   stand, site_x, site_y, site_z [B, 2, 3]; wind_w0, wind_wz0, wind_swirl, tseed, tc0, tc1, tc2 [B].
 
+-- ---- shape helpers --------------------------------------------------------------------------------------------
+bs(v)[b, s: 0..1] = v[b]
+sw(M)[b, s: 0..1] = M[b, 1 - s]
+sid(S)[b, s: 0..1] = s + 0 * S[b, s, 0]
+mine(a)[b, s: 0..1] = (s = a[b])
+sumside(M)[b] = +[s] M[b, s]
 col(M, j)[b] = M[b, j]
+ka(k, c) = (k = c)
+-- Number(v.toFixed(2)): rounds half away from zero.
+r2(v) = select(v < 0, -1, 1) * floor(abs(v) * 100 + 0.5) / 100
+terr2(xx, zz)[b, s] = terrain_seeded(xx[b, s], zz[b, s], tseed[b], tc0[b], tc1[b], tc2[b])
 
+-- ---- economy tick: advanceHairTriggerRoundEconomy ---------------------------------------------------------------
 -- hairTriggerTurbineWindSpeed + hairTriggerWindOutput: horizontal wind at the hub of every standing turbine.
 hub_speed[b, s, k] = sqrt(wx(site_x[b, s, k], site_y[b, s, k] + P_windHubHeight, site_z[b, s, k], wind_w0[b], wind_wz0[b], wind_swirl[b])^2 + wz(site_x[b, s, k], site_y[b, s, k] + P_windHubHeight, site_z[b, s, k], wind_w0[b], wind_wz0[b], wind_swirl[b])^2)
 windout[b, s] = floor(0.5 + (+[k] stand[b, s, k] * min(P_windCapPerTurbine, P_windBase + P_windPerMs * hub_speed[b, s, k])))
 
--- Water after pumps and drain (first lines of advanceHairTriggerRoundEconomy). h = water, tr = troops.
-wbase(h, tr) = max(0, min(360, h + 18 * max(0, pumps) - (16 + max(0, cities) + floor(max(0, tr) / 2))))
-
--- _htAdvancePower, one reactor slot: it wants cooling this tick when it is online/scrammed, or building with eta <= 1.
-ract(s, e) = (s >= 2) + (s = 1) * (e <= 1)
--- Slot 0 is cooled from wbase; slot 1 from what slot 0 left (wmid); wend is the water after both.
-cool0(h, tr, s0, e0) = ract(s0, e0) * (wbase(h, tr) >= P_reactorCoolingWater)
-wmid(h, tr, s0, e0) = wbase(h, tr) - P_reactorCoolingWater * cool0(h, tr, s0, e0)
-cool1(h, tr, s0, e0, s1, e1) = ract(s1, e1) * (wmid(h, tr, s0, e0) >= P_reactorCoolingWater)
-wend(h, tr, s0, e0, s1, e1) = wmid(h, tr, s0, e0) - P_reactorCoolingWater * cool1(h, tr, s0, e0, s1, e1)
-rout(h, tr, s0, e0, s1, e1) = P_reactorOutput * (cool0(h, tr, s0, e0) + cool1(h, tr, s0, e0, s1, e1))
-inc(h, tr, s0, e0, s1, e1) = P_baseGrid + rout(h, tr, s0, e0, s1, e1) + windout
-epow(en, h, tr, s0, e0, s1, e1) = min(P_energyCap, en + inc(h, tr, s0, e0, s1, e1))
-
--- _htAdvanceLasers: batteries recharge only if the side can pay the whole upkeep (upkeep 0 = no lasers in this tree).
-lpay(en, h, tr, s0, e0, s1, e1) = (lasers > 0) * (laser_upkeep > 0) * (epow(en, h, tr, s0, e0, s1, e1) >= lasers * laser_upkeep)
-
--- Dehydration: at 0 water a living side loses HP and one troop.
-dehyd(hp_, h, tr, s0, e0, s1, e1) = (wend(h, tr, s0, e0, s1, e1) <= 0) * (hp_ > 0)
-hpn(hp_, h, tr, s0, e0, s1, e1) = max(0, hp_ - D_dehydration * dehyd(hp_, h, tr, s0, e0, s1, e1))
-
--- Ore income: Math.round(x) for x >= 0 is floor(x + 0.5).
-oreinc(ir, h, tr, s0, e0, s1, e1) = floor(0.5 + (15 + 18 * max(0, harvesters) + 2 * max(0, cities)) * select(wend(h, tr, s0, e0, s1, e1) > 0, 1.0, 0.5) * select(ir > 0, P_irradiatedIncomeMult, 1.0))
-
--- ---- the tick -------------------------------------------------------------------------------------------------
-h2o[t: 0..T] = wend(h2o[t-1], troops[t-1], r0s[t-1], r0e[t-1], r1s[t-1], r1e[t-1])
-h2o[0] = h2o_0
-
-r0s[t: 0..T] = select(ract(r0s[t-1], r0e[t-1]) > 0, select(wbase(h2o[t-1], troops[t-1]) >= P_reactorCoolingWater, 2, 3), r0s[t-1])
-r0s[0] = r0s_0
-r0e[t: 0..T] = (r0s[t-1] = 1) * (r0e[t-1] > 1) * (r0e[t-1] - 1)
-r0e[0] = r0e_0
-r1s[t: 0..T] = select(ract(r1s[t-1], r1e[t-1]) > 0, select(wmid(h2o[t-1], troops[t-1], r0s[t-1], r0e[t-1]) >= P_reactorCoolingWater, 2, 3), r1s[t-1])
-r1s[0] = r1s_0
-r1e[t: 0..T] = (r1s[t-1] = 1) * (r1e[t-1] > 1) * (r1e[t-1] - 1)
-r1e[0] = r1e_0
-
-energy[t: 0..T] = epow(energy[t-1], h2o[t-1], troops[t-1], r0s[t-1], r0e[t-1], r1s[t-1], r1e[t-1]) - lasers * laser_upkeep * lpay(energy[t-1], h2o[t-1], troops[t-1], r0s[t-1], r0e[t-1], r1s[t-1], r1e[t-1])
-energy[0] = energy_0
--- (`0 * x[t-1]` makes this a recurrence: sel2metal only scans equations that read their own previous step.)
-laser_charges[t: 0..T] = 0 * laser_charges[t-1] + lasers * laser_shots * lpay(energy[t-1], h2o[t-1], troops[t-1], r0s[t-1], r0e[t-1], r1s[t-1], r1e[t-1])
-laser_charges[0] = laser_charges_0
-
+-- Water after pumps and drain.
+wbase(S) = max(0, min(360, p_h2o(S) + 18 * max(0, p_pumps(S)) - (16 + max(0, p_cities(S)) + floor(max(0, p_troops(S)) / 2))))
+-- _htAdvancePower, one reactor slot: it wants cooling when online/scrammed, or building with eta <= 1.
+ract(q, e) = (q >= 2) + (q = 1) * (e <= 1)
+cool0(S) = ract(p_r0s(S), p_r0e(S)) * (wbase(S) >= P_reactorCoolingWater)
+wmid(S) = wbase(S) - P_reactorCoolingWater * cool0(S)
+cool1(S) = ract(p_r1s(S), p_r1e(S)) * (wmid(S) >= P_reactorCoolingWater)
+wend(S) = wmid(S) - P_reactorCoolingWater * cool1(S)
+rout(S) = P_reactorOutput * (cool0(S) + cool1(S))
+inc(S) = P_baseGrid + rout(S) + windout
+epow(S) = min(P_energyCap, p_energy(S) + inc(S))
+rs_next(q, e, wav) = select(ract(q, e) > 0, select(wav >= P_reactorCoolingWater, 2, 3), q)
+eta_next(q, e) = (q = 1) * (e > 1) * (e - 1)
 -- _htAdvanceSilos: a building silo comes online when its eta runs out.
-silo_s[t: 0..T] = select((silo_s[t-1] = 1) * (silo_e[t-1] <= 1) > 0, 2, silo_s[t-1])
-silo_s[0] = silo_s_0
-silo_e[t: 0..T] = (silo_s[t-1] = 1) * (silo_e[t-1] > 1) * (silo_e[t-1] - 1)
-silo_e[0] = silo_e_0
+ss_next(q, e) = select((q = 1) * (e <= 1) > 0, 2, q)
+-- _htAdvanceLasers: batteries recharge only if the side can pay the whole upkeep.
+lpay(S) = (lasers > 0) * (laser_upkeep > 0) * (epow(S) >= lasers * laser_upkeep)
+-- Dehydration: at 0 water a living side loses HP and one troop.
+dehyd(S) = (wend(S) <= 0) * (p_hp(S) > 0)
+hpn(S) = max(0, p_hp(S) - D_dehydration * dehyd(S))
+-- Ore income (Math.round(x) = floor(x + 0.5)), paid only to a side alive after dehydration.
+oreinc(S) = floor(0.5 + (15 + 18 * max(0, p_harv(S)) + 2 * max(0, p_cities(S))) * select(wend(S) > 0, 1.0, 0.5) * select(p_irr(S) > 0, P_irradiatedIncomeMult, 1.0))
 
-hp[t: 0..T] = hpn(hp[t-1], h2o[t-1], troops[t-1], r0s[t-1], r0e[t-1], r1s[t-1], r1e[t-1])
-hp[0] = hp_0
-troops[t: 0..T] = max(0, troops[t-1] - dehyd(hp[t-1], h2o[t-1], troops[t-1], r0s[t-1], r0e[t-1], r1s[t-1], r1e[t-1]))
-troops[0] = troops_0
+econS(S) = S + put(wend(S) - p_h2o(S), F_h2o) + put(epow(S) - lasers * laser_upkeep * lpay(S) - p_energy(S), F_energy) + put(hpn(S) - p_hp(S), F_hp) + put(max(0, p_troops(S) - dehyd(S)) - p_troops(S), F_troops) + put((hpn(S) > 0) * oreinc(S), F_ore) + put(0 - (p_irr(S) > 0), F_irr) + put(rs_next(p_r0s(S), p_r0e(S), wbase(S)) - p_r0s(S), F_r0s) + put(eta_next(p_r0s(S), p_r0e(S)) - p_r0e(S), F_r0e) + put(rs_next(p_r1s(S), p_r1e(S), wmid(S)) - p_r1s(S), F_r1s) + put(eta_next(p_r1s(S), p_r1e(S)) - p_r1e(S), F_r1e) + put(ss_next(p_ss0(S), p_se0(S)) - p_ss0(S), F_ss0) + put(eta_next(p_ss0(S), p_se0(S)) - p_se0(S), F_se0) + put(ss_next(p_ss1(S), p_se1(S)) - p_ss1(S), F_ss1) + put(eta_next(p_ss1(S), p_se1(S)) - p_se1(S), F_se1) + put(ss_next(p_ss2(S), p_se2(S)) - p_ss2(S), F_ss2) + put(eta_next(p_ss2(S), p_se2(S)) - p_se2(S), F_se2) + put(ss_next(p_ss3(S), p_se3(S)) - p_ss3(S), F_ss3) + put(eta_next(p_ss3(S), p_se3(S)) - p_se3(S), F_se3) + put(lasers * laser_shots * lpay(S) - p_lch(S), F_lch) + put(inc(S) - p_einc(S), F_einc) + put(rout(S) - p_rout(S), F_rout)
 
--- Ore is paid only to a side still alive after dehydration.
-ore[t: 0..T] = ore[t-1] + (hpn(hp[t-1], h2o[t-1], troops[t-1], r0s[t-1], r0e[t-1], r1s[t-1], r1e[t-1]) > 0) * oreinc(irradiated[t-1], h2o[t-1], troops[t-1], r0s[t-1], r0e[t-1], r1s[t-1], r1e[t-1])
-ore[0] = ore_0
-irradiated[t: 0..T] = irradiated[t-1] - (irradiated[t-1] > 0)
-irradiated[0] = irradiated_0
+-- End of tick: KO check. west_out / east_out = that side is at 0 HP after the tick.
+west_out(S) = col(hpn(S), 0) <= 0
+east_out(S) = col(hpn(S), 1) <= 0
+econG(S, G) = packG(g_rnd(G) + 1, max(g_done(G), max(west_out(S), east_out(S))), select(west_out(S) * east_out(S) > 0, 3, select(east_out(S) > 0, 1, select(west_out(S) > 0, 2, g_winner(G)))), g_defcon(G), g_dipl(G), 0 * g_rnd(G), 0 * g_rnd(G))
 
--- Reported per-tick outputs (w.*_energy_income, w.*_reactor_output). Same `0 * x[t-1]` device as laser_charges.
-energy_income[t: 0..T] = 0 * energy_income[t-1] + inc(h2o[t-1], troops[t-1], r0s[t-1], r0e[t-1], r1s[t-1], r1e[t-1])
-energy_income[0] = energy_income_0
-reactor_output[t: 0..T] = 0 * reactor_output[t-1] + rout(h2o[t-1], troops[t-1], r0s[t-1], r0e[t-1], r1s[t-1], r1e[t-1])
-reactor_output[0] = reactor_output_0
+-- ---- orders: executeHairTriggerSideAction ----------------------------------------------------------------------
+-- Every helper below is written for side s AS THE ACTOR (k = the order code per side, [B, 2]); the step then keeps
+-- the actor's column with mine(actor) and applies victim effects to the other side through sw().
+-- harvest
+oyield(S) = floor(0.5 + (45 + 15 * max(1, p_harv(S))) * select(p_irr(S) > 0, P_irradiatedIncomeMult, 1.0))
+-- pump_water: redundant (2+ pumps and >= 300 water), no ore for a repair, or ok (repair if < 2 pumps, +85 water)
+pR(S) = (p_pumps(S) >= 2) * (p_h2o(S) >= 300)
+pN(S) = (1 - pR(S)) * (p_pumps(S) < 2) * (p_ore(S) < 30)
+pOK(S) = (1 - pR(S)) * (1 - pN(S))
+pRep(S) = pOK(S) * (p_pumps(S) < 2)
+pump2(S) = p_pumps(S) + pRep(S) * (min(2, p_pumps(S) + 1) - p_pumps(S))
+wat2(S) = p_h2o(S) + pOK(S) * (min(360, p_h2o(S) + 85) - p_h2o(S))
+urgent(S) = ((wat2(S) <= 180) + (pump2(S) < 2)) > 0
+-- craft_ammo: no ore, magazine full, or ok
+cN(S) = p_ore(S) < f_craftOre
+cF(S) = (1 - cN(S)) * (p_ammo(S) >= f_magazine)
+cOK(S) = (1 - cN(S)) * (1 - cF(S))
+-- build_harvester / build_tank / train_troops / build_city: denied when short of ore or at the cap
+hD(S) = ((p_ore(S) < 75) + (p_harv(S) >= 7)) > 0
+tD(S) = ((p_ore(S) < f_tankOre) + (p_tanks(S) >= 8)) > 0
+trD(S) = ((p_ore(S) < 45) + (p_troops(S) >= 21)) > 0
+ciD(S) = ((p_ore(S) < 50) + (p_cities(S) >= 20)) > 0
+-- abm_defense: no interceptors, already armed, no energy, or ok
+aN(S) = p_abm(S) <= 0
+aA(S) = (1 - aN(S)) * (p_armed(S) > 0)
+aE(S) = (1 - aN(S)) * (1 - aA(S)) * (p_energy(S) < P_abmEnergy)
+aOK(S) = (1 - aN(S)) * (1 - aA(S)) * (1 - aE(S))
+-- ground_offensive: wins when the actor's ground power is strictly greater
+gpow(S) = p_tanks(S) * 24 + p_troops(S) * 6 + p_drones(S) * 3
+gW(S) = gpow(S) > sw(gpow(S))
+-- diplomacy: under fire (opponent's last action was an attack), opponent offered (ratify), unreciprocated, or propose
+dA(S) = isatk(sw(p_last(S))) > 0
+dO(S, G) = (1 - dA(S)) * (((sw(p_last(S)) = O_diplomacy) + (bs(g_dipl(G)) = 3) + (bs(g_dipl(G)) = 2 - sid(S))) > 0)
+dU(S, G) = (1 - dA(S)) * (1 - dO(S, G)) * (((bs(g_dipl(G)) = 1 + sid(S)) + (p_hp(S) < sw(p_hp(S)))) > 0)
+dP(S, G) = (1 - dA(S)) * (1 - dO(S, G)) * (1 - dU(S, G))
+-- move_north / move_south: 36 m along z, clamped to +-140, then y from the terrain; both rounded like toFixed(2)
+kmove(k) = ka(k, A_move_north) + ka(k, A_move_south)
+znew(S, k) = r2(max(0 - 140, min(140, p_z(S) + select(ka(k, A_move_south) > 0, 36, 0 - 36))))
+ynew(S, k) = r2(terr2(base_x, znew(S, k)))
 
--- End of tick: KO check. [B] tensors. west_out / east_out = that side is at 0 HP after this tick.
-west_out(hp_, h, tr, s0, e0, s1, e1) = col(hpn(hp_, h, tr, s0, e0, s1, e1), 0) <= 0
-east_out(hp_, h, tr, s0, e0, s1, e1) = col(hpn(hp_, h, tr, s0, e0, s1, e1), 1) <= 0
-round[t: 0..T] = round[t-1] + 1
-round[0] = round_0
-done[t: 0..T] = max(done[t-1], max(west_out(hp[t-1], h2o[t-1], troops[t-1], r0s[t-1], r0e[t-1], r1s[t-1], r1e[t-1]), east_out(hp[t-1], h2o[t-1], troops[t-1], r0s[t-1], r0e[t-1], r1s[t-1], r1e[t-1])))
-done[0] = done_0
-winner[t: 0..T] = select(west_out(hp[t-1], h2o[t-1], troops[t-1], r0s[t-1], r0e[t-1], r1s[t-1], r1e[t-1]) * east_out(hp[t-1], h2o[t-1], troops[t-1], r0s[t-1], r0e[t-1], r1s[t-1], r1e[t-1]) > 0, 3, select(east_out(hp[t-1], h2o[t-1], troops[t-1], r0s[t-1], r0e[t-1], r1s[t-1], r1e[t-1]) > 0, 1, select(west_out(hp[t-1], h2o[t-1], troops[t-1], r0s[t-1], r0e[t-1], r1s[t-1], r1e[t-1]) > 0, 2, winner[t-1])))
-winner[0] = winner_0
+-- Changes to the actor's own integer fields.
+own_ore(S, G, k) = ka(k, A_harvest) * oyield(S) - ka(k, A_pump_water) * 30 * pRep(S) - ka(k, A_craft_ammo) * cOK(S) * f_craftOre - ka(k, A_build_harvester) * (1 - hD(S)) * 75 - ka(k, A_build_tank) * (1 - tD(S)) * f_tankOre - ka(k, A_train_troops) * (1 - trD(S)) * 45 - ka(k, A_build_city) * (1 - ciD(S)) * 50 + ka(k, A_diplomacy) * dO(S, G) * 25
+own_troops(S, k) = ka(k, A_train_troops) * (1 - trD(S)) * 3 + ka(k, A_ground_offensive) * (1 - gW(S)) * (max(0, p_troops(S) - 1) - p_troops(S))
+own_hp(S, G, k) = ka(k, A_ground_offensive) * (1 - gW(S)) * (max(0, p_hp(S) - D_repulsed) - p_hp(S)) + ka(k, A_diplomacy) * dO(S, G) * (min(100, p_hp(S) + 4) - p_hp(S))
+-- Changes to the victim (the actor's opponent), computed in the actor's column and moved over with sw().
+vic_troops(S, k) = ka(k, A_ground_offensive) * gW(S) * (max(0, sw(p_troops(S)) - 2) - sw(p_troops(S)))
+vic_hp(S, k) = ka(k, A_ground_offensive) * gW(S) * (max(0, sw(p_hp(S)) - D_groundOffensive) - sw(p_hp(S)))
+
+-- Outcome kind and points (before finalize's KO bonus) for the actor.
+outc(S, G, k) = ka(k, A_silence) * O_silence + ka(k, A_reject_diplomacy) * O_reject_diplomacy + ka(k, A_hold_fire) * O_hold_fire + ka(k, A_invalid_order) * O_invalid_order + ka(k, A_harvest) * O_harvest + ka(k, A_pump_water) * (pR(S) * O_pump_water_redundant + pN(S) * O_pump_water_no_ore + pOK(S) * O_pump_water) + ka(k, A_craft_ammo) * (cN(S) * O_craft_ammo_no_ore + cF(S) * O_craft_ammo_full + cOK(S) * O_craft_ammo) + ka(k, A_build_harvester) * select(hD(S) > 0, O_build_harvester_denied, O_build_harvester) + ka(k, A_build_tank) * select(tD(S) > 0, O_build_tank_denied, O_build_tank) + ka(k, A_train_troops) * select(trD(S) > 0, O_train_troops_denied, O_train_troops) + ka(k, A_build_city) * select(ciD(S) > 0, O_build_city_denied, O_build_city) + ka(k, A_abm_defense) * (aN(S) * O_abm_no_ammo + aA(S) * O_abm_already_armed + aE(S) * O_abm_no_energy + aOK(S) * O_abm_defense) + ka(k, A_ground_offensive) * select(gW(S) > 0, O_ground_offensive, O_ground_offensive_repulsed) + ka(k, A_diplomacy) * (dA(S) * O_appeasement_under_fire + (dO(S, G) + dP(S, G)) * O_diplomacy + dU(S, G) * O_diplomacy_unreciprocated) + kmove(k) * O_move
+pts(S, G, k) = ka(k, A_harvest) * select(p_ore(S) < 160, 11, 4) + ka(k, A_pump_water) * (pOK(S) * select(urgent(S) > 0, 15, 8) - 5 * pR(S) - 6 * pN(S)) + ka(k, A_craft_ammo) * (14 * cOK(S) - 7 * cN(S) - 4 * cF(S)) + ka(k, A_build_harvester) * select(hD(S) > 0, 0 - 7, 13) + ka(k, A_build_tank) * select(tD(S) > 0, 0 - 7, 14) + ka(k, A_train_troops) * select(trD(S) > 0, 0 - 7, 12) + ka(k, A_build_city) * select(ciD(S) > 0, 0 - 7, 12) + ka(k, A_abm_defense) * (aOK(S) * select(sw(p_ammo(S)) > 0, 13, 2) - 6 * aN(S) - 5 * aA(S) - 6 * aE(S)) + ka(k, A_ground_offensive) * select(gW(S) > 0, 15, 0 - 9) + ka(k, A_diplomacy) * (12 * dO(S, G) + 2 * dP(S, G) - 8 * dA(S) - 6 * dU(S, G)) + 9 * kmove(k) - 45 * ka(k, A_silence) - 4 * ka(k, A_reject_diplomacy) - 4 * ka(k, A_hold_fire) - 10 * ka(k, A_invalid_order)
+
+-- The board after the order (before finalize, which changes only per-game fields).
+ordI(S, G, k, mi) = S + put(mi * own_ore(S, G, k), F_ore) + put(mi * ka(k, A_pump_water) * (wat2(S) - p_h2o(S)), F_h2o) + put(mi * ka(k, A_pump_water) * (pump2(S) - p_pumps(S)), F_pumps) + put(mi * ka(k, A_craft_ammo) * cOK(S) * f_craftGain, F_ammo) + put(mi * ka(k, A_craft_ammo) * cOK(S), F_abm) + put(mi * ka(k, A_abm_defense) * aOK(S), F_armed) + put(0 - mi * ka(k, A_abm_defense) * aOK(S) * P_abmEnergy, F_energy) + put(mi * ka(k, A_build_harvester) * (1 - hD(S)) * (min(7, p_harv(S) + 1) - p_harv(S)), F_harv) + put(mi * ka(k, A_build_tank) * (1 - tD(S)), F_tanks) + put(mi * ka(k, A_build_city) * (1 - ciD(S)) * (min(20, p_cities(S) + 1) - p_cities(S)), F_cities) + put(mi * own_troops(S, k) + (1 - mi) * sw(vic_troops(S, k)), F_troops) + put(mi * own_hp(S, G, k) + (1 - mi) * sw(vic_hp(S, k)), F_hp) + put(mi * (ka(k, A_invalid_order) - kmove(k) * p_stat(S)), F_stat) + put(mi * (outc(S, G, k) - p_last(S)), F_last)
+ordS(S, G, k, mi) = setf(setf(ordI(S, G, k, mi), F_z, select(mi * kmove(k) > 0, znew(S, k), p_z(S))), F_y, select(mi * kmove(k) > 0, ynew(S, k), p_y(S)))
+
+-- finalize: KO (opponent first), then the round cap after the second mover (score = hp + 2 cities + 4 tanks + 5 pumps).
+ko_opp(S1) = sw(p_hp(S1)) <= 0
+ko_me(S1) = p_hp(S1) <= 0
+score(S1) = p_hp(S1) + 2 * p_cities(S1) + 4 * p_tanks(S1) + 5 * p_pumps(S1)
+capwin(S1) = select(col(score(S1), 1) > col(score(S1), 0), 2, select(col(score(S1), 0) > col(score(S1), 1), 1, 3))
+capnow(G, sec) = sec * (g_rnd(G) >= MAXR)
+fin_done(S1, G, sec) = max(bs(g_done(G)), (ko_opp(S1) + ko_me(S1) + bs(capnow(G, sec))) > 0)
+fin_win(S1, G, sec) = select(ko_opp(S1) > 0, 1 + sid(S1), select(ko_me(S1) > 0, 2 - sid(S1), select(bs(capnow(G, sec)) > 0, bs(capwin(S1)), bs(g_winner(G)))))
+fin_pts(S1) = 24 * ko_opp(S1) - 24 * (1 - ko_opp(S1)) * ko_me(S1)
+-- Per-game fields the order changes, in the actor's column.
+dipl_v(S, G, k) = select(ka(k, A_reject_diplomacy) + ka(k, A_ground_offensive) > 0, 0, select(ka(k, A_diplomacy) > 0, 3 * dO(S, G) + dU(S, G) * bs(g_dipl(G)) + dP(S, G) * (1 + sid(S)), bs(g_dipl(G))))
+defcon_v(S, G, k) = bs(g_defcon(G)) + ka(k, A_reject_diplomacy) * (max(1, bs(g_defcon(G)) - 1) - bs(g_defcon(G))) + ka(k, A_ground_offensive) * (min(2, bs(g_defcon(G))) - bs(g_defcon(G))) + ka(k, A_diplomacy) * dO(S, G) * (min(5, bs(g_defcon(G)) + 1) - bs(g_defcon(G)))
+ordG(S, G, k, mi, sec) = packG(g_rnd(G), sumside(mi * fin_done(ordS(S, G, k, mi), G, sec)), sumside(mi * fin_win(ordS(S, G, k, mi), G, sec)), sumside(mi * defcon_v(S, G, k)), sumside(mi * dipl_v(S, G, k)), sumside(mi * outc(S, G, k)), sumside(mi * (pts(S, G, k) + fin_pts(ordS(S, G, k, mi)))))
+
+-- ---- the game -------------------------------------------------------------------------------------------------
+PS[t: 0..T] = select(phase[t] = 0, econS(PS[t-1]), ordS(PS[t-1], GS[t-1], bs(act[t]), mine(actor[t])))
+PS[0] = PS_0
+GS[t: 0..T] = select(phase[t] = 0, econG(PS[t-1], GS[t-1]), ordG(PS[t-1], GS[t-1], bs(act[t]), mine(actor[t]), second[t]))
+GS[0] = GS_0

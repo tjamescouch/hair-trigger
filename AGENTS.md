@@ -32,7 +32,7 @@ or tell the owner what is true.
   use it. Do not create a second copy of the rules (no Python port). Costs and damage live in the constant tables at the top.
   The one planned exception is the SEL port for GPU self-play (`src/sel/hair_trigger_rules.sel`, plan in
   `src/sel/SEL_PORT_PLAN.md`): the JS stays the reference, the SEL takes its constants from the JS tables, and
-  `src/training/sel_rules_diff.mjs` must show 0 differences for whatever is ported. Today that is the economy tick only.
+  `src/training/sel_rules_diff.mjs` must show 0 differences for whatever is ported. Today that is the economy tick and the basic orders (stages 0-2).
 * **Prompt budget:** the board prompt must stay at or under **400 BPE tokens** in the worst case (a test enforces it).
   The model's context is 512 tokens and it also has to write a reason and an order.
 * **Training goes through the SEL toolchain:** the network, loss and optimiser are `ei-pure-sel/src/models/emergent_game_bpe.sel`
