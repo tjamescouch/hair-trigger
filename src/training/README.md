@@ -114,3 +114,31 @@ Doubles width and adds interleaved identity layers (85M -> 381.5M; 382M -> ~1.6B
 same function at step 0 (verified: max |logit diff| 4.3e-14 in float64 on the v3 85M). The clone is not better
 than the original until it is trained (step 2). Copied from the original implementation in
 `ei-pure-sel/emergent_inference/upscale_incontext.py`, which produced the 382M and 1.6B Lily checkpoints.
+
+### Vision ramp and text attenuation (`--vision-scale-max`, `--vision-ramp`, `--text-attenuation`)
+
+The vision input scale ramps from 0 to X. **X defaults to 0.1**; pass `--vision-scale-max off` (or 0) to disable it.
+Because the vision ramp can't take effect yet (see below), a real run needs `--vision-scale-max off` until the
+training network has a vision input.
+
+* `linear` or `cosine`: over `--vision-ramp-steps` global SFT steps (default: two stages' worth).
+* `rungs`: per SFT stage, at 0, ¼, ½, 1 and 1 of X.
+
+The text-removal probability follows `--attn-schedule`. The default `0,0,0.5,0.8,1.0` is the arena_daemon rungs 0-4;
+a `start:end` form ramps linearly instead.
+
+Both are pure functions of the **global SFT step** (SFT-stage index × `--steps` + step within the stage), so a resumed
+run continues the schedule exactly where it stopped. `--dry-run` prints the per-stage table.
+
+How they compose: vision ramps up while text removal ramps up. The suggested ordering is that vision reaches X before
+text removal exceeds 0.5; the script warns when a schedule violates this. Example:
+`--vision-scale-max 0.5 --vision-ramp cosine --text-attenuation dropout` reaches the full vision scale by the end of
+`sft_382m_a`, before text removal goes to 0.5 in `sft_1610m`.
+
+**Both flags fail on purpose today** (a real run exits non-zero; a dry run prints the schedule and then says where a
+real run would stop). They need three things first:
+
+1. A vision input and a `vision0.Wv` parameter in the SEL training network. `emergent_game_bpe.sel` has none, and the
+   checkpoints have no `vision0.*` tensors.
+2. The scale and the text-removal probability passed to the training loop at every step.
+3. Rendered frames paired with the `gen_ht_sft` board states, with blank-image and counterfactual gates.
