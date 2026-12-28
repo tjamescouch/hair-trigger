@@ -34,7 +34,7 @@ replaces the old Wave PDE checkbox: Analytic (default) / Wave PDE / Shallow-wate
 * **Lake at rest on the GPU, 2000 steps:** max |u| 5.7e-5 m/s, max |η − η₀| 2.0e-5 m (256²). For comparison the
   float64 CPU gave ~1e-13 m/s: this is float32 rounding.
 * **Cost:**
-  * Wall time of 400 substeps plus 2 full readbacks was 15–24 ms at 256² (4 runs of 3) and 17–19 ms at 512², about 0.04 ms per
+  * Wall time of 400 substeps plus 2 full readbacks was 15–24 ms at 256² (3 page loads × 3 timings) and 17–19 ms at 512², about 0.04 ms per
     substep. The same at both sizes, so this is per-pass overhead: GPU time per substep was **not** isolated (there
     is no timer query) and is below that.
   * A synchronous compile and first draw of a fresh copy of the step program took 14–16 ms (3 probes); ANGLE/Metal
