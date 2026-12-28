@@ -669,7 +669,7 @@ export function startBodyServer(port: number): void {
       return;
     }
 
-    if (url === "/sel_ballistics_webgl.js" || url === "/progressive_heightmap.js") {
+    if (url === "/sel_ballistics_webgl.js" || url === "/progressive_heightmap.js" || url === "/strataweave_buildings.js") {
       const jsFile = url.slice(1);
       const data = avatarBinaryAsset(jsFile);
       if (!data) {

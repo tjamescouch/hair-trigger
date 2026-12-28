@@ -22,7 +22,7 @@ mkdirSync(join(webDir, "models"), { recursive: true });
 mkdirSync(join(webDir, "checkpoints"), { recursive: true });
 if (existsSync(join(webSrcDir, "default-bpe.json"))) copyFileSync(join(webSrcDir, "default-bpe.json"), join(webDir, "default-bpe.json"));
 
-for (const asset of ["favicon.svg", "favicon.ico", "logo.png", "sel_ballistics_webgl.js", "progressive_heightmap.js"]) {
+for (const asset of ["favicon.svg", "favicon.ico", "logo.png", "sel_ballistics_webgl.js", "progressive_heightmap.js", "strataweave_buildings.js"]) {
   const src = join(avatarDir, asset);
   if (existsSync(src)) copyFileSync(src, join(webDir, asset));
 }
@@ -129,6 +129,7 @@ function transformHtmlForStaticWeb(rawHtml, isIndex) {
   if (isIndex) {
     out = out.replace(/from "\/sel_ballistics_webgl\.js"/g, 'from "./sel_ballistics_webgl.js"');
     out = out.replace(/from "\/progressive_heightmap\.js"/g, 'from "./progressive_heightmap.js"');
+    out = out.replace(/from "\/strataweave_buildings\.js"/g, 'from "./strataweave_buildings.js"');
     out = out.replace(/src="\/weights"/g, 'src="./weights.html"');
     out = out.replace(/"\/weights\?/g, '"./weights.html?');
     out = out.replace(/"\/weights"/g, '"./weights.html"');
