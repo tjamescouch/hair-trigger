@@ -2,14 +2,14 @@
  * Pure-Browser In-Page Host Interceptor & Checkpoint Loader Bar (`web/inbrowser-host.mjs`).
  *
  * Replaces Node (`src/body-http.ts`) + Python (`kindera_server.py` & `arena_daemon.py`) completely
- * inside the browser tab so `web/index.html` and `web/weights.html` run 100% client-side on static
+ * inside the browser tab so `web/index.html` runs 100% client-side on static
  * hosting (GitHub Pages, `python3 -m http.server`, or local preview):
  *   - Intercepts local API `fetch(...)` routes (`/config`, `/game/action`, `/weights/*`, `/mech/*`,
  *     `/sleep`, `/context/*`, `/train-all`, `/system-prompt`, `/temperature`, `/tts`, etc.) while
  *     passing static asset fetches (`./models/kaldera.vrm`, `./default-bpe.json`, `./checkpoints/...`,
  *     Three.js CDN imports) straight through to native `fetch`.
  *   - Replaces `window.EventSource("/stream")` with an in-memory `BroadcastChannel`-synced stream
- *     so `index.html` and `weights.html` (both in the `<iframe>` Scanner tab and full-page) share
+ *     so pages on the same origin (Hair Trigger ships only `index.html`; the weights viewer is in Kindera) share
  *     one live WebGPU brain!
  *   - Auto-restores any cached checkpoint from IndexedDB, auto-fetches `./checkpoints/default.npz`
  *     (or `?npz=<url>`) when present, AND renders a top-bar `.npz` Drag-and-Drop / Picker / Export pill!
@@ -355,7 +355,7 @@ export function assessBrowserMemory(env = {}) {
   };
 }
 
-// Share runtime across parent `index.html` and embedded `<iframe src="./weights.html">`!
+// Share one runtime across same-origin frames (an embedding page and its iframes).
 export function bootKinderaInBrowser() {
   if (window.__KINDERA_WEB_RUNTIME__) return Promise.resolve(window.__KINDERA_WEB_RUNTIME__);
   if (window.__KINDERA_BOOT_PROMISE__) return window.__KINDERA_BOOT_PROMISE__;

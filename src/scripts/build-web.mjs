@@ -2,7 +2,7 @@
 /**
  * Build Self-Contained Static Pure-Browser Bundle (`scripts/build-web.mjs` -> `web/`).
  *
- * Produces `web/index.html`, `web/weights.html`, `web/inbrowser-bundle.js`, `web/favicon.svg`,
+ * Produces `web/index.html`, `web/inbrowser-bundle.js`, `web/favicon.svg`,
  * `web/favicon.ico`, and stages `web/models/kaldera.vrm` so Kindera runs 100% client-side in any
  * browser tab (GitHub Pages, `:5174/web/`, `npx serve web`, AND `file:///.../web/index.html`!).
  */
@@ -130,9 +130,6 @@ function transformHtmlForStaticWeb(rawHtml, isIndex) {
     out = out.replace(/from "\/sel_ballistics_webgl\.js"/g, 'from "./sel_ballistics_webgl.js"');
     out = out.replace(/from "\/progressive_heightmap\.js"/g, 'from "./progressive_heightmap.js"');
     out = out.replace(/from "\/strataweave_buildings\.js"/g, 'from "./strataweave_buildings.js"');
-    out = out.replace(/src="\/weights"/g, 'src="./weights.html"');
-    out = out.replace(/"\/weights\?/g, '"./weights.html?');
-    out = out.replace(/"\/weights"/g, '"./weights.html"');
     out = out.replace(/<title>([^<]*)<\/title>/, "<title>$1 · Pure-Browser WebGPU</title>");
     // Ensure main module script awaits `window.__KINDERA_BOOT_PROMISE__` before firing `/config`, `/events`, or `/game`!
     out = out.replace(
@@ -140,7 +137,7 @@ function transformHtmlForStaticWeb(rawHtml, isIndex) {
       "if (window.__KINDERA_BOOT_PROMISE__) await window.__KINDERA_BOOT_PROMISE__;\nconst _bootSearch = new URLSearchParams(window.location.search);",
     );
   } else {
-    // CRITICAL: In `weights.html`, convert classic `<script>` to `<script type="module">` and await `window.__KINDERA_BOOT_PROMISE__`!
+    // (Non-index pages only; Hair Trigger now ships just index.html.) Convert classic `<script>` to a module that awaits `window.__KINDERA_BOOT_PROMISE__`.
     out = out.replace("<script>\n(() => {", '<script type="module">\nif (window.__KINDERA_BOOT_PROMISE__) await window.__KINDERA_BOOT_PROMISE__;\n(() => {');
   }
 
@@ -159,9 +156,7 @@ function transformHtmlForStaticWeb(rawHtml, isIndex) {
 }
 
 const indexHtml = readFileSync(join(avatarDir, "index.html"), "utf-8");
-const weightsHtml = readFileSync(join(avatarDir, "weights.html"), "utf-8");
 
 writeFileSync(join(webDir, "index.html"), transformHtmlForStaticWeb(indexHtml, true), "utf-8");
-writeFileSync(join(webDir, "weights.html"), transformHtmlForStaticWeb(weightsHtml, false), "utf-8");
 
-console.log("[build-web] Built self-contained pure-browser Hair Trigger WebGPU bundle in web/ (index.html, weights.html, importmap-first, file:// & HTTP ready).");
+console.log("[build-web] Built self-contained pure-browser Hair Trigger WebGPU bundle in web/ (index.html, importmap-first, file:// & HTTP ready).");
