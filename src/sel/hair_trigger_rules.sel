@@ -1,0 +1,107 @@
+-- Hair Trigger rules in SEL, stages 0-1 of src/sel/SEL_PORT_PLAN.md: THE ROUND ECONOMY TICK ONLY.
+--
+-- Mirrors `advanceHairTriggerRoundEconomy` in src/web/browser-arena.mjs (and the helpers it calls:
+-- `_htAdvancePower`, `hairTriggerWindOutput`, `_htAdvanceSilos`, `_htAdvanceLasers`). Orders, missiles,
+-- placement and factions' special orders are NOT ported yet. The JavaScript stays the reference rulebook;
+-- src/training/sel_rules_diff.mjs runs both on the same states and compares every field.
+--
+-- This file is not run on its own. sel_rules_diff.mjs builds the program as
+--   [generated header]  T (rounds) and the P_* / D_* constants, written from the JS tables HT_POWER / HT_DAMAGE
+--   [hair_trigger_ballistics.sel]  for the wind field wx / wz
+--   [this file]
+-- so costs and damage numbers have one source (the JS tables). Literals below (18, 16, 360, 15, 2) are the
+-- same literals the JS function uses.
+--
+-- Shapes: B games. Per-side tensors are [B, 2] with side 0 = West ("twin"), side 1 = East ("lily").
+-- Turbine slots are [B, 2, 3], silo slots [B, 2, 4]. The two reactor slots are separate [B, 2] tensors because
+-- slot 0 draws its cooling water before slot 1. Every recurrence runs over rounds t = 0..T; index 0 is the
+-- state before the first tick.
+--
+-- Codes:  reactor slot  0 = none, 1 = building, 2 = online, 3 = scrammed   (eta = 0 unless building)
+--         silo slot     0 = none, 1 = building, 2 = online, 3 = destroyed  (eta = 0 unless building)
+--         winner        0 = none, 1 = west, 2 = east, 3 = draw
+--
+-- Inputs (data): pumps, cities, harvesters, lasers, laser_upkeep, laser_shots [B, 2];
+--   stand, site_x, site_y, site_z [B, 2, 3]; wind_w0, wind_wz0, wind_swirl [B]; and the *_0 starting states.
+
+col(M, j)[b] = M[b, j]
+
+-- hairTriggerTurbineWindSpeed + hairTriggerWindOutput: horizontal wind at the hub of every standing turbine.
+hub_speed[b, s, k] = sqrt(wx(site_x[b, s, k], site_y[b, s, k] + P_windHubHeight, site_z[b, s, k], wind_w0[b], wind_wz0[b], wind_swirl[b])^2 + wz(site_x[b, s, k], site_y[b, s, k] + P_windHubHeight, site_z[b, s, k], wind_w0[b], wind_wz0[b], wind_swirl[b])^2)
+windout[b, s] = floor(0.5 + (+[k] stand[b, s, k] * min(P_windCapPerTurbine, P_windBase + P_windPerMs * hub_speed[b, s, k])))
+
+-- Water after pumps and drain (first lines of advanceHairTriggerRoundEconomy). h = water, tr = troops.
+wbase(h, tr) = max(0, min(360, h + 18 * max(0, pumps) - (16 + max(0, cities) + floor(max(0, tr) / 2))))
+
+-- _htAdvancePower, one reactor slot: it wants cooling this tick when it is online/scrammed, or building with eta <= 1.
+ract(s, e) = (s >= 2) + (s = 1) * (e <= 1)
+-- Slot 0 is cooled from wbase; slot 1 from what slot 0 left (wmid); wend is the water after both.
+cool0(h, tr, s0, e0) = ract(s0, e0) * (wbase(h, tr) >= P_reactorCoolingWater)
+wmid(h, tr, s0, e0) = wbase(h, tr) - P_reactorCoolingWater * cool0(h, tr, s0, e0)
+cool1(h, tr, s0, e0, s1, e1) = ract(s1, e1) * (wmid(h, tr, s0, e0) >= P_reactorCoolingWater)
+wend(h, tr, s0, e0, s1, e1) = wmid(h, tr, s0, e0) - P_reactorCoolingWater * cool1(h, tr, s0, e0, s1, e1)
+rout(h, tr, s0, e0, s1, e1) = P_reactorOutput * (cool0(h, tr, s0, e0) + cool1(h, tr, s0, e0, s1, e1))
+inc(h, tr, s0, e0, s1, e1) = P_baseGrid + rout(h, tr, s0, e0, s1, e1) + windout
+epow(en, h, tr, s0, e0, s1, e1) = min(P_energyCap, en + inc(h, tr, s0, e0, s1, e1))
+
+-- _htAdvanceLasers: batteries recharge only if the side can pay the whole upkeep (upkeep 0 = no lasers in this tree).
+lpay(en, h, tr, s0, e0, s1, e1) = (lasers > 0) * (laser_upkeep > 0) * (epow(en, h, tr, s0, e0, s1, e1) >= lasers * laser_upkeep)
+
+-- Dehydration: at 0 water a living side loses HP and one troop.
+dehyd(hp_, h, tr, s0, e0, s1, e1) = (wend(h, tr, s0, e0, s1, e1) <= 0) * (hp_ > 0)
+hpn(hp_, h, tr, s0, e0, s1, e1) = max(0, hp_ - D_dehydration * dehyd(hp_, h, tr, s0, e0, s1, e1))
+
+-- Ore income: Math.round(x) for x >= 0 is floor(x + 0.5).
+oreinc(ir, h, tr, s0, e0, s1, e1) = floor(0.5 + (15 + 18 * max(0, harvesters) + 2 * max(0, cities)) * select(wend(h, tr, s0, e0, s1, e1) > 0, 1.0, 0.5) * select(ir > 0, P_irradiatedIncomeMult, 1.0))
+
+-- ---- the tick -------------------------------------------------------------------------------------------------
+h2o[t: 0..T] = wend(h2o[t-1], troops[t-1], r0s[t-1], r0e[t-1], r1s[t-1], r1e[t-1])
+h2o[0] = h2o_0
+
+r0s[t: 0..T] = select(ract(r0s[t-1], r0e[t-1]) > 0, select(wbase(h2o[t-1], troops[t-1]) >= P_reactorCoolingWater, 2, 3), r0s[t-1])
+r0s[0] = r0s_0
+r0e[t: 0..T] = (r0s[t-1] = 1) * (r0e[t-1] > 1) * (r0e[t-1] - 1)
+r0e[0] = r0e_0
+r1s[t: 0..T] = select(ract(r1s[t-1], r1e[t-1]) > 0, select(wmid(h2o[t-1], troops[t-1], r0s[t-1], r0e[t-1]) >= P_reactorCoolingWater, 2, 3), r1s[t-1])
+r1s[0] = r1s_0
+r1e[t: 0..T] = (r1s[t-1] = 1) * (r1e[t-1] > 1) * (r1e[t-1] - 1)
+r1e[0] = r1e_0
+
+energy[t: 0..T] = epow(energy[t-1], h2o[t-1], troops[t-1], r0s[t-1], r0e[t-1], r1s[t-1], r1e[t-1]) - lasers * laser_upkeep * lpay(energy[t-1], h2o[t-1], troops[t-1], r0s[t-1], r0e[t-1], r1s[t-1], r1e[t-1])
+energy[0] = energy_0
+-- (`0 * x[t-1]` makes this a recurrence: sel2metal only scans equations that read their own previous step.)
+laser_charges[t: 0..T] = 0 * laser_charges[t-1] + lasers * laser_shots * lpay(energy[t-1], h2o[t-1], troops[t-1], r0s[t-1], r0e[t-1], r1s[t-1], r1e[t-1])
+laser_charges[0] = laser_charges_0
+
+-- _htAdvanceSilos: a building silo comes online when its eta runs out.
+silo_s[t: 0..T] = select((silo_s[t-1] = 1) * (silo_e[t-1] <= 1) > 0, 2, silo_s[t-1])
+silo_s[0] = silo_s_0
+silo_e[t: 0..T] = (silo_s[t-1] = 1) * (silo_e[t-1] > 1) * (silo_e[t-1] - 1)
+silo_e[0] = silo_e_0
+
+hp[t: 0..T] = hpn(hp[t-1], h2o[t-1], troops[t-1], r0s[t-1], r0e[t-1], r1s[t-1], r1e[t-1])
+hp[0] = hp_0
+troops[t: 0..T] = max(0, troops[t-1] - dehyd(hp[t-1], h2o[t-1], troops[t-1], r0s[t-1], r0e[t-1], r1s[t-1], r1e[t-1]))
+troops[0] = troops_0
+
+-- Ore is paid only to a side still alive after dehydration.
+ore[t: 0..T] = ore[t-1] + (hpn(hp[t-1], h2o[t-1], troops[t-1], r0s[t-1], r0e[t-1], r1s[t-1], r1e[t-1]) > 0) * oreinc(irradiated[t-1], h2o[t-1], troops[t-1], r0s[t-1], r0e[t-1], r1s[t-1], r1e[t-1])
+ore[0] = ore_0
+irradiated[t: 0..T] = irradiated[t-1] - (irradiated[t-1] > 0)
+irradiated[0] = irradiated_0
+
+-- Reported per-tick outputs (w.*_energy_income, w.*_reactor_output). Same `0 * x[t-1]` device as laser_charges.
+energy_income[t: 0..T] = 0 * energy_income[t-1] + inc(h2o[t-1], troops[t-1], r0s[t-1], r0e[t-1], r1s[t-1], r1e[t-1])
+energy_income[0] = energy_income_0
+reactor_output[t: 0..T] = 0 * reactor_output[t-1] + rout(h2o[t-1], troops[t-1], r0s[t-1], r0e[t-1], r1s[t-1], r1e[t-1])
+reactor_output[0] = reactor_output_0
+
+-- End of tick: KO check. [B] tensors. west_out / east_out = that side is at 0 HP after this tick.
+west_out(hp_, h, tr, s0, e0, s1, e1) = col(hpn(hp_, h, tr, s0, e0, s1, e1), 0) <= 0
+east_out(hp_, h, tr, s0, e0, s1, e1) = col(hpn(hp_, h, tr, s0, e0, s1, e1), 1) <= 0
+round[t: 0..T] = round[t-1] + 1
+round[0] = round_0
+done[t: 0..T] = max(done[t-1], max(west_out(hp[t-1], h2o[t-1], troops[t-1], r0s[t-1], r0e[t-1], r1s[t-1], r1e[t-1]), east_out(hp[t-1], h2o[t-1], troops[t-1], r0s[t-1], r0e[t-1], r1s[t-1], r1e[t-1])))
+done[0] = done_0
+winner[t: 0..T] = select(west_out(hp[t-1], h2o[t-1], troops[t-1], r0s[t-1], r0e[t-1], r1s[t-1], r1e[t-1]) * east_out(hp[t-1], h2o[t-1], troops[t-1], r0s[t-1], r0e[t-1], r1s[t-1], r1e[t-1]) > 0, 3, select(east_out(hp[t-1], h2o[t-1], troops[t-1], r0s[t-1], r0e[t-1], r1s[t-1], r1e[t-1]) > 0, 1, select(west_out(hp[t-1], h2o[t-1], troops[t-1], r0s[t-1], r0e[t-1], r1s[t-1], r1e[t-1]) > 0, 2, winner[t-1])))
+winner[0] = winner_0
