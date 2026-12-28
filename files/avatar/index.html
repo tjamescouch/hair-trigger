@@ -1115,7 +1115,7 @@
   <div id="ht-west-reticle" style="position:absolute;transform:translate(-50%,-100%);padding:3px 6px;border-radius:4px;background:rgba(24,10,12,.82);border:1px solid rgba(248,113,113,.65);color:#fecaca;box-shadow:0 0 12px rgba(220,38,38,.28);white-space:nowrap">⌖ WEST · TWIN 100%</div>
   <div id="ht-east-reticle" style="position:absolute;transform:translate(-50%,-100%);padding:3px 6px;border-radius:4px;background:rgba(10,20,24,.82);border:1px solid rgba(94,234,212,.65);color:#ccfbf1;box-shadow:0 0 12px rgba(20,184,166,.28);white-space:nowrap">⌖ EAST · LILY 100%</div>
   <div id="ht-economy-hud" style="position:absolute;right:14px;top:12px;padding:4px 9px;border-radius:999px;background:rgba(10,14,19,.72);border:1px solid rgba(148,163,184,.26);color:#e2e8f0;font-size:9.5px;backdrop-filter:blur(6px);box-shadow:0 4px 14px rgba(0,0,0,.45)">WEST 🪵180 · ⛏180 · 🚀3 &nbsp;|&nbsp; EAST 🪵180 · ⛏180 · 🚀3</div>
-  <div id="ht-fog-note" style="display:none;position:absolute;right:14px;top:40px;max-width:46%;padding:4px 9px;border-radius:8px;background:rgba(10,14,19,.78);border:1px solid rgba(125,211,252,.45);color:#bae6fd;font-size:9.5px;backdrop-filter:blur(6px)"></div>
+  <div id="ht-cmdr-note" style="display:none;position:absolute;right:14px;top:40px;max-width:46%;padding:4px 9px;border-radius:8px;background:rgba(10,14,19,.78);border:1px solid rgba(125,211,252,.45);color:#bae6fd;font-size:9.5px;backdrop-filter:blur(6px)"></div>
   <div id="ht-human-cmd-bar" style="display:none;position:absolute;left:50%;bottom:66px;transform:translateX(-50%);pointer-events:auto;align-items:center;gap:5px;padding:6px 10px;border-radius:9px;background:rgba(12,18,28,.94);border:1px solid rgba(56,189,248,.55);box-shadow:0 10px 28px rgba(0,0,0,.78);backdrop-filter:blur(10px)">
     <span id="ht-human-cmd-side" style="color:#7dd3fc;font-weight:700;font-size:10.5px;white-space:nowrap">👤 WEST ORDER:</span>
     <button type="button" class="ht-hcmd-btn" data-hcmd="Launch retaliatory ballistic salvo at East ridge!" data-hcmd-east="Launch retaliatory ballistic salvo at West ridge!" style="background:rgba(153,27,27,.6);border:1px solid rgba(248,113,113,.7);color:#fee2e2;border-radius:5px;padding:3px 7px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">🚀 Salvo</button>
@@ -3511,15 +3511,15 @@ let htDroneFpvEnabled = false;
 const HT_DRONE_LOOK_MAX_PITCH = 85 * Math.PI / 180;
 const HT_DRONE_LOOK_SENS = 0.0025; // radians per mouse pixel
 const htDroneLook = { yaw: 0, pitch: 0, dragging: false, lastX: 0, lastY: 0 };
-// 👣 Human commander avatar + fog-of-war view state (declared early: camera presets read it). See htCmdrFrame.
-const HT_FOG_NOTE = "🌫 Fog of war: AI sees the whole board; you see what your drones see (recon drone + your commander's eyes).";
+// 👣 Human commander avatar + recon drone view state (declared early: camera presets read it). See htCmdrFrame.
+// No fog of war: the human sees the whole board, as the AI does.
 const HT_WALK_RULE = "speed and distance per round capped, no water, no steep slopes";
 const htCmdr = {
   yaw: { west: null, east: null }, // facing of each commander body (VRM yaw)
   model: {},           // per side: HT_COMMANDER_MODEL_URL load state (undefined not started, null loading, false failed, {obj, vrm})
-  board: null,         // last board: { west_cmdr, east_cmdr, west_recon, east_recon, ht_fog_side, ht_fog, ... }
-  fogSide: null,       // the one human side whose view is fogged (null: no human or hot seat)
-  mySide: null,        // the human side whose avatar the walk camera embodies (fog side, else the awaiting side)
+  board: null,         // last board: { west_cmdr, east_cmdr, west_recon, east_recon, ht_human_side, recon_losses, ... }
+  humanSide: null,     // the one human side (null: no human, or hot seat)
+  mySide: null,        // the human side whose avatar the walk camera embodies (the human side, else the awaiting side)
   walkEnabled: false,
   inflight: false,
   lastSendMs: 0,
@@ -3527,9 +3527,9 @@ const htCmdr = {
   pendDir: [0, 0],
   reconDt: 0,
   meshes: { west: null, east: null },
-  rings: [],
-  ghosts: [],
   hidden: [],
+  wreck: null,         // falling/burning recon drone where the rules shot it down
+  lossShown: "",
   decapShown: "",
 };
 window._htCmdr = htCmdr; // diagnostics
@@ -4521,15 +4521,9 @@ function syncHairTriggerEconomyHud() {
   };
   const wSil = (hmWorldAgentTarget.twinSilos !== undefined ? ` · 🚀silos ${hmWorldAgentTarget.twinSilos}` : "") + facHud("west") + popHud("west");
   const eSil = (hmWorldAgentTarget.lilySilos !== undefined ? ` · 🚀silos ${hmWorldAgentTarget.lilySilos}` : "") + facHud("east") + popHud("east");
-  // Fog of war (one human side): the enemy half shows only what the rules' fog view gives (its HP while its base is seen).
-  const fogEnemy = typeof htFogActive === "function" && htFogActive() ? (htCmdr.fogSide === "west" ? "east" : "west") : null;
-  const fogHp = fogEnemy ? htCmdr.board.ht_fog.enemyHp : null;
-  const westTxt = `WEST ${wWatTag}${wPow}${wSil} · 🪵${wWood} · ⛏${Math.round(hmWorldAgentTarget.twinResources ?? 180)} · 🚜${wHarv} · 🛡️${wTanks} · 🚀${hmWorldAgentTarget.twinAmmo ?? 3}`;
-  const eastTxt = `EAST ${eWatTag}${ePow}${eSil} · 🪵${eWood} · ⛏${Math.round(hmWorldAgentTarget.lilyResources ?? 180)} · 🚜${eHarv} · 🛡️${eTanks} · 🚀${hmWorldAgentTarget.lilyAmmo ?? 3}`;
-  const fogTxt = (sideU) => `${sideU} 🌫 ${fogHp !== null && fogHp !== undefined ? `HP ${Math.round(fogHp)}% (base in sight)` : "unknown (fog)"}`;
   econHud.textContent =
-    `${fogEnemy === "west" ? fogTxt("WEST") : westTxt}  |  ` +
-    `${fogEnemy === "east" ? fogTxt("EAST") : eastTxt}` +
+    `WEST ${wWatTag}${wPow}${wSil} · 🪵${wWood} · ⛏${Math.round(hmWorldAgentTarget.twinResources ?? 180)} · 🚜${wHarv} · 🛡️${wTanks} · 🚀${hmWorldAgentTarget.twinAmmo ?? 3}  |  ` +
+    `EAST ${eWatTag}${ePow}${eSil} · 🪵${eWood} · ⛏${Math.round(hmWorldAgentTarget.lilyResources ?? 180)} · 🚜${eHarv} · 🛡️${eTanks} · 🚀${hmWorldAgentTarget.lilyAmmo ?? 3}` +
     (hmWorldAgentTarget.firstSide ? `  |  ▶ ${String(hmWorldAgentTarget.firstSide).toUpperCase()} moves first` : "");
   econHud.style.borderColor = (wWater <= 25 || eWater <= 25 || wPumps <= 0 || ePumps <= 0)
     ? "rgba(56,189,248,.72)"
@@ -4748,7 +4742,6 @@ function syncHairTriggerCityRings(board) {
   htCityRings = group;
 }
 window.syncHairTriggerCityRings = syncHairTriggerCityRings;
-window._htCityRings = () => htCityRings; // diagnostics (browser checks)
 
 // Irregular spawn: random point in a disc around the rally point (radius HT_UNIT_SPAWN.radius, grows on retries),
 // on dry land (mean sea + HT_UNIT_SPAWN.dryClear, above the tide), not too steep, and >= minGap from live units.
@@ -7785,16 +7778,11 @@ function htShowCameraModeLabel(preset) {
 }
 window.htNextCameraPreset = htNextCameraPreset;
 function setHairTriggerCameraPreset(preset = "wide") {
-  // Fog of war (one human side): cameras that would show the whole map or the unscouted enemy base go to the
-  // commander's eyes instead; "inspect enemy" goes to its last-seen position if it was scouted.
-  if (htCmdr.fogSide) {
-    const enemy = htCmdr.fogSide === "west" ? "east" : "west";
-    if (preset === "auto") preset = "walk";
-    if (preset === enemy) {
-      const fog = htCmdr.board && htCmdr.board.ht_fog;
-      const known = fog && [...(fog.visible || []), ...(fog.ghosts || [])].find((g) => g.kind === "base");
-      if (!known) { htCmdrToast("🌫 The enemy base has not been scouted: fly your recon drone (🚁) to find it."); preset = "walk"; }
-    }
+  // A human commander's recon drone that the rules shot down cannot be flown until its replacement launches.
+  const myRecon = htCmdr.mySide && htCmdr.board ? htCmdr.board[`${htCmdr.mySide}_recon`] : null;
+  if (preset === "drone" && myRecon && myRecon.alive === false) {
+    htCmdrToast(`🛩️ Recon drone lost (${myRecon.lost?.cause || "shot down"}): replacement at round ${myRecon.relaunch_round}`);
+    preset = "walk";
   }
   htCamPresetCurrent = preset;
   htCmdr.walkEnabled = preset === "walk";
@@ -7843,15 +7831,9 @@ function setHairTriggerCameraPreset(preset = "wide") {
     camera.fov = 58;
     camera.updateProjectionMatrix();
     // If no missile is currently mid-air, stage nose-cam perched right on the active launcher's rail looking downrange!
-    let fromWest = htCurrentTurnPlayer === "sam";
-    if (htCmdr.fogSide) fromWest = htCmdr.fogSide === "west"; // fogged: stage on your own launcher
+    const fromWest = htCurrentTurnPlayer === "sam";
     const src = fromWest ? hmWorldAgentTarget.twin : hmWorldAgentTarget.lily;
-    let dst = fromWest ? hmWorldAgentTarget.lily : hmWorldAgentTarget.twin;
-    if (htCmdr.fogSide) {
-      const fog = htCmdr.board.ht_fog;
-      const known = [...(fog.visible || []), ...(fog.ghosts || [])].find((g) => g.kind === "base");
-      dst = known ? { x: known.x, y: evalHairTriggerMeters(known.x, known.z), z: known.z } : { x: src.x + (fromWest ? 600 : -600), y: src.y, z: src.z };
-    }
+    const dst = fromWest ? hmWorldAgentTarget.lily : hmWorldAgentTarget.twin;
     camera.position.set(src.x, src.y + 1.8, src.z);
     orbitControls.target.set(dst.x, dst.y + 12.0, dst.z);
     orbitControls.update();
@@ -7872,21 +7854,11 @@ function setHairTriggerCameraPreset(preset = "wide") {
   camera.fov = 44;
   camera.updateProjectionMatrix();
   if (preset === "west") {
-    let tx = hmWorldAgentTarget.twin.x, ty = hmWorldAgentTarget.twin.y, tz = hmWorldAgentTarget.twin.z;
-    if (htCmdr.fogSide === "east") {
-      const fog = htCmdr.board.ht_fog;
-      const known = [...(fog.visible || []), ...(fog.ghosts || [])].find((g) => g.kind === "base");
-      tx = known.x; tz = known.z; ty = evalHairTriggerMeters(tx, tz);
-    }
+    const tx = hmWorldAgentTarget.twin.x, ty = hmWorldAgentTarget.twin.y, tz = hmWorldAgentTarget.twin.z;
     camera.position.set(tx - 22.0, ty + 10.5, tz + 24.0);
     orbitControls.target.set(tx + 2.0, ty + 2.8, tz);
   } else if (preset === "east") {
-    let lx = hmWorldAgentTarget.lily.x, ly = hmWorldAgentTarget.lily.y, lz = hmWorldAgentTarget.lily.z;
-    if (htCmdr.fogSide === "west") {
-      const fog = htCmdr.board.ht_fog;
-      const known = [...(fog.visible || []), ...(fog.ghosts || [])].find((g) => g.kind === "base");
-      lx = known.x; lz = known.z; ly = evalHairTriggerMeters(lx, lz);
-    }
+    const lx = hmWorldAgentTarget.lily.x, ly = hmWorldAgentTarget.lily.y, lz = hmWorldAgentTarget.lily.z;
     camera.position.set(lx + 22.0, ly + 10.5, lz + 24.0);
     orbitControls.target.set(lx - 2.0, ly + 2.8, lz);
   } else {
@@ -9487,13 +9459,8 @@ function applyHairTriggerBoard(board, curPlayer = "sam") {
     };
     rebuildSeededHairTriggerTerrain(craters);
   }
-  // Fog of war: cities (owner style, owner ring, unrest ring, defection flash) come from the rules' fog view, which
-  // shows owner and unrest only for cities the human side owns or sees now (else last seen owner, unrest unknown).
-  const cityBoard = board.ht_fog && Array.isArray(board.ht_fog.cities) && htCmdr.fogSide
-    ? { ...board, cities: board.ht_fog.cities.map((c) => ({ ...c, unrest: c.unrest ?? 0 })), last_defections: board.ht_fog.defections || [] }
-    : board;
-  syncHairTriggerSkyline(cityBoard);
-  syncHairTriggerCityRings(cityBoard);
+  syncHairTriggerSkyline(board);
+  syncHairTriggerCityRings(board);
   hmWorldAgentTarget.population = board.population || null;
   syncHairTriggerPowerStructures(board);
   syncHairTriggerSilos(board);
@@ -16446,20 +16413,11 @@ const hudState = document.getElementById("hud-state");
 const clock = new THREE.Clock();
 let tPrev = 0;
 // =========================================================================================================
-// 👣 HUMAN COMMANDER AVATAR + 🌫 FOG OF WAR (Hair Trigger, human-commanded sides only; rules: HT_CMDR in
+// 👣 HUMAN COMMANDER AVATAR + RECON DRONE (Hair Trigger, human-commanded sides only; rules: HT_CMDR and HT_DRONE in
 // browser-arena.mjs). The view never moves the avatar or the recon drone itself: it sends the human's input to
-// `/game/ht_input` and draws the positions the rules return. The fog (what the human may see) comes from the rules'
-// `hairTriggerFogView` (board.ht_fog): enemy objects outside its sight circles are hidden for the main render only
-// (the AI eye cameras still render the full scene, so the model's vision input is unchanged).
+// `/game/ht_input` and draws the positions the rules return (and a recon drone shot down where the rules put it).
+// No fog of war: the human sees the whole board.
 // =========================================================================================================
-function htFogSees(fog, x, z) {
-  if (!fog || !Array.isArray(fog.sources)) return true;
-  for (const s of fog.sources) if (Math.hypot(s.x - x, s.z - z) <= s.r) return true;
-  return false;
-}
-function htFogActive() {
-  return Boolean(htCmdr.fogSide && htCmdr.board && htCmdr.board.ht_fog && hmRoomVisible && isHairTriggerMode(currentMode));
-}
 // ONE hook for the human commander's body model. null (today): the body is that side's general figure, East Lily's
 // VRM (kaldera.vrm), West the Twin's VRM, both female. Set a .vrm/.glb URL to use a dedicated commander model
 // instead (loaded once per side by htCmdrLoadModel; on a load error the general figure stays the body).
@@ -16535,75 +16493,50 @@ function htCmdrEnsureObjects() {
   for (const side of ["west", "east"]) {
     if (!htCmdr.meshes[side]) { htCmdr.meshes[side] = htCmdrMakeMesh(side); hmRoomGroup.add(htCmdr.meshes[side]); }
   }
-  while (htCmdr.rings.length < 4) {
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(65 * 3), 3));
-    const ln = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.7, fog: false }));
-    ln.frustumCulled = false;
-    ln.visible = false;
-    ln.userData.sig = "";
-    hmRoomGroup.add(ln);
-    htCmdr.rings.push(ln);
-  }
+  if (!htCmdr.wreck) { htCmdr.wreck = htCmdrMakeWreck(); hmRoomGroup.add(htCmdr.wreck); }
   return true;
 }
 /**
- * A last-seen ghost: dimmed but outlined. A grey outline ring on the ground where the thing was last seen, a thin
- * post up from it, and a small "kind · last seen R#" tag that keeps a fixed size on screen (readable from any distance).
+ * A recon drone the rules shot down: a dark quadcopter body with a flame and smoke, falling from flight altitude to the
+ * ground at the rules' loss point (view only: where and when come from `<side>_recon.lost`).
  */
-function htCmdrGhostMarker(text, x, z, stack = 0) {
-  const grp = new THREE.Group();
-  grp.name = "ht-ghost";
-  const gy = Math.max(evalHairTriggerMeters(x, z), getActiveBiomeSeaLevel());
-  const ringPts = [];
-  for (let k = 0; k <= 48; k++) {
-    const a = (k / 48) * Math.PI * 2;
-    const px = x + Math.cos(a) * 16, pz = z + Math.sin(a) * 16;
-    ringPts.push(new THREE.Vector3(px, Math.max(evalHairTriggerMeters(px, pz), getActiveBiomeSeaLevel()) + 1.2, pz));
+function htCmdrMakeWreck() {
+  const g = new THREE.Group();
+  g.name = "ht-recon-wreck";
+  const dark = new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.8, emissive: 0x220800, emissiveIntensity: 0.4 });
+  const body = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.6, 2.4), dark);
+  g.add(body);
+  for (const [ax, az] of [[1.6, 1.6], [-1.6, 1.6], [1.6, -1.6], [-1.6, -1.6]]) {
+    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.12, 10), dark);
+    arm.position.set(ax, 0.1, az);
+    g.add(arm);
   }
-  const lineMat = () => new THREE.LineBasicMaterial({ color: 0xe2e8f0, transparent: true, opacity: 0.75, depthTest: false, fog: false });
-  const ring = new THREE.Line(new THREE.BufferGeometry().setFromPoints(ringPts), lineMat());
-  ring.renderOrder = 989;
-  grp.add(ring);
-  const post = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(x, gy + 1.2, z), new THREE.Vector3(x, gy + 26, z)]), lineMat());
-  post.renderOrder = 989;
-  grp.add(post);
-  const cv = document.createElement("canvas");
-  cv.width = 320; cv.height = 64;
-  const ctx = cv.getContext("2d");
-  ctx.fillStyle = "rgba(15,23,42,.62)"; // dimmed
-  ctx.fillRect(2, 2, 316, 60);
-  ctx.setLineDash([10, 6]);
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = "rgba(226,232,240,.95)"; // outlined
-  ctx.strokeRect(3, 3, 314, 58);
-  ctx.fillStyle = "rgba(226,232,240,.92)";
-  ctx.font = "700 26px ui-monospace, Menlo, monospace";
-  ctx.fillText(text, 14, 42, 296);
-  const tex = new THREE.CanvasTexture(cv);
-  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, opacity: 0.85, depthTest: false, fog: false, sizeAttenuation: false }));
-  sp.scale.set(0.28, 0.056, 1); // screen-space size (fraction of the view height)
-  // ghosts close together stack their tags upward on screen instead of overlapping
-  sp.center.set(0.5, -1.15 * stack);
-  sp.position.set(x, gy + 27, z);
-  sp.renderOrder = 990;
-  grp.add(sp);
-  return grp;
+  const flame = new THREE.Mesh(new THREE.SphereGeometry(1.6, 12, 10), new THREE.MeshBasicMaterial({ color: 0xff7a18, transparent: true, opacity: 0.85, depthWrite: false }));
+  flame.name = "flame";
+  g.add(flame);
+  const smoke = new THREE.Mesh(new THREE.SphereGeometry(3.2, 12, 10), new THREE.MeshBasicMaterial({ color: 0x3f3f46, transparent: true, opacity: 0.45, depthWrite: false }));
+  smoke.name = "smoke";
+  smoke.position.y = 4;
+  g.add(smoke);
+  g.visible = false;
+  g.userData.sig = "";
+  g.userData.t = 0;
+  return g;
 }
 /** Apply a board (full snapshot or the compact /game/ht_input reply) to the commander/fog state. */
 function htCmdrApplyBoard(b) {
   if (!b) return;
   const prev = htCmdr.board || {};
   htCmdr.board = { ...prev, ...b };
-  htCmdr.fogSide = htCmdr.board.ht_fog_side || null;
+  htCmdr.humanSide = htCmdr.board.ht_human_side || null;
   const humans = ["west", "east"].filter((s) => htCmdr.board[`${s}_cmdr`]);
-  htCmdr.mySide = htCmdr.fogSide || (humans.includes(htCmdr.board.awaiting_human_side) ? htCmdr.board.awaiting_human_side : (humans[0] || null));
+  htCmdr.mySide = htCmdr.humanSide || (humans.includes(htCmdr.board.awaiting_human_side) ? htCmdr.board.awaiting_human_side : (humans[0] || null));
   const walkBtn = document.querySelector('.ht-cam-btn[data-htcam="walk"]');
   if (walkBtn) walkBtn.style.display = humans.length ? "" : "none";
   if (!humans.length && htCmdr.walkEnabled) setHairTriggerCameraPreset("wide");
-  // First board of a fogged match: start in the commander's eyes (the overview cameras would show the whole map).
-  if (htCmdr.fogSide && !prev.ht_fog_side && !htCmdr.walkEnabled && !htDroneFpvEnabled) setHairTriggerCameraPreset("walk");
-  const note = document.getElementById("ht-fog-note");
+  // First board with a human commander: start in the commander's eyes (you are on the battlefield).
+  if (htCmdr.humanSide && !prev.ht_human_side && !htCmdr.walkEnabled && !htDroneFpvEnabled) setHairTriggerCameraPreset("walk");
+  const note = document.getElementById("ht-cmdr-note");
   if (note) {
     const mine = htCmdr.mySide ? htCmdr.board[`${htCmdr.mySide}_cmdr`] : null;
     const left = htCmdr.mySide && htCmdr.board.ht_cmdr_walk_left ? htCmdr.board.ht_cmdr_walk_left[htCmdr.mySide] : null;
@@ -16614,13 +16547,17 @@ function htCmdrApplyBoard(b) {
     if (mine && !mine.alive) status = `💀 ${U} commander killed (decapitated: ${mine.cause || "unknown cause"}, round ${mine.round ?? htCmdr.board.round ?? "?"})`;
     else if (mine && over) status = `🏁 match over (${htCmdr.board.end_reason || "ended"}) · ${U} commander alive`;
     else if (mine) status = `👣 ${U} commander alive · walk left this round ${Math.round(left ?? 0)} m (rules: ${HT_WALK_RULE})`;
+    // recon drone, from the rules: integrity, or shot down and when the replacement launches
+    const rc = htCmdr.mySide ? htCmdr.board[`${htCmdr.mySide}_recon`] : null;
+    if (rc && rc.alive === false && rc.lost) status += ` · 🛩️ recon drone shot down (${rc.lost.cause}, round ${rc.lost.round}); replacement at round ${rc.relaunch_round}`;
+    else if (rc) status += ` · 🛩️ recon drone ${Math.round(100 * (rc.integrity ?? 1))}% (air defence near the enemy base can shoot it down)`;
     // The coordinator opens the next match right after a decapitation; say what ended the last one until the new
     // match's second round, so the fresh "alive" status is not mistaken for the old commander surviving.
     if (htCmdr.lastResult && !over && Number(htCmdr.board.round ?? 0) <= 1) {
       status += ` · previous match: ${htCmdr.lastResult.text}`;
     } else if (!over && Number(htCmdr.board.round ?? 0) > 1) htCmdr.lastResult = null;
     note.style.display = humans.length ? "block" : "none";
-    note.textContent = `${htCmdr.fogSide ? HT_FOG_NOTE : "👥 Hot seat: no fog (one shared screen); both commanders can be killed."}${status ? ` · ${status}` : ""}`;
+    note.textContent = `${htCmdr.humanSide ? "👣 You are on the battlefield" : "👥 Hot seat: both commanders can be killed"}${status ? ` · ${status}` : ""}`;
   }
   const dec = htCmdr.board.end_reason === "decapitated" ? (htCmdr.board.decapitations || []).slice(-1)[0] : null;
   const decSig = dec ? `${dec.side}:${dec.round}:${dec.x}` : "";
@@ -16634,7 +16571,14 @@ function htCmdrApplyBoard(b) {
     if (el) { el.style.display = "none"; clearTimeout(el._t); }
     htCmdr.decapShown = "";
   }
-  htCmdrSyncRetina();
+  // recon drone shot down (rules): leave the drone view, say so once
+  const rcm = htCmdr.mySide ? htCmdr.board[`${htCmdr.mySide}_recon`] : null;
+  const lossSig = rcm && rcm.alive === false && rcm.lost ? `${rcm.lost.round}:${rcm.lost.x}:${rcm.lost.z}` : "";
+  if (lossSig && lossSig !== htCmdr.lossShown) {
+    htCmdr.lossShown = lossSig;
+    if (htDroneFpvEnabled) setHairTriggerCameraPreset("wide");
+    htCmdrToast(`🛩️ RECON DRONE SHOT DOWN (${rcm.lost.cause}) · replacement at round ${rcm.relaunch_round}`);
+  }
 }
 function htCmdrToast(text) {
   let el = document.getElementById("ht-decap-toast");
@@ -16648,16 +16592,6 @@ function htCmdrToast(text) {
   el.style.display = "block";
   clearTimeout(el._t);
   el._t = setTimeout(() => { el.style.display = "none"; }, 9000);
-}
-/** The AI eye feeds show the AI's full view, so they are covered while the human's view is fogged. */
-function htCmdrSyncRetina() {
-  const fogOn = Boolean(htCmdr.fogSide);
-  for (const id of ["west-retina-img", "lily-retina-img"]) {
-    const cv = document.getElementById(id);
-    if (cv) cv.style.visibility = fogOn ? "hidden" : "";
-  }
-  const lbl = document.getElementById("lily-retina-pos");
-  if (lbl && fogOn) lbl.textContent = "🌫 AI eye feeds hidden (fog of war)";
 }
 async function htCmdrSend(body) {
   htCmdr.inflight = true;
@@ -16697,7 +16631,7 @@ function htCmdrFrame(dt) {
       htCmdr.pendDt += dt;
     }
   }
-  if (ht && side && htDroneFpvEnabled && b[`${side}_recon`]) htCmdr.reconDt += dt;
+  if (ht && side && htDroneFpvEnabled && b[`${side}_recon`] && b[`${side}_recon`].alive !== false) htCmdr.reconDt += dt;
   const now = performance.now();
   if (ht && side && !htCmdr.inflight && now - htCmdr.lastSendMs > 120 && (htCmdr.pendDt > 0 || htCmdr.reconDt > 0)) {
     const body = { side };
@@ -16713,7 +16647,7 @@ function htCmdrFrame(dt) {
   }
   // Recon drone: the piloted drone may not outrun the rules' recon drone; when not piloted it hovers at the rules position.
   const rc = ht && side ? b[`${side}_recon`] : null;
-  if (rc && htCmdr.fogSide) {
+  if (rc && rc.alive !== false) {
     const dp = htPlayerDrone.root.position;
     const dx = dp.x - rc.x, dz = dp.z - rc.z;
     const lag = Math.hypot(dx, dz);
@@ -16742,45 +16676,27 @@ function htCmdrFrame(dt) {
       custom.obj.rotation.set(c.alive ? 0 : -Math.PI * 0.48, htCmdr.yaw[s] ?? 0, 0);
       if (custom.vrm) custom.vrm.update(dt);
     }
-    // hide your own body while looking through its eyes; the enemy's only shows where the fog lets you see it
-    m.visible = !(htCmdr.walkEnabled && s === side) && (!htCmdr.fogSide || s === htCmdr.fogSide || htFogSees(b.ht_fog, c.x, c.z));
+    // hide your own body while looking through its eyes
+    m.visible = !(htCmdr.walkEnabled && s === side);
   }
-  // Sight circles + last-seen ghosts (fogged side only).
-  const fog = htFogActive() ? b.ht_fog : null;
-  const srcs = fog ? fog.sources : [];
-  htCmdr.rings.forEach((ln, i) => {
-    const s = srcs[i];
-    ln.visible = Boolean(s);
-    if (!s) return;
-    const sig = `${s.x.toFixed(0)},${s.z.toFixed(0)},${s.r}`;
-    if (sig === ln.userData.sig) return;
-    ln.userData.sig = sig;
-    ln.material.color.setHex(s.kind === "recon" ? 0x7dd3fc : (s.kind === "commander" ? 0xfde68a : 0xf472b6));
-    const arr = ln.geometry.attributes.position.array;
-    for (let k = 0; k <= 64; k++) {
-      const a = (k / 64) * Math.PI * 2;
-      const x = s.x + Math.cos(a) * s.r, z = s.z + Math.sin(a) * s.r;
-      arr[k * 3] = x; arr[k * 3 + 1] = Math.max(evalHairTriggerMeters(x, z), getActiveBiomeSeaLevel()) + 1.5; arr[k * 3 + 2] = z;
-    }
-    ln.geometry.attributes.position.needsUpdate = true;
-  });
-  const gl = fog ? fog.ghosts || [] : [];
-  const gsig = gl.map((g) => `${g.kind}${g.idx}:${g.round}:${g.state}`).join("|");
-  if (gsig !== htCmdr.ghostSig) {
-    htCmdr.ghostSig = gsig;
-    for (const g of htCmdr.ghosts) {
-      hmRoomGroup.remove(g);
-      g.traverse((o) => { o.geometry?.dispose(); o.material?.map?.dispose(); o.material?.dispose(); });
-    }
-    htCmdr.ghosts = gl.map((g, i) => {
-      // stack tags of ghosts that could share a screen spot (within 400 m of each other) so they never overlap
-      const near = gl.slice(0, i).filter((o) => Math.hypot(o.x - g.x, o.z - g.z) < 400).length;
-      const mk = htCmdrGhostMarker(`${g.kind}${g.kind === "silo" ? ` #${g.idx + 1}` : ""} · last seen R${g.round}${g.state && g.state !== "standing" ? ` (${g.state})` : ""}`, g.x, g.z, near);
-      hmRoomGroup.add(mk);
-      return mk;
-    });
+  // Recon drone shot down by the rules: it falls from flight altitude to the loss point and burns there until replaced.
+  const wr = htCmdr.wreck;
+  const lost = rc && rc.alive === false && rc.lost ? rc.lost : null;
+  wr.visible = Boolean(lost);
+  if (lost) {
+    const sig = `${lost.round}:${lost.x}:${lost.z}`;
+    if (sig !== wr.userData.sig) { wr.userData.sig = sig; wr.userData.t = 0; }
+    wr.userData.t += dt;
+    const gy = Math.max(evalHairTriggerMeters(lost.x, lost.z), getActiveBiomeSeaLevel());
+    const fall = Math.min(1, wr.userData.t / 2.5);
+    wr.position.set(lost.x, gy + 0.4 + 60 * (1 - fall * fall), lost.z);
+    wr.rotation.set(fall * 1.1, wr.userData.t * (fall < 1 ? 6 : 0), fall * 0.5);
+    const fl = wr.getObjectByName("flame");
+    fl.scale.setScalar(0.7 + 0.3 * Math.sin(wr.userData.t * 17));
+    const sm = wr.getObjectByName("smoke");
+    sm.position.y = 4 + (wr.userData.t % 3) * 2;
   }
-  // Walk camera: the commander's eyes (1.7 m above the rules position), looking where the mouse points.
+  // Walk camera: the commander's eyes, looking where the mouse points.
   if (htCmdr.walkEnabled && me) {
     // Eye height of the drawn body: the VRM is drawn at HT_AVATAR_TINY_SCALE (the view's exaggerated unit scale, as
     // troopers are 2.9 m), eyes at about 1.45 m of model height; the stand-in figure's eyes are at 1.7 m.
@@ -16793,70 +16709,26 @@ function htCmdrFrame(dt) {
     orbitControls.target.set(camera.position.x + ld[0] * 30, camera.position.y + ld[1] * 30, camera.position.z + ld[2] * 30);
   }
 }
-/** Hide enemy objects the fog does not show, for the main render only (restored right after it). */
-function htFogApply() {
+/** First person: the camera IS your commander, so your own body is not drawn in your view (main render only). */
+function htCmdrHideOwnBody() {
   htCmdr.hidden.length = 0;
-  // First person: the camera IS your commander, so your own body (its VRM) is not drawn in your view.
   if (htCmdr.walkEnabled && htCmdr.mySide && htCmdrBody(htCmdr.mySide)) {
     const own = htCmdr.mySide === "east" ? vrm : vrmTwin;
     if (own && own.scene && own.scene.visible) { own.scene.visible = false; htCmdr.hidden.push(own.scene); }
   }
+  // A recon drone the rules shot down is drawn only as the wreck, not as a flying drone.
+  const myRc = htCmdr.mySide && htCmdr.board ? htCmdr.board[`${htCmdr.mySide}_recon`] : null;
+  if (myRc && myRc.alive === false && htPlayerDrone.root.visible) { htPlayerDrone.root.visible = false; htCmdr.hidden.push(htPlayerDrone.root); }
   // With HT_COMMANDER_MODEL_URL loaded, that model (in the commander marker) is the body; the general figure is not drawn.
   for (const s of ["west", "east"]) {
     const gen = s === "east" ? vrm : vrmTwin;
     if (htCmdr.model[s] && htCmdrBody(s) && gen && gen.scene && gen.scene.visible) { gen.scene.visible = false; htCmdr.hidden.push(gen.scene); }
   }
-  if (!htFogActive()) {
-    for (const id of ["ht-east-reticle", "ht-west-reticle"]) { const el = document.getElementById(id); if (el && el.style.visibility) el.style.visibility = ""; }
-    return;
-  }
-  const fog = htCmdr.board.ht_fog;
-  const enemy = htCmdr.fogSide === "west" ? "east" : "west";
-  const v = new THREE.Vector3();
-  const hide = (o) => {
-    if (!o || !o.isObject3D || !o.visible) return;
-    let x, z;
-    const pa = (o.isLine || o.isLineSegments) && o.geometry?.attributes?.position;
-    if (pa && pa.count > 0) { x = pa.getX(0); z = pa.getZ(0); } else { o.getWorldPosition(v); x = v.x; z = v.z; }
-    if (htFogSees(fog, x, z)) return;
-    o.visible = false;
-    htCmdr.hidden.push(o);
-  };
-  const fromEntry = (e) => {
-    if (!e) return;
-    for (const val of Object.values(e)) {
-      if (val && val.isObject3D) hide(val);
-      else if (Array.isArray(val)) for (const it of val) { if (it && it.isObject3D) hide(it); else if (it && it.mesh && it.mesh.isObject3D) hide(it.mesh); }
-    }
-  };
-  for (const e of htPowerState.turbines) if (e.side === enemy) fromEntry(e);
-  for (const e of htPowerState.reactors) if (e.side === enemy) fromEntry(e);
-  for (const e of htSiloState.silos) if (e.side === enemy) fromEntry(e);
-  const fs = htFac.sides && htFac.sides[enemy];
-  if (fs) { for (const d of fs.drones || []) fromEntry(d); for (const k of fs.decoys || []) hide(k); for (const t of fs.towers || []) hide(t); }
-  for (const bm of htFac.beams || []) hide(bm);
-  if (htRefineries[enemy]) fromEntry(htRefineries[enemy]);
-  if (htWarFactories[enemy]) fromEntry(htWarFactories[enemy]);
-  for (const u of window._htCombatUnits || []) if (u.side === enemy) fromEntry(u);
-  for (const h of window._htHarvesters || []) if (h.side === enemy) fromEntry(h);
-  const enemyVrm = enemy === "east" ? vrm : vrmTwin;
-  if (enemyVrm && enemyVrm.scene) hide(enemyVrm.scene);
-  if (hmAbmState && hmAbmState.mesh) hide(hmAbmState.mesh);
-  if (hmAbmState && hmAbmState.trailLine) hide(hmAbmState.trailLine);
-  const ret = document.getElementById(enemy === "east" ? "ht-east-reticle" : "ht-west-reticle");
-  const ag = enemy === "east" ? hmWorldAgentTarget.lily : hmWorldAgentTarget.twin;
-  if (ret) {
-    const seen = htFogSees(fog, ag.x, ag.z);
-    ret.style.visibility = seen ? "" : "hidden";
-    // only what the fog view gives: the side tag and (base seen now) its HP; no economy numbers
-    if (seen) ret.textContent = `⌖ ${enemy.toUpperCase()} · ${htSideLabels[enemy].tag} ${fog.enemyHp !== null && fog.enemyHp !== undefined ? `${Math.round(fog.enemyHp)}%` : "?"}`;
-  }
 }
-function htFogRestore() {
+function htCmdrRestoreHidden() {
   for (const o of htCmdr.hidden) o.visible = true;
   htCmdr.hidden.length = 0;
 }
-window.htFogApply = htFogApply;
 // diagnostics (browser checks): where each side's general/commander figure is drawn, and a camera pointed at a spot
 window._htCmdrDiag = {
   body: (side) => { const v = side === "west" ? vrmTwin : vrm; return v && v.scene ? { x: v.scene.position.x, y: v.scene.position.y, z: v.scene.position.z, visible: v.scene.visible, rx: v.scene.rotation.x } : null; },
@@ -18396,9 +18268,9 @@ function frame() {
   } else {
     updateMetaQuestWebXR(dt, performance.now());
   }
-  htFogApply();
+  htCmdrHideOwnBody();
   renderer.render(scene, camera);
-  htFogRestore();
+  htCmdrRestoreHidden();
   captureEyeViewfinderAfterRender(performance.now());
 }
 renderer.setAnimationLoop(frame);

@@ -1620,7 +1620,7 @@ export function shuffleHairTriggerBoardView(w, rng = Math.random) {
 }
 
 // =========================================================================
-// HUMAN COMMANDER AVATAR, RECON DRONE AND FOG OF WAR (human-commanded sides only)
+// HUMAN COMMANDER AVATAR AND RECON DRONE (human-commanded sides only; no fog of war: everyone sees the whole board)
 // =========================================================================
 
 /**
@@ -1632,6 +1632,11 @@ export function shuffleHairTriggerBoardView(w, rng = Math.random) {
  *     never enters water (ground <= mean sea level + `shoreMargin`), never climbs a slope steeper than `maxSlope`, and
  *     stays inside |x| <= `maxAbsX`, |z| <= `maxAbsZ`. Sub-steps of `subStep` m; a blocked sub-step tries each axis alone.
  *   - Recon drone: `hairTriggerFlyRecon` moves it toward a requested point at <= `reconSpeed` m/s (no terrain limit).
+ *     It can be SHOT DOWN (see HT_DRONE): the enemy base's air defence, an armed enemy ABM, enemy lasers and the enemy
+ *     garrison each damage it at a fixed rate per second while it is within their range of the enemy base, and it
+ *     falls when its integrity reaches 0 (deterministic: the same flight gives the same result). A lost drone is
+ *     replaced after `HT_DRONE.relaunchRounds` round ticks, at the base, at no economy cost (the economy is the
+ *     SEL-ported subset and the AI's prompt; neither knows about the recon drone). Losing it does not lose the match.
  *   - Decapitation (the side whose avatar dies LOSES, `w.end_reason = "decapitated"`): any warhead impact (a new crater:
  *     missile, salvo, rocket) within `blastRadius` m (rocket craters: `rocketBlastRadius`), ABM shrapnel within
  *     `shrapnelRadius` m, a drone strike whose surviving drones reach a target within `droneRadius` m, a successful
@@ -1640,9 +1645,6 @@ export function shuffleHairTriggerBoardView(w, rng = Math.random) {
  *     Friendly fire counts: the rules do not ask whose warhead it was.
  *     Exception: within `bunkerRadius` m of its own base the avatar is in the command bunker, safe from warheads,
  *     shrapnel and drones (not from a successful enemy ground offensive). Outside it, walking is the risk.
- *   - Fog (human view only): a side sees enemy things within `cmdrSight` m of its avatar, `reconSight` m of its recon
- *     drone and, for one round, `strikeSight` m of the target of its own drone strike. What was seen is remembered in
- *     `w.<side>_intel` as "last seen" entries (round number), see `hairTriggerFogView`.
  *   - Spotting (AI prompt): a side spots the enemy avatar when it is within `spotRadius` m of one of its structures
  *     (base, silos, reactors, standing turbines, water pump) or within `droneSpotRadius` m of its own drone strike
  *     target this round. Then the prompt gets ` leader@X,Z` (X, Z = position / `spotUnit` m, rounded; the opponent's
@@ -1660,9 +1662,6 @@ export const HT_CMDR = Object.freeze({
   maxAbsX: 1400,
   maxAbsZ: 1200,
   reconSpeed: 60,
-  cmdrSight: 120,
-  reconSight: 260,
-  strikeSight: 200,
   blastRadius: 24,
   rocketBlastRadius: 12,
   shrapnelRadius: 6,
@@ -1672,6 +1671,23 @@ export const HT_CMDR = Object.freeze({
   spotRadius: 150,
   droneSpotRadius: 200,
   spotUnit: 100,
+});
+
+/**
+ * Recon drone losses (rules-resolved, human recon drone only). Damage per second while the drone is within
+ * `range` m of the ENEMY base (horizontal distance): base air defence always; an armed ABM; each laser; the garrison
+ * per troop and per tank (capped). Integrity starts at 1; at <= 0 the drone is shot down by the threat that dealt the
+ * most damage on that step. Damage persists until the drone is lost (no repair). Relaunch after `relaunchRounds`.
+ */
+export const HT_DRONE = Object.freeze({
+  integrity: 1,
+  baseAirDefence: { range: 140, perSec: 0.12 },
+  abm: { range: 320, perSec: 0.35 },
+  laser: { range: 260, perSec: 0.25 },
+  garrison: { range: 110, perTroopSec: 0.02, perTankSec: 0.05, maxPerSec: 0.3 },
+  relaunchRounds: 2,
+  // a drone left parked takes this many seconds of fire at its position at every round tick (no free loitering)
+  loiterSecPerRound: 20,
 });
 
 const _HT_CMDR_KEYS = Object.freeze({ west: "twin", east: "lily" });
@@ -1684,18 +1700,15 @@ export function hairTriggerEnableCommander(w, side) {
   if (!w[`${side}_cmdr`]) {
     const x = Number(w[`${s}_x`]), z = Number(w[`${s}_z`]);
     w[`${side}_cmdr`] = { x, z, y: Number(_htTerrainY(x, z, ..._htTP(w)).toFixed(2)), alive: true, walked: 0 };
-    w[`${side}_recon`] = { x, z };
-    w[`${side}_intel`] = {};
-    _htUpdateIntel(w, side);
+    w[`${side}_recon`] = { x, z, alive: true, integrity: HT_DRONE.integrity, lost: null, relaunch_round: null };
   }
   return w[`${side}_cmdr`];
 }
 
-/** Remove `side`'s avatar, recon drone and intel (the side is commanded by a model again). */
+/** Remove `side`'s avatar and recon drone (the side is commanded by a model again). */
 export function hairTriggerDisableCommander(w, side) {
   delete w[`${side}_cmdr`];
   delete w[`${side}_recon`];
-  delete w[`${side}_intel`];
 }
 
 function _htCmdrGroundOk(w, x, z) {
@@ -1773,7 +1786,6 @@ export function hairTriggerWalkCommander(w, side, dx, dz, dtSec) {
     _htKillCommander(w, side, "overrun by the enemy garrison");
     _htApplyDecapitationEnd(w);
   }
-  _htUpdateIntel(w, side);
   return { ok: true, x: c.x, z: c.z, moved: Number(moved.toFixed(3)), left: Number(Math.max(0, C.walkPerRound - c.walked).toFixed(3)), blocked, alive: c.alive };
 }
 
@@ -1781,6 +1793,7 @@ export function hairTriggerWalkCommander(w, side, dx, dz, dtSec) {
 export function hairTriggerFlyRecon(w, side, tx, tz, dtSec) {
   const r = w[`${side}_recon`];
   if (!r) return { ok: false, reason: "no recon drone" };
+  if (r.alive === false) return { ok: false, reason: "recon drone lost", lost: r.lost, relaunch_round: r.relaunch_round };
   const C = HT_CMDR;
   const dt = Math.max(0, Math.min(C.maxStepSec, Number(dtSec) || 0));
   const gx = Math.max(-C.maxAbsX, Math.min(C.maxAbsX, Number(tx) || 0));
@@ -1791,8 +1804,47 @@ export function hairTriggerFlyRecon(w, side, tx, tz, dtSec) {
     r.x = Number((r.x + ((gx - r.x) / d) * step).toFixed(2));
     r.z = Number((r.z + ((gz - r.z) / d) * step).toFixed(2));
   }
-  _htUpdateIntel(w, side);
-  return { ok: true, x: r.x, z: r.z, moved: Number(step.toFixed(3)) };
+  // Air defence over the enemy base, applied for this step's time at the new position.
+  const threats = _htReconTakeFire(w, side, dt);
+  if (r.alive === false) return { ok: true, x: r.x, z: r.z, moved: Number(step.toFixed(3)), integrity: 0, alive: false, lost: r.lost, relaunch_round: r.relaunch_round };
+  return { ok: true, x: r.x, z: r.z, moved: Number(step.toFixed(3)), integrity: r.integrity ?? HT_DRONE.integrity, alive: true, threats: threats.map((t) => t.cause) };
+}
+
+/** `sec` seconds of enemy fire on `side`'s recon drone where it is; shoots it down at integrity 0. Returns the threats. */
+function _htReconTakeFire(w, side, sec) {
+  const r = w[`${side}_recon`];
+  if (!r || r.alive === false || !(sec > 0)) return [];
+  const threats = hairTriggerReconThreats(w, side, r.x, r.z);
+  let dmg = 0, worst = null;
+  for (const t of threats) {
+    const d1 = t.perSec * sec;
+    dmg += d1;
+    if (!worst || d1 > worst.d) worst = { cause: t.cause, d: d1 };
+  }
+  if (dmg > 0) r.integrity = Number(Math.max(0, (r.integrity ?? HT_DRONE.integrity) - dmg).toFixed(4));
+  if (dmg > 0 && r.integrity <= 0) {
+    r.alive = false;
+    r.lost = { x: r.x, z: r.z, round: w.round ?? 0, cause: worst.cause };
+    r.relaunch_round = (w.round ?? 0) + HT_DRONE.relaunchRounds;
+    w.recon_losses = [...(w.recon_losses || []), { side, ...r.lost }];
+  }
+  return threats;
+}
+
+/** The enemy defences that hit `side`'s recon drone at (x, z), with damage per second (see HT_DRONE). */
+export function hairTriggerReconThreats(w, side, x, z) {
+  const D = HT_DRONE;
+  const e = _HT_CMDR_KEYS[_htOtherSide(side)];
+  const dist = Math.hypot(x - w[`${e}_x`], z - w[`${e}_z`]);
+  const out = [];
+  if (dist <= D.baseAirDefence.range) out.push({ cause: "base air defence", perSec: D.baseAirDefence.perSec });
+  if (w[`${e}_abm_armed`] && dist <= D.abm.range) out.push({ cause: "ABM", perSec: D.abm.perSec });
+  const lasers = w[`${e}_lasers`] ?? 0;
+  if (lasers > 0 && dist <= D.laser.range) out.push({ cause: "laser", perSec: D.laser.perSec * lasers });
+  const g = D.garrison;
+  const gar = Math.min(g.maxPerSec, (w[`${e}_troops`] ?? 0) * g.perTroopSec + (w[`${e}_tanks`] ?? 0) * g.perTankSec);
+  if (gar > 0 && dist <= g.range) out.push({ cause: "garrison fire", perSec: Number(gar.toFixed(4)) });
+  return out;
 }
 
 /** Round step for commanders (call right after `advanceHairTriggerRoundEconomy`): reset walk budgets, garrison check. */
@@ -1802,7 +1854,13 @@ export function advanceHairTriggerCommanders(w) {
     if (!c) continue;
     c.walked = 0;
     if (c.alive && _htGarrisonAt(w, side, c.x, c.z)) _htKillCommander(w, side, "overrun by the enemy garrison");
-    _htUpdateIntel(w, side);
+    // a parked recon drone takes loiterSecPerRound s of fire; a lost one is replaced at the base at its relaunch round
+    _htReconTakeFire(w, side, HT_DRONE.loiterSecPerRound);
+    const r = w[`${side}_recon`];
+    if (r && r.alive === false && (w.round ?? 0) >= (r.relaunch_round ?? Infinity)) {
+      const k = _HT_CMDR_KEYS[side];
+      w[`${side}_recon`] = { x: Number(w[`${k}_x`]), z: Number(w[`${k}_z`]), alive: true, integrity: HT_DRONE.integrity, lost: null, relaunch_round: null };
+    }
   }
   _htApplyDecapitationEnd(w);
   return w;
@@ -1839,7 +1897,6 @@ function _htCmdrAfterAction(w, actorSide, actionKind, pre) {
       if (Math.hypot(c.x - w[`${s}_x`], c.z - w[`${s}_z`]) < C.garrisonRadius) _htKillCommander(w, side, "enemy ground offensive");
     }
   }
-  for (const side of ["west", "east"]) if (w[`${side}_cmdr`]) _htUpdateIntel(w, side);
   return _htApplyDecapitationEnd(w);
 }
 
@@ -1870,100 +1927,6 @@ export function hairTriggerCommanderSpotted(w, side) {
   if (!seen && ds && ds.side === side && ds.round === w.round && ds.target) seen = Math.hypot(ds.target.x - c.x, ds.target.z - c.z) < C.droneSpotRadius;
   if (!seen) return null;
   return { x: c.x, z: c.z, cx: Math.round(c.x / C.spotUnit), cz: Math.round(c.z / C.spotUnit) };
-}
-
-/** The circles `side` sees through (human fog): its avatar, its recon drone, its own drone strike target this round. */
-export function hairTriggerSightSources(w, side) {
-  const C = HT_CMDR;
-  const out = [];
-  const c = w[`${side}_cmdr`];
-  if (c && c.alive) out.push({ kind: "commander", x: c.x, z: c.z, r: C.cmdrSight });
-  const r = w[`${side}_recon`];
-  if (r) out.push({ kind: "recon", x: r.x, z: r.z, r: C.reconSight });
-  const ds = w.last_drone_strike;
-  if (ds && ds.side === side && ds.round === w.round && ds.target) out.push({ kind: "drone_strike", x: ds.target.x, z: ds.target.z, r: C.strikeSight });
-  return out;
-}
-
-/** Enemy things a side can know the position of: kind, idx, x, z (and a state word). Reads only stored sites. */
-function _htEnemyThings(w, side) {
-  const eSide = _htOtherSide(side);
-  const e = _HT_CMDR_KEYS[eSide];
-  const out = [{ kind: "base", idx: 0, x: w[`${e}_x`], z: w[`${e}_z`], state: "standing" }];
-  out.push({ kind: "pump", idx: 0, x: eSide === "west" ? -455 : 455, z: eSide === "west" ? -135 : 135, state: (w[`${e}_water_pumps`] ?? 0) > 0 ? "standing" : "destroyed" });
-  const silos = _htSilos(w, e);
-  const ss = (w.silo_sites && w.silo_sites[eSide]) || [];
-  for (let i = 1; i < silos.length; i++) if (silos[i] && ss[i - 1]) out.push({ kind: "silo", idx: i, x: ss[i - 1].x, z: ss[i - 1].z, state: silos[i].state });
-  const ps = (w.power_sites && w.power_sites[eSide]) || { reactors: [], turbines: [] };
-  _htReactorSlots(w, e).forEach((sl, i) => { if (sl && ps.reactors[i]) out.push({ kind: "reactor", idx: i, x: ps.reactors[i].x, z: ps.reactors[i].z, state: sl.state }); });
-  _htTurbineSlots(w, e).forEach((st, i) => { if (st && st !== "empty" && ps.turbines[i]) out.push({ kind: "turbine", idx: i, x: ps.turbines[i].x, z: ps.turbines[i].z, state: st }); });
-  const ec = w[`${eSide}_cmdr`];
-  if (ec && ec.alive) out.push({ kind: "commander", idx: 0, x: ec.x, z: ec.z, state: "alive" });
-  return out;
-}
-
-function _htSeenBy(sources, x, z) {
-  return sources.some((s) => Math.hypot(s.x - x, s.z - z) <= s.r);
-}
-
-/** Record what `side` sees now into `w.<side>_intel` (key `${kind}${idx}` -> { kind, idx, x, z, state, round }). */
-function _htUpdateIntel(w, side) {
-  if (!w[`${side}_cmdr`]) return;
-  const src = hairTriggerSightSources(w, side);
-  const intel = { ...(w[`${side}_intel`] || {}) };
-  for (const t of _htEnemyThings(w, side)) {
-    if (_htSeenBy(src, t.x, t.z)) intel[`${t.kind}${t.idx}`] = { kind: t.kind, idx: t.idx, x: t.x, z: t.z, state: t.state, round: w.round ?? 0 };
-  }
-  const e = _HT_CMDR_KEYS[_htOtherSide(side)];
-  if (intel.base0 && intel.base0.round === (w.round ?? 0) && _htSeenBy(src, w[`${e}_x`], w[`${e}_z`])) intel.base0.hp = w[`${e}_hp`];
-  // Cities (HT_POP): owner and unrest as last seen (any owner; a city of your own is always known, see hairTriggerFogView).
-  for (const c of _htCityList(w)) {
-    if (_htSeenBy(src, c.x, c.z)) intel[`city${c.id}`] = { kind: "city", idx: c.id, x: c.x, z: c.z, state: c.owner, owner: c.owner, unrest: c.unrest, round: w.round ?? 0 };
-  }
-  w[`${side}_intel`] = intel;
-}
-
-/**
- * Cities as a fogged human side may know them: a city it owns now, or one inside its sight circles now, shows the
- * rules' owner and unrest; any other city shows the owner last seen (else the owner at map generation, the nearer
- * base) and unrest null (unknown), with `seen` = the round it was last seen (null if never).
- */
-function _htFogCities(w, side, sources) {
-  const intel = w[`${side}_intel`] || {};
-  const base = { west: { x: w.twin_x, z: w.twin_z }, east: { x: w.lily_x, z: w.lily_z } };
-  return _htCityList(w).map((c) => {
-    if (c.owner === side || _htSeenBy(sources, c.x, c.z)) return { ...c, known: true, seen: w.round ?? 0 };
-    const g = intel[`city${c.id}`];
-    const gen = Math.hypot(c.x - base.west.x, c.z - base.west.z) <= Math.hypot(c.x - base.east.x, c.z - base.east.z) ? "west" : "east";
-    return { id: c.id, x: c.x, z: c.z, n: c.n, owner: g ? g.owner : gen, unrest: null, pop: null, known: false, seen: g ? g.round : null };
-  });
-}
-
-/**
- * What a human side may be shown (the view and HUD use this; nothing here is invented by the view).
- *   sources: circles seen through now; visible: enemy things inside them now (with positions);
- *   ghosts: remembered things not visible now ("last seen" round); enemyHp: the enemy HP if its base is seen now, else null;
- *   cities: every city with owner/unrest only where known (see _htFogCities); defections: last tick's defections of known cities.
- * Points (x, z) can be tested with `hairTriggerFogSees(view, x, z)`.
- */
-export function hairTriggerFogView(w, side) {
-  const sources = hairTriggerSightSources(w, side);
-  const visible = [];
-  const visKeys = new Set();
-  for (const t of _htEnemyThings(w, side)) {
-    if (_htSeenBy(sources, t.x, t.z)) { visible.push(t); visKeys.add(`${t.kind}${t.idx}`); }
-  }
-  const ghosts = Object.entries(w[`${side}_intel`] || {}).filter(([k, v]) => !visKeys.has(k) && v.kind !== "city").map(([, v]) => ({ ...v }));
-  const cities = _htFogCities(w, side, sources);
-  const seenCity = new Set(cities.filter((c) => c.known).map((c) => c.id));
-  const defections = (Array.isArray(w.last_defections) ? w.last_defections : []).filter((d) => seenCity.has(d.city));
-  const e = _HT_CMDR_KEYS[_htOtherSide(side)];
-  const baseSeen = _htSeenBy(sources, w[`${e}_x`], w[`${e}_z`]);
-  return { side, sources, visible, ghosts, cities, defections, enemyHp: baseSeen ? w[`${e}_hp`] : null, round: w.round ?? 0 };
-}
-
-export function hairTriggerFogSees(view, x, z) {
-  return Boolean(view && Array.isArray(view.sources) && _htSeenBy(view.sources, x, z));
 }
 
 /**
@@ -4191,15 +4154,15 @@ export class BrowserGameCoordinator {
     return w;
   }
 
-  /** The one human side whose view is fogged, or null (no human, or hot seat: one shared screen, so no fog). */
-  _htFogSide(gameKey = this.currentMatch?.gameKey || this.activeMode) {
+  /** The one human side (the view embodies its commander), or null (no human, or hot seat). */
+  _htHumanSide(gameKey = this.currentMatch?.gameKey || this.activeMode) {
     const h = ["west", "east"].filter((s) => this._htSideIsHuman(s, gameKey));
     return h.length === 1 ? h[0] : null;
   }
 
   /**
    * Live commander input from the view (rules-resolved): `walk` = { dx, dz, dt } moves the avatar, `recon` = { x, z, dt }
-   * flies the recon drone toward a point. Returns the live commander state and (single human side) the fog view.
+   * flies the recon drone toward a point (it can be shot down, see HT_DRONE). Returns the live commander state.
    */
   htCommanderInput(side, { walk = null, recon = null } = {}) {
     const m = this.currentMatch;
@@ -4208,7 +4171,14 @@ export class BrowserGameCoordinator {
     const wasDone = Boolean(w.done);
     const out = { ok: true };
     if (walk) out.walk = hairTriggerWalkCommander(w, side, Number(walk.dx) || 0, Number(walk.dz) || 0, Number(walk.dt) || 0);
-    if (recon) out.recon = hairTriggerFlyRecon(w, side, Number(recon.x) || 0, Number(recon.z) || 0, Number(recon.dt) || 0);
+    if (recon) {
+      out.recon = hairTriggerFlyRecon(w, side, Number(recon.x) || 0, Number(recon.z) || 0, Number(recon.dt) || 0);
+      if (out.recon.lost && out.recon.alive === false) {
+        const L = out.recon.lost;
+        m.transcript.push({ speaker: "narrator", name: "Referee", text: `🛩️ ${side === "west" ? "West" : "East"} recon drone shot down (${L.cause}) at (${Math.round(L.x)}, ${Math.round(L.z)}); a replacement launches at round ${out.recon.relaunch_round}.`, delta: 0 });
+        this.onGameEvent?.(this._arenaSnapshot());
+      }
+    }
     if (!wasDone && w.done) {
       // Killed while walking (walked into a defended enemy base): the match ends here.
       const d = (w.decapitations || [])[w.decapitations.length - 1];
@@ -4221,9 +4191,8 @@ export class BrowserGameCoordinator {
     return { ...out, ...this._htCommanderBoard(w), done: Boolean(w.done), winner: w.winner ?? null, end_reason: w.end_reason ?? null };
   }
 
-  /** Live commander fields for the view: avatars, recon drones, the fog side and its fog view (rules-computed). */
+  /** Live commander fields for the view: avatars, recon drones and the human side (rules state). */
   _htCommanderBoard(w) {
-    const fogSide = this._htFogSide();
     return {
       west_cmdr: w.west_cmdr ? { ...w.west_cmdr } : null,
       east_cmdr: w.east_cmdr ? { ...w.east_cmdr } : null,
@@ -4231,28 +4200,10 @@ export class BrowserGameCoordinator {
       east_recon: w.east_recon ? { ...w.east_recon } : null,
       decapitations: w.decapitations || [],
       end_reason: w.end_reason ?? null,
-      ht_fog_side: fogSide,
-      ht_fog: fogSide && w[`${fogSide}_cmdr`] ? hairTriggerFogView(w, fogSide) : null,
+      recon_losses: w.recon_losses || [],
+      ht_human_side: this._htHumanSide(),
       ht_cmdr_walk_left: Object.fromEntries(["west", "east"].map((s) => [s, w[`${s}_cmdr`] ? Math.max(0, HT_CMDR.walkPerRound - (w[`${s}_cmdr`].walked ?? 0)) : null])),
     };
-  }
-
-  /**
-   * Transcript as a fogged human may read it: in Referee lines, coordinates "(x, z)" on the enemy half of the map that
-   * the human side does not see now are replaced by "(hidden)". Orders and speech are left as spoken.
-   */
-  _htFogTranscript(list, w, fogSide) {
-    if (!fogSide || !w || !Array.isArray(list)) return list;
-    const view = hairTriggerFogView(w, fogSide);
-    const enemySign = fogSide === "west" ? 1 : -1;
-    return list.map((e) => {
-      if (!e || e.speaker !== "narrator" || typeof e.text !== "string") return e;
-      const text = e.text.replace(/\((-?\d+(?:\.\d+)?), (-?\d+(?:\.\d+)?)\)/g, (all, xs, zs) => {
-        const x = Number(xs), z = Number(zs);
-        return Math.sign(x) === enemySign && !hairTriggerFogSees(view, x, z) ? "(hidden)" : all;
-      });
-      return text === e.text ? e : { ...e, text };
-    });
   }
 
   _htMarkHumanPlayed(w, side) {
@@ -5496,10 +5447,8 @@ export class BrowserGameCoordinator {
         skill_tier: this.stats.skill_tier,
         posture: this.bodyPostureDesc,
       },
-      transcript: isHt ? this._htFogTranscript(m.transcript, sc.meta.ht, this._htFogSide()) : m.transcript,
-      historyTranscript: isHt
-        ? this._htFogTranscript([...(this.arenaHistoryByMode[m.gameKey] || []), ...m.transcript], sc.meta.ht, this._htFogSide())
-        : [...(this.arenaHistoryByMode[m.gameKey] || []), ...m.transcript],
+      transcript: m.transcript,
+      historyTranscript: [...(this.arenaHistoryByMode[m.gameKey] || []), ...m.transcript],
       stats: { ...this.stats },
     };
   }
