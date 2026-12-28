@@ -121,6 +121,20 @@ const STATIC_FIELDS = [
   { name: "wind_w0", shape: [] }, { name: "wind_wz0", shape: [] }, { name: "wind_swirl", shape: [] },
   { name: "tseed", shape: [] }, { name: "tc0", shape: [] }, { name: "tc1", shape: [] }, { name: "tc2", shape: [] },
 ];
+/**
+ * Relative tolerance for state values: |js - sel| <= VALUE_TOL * max(1, |js|, |sel|). This absorbs float64 rounding
+ * (e.g. 42.49 vs 42.489999999999995, a few ulps) and nothing else: every state field is a count, an HP/ore/energy value,
+ * a code or a coordinate rounded to 0.01 m, so a real rule difference is >= 0.01 and is still caught. Integer JS values
+ * additionally require the SEL value to round to the same integer.
+ */
+export const VALUE_TOL = 1e-9;
+export function valuesMatch(js, sel) {
+  if (js === sel) return true;
+  if (!Number.isFinite(js) || !Number.isFinite(sel)) return false;
+  if (Math.abs(js - sel) > VALUE_TOL * Math.max(1, Math.abs(js), Math.abs(sel))) return false;
+  return !Number.isInteger(js) || Math.round(sel) === js;
+}
+
 /** Float tolerance for the hub wind speed (JS Math.sin vs Accelerate; both float64). */
 export const WIND_TOL = 1e-9;
 
@@ -455,8 +469,9 @@ export function runRulesDiff({ games = 40, rounds = 8, seed = 1, backend = "cpu"
           perField[f] ??= { compared: 0, mismatches: 0 };
           perField[f].compared += 1;
           compared += 1;
-          // Object.is would call -0 and 0 different; SEL can produce -0 from masked arithmetic. Compare by value.
-          if (sel.data[k] === jsX[k]) continue;
+          // Object.is would call -0 and 0 different; SEL can produce -0 from masked arithmetic. Compare by value,
+          // within VALUE_TOL (float64 rounding of e.g. k / 100 differs between JS and some sel2metal builds).
+          if (valuesMatch(jsX[k], sel.data[k])) continue;
           perField[f].mismatches += 1;
           mismatches += 1;
           if (examples.length < 12) {

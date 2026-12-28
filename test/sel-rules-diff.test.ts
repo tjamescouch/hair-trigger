@@ -8,7 +8,7 @@ const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 // JS rulebook vs the SEL port (src/sel/hair_trigger_rules.sel + hair_trigger_aim.sel): the economy tick, the basic orders,
 // single missiles and harden_silo (stages 0-4a). Needs the sel2metal binary (SEL2METAL=/path, ../sel2metal/build/sel2metal, or on
 // PATH). Without it the tests are SKIPPED with a message, never passed: nothing was compared. A binary that divides
-// inexactly is an ERROR, not a skip. The missile runs are small (an aim solve per game per step is slow in SEL); the
+// wrongly (beyond float64 rounding) is an ERROR, not a skip. The missile runs are small (an aim solve per game per step is slow in SEL); the
 // larger runs are in the README.
 describe("Hair Trigger — SEL rules port vs the JS rulebook (economy, basic orders, missiles)", async () => {
   const diff = await import(join(repoRoot, "src", "training", "sel_rules_diff.mjs"));
@@ -16,11 +16,20 @@ describe("Hair Trigger — SEL rules port vs the JS rulebook (economy, basic ord
   const skip = sel2metal ? false : "sel2metal binary not found (set SEL2METAL=/path/to/sel2metal): JS and SEL were NOT compared";
   const winnerAt = (r: any, step: number, b: number, B: number) => r.js[(step * B + b) * r.NX + r.OG + diff.GAME_FIELDS.indexOf("winner")];
 
-  it("this sel2metal build divides exactly (float64, cpu)", { skip }, () => {
+  it("value comparison tolerates float64 rounding only, never a real difference", () => {
+    assert.ok(diff.valuesMatch(42.49, 42.489999999999995));
+    assert.ok(diff.valuesMatch(0, -0));
+    assert.ok(!diff.valuesMatch(42.49, 42.5), "0.01 m coordinate difference is caught");
+    assert.ok(!diff.valuesMatch(7, 6), "integer difference is caught");
+    assert.ok(!diff.valuesMatch(100, 100.000001));
+    assert.ok(!diff.valuesMatch(NaN, NaN));
+  });
+
+  it("this sel2metal build divides correctly to within float64 rounding (cpu)", { skip }, () => {
     assert.equal(diff.checkExactDivision(sel2metal), null);
   });
 
-  it("matches the JS exactly on 200 random games x 32 rounds of random basic orders (cpu, float64)", { skip }, () => {
+  it("matches the JS (to float64 rounding, VALUE_TOL) on 200 random games x 32 rounds of random basic orders (cpu, float64)", { skip }, () => {
     const r = diff.runRulesDiff({ games: 200, rounds: 32, seed: 7, backend: "cpu", sel2metal, mode: "nomissile" });
     assert.equal(r.compared, 200 * (32 * 2 + 1) * diff.X_NAMES.length);
     assert.equal(r.mismatches, 0, `first differences: ${JSON.stringify(r.examples.slice(0, 3))}`);
@@ -33,7 +42,7 @@ describe("Hair Trigger — SEL rules port vs the JS rulebook (economy, basic ord
     for (const code of [1, 2, 3]) assert.ok(winners.has(code), `winner code ${code} occurs`);
   });
 
-  it("matches the JS exactly with missiles: 24 random games x 4 rounds, half the orders missiles (cpu, float64)", { skip }, () => {
+  it("matches the JS (to float64 rounding, VALUE_TOL) with missiles: 24 random games x 4 rounds, half the orders missiles (cpu, float64)", { skip }, () => {
     const r = diff.runRulesDiff({ games: 24, rounds: 4, seed: 5, backend: "cpu", sel2metal, mode: "full" });
     assert.equal(r.mismatches, 0, `first differences: ${JSON.stringify(r.examples.slice(0, 3))}`);
     // The main missile paths must occur in this small run (full coverage is checked by the larger README runs).
