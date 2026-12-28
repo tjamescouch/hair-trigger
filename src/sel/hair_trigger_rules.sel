@@ -193,7 +193,8 @@ fwx(F)[n, i] = wx(F[n, i, 0], F[n, i, 1], F[n, i, 2], wind_w0[n], wind_wz0[n], w
 fwy(F)[n, i] = wy(F[n, i, 0], F[n, i, 1], F[n, i, 2], wind_w0[n], wind_wz0[n], wind_swirl[n])
 fwz(F)[n, i] = wz(F[n, i, 0], F[n, i, 1], F[n, i, 2], wind_w0[n], wind_wz0[n], wind_swirl[n])
 fdr(F)[n, i: 0..23] = fdrag(i) + 0 * F[n, i, 0]
-fground(XX, ZZ)[n, i] = max(0 - 8.5, terrain_seeded(XX[n, i], ZZ[n, i], tseed[n], tc0[n], tc1[n], tc2[n]))
+-- shrapnel lands on the water surface at the map's mean sea level (JS hairTriggerSeaLevel(w), since #50)
+fground(XX, ZZ)[n, i] = max(sea[n], terrain_seeded(XX[n, i], ZZ[n, i], tseed[n], tc0[n], tc1[n], tc2[n]))
 -- JS order: wind at the old position; velocities first, then positions with the new velocities.
 fstep3(F, VX, VY, VZ, NX, NY, NZ, L)[n, i, j: 0..6] = (j = 0) * select(F[n, i, 6] > 0, NX[n, i], F[n, i, 0]) + (j = 1) * select(F[n, i, 6] > 0, NY[n, i], F[n, i, 1]) + (j = 2) * select(F[n, i, 6] > 0, NZ[n, i], F[n, i, 2]) + (j = 3) * select(F[n, i, 6] > 0, VX[n, i], F[n, i, 3]) + (j = 4) * select(F[n, i, 6] > 0, VY[n, i], F[n, i, 4]) + (j = 5) * select(F[n, i, 6] > 0, VZ[n, i], F[n, i, 5]) + (j = 6) * (F[n, i, 6] * (1 - L[n, i]))
 fstep2(F, VX, VY, VZ) = fstep3(F, VX, VY, VZ, fc(F, 0) + VX * 0.08, fc(F, 1) + VY * 0.08, fc(F, 2) + VZ * 0.08, fc(F, 6) * ((fc(F, 1) + VY * 0.08) <= fground(fc(F, 0) + VX * 0.08, fc(F, 2) + VZ * 0.08)))

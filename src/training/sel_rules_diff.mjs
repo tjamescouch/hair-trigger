@@ -29,7 +29,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   createHairTriggerWorld, advanceHairTriggerRoundEconomy, executeHairTriggerSideAction, parseHairTriggerOrder,
-  hairTriggerTurbineWindSpeed, HT_POWER, HT_DAMAGE, HT_ACCURACY, HT_FACTION, HT_SILO, HT_PLACE, HT_MAX_ROUNDS,
+  hairTriggerTurbineWindSpeed, hairTriggerSeaLevel, HT_POWER, HT_DAMAGE, HT_ACCURACY, HT_FACTION, HT_SILO, HT_PLACE, HT_MAX_ROUNDS,
 } from "../web/browser-arena.mjs";
 import { sel_terrain_seeded_js } from "../../files/avatar/sel_ballistics_webgl.js";
 import { mulberry32, writeNpz, readNpz, findSel2Metal, checkExactDivision } from "./sel_io.mjs";
@@ -119,7 +119,7 @@ const STATIC_FIELDS = [
   { name: "sil_x", shape: [2, 3] }, { name: "sil_y", shape: [2, 3] }, { name: "sil_z", shape: [2, 3] },
   { name: "rea_x", shape: [2, 2] }, { name: "rea_y", shape: [2, 2] }, { name: "rea_z", shape: [2, 2] },
   { name: "wind_w0", shape: [] }, { name: "wind_wz0", shape: [] }, { name: "wind_swirl", shape: [] },
-  { name: "tseed", shape: [] }, { name: "tc0", shape: [] }, { name: "tc1", shape: [] }, { name: "tc2", shape: [] },
+  { name: "tseed", shape: [] }, { name: "sea", shape: [] }, { name: "tc0", shape: [] }, { name: "tc1", shape: [] }, { name: "tc2", shape: [] },
 ];
 /**
  * Relative tolerance for state values: |js - sel| <= VALUE_TOL * max(1, |js|, |sel|). This absorbs float64 rounding
@@ -289,7 +289,7 @@ function encodeStatic(w) {
     sil_x: slots(3, (s, si, i) => ssite(si, i).x), sil_y: slots(3, (s, si, i) => ssite(si, i).y), sil_z: slots(3, (s, si, i) => ssite(si, i).z),
     rea_x: slots(2, (s, si, i) => rsite(si, i).x), rea_y: slots(2, (s, si, i) => rsite(si, i).y), rea_z: slots(2, (s, si, i) => rsite(si, i).z),
     wind_w0: [w.wind_w0], wind_wz0: [w.wind_wz0], wind_swirl: [w.wind_swirl],
-    tseed: [w.terrain_seed], tc0: [w.terrain_c0], tc1: [w.terrain_c1], tc2: [w.terrain_c2],
+    tseed: [w.terrain_seed], sea: [hairTriggerSeaLevel(w)], tc0: [w.terrain_c0], tc1: [w.terrain_c1], tc2: [w.terrain_c2],
   };
 }
 
@@ -365,7 +365,7 @@ function fireCoords(rng, w, side) {
  * Play `games` random games for `rounds` rounds in JS and in SEL and compare after every step.
  * mode: "full" (all orders), "nomissile" (basic orders only) or "economy" (the tick alone).
  */
-export function runRulesDiff({ games = 40, rounds = 8, seed = 1, backend = "cpu", sel2metal, mode = "full", keepDir = false, mutateProgram = null } = {}) {
+export function runRulesDiff({ games = 40, rounds = 8, seed = 1, backend = "cpu", sel2metal, mode = "full", keepDir = false, mutateProgram = null, seaLevel = null } = {}) {
   const rng = mulberry32(seed);
   const B = games;
   const perRound = mode === "economy" ? 1 : 2;
@@ -392,6 +392,7 @@ export function runRulesDiff({ games = 40, rounds = 8, seed = 1, backend = "cpu"
   const worlds = [];
   for (let b = 0; b < B; b++) {
     const w = randomWorld(rng);
+    if (seaLevel !== null) w.sea_level = seaLevel; // e.g. a high sea, so shrapnel lands on water
     worlds.push(w);
     const st = encodeStatic(w);
     for (const f of STATIC_FIELDS) stat[f.name].set(st[f.name], b * f.shape.reduce((a, c) => a * c, 1));

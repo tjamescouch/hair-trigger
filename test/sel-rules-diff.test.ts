@@ -89,4 +89,13 @@ describe("Hair Trigger — SEL rules port vs the JS rulebook (economy, basic ord
     } });
     assert.ok(shrink.perField["crater.x"].mismatches > 0);
   });
+
+  it("shrapnel lands on the map's own sea level, not a fixed -8.5 m (high-sea worlds; planted old clamp goes red)", { skip }, () => {
+    const opts = { games: 24, rounds: 4, seed: 5, sel2metal, mode: "full", seaLevel: 6 };
+    const r = diff.runRulesDiff(opts);
+    assert.ok(r.coverage.fire_abm_intercepted || r.coverage.cut_water_abm_intercepted || Object.keys(r.coverage).some((k) => /abm_intercepted/.test(k)), "an ABM intercept (shrapnel) occurs");
+    assert.equal(r.mismatches, 0, `first differences: ${JSON.stringify(r.examples.slice(0, 3))}`);
+    const old = diff.runRulesDiff({ ...opts, mutateProgram: plant("max(sea[n], terrain_seeded(", "max(0 - 8.5, terrain_seeded(") });
+    assert.ok(old.mismatches > 0, "the pre-fix -8.5 m clamp is caught");
+  });
 });
