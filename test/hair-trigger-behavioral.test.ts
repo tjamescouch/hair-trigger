@@ -507,4 +507,52 @@ describe("Hair Trigger — Behavioral Physics, Strict Command Evaluation & Unpat
     const html = readFileSync(join(repoRoot, "files", "avatar", "index.html"), "utf-8");
     assert.equal(html.includes("selGpuEngine.solveOptimalAimGPU("), false, "board updates must not run a GPU re-solve with synchronous readPixels");
   });
+  it("Sleep & Learn: batched outcome-rewarded update moves the plastic weights, rollback restores them, and it is opt-in", async () => {
+    const bpeMod = await import(pathToFileURL(join(repoRoot, "src", "web", "bpe.mjs")).href);
+    const engMod = await import(pathToFileURL(join(repoRoot, "src", "web", "webgpu-bpe-engine.mjs")).href);
+    const arenaMod = await import(pathToFileURL(join(repoRoot, "src", "web", "browser-arena.mjs")).href);
+    const bpeSpec = JSON.parse(readFileSync(join(repoRoot, "src", "web", "default-bpe.json"), "utf-8"));
+    const engine = new engMod.KinderaBrowserEngine(new bpeMod.BPETokenizer(bpeSpec));
+
+    const w = arenaMod.createHairTriggerWorld();
+    const prompt = arenaMod.formatHairTriggerPrompt(w, "east", "Standing by.", "init");
+    const before = engine.tensors["out0.Wo"].slice();
+    const u0 = engine.updateCount;
+    const progress: number[] = [];
+    const out = await engine.learnFromExperiences(
+      [{ prompt, action: "Launch a missile at the enemy city!", reward: 10 }, { prompt, action: "Build a battle tank.", reward: -10 }],
+      { onProgress: (p: { done: number }) => progress.push(p.done) },
+    );
+    assert.equal(out.ok, true);
+    assert.equal(out.steps, 2);
+    assert.deepEqual(progress, [1, 2]);
+    assert.equal(engine.updateCount, u0 + 2);
+    let moved = 0;
+    const after = engine.tensors["out0.Wo"];
+    for (let i = 0; i < after.length; i++) moved += Math.abs(after[i] - before[i]);
+    assert.ok(moved > 0, "learning must change out0.Wo");
+
+    const r = await engine.learnFromExperiences([], { reset: true });
+    assert.equal(r.reset, true);
+    let diff = 0;
+    for (let i = 0; i < after.length; i++) diff += Math.abs(engine.tensors["out0.Wo"][i] - engine.anchorWo[i]);
+    assert.equal(diff, 0, "rollback restores the checkpoint weights");
+
+    // Coordinator: off by default; when on, reward = 10 x outcome + 0.2 x HP-edge change, buffer cleared.
+    const calls: Array<Array<{ reward: number }>> = [];
+    const fakeEngine = Object.assign(Object.create(engine), {
+      isBootstrap: false,
+      learnFromExperiences: async (b: Array<{ reward: number }>) => { calls.push(b); return { ok: true, steps: b.length, updateCount: b.length }; },
+    });
+    const coord = new arenaMod.BrowserGameCoordinator(fakeEngine);
+    coord._htExperience = [{ prompt, action: "Fire!", dHp: 15 }];
+    assert.equal(await coord._maybeSleepAndLearn({ winner: "east" }), null, "disabled by default");
+    assert.equal(calls.length, 0);
+    coord.sleepLearnEnabled = true;
+    coord._htExperience = [{ prompt, action: "Fire!", dHp: 15 }, { prompt, action: "Harvest ore.", dHp: -5 }];
+    const res = await coord._maybeSleepAndLearn({ winner: "west" });
+    assert.equal(res.ok, true);
+    assert.deepEqual(calls[0].map((e) => e.reward), [-10 + 3, -10 - 1]);
+    assert.equal(coord._htExperience.length, 0);
+  });
 });

@@ -732,7 +732,12 @@ async function _bootKinderaInBrowserImpl() {
 
     if (route === "/mech/state") return jsonResponse(engine.getMechInterp());
     if (route === "/mech/reset" && method === "POST") {
-      const m = engine.applyRewardWeightUpdate({ resetWeights: true });
+      let m = engine.applyRewardWeightUpdate({ resetWeights: true });
+      // The live weights of a loaded checkpoint sit in the LLM worker (Sleep & Learn edits those): reset them too.
+      if (engine._worker && !engine.isBootstrap && typeof engine.learnFromExperiences === "function") {
+        const r = await engine.learnFromExperiences([], { reset: true }).catch(() => null);
+        if (r?.lastMech) m = r.lastMech;
+      }
       broadcastSseNamed("mech", m);
       return jsonResponse(m);
     }

@@ -139,6 +139,15 @@ export function createLlmWorkerDispatcher(postFn) {
         return;
       }
 
+      if (type === "learnFromExperiences") {
+        const out = await workerEngine.learnFromExperiences(msg.exps || [], {
+          ...(msg.opts || {}),
+          onProgress: (ev) => postFn({ type: "stream", reqId, ...ev }),
+        });
+        postFn({ type: "done", reqId, result: { ...out, lastMech: workerEngine.lastMech } });
+        return;
+      }
+
       if (type === "scoreCandidateOptions") {
         const result = workerEngine.scoreCandidateOptions(
           msg.promptText || "",

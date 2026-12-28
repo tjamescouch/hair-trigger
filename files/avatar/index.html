@@ -1612,6 +1612,11 @@
       </select>
     </label>
     <div id="ht-compute-device-note" style="font-size:9.5px;color:#94a3b8;margin:4px 2px 0">CPU keeps the GPU free for the 3D view.</div>
+    <label title="After each Hair Trigger match, Lily takes one bounded learning step per turn from that match, rewarded by whether she won (plus HP swing). Runs in the model's worker so the 3D view keeps rendering; turns pause while she learns. Needs a loaded checkpoint (not Mini-Lily). Rollback in 🛠 Tools undoes it." style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 8px;margin-top:6px;border-radius:7px;background:rgba(14,34,52,.48);border:1px solid rgba(148,163,184,.28);cursor:pointer;user-select:none">
+      <span style="font-size:10.5px;font-weight:700;color:#e2e8f0">😴 Sleep &amp; Learn between matches</span>
+      <input id="ht-sleep-learn-chk" type="checkbox" aria-label="Sleep and learn between matches" style="accent-color:#38bdf8;cursor:pointer;margin:0;width:15px;height:15px" />
+    </label>
+    <div style="font-size:9.5px;color:#94a3b8;margin:4px 2px 0">Experimental, off by default. Effect on win rate not yet measured.</div>
   </div>
   <div style="margin-bottom:10px;padding-bottom:9px;border-bottom:1px solid rgba(148,163,184,.18)">
     <div style="font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#38bdf8;margin-bottom:6px">🔬 Physics, World &amp; View</div>
@@ -12044,6 +12049,14 @@ const computeDeviceBtn = document.getElementById("compute-device-btn");
 let forceCpuMode = false;
 try { forceCpuMode = localStorage.getItem("kindera_force_cpu") === "1"; } catch {}
 const computeDeviceSelect = document.getElementById("ht-compute-device-select");
+const sleepLearnChk = document.getElementById("ht-sleep-learn-chk");
+if (sleepLearnChk) {
+  try { sleepLearnChk.checked = localStorage.getItem("ht_sleep_learn") === "1"; } catch {}
+  sleepLearnChk.addEventListener("click", (e) => e.stopPropagation());
+  sleepLearnChk.addEventListener("change", () => {
+    try { localStorage.setItem("ht_sleep_learn", sleepLearnChk.checked ? "1" : "0"); } catch {}
+  });
+}
 const computeDeviceNote = document.getElementById("ht-compute-device-note");
 function syncComputeDeviceUI(isCpu, backendNote) {
   forceCpuMode = !!isCpu;
