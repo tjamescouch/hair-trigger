@@ -43654,7 +43654,7 @@ await window.__KINDERA_BOOT_PROMISE__;
   <div style="color:#94a3b8;font-size:10px;margin-top:3px">These models have no chat roles. <b>user</b> → <code>"…" said James.</code> <b>system</b> → the same line plus a fixed prompt line <code>"Okay, I understand." said Lily.</code> (inserted by the engine, not generated). The models were not trained to treat "system" as instructions.</div>
   <div style="display:flex;gap:6px;margin-top:8px"><button id="ht-voxdei-mic" type="button" style="padding:4px 8px">🎤 Hold to talk</button><input id="ht-voxdei-text" type="text" maxlength="600" placeholder="…or type here" style="flex:1;background:#0b1220;color:#e2e8f0;border:1px solid #334155;border-radius:6px;padding:4px"><button id="ht-voxdei-send" type="button">Send</button></div>
   <div id="ht-voxdei-stt-note" style="color:#94a3b8;font-size:10px;margin-top:3px">Speech-to-text: the browser's Web Speech API (in Chrome this sends audio to Google's service). Not available in every browser.</div>
-  <div id="ht-voxdei-out" style="margin-top:8px"></div>
+  <div id="ht-voxdei-out" style="margin-top:8px;max-height:40vh;overflow-y:auto"></div>
 </div>
 <div id="ht-settings-popup" role="dialog" aria-label="System Settings" style="display:none;position:fixed;left:12px;bottom:48px;z-index:120;width:338px;max-height:min(84vh,680px);overflow-y:auto;padding:12px 14px;border-radius:12px;background:rgba(10,15,23,.97);border:1px solid rgba(94,234,212,.38);box-shadow:0 16px 40px rgba(0,0,0,.82);backdrop-filter:blur(14px);color:#e2e8f0;font:11.5px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace">
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;padding-bottom:6px;border-bottom:1px solid rgba(148,163,184,.18)">
@@ -50722,16 +50722,18 @@ es.addEventListener("speak", (e) => {
     const role = document.querySelector('input[name="ht-voxdei-role"]:checked')?.value || "user";
     const out = $("ht-voxdei-out");
     if (!targets.length) { out.textContent = "Select at least one model."; return; }
-    out.insertAdjacentHTML("afterbegin", `<div style="color:#fbbf24">[${esc(role)}] you → ${esc(targets.join(", "))}: ${esc(clean)}</div>`);
+    out.insertAdjacentHTML("beforeend", `<div style="color:#fbbf24">[${esc(role)}] you → ${esc(targets.join(", "))}: ${esc(clean)}</div>`);
+    out.scrollTop = out.scrollHeight;
     try {
       const r = await fetch("/voxdei", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: clean, role, targets }) });
       const j = await r.json();
-      for (const res of (j.results || []).slice().reverse()) {
-        out.insertAdjacentHTML("afterbegin", res.error
+      for (const res of (j.results || [])) {
+        out.insertAdjacentHTML("beforeend", res.error
           ? `<div style="color:#f87171">${esc(res.label || res.id)}: error — ${esc(res.error)}</div>`
           : `<div><b>${esc(res.label)}</b> <span style="color:#64748b">(prompt ${res.promptTokens ?? "?"}/${res.contextLimit ?? "?"} tok)</span>: ${esc(res.reply)}</div>`);
       }
-    } catch (e) { out.insertAdjacentHTML("afterbegin", `<div style="color:#f87171">Vox Dei request failed: ${esc(e.message || e)}</div>`); }
+      out.scrollTop = out.scrollHeight;
+    } catch (e) { out.insertAdjacentHTML("beforeend", `<div style="color:#f87171">Vox Dei request failed: ${esc(e.message || e)}</div>`); }
   }
   btn.addEventListener("click", () => { const open = panel.style.display === "none"; panel.style.display = open ? "block" : "none"; btn.setAttribute("aria-expanded", String(open)); if (open) loadTargets(); });
   $("ht-voxdei-close").addEventListener("click", () => { panel.style.display = "none"; btn.setAttribute("aria-expanded", "false"); });
@@ -50746,7 +50748,7 @@ es.addEventListener("speak", (e) => {
     try {
       rec = new SR(); rec.lang = navigator.language || "en-US"; rec.interimResults = false; rec.maxAlternatives = 1;
       rec.onresult = (ev) => { const t = ev.results?.[0]?.[0]?.transcript || ""; $("ht-voxdei-text").value = t; send(t); $("ht-voxdei-text").value = ""; };
-      rec.onerror = (ev) => { $("ht-voxdei-out").insertAdjacentHTML("afterbegin", `<div style="color:#f87171">Speech recognition error: ${esc(ev.error || "unknown")}</div>`); };
+      rec.onerror = (ev) => { $("ht-voxdei-out").insertAdjacentHTML("beforeend", `<div style="color:#f87171">Speech recognition error: ${esc(ev.error || "unknown")}</div>`); };
       rec.start(); mic.textContent = "🔴 Listening…";
     } catch (e) { mic.textContent = "🎤 Hold to talk"; }
   });
