@@ -872,4 +872,11 @@ describe("Hair Trigger — Behavioral Physics, Strict Command Evaluation & Unpat
     assert.ok(cut <= 96, `default heavy-CPU path keeps <=96 tokens, got ${cut}`);
     assert.ok(full > 250, `fullContext must keep the whole board prompt (~330 tokens), got ${full}`);
   });
+  it("model picker is ONE dropdown: local file / save / swarm live in the same select, the separate File button is hidden", () => {
+    const host = readFileSync(join(repoRoot, "src", "web", "inbrowser-host.mjs"), "utf-8");
+    assert.ok(host.includes('<option value="__local">'), "local .npz option lives in the model select");
+    assert.ok(host.includes('<option value="__save">') && host.includes('<option value="__swarm">'));
+    assert.ok(/id="kw-file-trigger"[^>]*display:none !important/.test(host), "separate File button is hidden");
+    assert.ok(host.includes("showLocalCheckpointOption"), "a loaded local file is shown in the dropdown");
+  });
 });
