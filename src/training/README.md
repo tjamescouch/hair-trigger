@@ -103,3 +103,14 @@ GPU memory and model size.
 **`--text-attenuation dropout|field-dropout|gate`** (see `MODALITY_ATTENUATION_PLAN.md`) **fails on purpose today.**
 The training network has no vision input and the checkpoints have no `vision0.*` tensors, so removing text would
 just train a blind model. The error message lists what has to be built first.
+
+## 4. Grow a model: HyperClone (`hyperclone.py`)
+
+```bash
+python3 src/training/hyperclone.py --in lily_ht_85m.npz --out lily_ht_382m_clone.npz --extra-layers 2
+```
+
+Doubles width and adds interleaved identity layers (85M -> 381.5M; 382M -> ~1.6B) while computing exactly the
+same function at step 0 (verified: max |logit diff| 4.3e-14 in float64 on the v3 85M). The clone is not better
+than the original until it is trained (step 2). Copied from the original implementation in
+`ei-pure-sel/emergent_inference/upscale_incontext.py`, which produced the 382M and 1.6B Lily checkpoints.
