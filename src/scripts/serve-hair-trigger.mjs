@@ -3,7 +3,7 @@
  * Standalone Hair Trigger Local Development Worker (`scripts/serve-hair-trigger.mjs`).
  *
  * Serves the 3D Pure-SEL Ballistics, Wave PDE Ocean, C&C Harvesters & Red Hotline
- * theatre (`files/avatar/index.html`) + live Neural CT tensor inspector (`weights.html`).
+ * theatre (`files/avatar/index.html`).
  */
 import { startBodyServer } from "../dist/body-http.js";
 import { arenaPlayer } from "../dist/games/arena-player.js";

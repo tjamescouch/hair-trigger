@@ -408,12 +408,6 @@ export function startBodyServer(port: number): void {
       return;
     }
 
-    if (url === "/weights" || url === "/weights.html") {
-      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
-      res.end(avatarHtml("weights.html"));
-      return;
-    }
-
     if (url === "/weights/catalog" && req.method === "GET") {
       proxyBigBabyTalkGet("/weights/catalog", res);
       return;

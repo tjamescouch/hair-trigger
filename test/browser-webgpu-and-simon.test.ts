@@ -113,11 +113,13 @@ test("Pure-browser Kindera WebGPU runtime: BPE, NPZ streaming, sel2metal WGSL sh
   assert.ok(zippedSimon.stats.episodes_zipped >= 25);
   assert.ok(lastGesture.length > 0 || coord.bodyPostureKey.length > 0);
 
-  // 6. Verify static `web/index.html` & `web/weights.html` exist with boot interceptor & Connect-the-Dots tracer
+  // 6. Verify static `web/index.html` exists with the boot interceptor. The weights viewer lives in Kindera,
+  // not here: Hair Trigger ships no weights.html and has no Scanner tab.
   assert.ok(existsSync(join(rootDir, "files", "web", "index.html")));
-  assert.ok(existsSync(join(rootDir, "files", "web", "weights.html")));
   assert.ok(readFileSync(join(rootDir, "files", "web", "index.html"), "utf-8").includes("bootKinderaInBrowser"));
-  assert.ok(readFileSync(join(rootDir, "files", "web", "weights.html"), "utf-8").includes("buildCircuitConstellation"));
+  assert.ok(!existsSync(join(rootDir, "files", "web", "weights.html")));
+  assert.ok(!existsSync(join(rootDir, "files", "avatar", "weights.html")));
+  assert.ok(!readFileSync(join(rootDir, "files", "avatar", "index.html"), "utf-8").includes('id="ct-tab-btn"'));
 });
 
 test("Python arena_daemon.py: Simon Says Body, extra-word trim, and consolation prizes", () => {

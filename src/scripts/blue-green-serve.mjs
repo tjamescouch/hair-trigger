@@ -183,9 +183,7 @@ function collectWatchedSources() {
   ];
   const uiFiles = [
     join(repoRoot, "files", "avatar", "index.html"),
-    join(repoRoot, "files", "avatar", "weights.html"),
     join(repoRoot, "avatar", "index.html"),
-    join(repoRoot, "avatar", "weights.html"),
   ].filter((p) => existsSync(p));
 
   const skipDirs = new Set(["node_modules", "dist", ".git", "__pycache__", "checkpoints", "models"]);

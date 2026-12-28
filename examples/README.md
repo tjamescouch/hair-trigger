@@ -37,8 +37,6 @@ measured (see the [README](../README.md#status-what-is-and-isnt-true-today)).
 |---|---|
 | [![Settings](files/09_settings.jpg)](files/09_settings.jpg) | [![Vox Dei](files/10_vox_dei.jpg)](files/10_vox_dei.jpg) |
 | **Settings.** Vision input is labelled *untrained* and set to its default scale of 0.10; model `Hair Trigger Lily 85M`; West commander "Twin Brain vs Lily (Same Weights)"; Sleep & Learn and in-context learning off (both opt-in and unmeasured). | **Vox Dei: talk to the models.** The panel says what it is: raw model replies with no edits and no fallback text, and models that were not trained to take chat roles. |
-| [![Weights inspector](files/11_weights_inspector.jpg)](files/11_weights_inspector.jpg) | |
-| **Weights inspector (`files/web/weights.html`).** It loads its own checkpoint, here the 1.97M Mini-Lily, not the 85M game model; shown is one attention matrix and the probe, filter and pruning tools. | |
 
 ## How these were taken
 

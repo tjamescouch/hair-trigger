@@ -43462,7 +43462,6 @@ await window.__KINDERA_BOOT_PROMISE__;
           <span>HAIR TRIGGER</span>
         </span>
         <button class="ws-btn active" id="ws-worlds-btn" title="Chat &amp; Menagerie Games">Game</button>
-        <button class="ws-btn ct-ws" id="ct-tab-btn" title="Full-resolution Neural CT Tensor Scanner &amp; Top-K SAE Microscope">Scanner</button>
         <button class="ws-btn ctx-ws" id="ctx-tab-btn" title="Inspect everything currently inside Lily's live context window">Context</button>
         <button class="ws-btn diag-ws" id="diag-tab-btn" title="Live DiLoCo training loss curves, OOD &amp; Preschool holdout accuracy charts, ΔW plasticity &amp; swarm diagnostics">Diagnostics</button>
       </div>
@@ -43639,9 +43638,6 @@ await window.__KINDERA_BOOT_PROMISE__;
       <button type="button" class="g-tab" id="game-cycle-btn" aria-pressed="false" style="margin:0;padding:3px 7px;font-size:11px;border:none;background:transparent">🔄 Cycle</button>
       <input id="game-cycle-rounds" type="number" min="1" max="50" value="2" aria-label="Rounds per mode in Cycle Mode" title="Rounds per mode before rotating to the next game or corpus" style="width:30px;background:rgba(4,12,16,.94);color:#fde68a;border:1px solid rgba(45,212,191,.3);border-radius:4px;padding:1px 2px;font:700 10.5px ui-monospace,Menlo,monospace;text-align:center;outline:none" />
     </div>
-  </div>
-  <div id="ct-pane-wrap">
-    <iframe id="ct-frame" title="Kindera Neural CT Weight Tensor Scanner"></iframe>
   </div>
   <div id="context-pane-wrap">
     <div id="ctx-topbar">
@@ -44021,7 +44017,7 @@ await window.__KINDERA_BOOT_PROMISE__;
     </div>
     <div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:5px">
       <button id="ht-hud-biome-btn" type="button" title="Randomize Island Seed, 3D Geometry &amp; Biome Style" style="flex:1;background:rgba(14,116,144,.45);border:1px solid rgba(56,189,248,.58);color:#e0f2fe;border-radius:6px;padding:4px 7px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">🎲 Biome &amp; Seed</button>
-      <button id="ht-hud-split-btn" type="button" title="Toggle Full-Screen vs 50/50 Transcript &amp; Neural Scanner Split" style="flex:1;background:rgba(15,118,110,.38);border:1px solid rgba(45,212,191,.55);color:#ccfbf1;border-radius:6px;padding:4px 7px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">◫ Split Pane</button>
+      <button id="ht-hud-split-btn" type="button" title="Toggle Full-Screen vs 50/50 Transcript Split" style="flex:1;background:rgba(15,118,110,.38);border:1px solid rgba(45,212,191,.55);color:#ccfbf1;border-radius:6px;padding:4px 7px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">◫ Split Pane</button>
     </div>
     <div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:5px">
       <button id="ht-vr-btn" type="button" title="Pilot FPV Recon &amp; Strike Drone in Meta Quest WebXR VR" style="flex:1;background:rgba(88,28,135,.55);border:1px solid rgba(192,132,252,.65);color:#f3e8ff;border-radius:6px;padding:4px 7px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">🥽 Drone VR</button>
@@ -51350,7 +51346,6 @@ setTimeout(() => {
     hudSplitBtn.addEventListener("click", () => {
       if (splitRatio > 0.75) {
         applySplitRatio(0.50);
-        setWorkspaceView("scanner");
       } else {
         applySplitRatio(1.0);
       }
@@ -52757,7 +52752,7 @@ function captureEyeViewfinderAfterRender(nowMs) {
       const r = cv.getBoundingClientRect();
       if (r.width > 4 && r.height > 4) compositeCanvasRect(cv, r, false);
     }
-    // 3. Capture same-origin Neural CT Scanner iframe canvases (`#ct-canvas`, `#loupe-cv`, `#hist-cv`)!
+    // 3. Canvases inside a same-origin #ct-frame iframe, if a page has one (Hair Trigger no longer does)
     const ctFr = document.getElementById("ct-frame");
     if (ctFr && ctFr.contentDocument) {
       const frBox = ctFr.getBoundingClientRect();
@@ -53845,7 +53840,8 @@ async function refreshDiagnosticsView() {
 }
 
 function setWorkspaceView(view) {
-  topWorkspaceView = (view === "scanner" || view === "context" || view === "diagnostics") ? view : "game";
+  // The weights viewer ("scanner") lives in Kindera, not Hair Trigger: a request for it opens the game.
+  topWorkspaceView = (view === "context" || view === "diagnostics") ? view : "game";
   ctTabActive = topWorkspaceView === "scanner";
   ctxTabActive = topWorkspaceView === "context";
   diagTabActive = topWorkspaceView === "diagnostics";
@@ -53862,11 +53858,7 @@ function setWorkspaceView(view) {
     diagPollTimer = null;
   }
 
-  if (ctTabActive) {
-    if (ctFrame && !ctFrame.getAttribute("src")) {
-      ctFrame.setAttribute("src", "./weights.html?embed=1&v=" + Date.now());
-    }
-  } else if (ctxTabActive) {
+  if (ctxTabActive) {
     void refreshContextInspector();
   } else if (diagTabActive) {
     void refreshDiagnosticsView();
@@ -55542,13 +55534,6 @@ function renderMechInterp(m) {
     document.getElementById("m-tokens").textContent = `Action: ${m.last_action || "—"}  |  Top Readout Logits: ${tStr}`;
   }
   updateNeuralBodyHomunculus(m);
-  if (ctTabActive && ctFrame && ctFrame.contentWindow) {
-    const nowCt = Date.now();
-    if (!window._lastCtPostTs || nowCt - window._lastCtPostTs >= 1400) {
-      window._lastCtPostTs = nowCt;
-      try { ctFrame.contentWindow.postMessage({ type: "kindera-mech-update", updateCount: m.update_count }, "*"); } catch {}
-    }
-  }
 }
 
 // --- Somatotopic Neural-to-VRM Body Homunculus (52-bone live transformer coupling) ---
