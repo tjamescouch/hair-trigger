@@ -50,7 +50,8 @@ describe("Co-op Non-Twin Modes, Dual 3D Eyes, Master Volume & Consolidated Setti
     const stHuman = await coord.stepArenaMatch("Build harvester at West Refinery and propose ceasefire!");
     assert.equal(stHuman.board.is_coop, true);
     assert.equal(stHuman.board.coop_partner, "human");
-    assert.ok(stHuman.transcript.some((t: { name?: string }) => String(t.name || "").includes("Human") || String(t.name || "").includes("You")));
+    // The round closes after Lily's answer and the next one opens at once, so the human's entry is in the history.
+    assert.ok(stHuman.historyTranscript.some((t: { name?: string }) => String(t.name || "").includes("Human") || String(t.name || "").includes("You")));
   });
 
   it("includes Dual West/East 3D Eye canvases and consolidates Referee & Soundtrack inside bottom-left Settings", () => {

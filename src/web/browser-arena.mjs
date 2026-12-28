@@ -3053,6 +3053,30 @@ const ZORK_WORLD = {
   },
 };
 
+/**
+ * Every UI label that names who commands a Hair Trigger side, for one combination of commanders.
+ * west: "twin" (same weights as Lily) | "nontwin_llm" | "human"; east: "lily" | "human".
+ * "YOU" is used only when exactly one side is human; in hot seat (both human) both sides say "HUMAN".
+ */
+export function hairTriggerSideLabels(west = "twin", east = "lily") {
+  const w = west === "human" || west === "nontwin_llm" ? west : "twin";
+  const e = east === "human" ? "human" : "lily";
+  const hotSeat = w === "human" && e === "human";
+  const human = (sideWord, sideCap) => hotSeat
+    ? { name: `Human (${sideWord})`, tag: "HUMAN", short: "HUMAN", ticker: `${sideCap} (HUMAN)`, bubble: `👤 ${sideCap} · HUMAN`, soliloquy: `${sideWord} (Human) Plan`, option: "Human" }
+    : { name: "You (Human)", tag: "YOU (HUMAN)", short: "YOU", ticker: `${sideCap} (HUMAN)`, bubble: `👤 ${sideCap} · YOU (HUMAN)`, soliloquy: `${sideWord} (Human) Plan`, option: "You" };
+  const westL = w === "human"
+    ? { ...human("West", "WEST"), commander: w, isHuman: true }
+    : (w === "nontwin_llm"
+      ? { commander: w, isHuman: false, name: "Non-Twin LLM", tag: "NON-TWIN LLM", short: "85M", ticker: "WEST (NON-TWIN LLM)", bubble: "🤖 WEST · 85M NON-TWIN", soliloquy: "West (85M Non-Twin) Soliloquy", option: "Non-Twin LLM" }
+      : { commander: w, isHuman: false, name: "West General (Twin)", tag: "TWIN", short: "TWIN", ticker: "WEST SILO (TWIN)", bubble: "👯‍♀️ WEST · LILY'S TWIN", soliloquy: "West (Twin) Thought Soliloquy", option: "Twin" });
+  const eastL = e === "human"
+    ? { ...human("East", "EAST"), commander: e, isHuman: true }
+    : { commander: e, isHuman: false, name: "Lily", tag: "LILY", short: "LILY", ticker: "EAST SILO (LILY)", bubble: "👧 EAST · LILY", soliloquy: "East (Lily) Thought Soliloquy", option: "Lily" };
+  const humans = [w === "human" ? "west" : null, e === "human" ? "east" : null].filter(Boolean);
+  return { west: westL, east: eastL, hotSeat, humanSides: humans, matchup: `${westL.option} (West) vs ${eastL.option} (East)` };
+}
+
 export class BrowserGameCoordinator {
   constructor(engine, { nonTwinEngine = null, onBodyEvent, onSpeakEvent, onThoughtEvent, onGameEvent, onMechEvent } = {}) {
     this.engine = engine;
@@ -3067,7 +3091,8 @@ export class BrowserGameCoordinator {
     this.refereeMuted = false;
     this.autoFlushKvOnSleep = true;
     this.activeMode = "hair_trigger";
-    this.coopPartner = "nontwin_llm"; // "human" | "nontwin_llm"
+    this.coopPartner = "nontwin_llm"; // "human" | "nontwin_llm" (West, in coop_* modes)
+    this.eastCommander = "lily"; // "lily" (the model) | "human" (Hair Trigger only)
     this._arenaStepInFlight = false;
     this._zorkStepInFlight = false;
     this.modeStats = {};
@@ -3426,7 +3451,8 @@ export class BrowserGameCoordinator {
 
   setCoopPartner(partner, emit = true) {
     const p = String(partner || "").trim().toLowerCase();
-    if (p === "human" || p === "nontwin_llm") {
+    if ((p === "human" || p === "nontwin_llm") && p !== this.coopPartner) {
+      // Restart the open round only when the partner really changes (every /game/action carries `partner`).
       this.coopPartner = p;
       if (this.currentMatch && unwrapCoopMode(this.currentMatch.gameKey).isCoop && !this.currentMatch.done) {
         this.startArenaMatch(this.currentMatch.gameKey, false);
@@ -3436,6 +3462,74 @@ export class BrowserGameCoordinator {
     const st = this.getState();
     if (emit) this.onGameEvent?.(st);
     return st;
+  }
+
+  /**
+   * Who commands East in Hair Trigger: "lily" (the model) or "human". Takes effect at the next East turn; the
+   * waiting state is derived from it (see `_htAwaitingHumanSide`), so no round restart is needed.
+   */
+  setEastCommander(commander, emit = true) {
+    const c = String(commander || "").trim().toLowerCase();
+    if ((c === "human" || c === "lily") && c !== this.eastCommander) {
+      this.eastCommander = c;
+      const m = this.currentMatch;
+      const { baseKey, isCoop } = unwrapCoopMode(m?.gameKey || "");
+      if (m && baseKey === "hair_trigger" && m.scenario) {
+        this._htRelabelScenario(m.scenario, isCoop);
+        const L = hairTriggerSideLabels(this._htWestCommander(m.gameKey), c);
+        m.transcript.push({ speaker: "narrator", name: "Referee", text: `East is now commanded by ${L.east.name === "Lily" ? "Lily (the model)" : L.east.name}, from East's next order.`, delta: 0 });
+      }
+    }
+    const st = this.getState();
+    if (emit) this.onGameEvent?.(st);
+    return st;
+  }
+
+  /** Title and human West name of a Hair Trigger scenario for the current commanders. */
+  _htRelabelScenario(sc, isCoop) {
+    const L = hairTriggerSideLabels(isCoop ? this.coopPartner : "twin", this.eastCommander);
+    // With a human side the match is not "LLM-vs-LLM": the title names who commands each side.
+    sc.title = L.humanSides.length
+      ? `👤 ${L.matchup} · 🚀 Hair Trigger (2.8km Combined-Arms RTS & 3D SEL Ballistics)`
+      : (sc.htBaseTitle || sc.title);
+    if (L.west.isHuman) sc.partnerName = L.west.name;
+  }
+
+  /** West commander for a game key: "twin" (non-coop: same weights as Lily), "nontwin_llm" or "human". */
+  _htWestCommander(gameKey = this.currentMatch?.gameKey || this.activeMode) {
+    return unwrapCoopMode(gameKey).isCoop ? this.coopPartner : "twin";
+  }
+
+  /** True when `side` of the current Hair Trigger game is played by a person (never in headless/turbo runs). */
+  _htSideIsHuman(side, gameKey = this.currentMatch?.gameKey || this.activeMode) {
+    const { baseKey } = unwrapCoopMode(gameKey);
+    if (baseKey !== "hair_trigger") return false;
+    return side === "west" ? this._htWestCommander(gameKey) === "human" : this.eastCommander === "human";
+  }
+
+  /**
+   * The side whose order is due next in the current Hair Trigger match (null if the game is over). Between rounds
+   * this is the first mover of the next round.
+   */
+  _htPendingSide() {
+    const m = this.currentMatch;
+    const w = m?.scenario?.meta?.ht;
+    if (!m || !w) return null;
+    const order = w.first_side === "east" ? ["east", "west"] : ["west", "east"];
+    if (w.done) return null;
+    if (m.done) return order[0];
+    return order[m.turn] || null;
+  }
+
+  /** "west" | "east" when the order due next belongs to a human side, else null. */
+  _htAwaitingHumanSide() {
+    const side = this._htPendingSide();
+    return side && this._htSideIsHuman(side) ? side : null;
+  }
+
+  _htMarkHumanPlayed(w, side) {
+    if (!w) return;
+    w.human_sides = { west: false, east: false, ...(w.human_sides || {}), [side]: true };
   }
 
   _recordModeOutcome(modeKey, won) {
@@ -3480,7 +3574,9 @@ export class BrowserGameCoordinator {
       sc.isCoop = true;
       sc.coopPartner = this.coopPartner;
       sc.partnerSpeaker = "sam";
-      sc.partnerName = isHuman ? "You (Human)" : "Non-Twin LLM";
+      sc.partnerName = isHuman
+        ? (gameKey === "hair_trigger" ? hairTriggerSideLabels("human", this.eastCommander).west.name : "You (Human)")
+        : "Non-Twin LLM";
       sc.title = `🤝 Non-Twin [${isHuman ? "👤 Human" : "🤖 Non-Twin LLM"}] · ${sc.title}`;
       if (!isHuman && this.nonTwinEngine) {
         // Query the separate independent Non-Twin LLM engine to choose/modulate Partner 0's prompt!
@@ -3495,6 +3591,10 @@ export class BrowserGameCoordinator {
           sc.partnerPrompt = `Non-Twin West Commander (${this.nonTwinEngine.checkpointName}): holding salvo for bilateral ceasefire negotiation — ${sc.partnerPrompt}`;
         }
       }
+    }
+    if (gameKey === "hair_trigger") {
+      sc.htBaseTitle = sc.title;
+      this._htRelabelScenario(sc, isCoop);
     }
     return sc;
   }
@@ -3862,11 +3962,17 @@ export class BrowserGameCoordinator {
     this.stats.skill_elo = elo;
     this.stats.skill_tier = skillEloLabel(elo);
     const htFirst = sc.meta?.ht?.first_side || null;
-    const awaitingHuman = Boolean(isCoop && this.coopPartner === "human" && htFirst !== "east");
+    const htLabels = htFirst ? hairTriggerSideLabels(this._htWestCommander(gameKey), this.eastCommander) : null;
+    const firstHuman = htFirst && htLabels[htFirst].isHuman;
+    const awaitingHuman = htFirst
+      ? Boolean(htFirst === "west" && firstHuman)
+      : Boolean(isCoop && this.coopPartner === "human");
     const firstNote = htFirst ? ` · ${htFirst === "east" ? "East" : "West"} moves first this game` : "";
-    const introMsg = awaitingHuman
-      ? `${sc.title}${firstNote} · 👤 Your Turn (Human Partner): Type or click your Partner prompt/move below for Lily!`
-      : `${sc.title}${firstNote} · ${skillEloLabel(elo)}`;
+    const introMsg = firstHuman
+      ? `${sc.title}${firstNote} · 👤 ${htFirst === "east" ? "East" : "West"} (${htLabels[htFirst].name}) enters the first order of the round below.`
+      : (awaitingHuman
+        ? `${sc.title}${firstNote} · 👤 Your Turn (Human Partner): Type or click your Partner prompt/move below for Lily!`
+        : `${sc.title}${firstNote} · ${skillEloLabel(elo)}`);
     this.currentMatch = {
       gameKey,
       scenario: sc,
@@ -3886,16 +3992,83 @@ export class BrowserGameCoordinator {
     return snap;
   }
 
-  async stepArenaMatch(userOverrideHint = "", headless = false) {
+  /**
+   * `opts.side` ("west" | "east"): the side a human order was entered for. In Hair Trigger with a human side, an
+   * order is only ever applied to the human side whose turn it is; it is dropped if that side is not the one due.
+   */
+  async stepArenaMatch(userOverrideHint = "", headless = false, opts = {}) {
+    const hasHint = Boolean(String(userOverrideHint || "").trim());
     if (!headless && this._arenaStepInFlight) {
-      return this._arenaSnapshot();
+      // A human order that arrives while a model turn runs waits for it instead of being dropped.
+      if (!hasHint || !this._arenaStepPromise) return this._arenaSnapshot();
+      for (let i = 0; i < 8 && this._arenaStepInFlight && this._arenaStepPromise; i++) {
+        try { await this._arenaStepPromise; } catch {}
+      }
+      if (this._arenaStepInFlight) return this._arenaSnapshot();
     }
     if (!headless) this._arenaStepInFlight = true;
-    try {
+    const run = (async () => {
+      const gk = this.currentMatch?.gameKey || this.activeMode;
+      const anyHuman = this._htSideIsHuman("west", gk) || this._htSideIsHuman("east", gk);
+      if (!headless && anyHuman) return await this._htStepWithHumans(String(userOverrideHint || ""), opts);
       return await this._stepArenaMatchImpl(userOverrideHint, headless);
+    })();
+    if (!headless) this._arenaStepPromise = run;
+    try {
+      return await run;
     } finally {
-      if (!headless) this._arenaStepInFlight = false;
+      if (!headless) { this._arenaStepInFlight = false; this._arenaStepPromise = null; }
     }
+  }
+
+  /**
+   * Hair Trigger with at least one human side. Model sides move on their own; a step stops as soon as an order is
+   * due from a human side (or the game is over). A human order is applied only to the human side that is due, so
+   * the rules' move order (first mover, then the second mover answering inside the round) is unchanged.
+   */
+  async _htStepWithHumans(hint, { side = null } = {}) {
+    const text = String(hint || "").trim();
+    const gameOver = () => Boolean(this.currentMatch?.done && this.currentMatch?.scenario?.meta?.ht?.done);
+    let snap = null;
+    if (text) {
+      // Model turns that are due first are played before the human order is applied.
+      for (let i = 0; i < 6 && !this._htAwaitingHumanSide(); i++) snap = await this._stepArenaMatchImpl("", false);
+      const due = this._htAwaitingHumanSide();
+      if (!due || (side && side !== due)) {
+        const m = this.currentMatch;
+        if (m?.transcript && due && side) {
+          m.transcript.push({ speaker: "narrator", name: "Referee", text: `Order for ${side === "east" ? "East" : "West"} not applied: it is ${due === "east" ? "East" : "West"}'s turn to enter orders.`, delta: 0 });
+        }
+        snap = this._arenaSnapshot();
+        this.onGameEvent?.(snap);
+        return snap;
+      }
+    }
+    snap = await this._stepArenaMatchImpl(text, false);
+    for (let i = 0; i < 8 && !gameOver(); i++) {
+      const m = this.currentMatch;
+      const w = m.scenario.meta.ht;
+      if (w.done) {
+        // The game ended mid-round. A model side still gets its (no-op) closing turn as before; a human side is not
+        // asked for an order in a finished game.
+        const rest = w.first_side === "east" ? ["east", "west"] : ["west", "east"];
+        if (this._htSideIsHuman(rest[m.turn] || "west")) {
+          m.done = true;
+          m.turn = 2;
+          this.onGameEvent?.(this._arenaSnapshot());
+          await this._maybeSleepAndLearn(w);
+          break;
+        }
+      } else if (m.done) {
+        // Open the next round now (its economy tick included): a model first mover then moves before the human
+        // answers, and a human first mover sees the same board a model would be prompted with.
+        this.startArenaMatch(m.gameKey, false);
+        continue;
+      }
+      if (this._htAwaitingHumanSide()) break;
+      snap = await this._stepArenaMatchImpl("", false);
+    }
+    return this._arenaSnapshot();
   }
 
   async _stepArenaMatchImpl(userOverrideHint = "", headless = false) {
@@ -3908,18 +4081,24 @@ export class BrowserGameCoordinator {
     const trimmedHint = String(userOverrideHint || "").trim();
     const htw = baseKey === "hair_trigger" && sc.meta?.ht ? sc.meta.ht : null;
 
+    const humanEast = Boolean(htw && !headless && this.eastCommander === "human");
+    const awaitHuman = (side) => {
+      m.awaitingHumanPartner = side === "west";
+      const snapH = this._arenaSnapshot();
+      this.onGameEvent?.(snapH);
+      return snapH;
+    };
+
     if (htw && htw.first_side === "east") {
       // East moves first this game: East acts on the board, then West answers inside the same round.
       const humanWest = isCoop && this.coopPartner === "human" && !headless;
       if (m.turn === 0) {
-        const snapE = await this._htEastTurn(m, sc, baseKey, headless, humanWest ? "" : userOverrideHint, { endsRound: false, eastFirst: true });
+        if (humanEast && !trimmedHint) return awaitHuman("east");
+        const snapE = humanEast
+          ? await this._htHumanEastTurn(m, sc, trimmedHint, { endsRound: false })
+          : await this._htEastTurn(m, sc, baseKey, headless, humanWest ? "" : userOverrideHint, { endsRound: false, eastFirst: true });
         if (m.done || !headless) {
-          if (!m.done && humanWest) {
-            m.awaitingHumanPartner = true;
-            const snapH = this._arenaSnapshot();
-            this.onGameEvent?.(snapH);
-            return snapH;
-          }
+          if (!m.done && humanWest) return awaitHuman("west");
           return snapE;
         }
       }
@@ -3943,7 +4122,36 @@ export class BrowserGameCoordinator {
       if (wr.ret) return wr.ret;
       if (wr.clearHint) userOverrideHint = "";
     }
+    if (humanEast) {
+      const eastOrder = String(userOverrideHint || "").trim();
+      if (!eastOrder) return awaitHuman("east");
+      return await this._htHumanEastTurn(m, sc, eastOrder, { endsRound: true });
+    }
     return await this._htEastTurn(m, sc, baseKey, headless, userOverrideHint, { endsRound: true, eastFirst: false });
+  }
+
+  /**
+   * A human's East order. It goes through the same parser and rules as Lily's (`executeHairTriggerSideAction`), but
+   * it is not model play: no Elo, win/loss, points, RL ledger, Sleep & Learn experience, voice or avatar gesture.
+   */
+  async _htHumanEastTurn(m, sc, text, { endsRound }) {
+    const w = sc.meta.ht;
+    const labels = hairTriggerSideLabels(this._htWestCommander(m.gameKey), this.eastCommander);
+    let out = executeHairTriggerSideActionMaybeAsync(w, "east", text);
+    if (out && typeof out.then === "function") out = await out;
+    this._htMarkHumanPlayed(w, "east");
+    sc.boardExtra = { ...w, current_turn: w.round, max_turns: HT_MAX_ROUNDS };
+    m.awaitingHumanPartner = false;
+    m.transcript.push({ speaker: "human_east", name: labels.east.name, side: "east", human: true, text, delta: 0 });
+    m.transcript.push({ speaker: "narrator", name: "Referee", text: out.verdict, delta: 0 });
+    const roundClosed = endsRound || Boolean(w.done);
+    m.turn = roundClosed ? 2 : 1;
+    m.done = roundClosed;
+    if (!this.refereeMuted) this.onSpeakEvent?.({ text: out.verdict, speaker: "narrator" });
+    const snap = this._arenaSnapshot();
+    this.onGameEvent?.(snap);
+    if (w.done) await this._maybeSleepAndLearn(w);
+    return snap;
   }
 
   /**
@@ -3963,24 +4171,42 @@ export class BrowserGameCoordinator {
         // Human Partner submitted their turn! Record it and immediately continue to Lily's response!
         m.awaitingHumanPartner = false;
         sc.partnerPrompt = trimmedHint;
-        sc.partnerName = "You (Human)";
+        sc.partnerName = baseKey === "hair_trigger" ? hairTriggerSideLabels("human", this.eastCommander).west.name : "You (Human)";
         sc.partnerSpeaker = "sam";
+        let westVerdict = "";
         if (baseKey === "hair_trigger" && sc.meta?.ht) {
-          { const r = executeHairTriggerSideActionMaybeAsync(sc.meta.ht, "west", trimmedHint); if (r && typeof r.then === "function") await r; }
+          let r = executeHairTriggerSideActionMaybeAsync(sc.meta.ht, "west", trimmedHint);
+          if (r && typeof r.then === "function") r = await r;
+          westVerdict = String(r?.verdict || "");
+          this._htMarkHumanPlayed(sc.meta.ht, "west");
           sc.boardExtra = { ...sc.meta.ht, current_turn: sc.meta.ht.round, max_turns: HT_MAX_ROUNDS };
         }
-        m.turn = endsRound ? 2 : 1;
-        if (endsRound) m.done = true;
+        const westRoundClosed = endsRound || Boolean(sc.meta?.ht?.done);
+        m.turn = westRoundClosed ? 2 : 1;
+        if (westRoundClosed) m.done = true;
         m.transcript.push({
           speaker: "sam",
-          name: "You (Human)",
+          name: sc.partnerName,
+          side: "west",
+          human: true,
           text: trimmedHint,
           delta: 0,
         });
+        // The rules' verdict for the human's order (model turns get theirs from the East scoring path).
+        if (westVerdict) {
+          m.transcript.push({ speaker: "narrator", name: "Referee", text: westVerdict, delta: 0 });
+        }
         clearHint = true;
+        if (westRoundClosed && !headless) {
+          const snapW = this._arenaSnapshot();
+          this.onGameEvent?.(snapW);
+          if (sc.meta?.ht?.done) await this._maybeSleepAndLearn(sc.meta.ht);
+          return { ret: snapW, clearHint };
+        }
       } else {
         m.awaitingHumanPartner = false;
         let westThought = sc.partnerThought || "";
+        let westScripted = false;
         const westEngine = (isCoop && this.nonTwinEngine && !this.nonTwinEngine.isBootstrap)
           ? this.nonTwinEngine
           : ((baseKey === "hair_trigger" && this.engine && !this.engine.isBootstrap) ? this.engine : null);
@@ -4030,6 +4256,7 @@ export class BrowserGameCoordinator {
           } else {
             // Headless or bootstrap scratch model: West selects its own state-grounded spoken order
             westSpoken = selectStateAwareHairTriggerAction(w, "west");
+            westScripted = true;
           }
           // West's spoken words DIRECTLY drive West's physical action on the board!
           sc.partnerPrompt = westSpoken;
@@ -4049,7 +4276,9 @@ export class BrowserGameCoordinator {
         if (endsRound) m.done = true;
         m.transcript.push({
           speaker: sc.partnerSpeaker,
-          name: sc.partnerName,
+          // No West model loaded (bootstrap): the order came from the hand-written reference player, so say so.
+          name: westScripted && !headless ? `${sc.partnerName} [scripted reference player, no model loaded]` : sc.partnerName,
+          scripted: westScripted || undefined,
           text: sc.partnerPrompt,
           thought: westThought || undefined,
           delta: 0,
@@ -4155,6 +4384,10 @@ export class BrowserGameCoordinator {
       }
     }
     const res = this._scoreUtterance(m.gameKey, sc, lilyText);
+    // A typed order put on East while Lily commands it (Quick coach / HUD buttons) is a human's order, not Lily's: it
+    // goes through the same rules, but is labelled as typed and kept out of Elo, win/loss, points and the RL ledger.
+    const typedEast = baseKey === "hair_trigger" && !headless && Boolean(String(userOverrideHint || "").trim());
+    if (typedEast) this._htMarkHumanPlayed(sc.meta?.ht, "east");
     const exw = computeExtraWordPenalty(m.gameKey, lilyText);
     let rawWithVerbosity = res.rawDelta;
     let rawVerdict = res.verdict;
@@ -4179,29 +4412,33 @@ export class BrowserGameCoordinator {
       effDelta = rawWithVerbosity < 0 ? Math.round(rawWithVerbosity * pScale) : rawWithVerbosity;
     }
     const cleanWin = Boolean(res.won && effDelta > 0);
-    const eloAfter = this._updateElo(m.gameKey, cleanWin, res.partial && effDelta >= 0);
-    this._recordModeOutcome(m.gameKey, cleanWin);
+    const eloAfter = typedEast ? eloBefore : this._updateElo(m.gameKey, cleanWin, res.partial && effDelta >= 0);
+    if (!typedEast) this._recordModeOutcome(m.gameKey, cleanWin);
 
     let verdictNote = rawVerdict;
     if (rawWithVerbosity < 0 && !res.isSilence && pScale < 0.999) {
       verdictNote = `🌱 ${skillEloLabel(eloBefore)} (${effDelta} of ${rawWithVerbosity} pts): ${rawVerdict}`;
     }
 
-    m.transcript.push({ speaker: "lily", name: "Lily", text: lilyText, thought: lilyThought || undefined, delta: effDelta });
+    m.transcript.push(typedEast
+      ? { speaker: "human_east", name: "Typed order (East, not Lily)", side: "east", human: true, typed: true, text: lilyText, delta: 0 }
+      : { speaker: "lily", name: "Lily", text: lilyText, thought: lilyThought || undefined, delta: effDelta });
     m.transcript.push({ speaker: "narrator", name: "Referee", text: verdictNote, delta: 0 });
     // West-first: East closes the round. East-first: the round stays open for West unless East's action ended the game.
     const roundClosed = endsRound || Boolean(sc.meta?.ht?.done);
     m.turn = roundClosed ? 2 : 1;
     m.done = roundClosed;
 
-    this.stats.episodes_zipped += 1;
-    if (cleanWin) this.stats.wins += 1;
-    else this.stats.losses += 1;
-    if (effDelta < 0) this.stats.penalties += 1;
-    this.stats.net_points = Number((this.stats.net_points + effDelta).toFixed(1));
-    this.stats.score_points = this.stats.net_points;
-    this.stats.skill_elo = eloAfter;
-    this.stats.skill_tier = skillEloLabel(eloAfter);
+    if (!typedEast) {
+      this.stats.episodes_zipped += 1;
+      if (cleanWin) this.stats.wins += 1;
+      else this.stats.losses += 1;
+      if (effDelta < 0) this.stats.penalties += 1;
+      this.stats.net_points = Number((this.stats.net_points + effDelta).toFixed(1));
+      this.stats.score_points = this.stats.net_points;
+      this.stats.skill_elo = eloAfter;
+      this.stats.skill_tier = skillEloLabel(eloAfter);
+    }
 
     const factor = effDelta > 0 ? 1.24 : (effDelta < 0 ? 0.72 : 1.0);
     const _tOp = (label, fn) => {
@@ -4224,7 +4461,7 @@ export class BrowserGameCoordinator {
     // backward pass over out0.Wo + ffn.W2 on the render thread every turn and its per-move reward is not
     // aligned with winning anyway.
     if (baseKey === "hair_trigger") {
-      if (effDelta !== 0) this.engine.recordRlLedgerStep(effDelta, factor, `${m.gameKey}`);
+      if (effDelta !== 0 && !typedEast) this.engine.recordRlLedgerStep(effDelta, factor, `${m.gameKey}`);
     } else if (!headless || (this.stats.episodes_zipped % 8 === 0 && effDelta !== 0)) {
       _tOp("applyRewardWeightUpdate", () => this.engine.applyRewardWeightUpdate({
         reward: effDelta,
@@ -4238,13 +4475,13 @@ export class BrowserGameCoordinator {
 
     if (!headless) {
       // On non-Simon arena games, also let Lily's premotor readout express natural head/arm gestures!
-      if (baseKey !== "simon_says_body" && typeof this.engine.predictMotorGesture === "function") {
+      if (!typedEast && baseKey !== "simon_says_body" && typeof this.engine.predictMotorGesture === "function") {
         const mp = _tOp("predictMotorGesture", () => this.engine.predictMotorGesture(lilyText));
         if (mp && mp.prob >= 0.22 && mp.gesture !== "hold_still" && mp.gesture !== "close_eyes") {
           this._emitGestureBody(mp.gesture, effDelta >= 0 ? { joy: 0.72, curiosity: 0.45 } : { curiosity: 0.62 }, effDelta >= 0 ? "joy" : "curiosity");
         }
       }
-      this.onSpeakEvent?.({ text: lilyText, speaker: "lily" });
+      if (!typedEast) this.onSpeakEvent?.({ text: lilyText, speaker: "lily" });
       if (!this.refereeMuted) this.onSpeakEvent?.({ text: verdictNote, speaker: "narrator" });
       const snap = this._arenaSnapshot(effDelta);
       _tOp("onGameEvent (final)", () => this.onGameEvent?.(snap));
@@ -4268,9 +4505,13 @@ export class BrowserGameCoordinator {
   }
 
   _recordMatchRecaps(w) {
-    if (!this._iclEnabled() || !w || !w.done) return;
+    if (!this._iclEnabled() || !w || !w.done || w._recapsRecorded) return;
+    w._recapsRecorded = true;
     this._htRecaps = this._htRecaps || { west: [], east: [] };
     for (const side of ["west", "east"]) {
+      // A recap says "You: <orders>". If a human gave any of this side's orders, it would hand a person's play to a
+      // simulation agent as its own, so no recap is recorded for that side.
+      if (w.human_sides?.[side]) continue;
       const t = hairTriggerMatchRecap(w, side, { tokenizer: this.engine?.tokenizer || null });
       this._htRecaps[side] = [...this._htRecaps[side], t].slice(-HT_ICL.maxRecaps);
     }
@@ -4294,6 +4535,12 @@ export class BrowserGameCoordinator {
     const exps = Array.isArray(this._htExperience) ? this._htExperience : [];
     this._htExperience = [];
     if (!exps.length || !this._sleepLearnEnabled()) return null;
+    // Any human-given East order in this match (Human East, or a typed order put on East): the outcome is not Lily's.
+    if (w.human_sides?.east) {
+      const m0 = this.currentMatch;
+      if (m0?.transcript) m0.transcript.push({ speaker: "narrator", name: "Referee", text: "😴 Sleep & Learn skipped: a human gave some of East's orders in this match.", delta: 0 });
+      return null;
+    }
     if (this.engine.isBootstrap || typeof this.engine.learnFromExperiences !== "function") return null;
     const outcome = w.winner === "east" ? 1 : (w.winner === "west" ? -1 : 0);
     const batch = exps.map((e) => ({ prompt: e.prompt, action: e.action, reward: 10 * outcome + 0.2 * (e.dHp || 0) }));
@@ -4408,7 +4655,13 @@ export class BrowserGameCoordinator {
     const sc = m.scenario;
     const { baseKey, isCoop } = unwrapCoopMode(m.gameKey);
     const twinCmp = this._buildTwinComparison(m.gameKey);
-    const awaitingHuman = Boolean(m.awaitingHumanPartner && !m.done && m.turn === (m.scenario?.meta?.ht?.first_side === "east" ? 1 : 0));
+    const isHt = baseKey === "hair_trigger" && Boolean(sc.meta?.ht);
+    // Hair Trigger: derived from who commands each side and whose order is due. Other co-op games: the stored flag.
+    const awaitingHumanSide = isHt ? this._htAwaitingHumanSide() : null;
+    const awaitingHuman = isHt
+      ? awaitingHumanSide === "west"
+      : Boolean(m.awaitingHumanPartner && !m.done && m.turn === 0);
+    const sideLabels = isHt ? hairTriggerSideLabels(this._htWestCommander(m.gameKey), this.eastCommander) : null;
     const humanCands = [sc.partnerPrompt, ...(sc.candidates || []).slice(0, 2)].filter(Boolean);
     return {
       ok: true,
@@ -4418,6 +4671,9 @@ export class BrowserGameCoordinator {
       isCoop,
       coopPartner: this.coopPartner,
       awaitingHumanPartner: awaitingHuman,
+      awaitingHumanSide,
+      eastCommander: this.eastCommander,
+      currentSide: isHt ? this._htPendingSide() : null,
       currentPlayer: m.done ? "done" : (m.turn === 0 ? "sam" : "lily"),
       candidates: awaitingHuman ? humanCands : (sc.candidates || []),
       active: true,
@@ -4432,9 +4688,15 @@ export class BrowserGameCoordinator {
         coop_partner: this.coopPartner,
         base_game_key: baseKey,
         awaiting_human_partner: awaitingHuman,
+        awaiting_human_side: awaitingHumanSide,
+        west_commander: isHt ? this._htWestCommander(m.gameKey) : null,
+        east_commander: isHt ? this.eastCommander : null,
+        side_labels: sideLabels,
         twin_comparison: twinCmp,
         mode: `${sc.title} · ${this.stats.skill_tier}`,
-        roles: `${sc.partnerName} <-> Lily (${this.engine.personaTitle()}) · ${twinCmp.summary}`,
+        roles: sideLabels
+          ? `${sideLabels.matchup}${this.eastCommander === "human" ? " · East is human: its turns are not in Lily's Elo or win rate" : ` · ${twinCmp.summary}`}`
+          : `${sc.partnerName} <-> Lily (${this.engine.personaTitle()}) · ${twinCmp.summary}`,
         row1_label: sc.row1[0],
         row1_val: sc.row1[1],
         row2_label: sc.row2[0],

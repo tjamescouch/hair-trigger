@@ -1084,7 +1084,7 @@
   <div id="west-thought-cloud-text"></div>
 </div>
 <div id="lily-thought-cloud" aria-live="polite">
-  <div class="tc-hdr" style="color:#5eead4"><span>💭🔊</span><span>East (Lily) Thought Soliloquy</span></div>
+  <div class="tc-hdr" style="color:#5eead4"><span>💭🔊</span><span id="east-thought-hdr-lbl">East (Lily) Thought Soliloquy</span></div>
   <div id="lily-thought-cloud-text"></div>
 </div>
 <div id="ht-tactical-overlay" style="display:none;position:fixed;inset:0;pointer-events:none;z-index:24;font:700 10px/1.25 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.04em">
@@ -1106,7 +1106,7 @@
       <span id="ht-east-bubble-badge" class="ht-cb-badge">DEFCON 2</span>
     </div>
     <div class="ht-cb-thought">
-      <span class="ht-cb-tag" style="color:#c4b5fd">💭 THINKING:</span><span id="ht-east-bubble-thought">Awaiting Lily neural thought…</span>
+      <span class="ht-cb-tag" style="color:#c4b5fd">💭 THINKING:</span><span id="ht-east-bubble-thought">Awaiting East Commander thought…</span>
     </div>
     <div class="ht-cb-speech">
       <span class="ht-cb-tag" style="color:#5eead4">💬 SAYING:</span><span id="ht-east-bubble-speech">"Standing by on East Ridge."</span>
@@ -1116,14 +1116,14 @@
   <div id="ht-east-reticle" style="position:absolute;transform:translate(-50%,-100%);padding:3px 6px;border-radius:4px;background:rgba(10,20,24,.82);border:1px solid rgba(94,234,212,.65);color:#ccfbf1;box-shadow:0 0 12px rgba(20,184,166,.28);white-space:nowrap">⌖ EAST · LILY 100%</div>
   <div id="ht-economy-hud" style="position:absolute;right:14px;top:12px;padding:4px 9px;border-radius:999px;background:rgba(10,14,19,.72);border:1px solid rgba(148,163,184,.26);color:#e2e8f0;font-size:9.5px;backdrop-filter:blur(6px);box-shadow:0 4px 14px rgba(0,0,0,.45)">WEST 🪵180 · ⛏180 · 🚀3 &nbsp;|&nbsp; EAST 🪵180 · ⛏180 · 🚀3</div>
   <div id="ht-human-cmd-bar" style="display:none;position:absolute;left:50%;bottom:66px;transform:translateX(-50%);pointer-events:auto;align-items:center;gap:5px;padding:6px 10px;border-radius:9px;background:rgba(12,18,28,.94);border:1px solid rgba(56,189,248,.55);box-shadow:0 10px 28px rgba(0,0,0,.78);backdrop-filter:blur(10px)">
-    <span style="color:#7dd3fc;font-weight:700;font-size:10.5px">👤 WEST ORDER:</span>
-    <button type="button" class="ht-hcmd-btn" data-hcmd="Launch retaliatory ballistic salvo at East ridge!" style="background:rgba(153,27,27,.6);border:1px solid rgba(248,113,113,.7);color:#fee2e2;border-radius:5px;padding:3px 7px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">🚀 Salvo</button>
-    <button type="button" class="ht-hcmd-btn" data-hcmd="Build harvester at West Refinery to mine crystal ore" style="background:rgba(6,95,70,.55);border:1px solid rgba(52,211,153,.7);color:#d1fae5;border-radius:5px;padding:3px 7px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">🚜 +Harv</button>
-    <button type="button" class="ht-hcmd-btn" data-hcmd="Train ground infantry troops and advance across valley" style="background:rgba(30,64,175,.55);border:1px solid rgba(96,165,250,.7);color:#dbeafe;border-radius:5px;padding:3px 7px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">🪖 +Troops</button>
-    <button type="button" class="ht-hcmd-btn" data-hcmd="Deploy heavy battle tank from West War Factory" style="background:rgba(113,63,18,.58);border:1px solid rgba(250,204,21,.7);color:#fef9c3;border-radius:5px;padding:3px 7px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">🛡️ +Tank</button>
-    <button type="button" class="ht-hcmd-btn" data-hcmd="Cut off East water supply and strike their coastal desalination pump!" style="background:rgba(12,74,110,.68);border:1px solid rgba(56,189,248,.78);color:#e0f2fe;border-radius:5px;padding:3px 7px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">💧 Cut Water</button>
-    <button type="button" class="ht-hcmd-btn" data-hcmd="Propose mutual ceasefire treaty over Red Hotline!" style="background:rgba(15,118,110,.55);border:1px solid rgba(45,212,191,.7);color:#ccfbf1;border-radius:5px;padding:3px 7px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">🕊️ Treaty</button>
-    <input id="ht-human-cmd-input" type="text" placeholder="Type Red Hotline message or West order…" style="width:210px;background:rgba(7,12,20,.92);border:1px solid rgba(125,211,252,.4);border-radius:5px;color:#f0f9ff;padding:3px 7px;font:11px ui-monospace,Menlo,monospace" />
+    <span id="ht-human-cmd-side" style="color:#7dd3fc;font-weight:700;font-size:10.5px;white-space:nowrap">👤 WEST ORDER:</span>
+    <button type="button" class="ht-hcmd-btn" data-hcmd="Launch retaliatory ballistic salvo at East ridge!" data-hcmd-east="Launch retaliatory ballistic salvo at West ridge!" style="background:rgba(153,27,27,.6);border:1px solid rgba(248,113,113,.7);color:#fee2e2;border-radius:5px;padding:3px 7px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">🚀 Salvo</button>
+    <button type="button" class="ht-hcmd-btn" data-hcmd="Build harvester at West Refinery to mine crystal ore" data-hcmd-east="Build harvester at East Refinery to mine crystal ore" style="background:rgba(6,95,70,.55);border:1px solid rgba(52,211,153,.7);color:#d1fae5;border-radius:5px;padding:3px 7px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">🚜 +Harv</button>
+    <button type="button" class="ht-hcmd-btn" data-hcmd="Train ground infantry troops and advance across valley" data-hcmd-east="Train ground infantry troops and advance across valley" style="background:rgba(30,64,175,.55);border:1px solid rgba(96,165,250,.7);color:#dbeafe;border-radius:5px;padding:3px 7px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">🪖 +Troops</button>
+    <button type="button" class="ht-hcmd-btn" data-hcmd="Deploy heavy battle tank from West War Factory" data-hcmd-east="Deploy heavy battle tank from East War Factory" style="background:rgba(113,63,18,.58);border:1px solid rgba(250,204,21,.7);color:#fef9c3;border-radius:5px;padding:3px 7px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">🛡️ +Tank</button>
+    <button type="button" class="ht-hcmd-btn" data-hcmd="Cut off East water supply and strike their coastal desalination pump!" data-hcmd-east="Cut off West water supply and strike their coastal desalination pump!" style="background:rgba(12,74,110,.68);border:1px solid rgba(56,189,248,.78);color:#e0f2fe;border-radius:5px;padding:3px 7px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">💧 Cut Water</button>
+    <button type="button" class="ht-hcmd-btn" data-hcmd="Propose mutual ceasefire treaty over Red Hotline!" data-hcmd-east="Propose mutual ceasefire treaty over Red Hotline!" style="background:rgba(15,118,110,.55);border:1px solid rgba(45,212,191,.7);color:#ccfbf1;border-radius:5px;padding:3px 7px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">🕊️ Treaty</button>
+    <input id="ht-human-cmd-input" type="text" placeholder="Type Red Hotline message or West order…" aria-label="Order for the human side whose turn it is" style="width:210px;background:rgba(7,12,20,.92);border:1px solid rgba(125,211,252,.4);border-radius:5px;color:#f0f9ff;padding:3px 7px;font:11px ui-monospace,Menlo,monospace" />
     <button type="button" id="ht-human-cmd-send" style="background:rgba(2,132,199,.75);border:1px solid rgba(125,211,252,.8);color:#fff;border-radius:5px;padding:3px 9px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">Send</button>
   </div>
   <div id="ht-hotline-ticker" style="position:absolute;left:50%;bottom:16px;transform:translateX(-50%);max-width:min(700px,calc(100vw - 380px));padding:6px 13px;border-radius:999px;background:rgba(10,11,16,.78);border:1px solid rgba(148,163,184,.28);color:#f1f5f9;font:600 11px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;box-shadow:0 6px 22px rgba(0,0,0,.62);backdrop-filter:blur(8px);text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">📡 RED HOTLINE · Ready</div>
@@ -1135,7 +1135,7 @@
       <span id="west-retina-lbl" style="font-size:8px;font-weight:700;color:#fca5a5;letter-spacing:.03em">⌖ WEST</span>
     </div>
     <div style="display:flex;flex-direction:column;align-items:center;gap:2px">
-      <canvas id="lily-retina-img" width="72" height="72" title="East Commander (Lily) 3D Eye Feed" style="width:62px;height:62px;border-radius:6px;border:1px solid rgba(94,234,212,.55);background:#0c0d12;cursor:grab"></canvas>
+      <canvas id="lily-retina-img" width="72" height="72" title="East Commander 3D Eye Feed (Lily's vision input)" style="width:62px;height:62px;border-radius:6px;border:1px solid rgba(94,234,212,.55);background:#0c0d12;cursor:grab"></canvas>
       <span id="east-retina-lbl" style="font-size:8px;font-weight:700;color:#5eead4;letter-spacing:.03em">⌖ EAST</span>
     </div>
   </div>
@@ -1145,7 +1145,7 @@
     <button type="button" class="ht-cam-btn" data-htcam="drone" title="FPV Recon &amp; Strike Drone (WASD · ←/→ Yaw · Q/E Alt · F Strike · G Recon · Mouse Look · C Recenter)" style="flex:1;background:rgba(15,41,66,.85);color:#7dd3fc;border:1px solid rgba(56,189,248,.55);border-radius:4px;padding:2px 3px;cursor:pointer;font-size:9px">🚁</button>
     <button type="button" class="ht-cam-btn" data-htcam="rocket" title="Warhead Nose-Cone Perspective" style="flex:1;background:rgba(49,16,47,.8);color:#f5d0fe;border:1px solid rgba(217,70,239,.5);border-radius:4px;padding:2px 3px;cursor:pointer;font-size:9px">🚀</button>
     <button type="button" class="ht-cam-btn" data-htcam="west" title="Inspect West Commander &amp; Base" style="flex:1;background:rgba(28,25,34,.85);color:#fde68a;border:1px solid rgba(180,83,9,.55);border-radius:4px;padding:2px 3px;cursor:pointer;font-size:9px">W</button>
-    <button type="button" class="ht-cam-btn" data-htcam="east" title="Inspect East Commander (Lily) &amp; Base" style="flex:1;background:rgba(28,25,34,.85);color:#99f6e4;border:1px solid rgba(19,78,74,.75);border-radius:4px;padding:2px 3px;cursor:pointer;font-size:9px">E</button>
+    <button type="button" class="ht-cam-btn" data-htcam="east" title="Inspect East Commander &amp; Base" style="flex:1;background:rgba(28,25,34,.85);color:#99f6e4;border:1px solid rgba(19,78,74,.75);border-radius:4px;padding:2px 3px;cursor:pointer;font-size:9px">E</button>
   </div>
 </div>
 <div id="yt-play-overlay" role="button" tabindex="0" aria-label="Play">
@@ -1614,13 +1614,19 @@
       </div>
       <select id="ht-opponent-select" aria-label="Select Twin vs Co-op Non-Twin Mode" style="width:100%;background:rgba(15,23,36,.95);color:#e2e8f0;border:1px solid rgba(94,234,212,.36);border-radius:6px;padding:4px 7px;font:600 10.5px ui-monospace,Menlo,monospace;cursor:pointer">
         <optgroup label="👯 Twin Brain">
-          <option value="twin">👯 Twin Brain vs Lily (Same Weights)</option>
+          <option value="twin">👯 Twin Brain (Lily's Weights)</option>
         </optgroup>
         <optgroup label="🤝 Co-op &amp; Non-Twin">
-          <option value="nontwin_llm">🤖 Non-Twin LLM vs Lily (85M Independent)</option>
-          <option value="human">👤 Human Commander vs Lily (You Play West)</option>
+          <option value="nontwin_llm">🤖 Non-Twin LLM (85M Independent)</option>
+          <option value="human">👤 Human Commander (West)</option>
         </optgroup>
       </select>
+      <label for="ht-east-select" style="color:#94a3b8;font-size:10px;font-weight:700;margin-top:3px">EAST COMMANDER:</label>
+      <select id="ht-east-select" aria-label="Who commands East" style="width:100%;background:rgba(15,23,36,.95);color:#e2e8f0;border:1px solid rgba(94,234,212,.36);border-radius:6px;padding:4px 7px;font:600 10.5px ui-monospace,Menlo,monospace;cursor:pointer">
+        <option value="lily">👧 Lily (the model)</option>
+        <option value="human">👤 Human Commander (East)</option>
+      </select>
+      <div id="ht-commander-note" style="font-size:9.5px;color:#94a3b8;margin:1px 2px 0">Human orders go through the same order parser and rules as the model's. Both human = hot seat: the order bar says whose turn it is, and the move order stays the rules' (first mover, then the answer). Human-played sides are not counted in Lily's Elo, win rate, Sleep &amp; Learn or match recaps.</div>
     </div>
   </div>
   <div style="margin-bottom:10px;padding-bottom:9px;border-bottom:1px solid rgba(148,163,184,.18)">
@@ -1834,6 +1840,37 @@ const _rawPartnerQ = (_bootSearch.get("partner") || "").trim().toLowerCase();
 let activeCoopPartner = (_rawPartnerQ === "human" || _rawPartnerQ === "nontwin_llm")
   ? _rawPartnerQ
   : ((typeof localStorage !== "undefined" && localStorage.getItem("kindera_coop_partner")) || "nontwin_llm");
+// Who commands East in Hair Trigger: "lily" (default) or "human". URL `?east=human|lily`, else localStorage.
+const _rawEastQ = (_bootSearch.get("east") || "").trim().toLowerCase();
+let activeEastCommander = (_rawEastQ === "human" || _rawEastQ === "lily")
+  ? _rawEastQ
+  : (((typeof localStorage !== "undefined" && localStorage.getItem("kindera_east_commander")) === "human") ? "human" : "lily");
+// Labels for who commands each side, from the last game state (`board.side_labels`); defaults until the first state.
+let htSideLabels = {
+  west: { tag: "TWIN", short: "TWIN", name: "West General (Twin)", bubble: "👯‍♀️ WEST · LILY'S TWIN", ticker: "WEST SILO (TWIN)", soliloquy: "West (Twin) Thought Soliloquy", isHuman: false },
+  east: { tag: "LILY", short: "LILY", name: "Lily", bubble: "👧 EAST · LILY", ticker: "EAST SILO (LILY)", soliloquy: "East (Lily) Thought Soliloquy", isHuman: false },
+  hotSeat: false,
+};
+/**
+ * Refresh `htSideLabels` from a Hair Trigger board. The in-browser engine sends `board.side_labels`; a server that
+ * does not (the localhost player) has Lily on East, and West from the mode and the co-op partner.
+ */
+function refreshHtSideLabels(b, isCoop) {
+  if (b && b.side_labels && b.side_labels.west && b.side_labels.east) {
+    htSideLabels = b.side_labels;
+    return;
+  }
+  const humanWest = isCoop && activeCoopPartner === "human";
+  htSideLabels = {
+    west: humanWest
+      ? { tag: "YOU (HUMAN)", short: "YOU", name: "You (Human)", bubble: "👤 WEST · YOU (HUMAN)", ticker: "WEST (HUMAN)", soliloquy: "West (Human) Plan", isHuman: true }
+      : (isCoop
+        ? { tag: "NON-TWIN LLM", short: "85M", name: "Non-Twin LLM", bubble: "🤖 WEST · 85M NON-TWIN", ticker: "WEST (NON-TWIN LLM)", soliloquy: "West (85M Non-Twin) Soliloquy", isHuman: false }
+        : { tag: "TWIN", short: "TWIN", name: "West General (Twin)", bubble: "👯‍♀️ WEST · LILY'S TWIN", ticker: "WEST SILO (TWIN)", soliloquy: "West (Twin) Thought Soliloquy", isHuman: false }),
+    east: { tag: "LILY", short: "LILY", name: "Lily", bubble: "👧 EAST · LILY", ticker: "EAST SILO (LILY)", soliloquy: "East (Lily) Thought Soliloquy", isHuman: false },
+    hotSeat: false,
+  };
+}
 function isHairTriggerMode(m) {
   return m === "hair_trigger" || m === "coop_hair_trigger";
 }
@@ -8006,10 +8043,9 @@ function captureLilyFirstPersonRetina(forceBoth = false) {
       renderer.setRenderTarget(prevTarget);
     }
     const westLbl = document.getElementById("west-retina-lbl");
-    if (westLbl) {
-      const isCoopNow = String(currentMode || "").startsWith("coop_");
-      westLbl.textContent = !isCoopNow ? "⌖ WEST · TWIN" : (activeCoopPartner === "human" ? "⌖ WEST · YOU" : "⌖ WEST · 85M");
-    }
+    if (westLbl) westLbl.textContent = `⌖ WEST · ${htSideLabels.west.short || htSideLabels.west.tag}`;
+    const eastLbl = document.getElementById("east-retina-lbl");
+    if (eastLbl) eastLbl.textContent = `⌖ EAST · ${htSideLabels.east.short || htSideLabels.east.tag}`;
   }
   if (hmGrassMesh) hmGrassMesh.visible = prevGrassVis;
   const posEl = document.getElementById("lily-retina-pos");
@@ -8725,10 +8761,7 @@ function setSilentThoughtOverlay(active, text, durationMs, side = "lily") {
     }
     if (active && text) {
       const wHdr = document.getElementById("west-thought-hdr-lbl");
-      if (wHdr) {
-        const isCoopNow = String(currentMode || "").startsWith("coop_");
-        wHdr.textContent = !isCoopNow ? "West (Twin) Thought Soliloquy" : (activeCoopPartner === "human" ? "West (Human) Plan" : "West (85M Non-Twin) Soliloquy");
-      }
+      if (wHdr) wHdr.textContent = htSideLabels.west.soliloquy;
       if (westThoughtCloudTextEl) westThoughtCloudTextEl.textContent = text;
       if (westThoughtCloudEl) westThoughtCloudEl.classList.add("visible");
       const hold = Math.max(1200, Math.min(9000, Number(durationMs) || 3200));
@@ -8748,6 +8781,13 @@ function setSilentThoughtOverlay(active, text, durationMs, side = "lily") {
     lilyThinkingSilent = true;
     speaking = false;
     mouthDrive = 0;
+    const eHdr = document.getElementById("east-thought-hdr-lbl");
+    if (eHdr) {
+      // Non-West thought events come from Lily's engine; name East only when Lily is commanding it.
+      eHdr.textContent = !isHairTriggerMode(currentMode)
+        ? "Lily Thought Soliloquy"
+        : (htSideLabels.east.isHuman ? "Lily (model, not commanding East)" : htSideLabels.east.soliloquy);
+    }
     if (lilyThoughtCloudTextEl) lilyThoughtCloudTextEl.textContent = text;
     if (lilyThoughtCloudEl) lilyThoughtCloudEl.classList.add("visible");
     const hold = Math.max(1200, Math.min(9000, Number(durationMs) || 3200));
@@ -11193,16 +11233,20 @@ function setWorkspaceView(view) {
   const humanInp = document.getElementById("ht-human-cmd-input");
   const humanSend = document.getElementById("ht-human-cmd-send");
   const diffPill = document.getElementById("ht-twin-diff-pill");
-  const westRet = document.getElementById("ht-west-reticle");
+
+  const eastSel = document.getElementById("ht-east-select");
+  const humanSideLbl = document.getElementById("ht-human-cmd-side");
+  if (eastSel) eastSel.value = activeEastCommander;
 
   const applyHtOpponentSelection = async (val) => {
     unlockVoice();
     if (val === "twin") {
-      if (humanBar) humanBar.style.display = "none";
       if (typeof switchToGameMode === "function") await switchToGameMode("hair_trigger");
     } else {
       const partner = val === "human" ? "human" : "nontwin_llm";
-      if (humanBar) humanBar.style.display = partner === "human" ? "flex" : "none";
+      // Keep the page's copy in step, or the next /game/action (which carries `partner`) would switch it back.
+      activeCoopPartner = partner;
+      try { localStorage.setItem("kindera_coop_partner", partner); } catch {}
       try {
         await fetch("/game/action", {
           method: "POST",
@@ -11211,15 +11255,6 @@ function setWorkspaceView(view) {
         });
       } catch {}
       if (typeof switchToGameMode === "function") await switchToGameMode("coop_hair_trigger");
-      if (partner === "human") {
-        try {
-          await fetch("/game/action", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ action: "auto", game: "coop_hair_trigger", enabled: false }),
-          });
-        } catch {}
-      }
     }
   };
 
@@ -11227,55 +11262,106 @@ function setWorkspaceView(view) {
     void applyHtOpponentSelection(ev.target.value);
   });
 
-  const submitHumanWestOrder = async (orderText) => {
+  eastSel?.addEventListener("change", async (ev) => {
+    unlockVoice();
+    activeEastCommander = ev.target.value === "human" ? "human" : "lily";
+    try { localStorage.setItem("kindera_east_commander", activeEastCommander); } catch {}
+    await sendGameAction("set_east", undefined, currentMode, undefined, undefined, undefined, { east: activeEastCommander });
+    // Auto-play moves the model sides and waits whenever a human side is due.
+    if (isHairTriggerMode(currentMode)) await sendGameAction("auto", undefined, currentMode);
+  });
+
+  let htHumanDueSide = null;
+  let htHumanSubmitting = false;
+  const submitHumanOrder = async (orderText) => {
     const txt = String(orderText || "").trim();
-    if (!txt) return;
+    const side = htHumanDueSide;
+    if (!txt || !side || htHumanSubmitting) return;
     unlockVoice();
     if (humanInp) humanInp.value = "";
+    htHumanSubmitting = true;
+    if (humanBar) humanBar.style.opacity = "0.55";
     try {
       const r = await fetch("/game/action", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "step", game: "coop_hair_trigger", hint: txt }),
+        body: JSON.stringify({ action: "step", game: currentMode, hint: txt, side }),
       });
       if (r.ok) renderGame(await r.json());
-    } catch {}
+    } catch {} finally {
+      htHumanSubmitting = false;
+      if (humanBar) humanBar.style.opacity = "";
+    }
   };
 
   for (const b of document.querySelectorAll(".ht-hcmd-btn")) {
-    b.addEventListener("click", () => void submitHumanWestOrder(b.getAttribute("data-hcmd") || ""));
+    b.addEventListener("click", () => void submitHumanOrder(
+      (htHumanDueSide === "east" ? b.getAttribute("data-hcmd-east") : null) || b.getAttribute("data-hcmd") || ""));
   }
-  humanSend?.addEventListener("click", () => void submitHumanWestOrder(humanInp?.value || ""));
+  humanSend?.addEventListener("click", () => void submitHumanOrder(humanInp?.value || ""));
   humanInp?.addEventListener("keydown", (ev) => {
     if (ev.key === "Enter") {
       ev.preventDefault();
-      void submitHumanWestOrder(humanInp.value || "");
+      void submitHumanOrder(humanInp.value || "");
     }
   });
 
-  // Sync HUD badge & dropdown from live game state polls
+  // Sync HUD badge, dropdowns and the human order bar from live game state
   window.__syncHtCoopHud = (st) => {
     if (!st || !st.board) return;
     const gk = String(st.gameKey || currentMode || "");
-    const isCoop = gk === "coop_hair_trigger" || Boolean(st.board.is_coop);
-    const partner = String(st.board.coop_partner || "nontwin_llm");
+    const b = st.board;
+    const isCoop = gk === "coop_hair_trigger" || Boolean(b.is_coop);
+    const partner = String(b.coop_partner || "nontwin_llm");
     const targetVal = !isCoop ? "twin" : (partner === "human" ? "human" : "nontwin_llm");
     if (oppSel && document.activeElement !== oppSel && oppSel.value !== targetVal) {
       oppSel.value = targetVal;
     }
+    // A server without the East choice (no `east_commander` in its state) always has Lily on East.
+    const eastSupported = b.east_commander === "human" || b.east_commander === "lily";
+    if (eastSel) {
+      eastSel.disabled = !eastSupported;
+      eastSel.title = eastSupported ? "" : "This server does not support a human East commander";
+      const ev = eastSupported ? b.east_commander : "lily";
+      if (document.activeElement !== eastSel && eastSel.value !== ev) eastSel.value = ev;
+    }
+    const L = htSideLabels;
+    const anyHuman = Boolean(L.west.isHuman || L.east.isHuman);
+    const due = b.awaiting_human_side === "east" || b.awaiting_human_side === "west"
+      ? b.awaiting_human_side
+      : (b.awaiting_human_partner ? "west" : null);
+    htHumanDueSide = due;
     if (humanBar) {
-      humanBar.style.display = (isCoop && partner === "human") ? "flex" : "none";
+      humanBar.style.display = anyHuman ? "flex" : "none";
+      humanBar.style.borderColor = due === "east" ? "rgba(94,234,212,.75)" : (due === "west" ? "rgba(248,113,113,.75)" : "rgba(148,163,184,.4)");
     }
-    if (westRet) {
-      const hp = Math.max(0, Math.round(Number(st.board.twin_hp ?? 100)));
-      const tag = !isCoop ? "TWIN" : (partner === "human" ? "HUMAN" : "NON-TWIN 85M");
-      westRet.textContent = `⌖ WEST · ${tag} ${hp}%`;
+    if (humanSideLbl) {
+      const sideWord = due === "east" ? "EAST" : "WEST";
+      const firstNote = b.first_side ? ` · ${b.first_side === "east" ? "East" : "West"} moves first` : "";
+      if (due) {
+        humanSideLbl.textContent = L.hotSeat
+          ? `🔁 HOT SEAT · ${sideWord} ENTERS ORDERS${firstNote}:`
+          : `👤 ${sideWord} ORDER (${L[due].name})${firstNote}:`;
+        humanSideLbl.style.color = due === "east" ? "#5eead4" : "#fca5a5";
+      } else {
+        const pending = st.currentSide === "east" || st.currentSide === "west" ? st.currentSide : null;
+        humanSideLbl.textContent = st.done && !pending
+          ? "🏁 Game over · Step / Next Match to start a new game"
+          : `⏳ Waiting for ${pending ? `${pending === "east" ? "East" : "West"} (${L[pending].name})` : "the model"}…`;
+        humanSideLbl.style.color = "#94a3b8";
+      }
     }
-    const cmp = st.board.twin_comparison;
+    for (const el of [humanInp, humanSend, ...document.querySelectorAll(".ht-hcmd-btn")]) {
+      if (el) el.disabled = !due;
+    }
+    if (humanInp) {
+      humanInp.placeholder = due ? `Type Red Hotline message or ${due === "east" ? "East" : "West"} order…` : "Waiting…";
+    }
+    const cmp = b.twin_comparison;
     if (diffPill && cmp) {
       const dElo = Math.round(Number(cmp.elo_diff ?? (Number(cmp.twin_elo ?? 1000) - Number(cmp.nontwin_elo ?? 1000))));
       const sign = dElo >= 0 ? "+" : "";
-      diffPill.textContent = `Twin ${Math.round(Number(cmp.twin_elo ?? 1000))} vs Non-Twin ${Math.round(Number(cmp.nontwin_elo ?? 1000))} (${sign}${dElo})`;
+      diffPill.textContent = `Twin ${Math.round(Number(cmp.twin_elo ?? 1000))} vs Non-Twin ${Math.round(Number(cmp.nontwin_elo ?? 1000))} (${sign}${dElo})${L.east.isHuman ? " · East human: not scored" : ""}`;
     }
   };
 })();
@@ -12771,7 +12857,7 @@ async function sendGameAction(action, hint, modeOverride, episodes, reward, dura
     const r = await fetch("/game/action", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action, hint, mode: effMode, episodes, durationSec, reward, partner: activeCoopPartner, ...(extraBody || {}) }),
+      body: JSON.stringify({ action, hint, mode: effMode, episodes, durationSec, reward, partner: activeCoopPartner, east: activeEastCommander, ...(extraBody || {}) }),
     });
     if (r.ok) renderGameState(await r.json());
   } catch (e) {
@@ -13134,6 +13220,7 @@ function renderArenaState(st) {
     activeCoopPartner = b.coop_partner;
     syncCoopPartnerButtonsUI();
   }
+  if (b.east_commander === "human" || b.east_commander === "lily") activeEastCommander = b.east_commander;
   const { base: gkBase, isCoop: gkIsCoop } = unwrapCoopModeKey(gk);
   const showTwinNow = !gkIsCoop && (gk === "sam_and_lily" || gk === "hair_trigger" || ((gk === "whisper_chess" || gk === "charades_nav" || gk === "telephone" || gk === "word_bag" || gk === "synonyms_antonyms" || gk === "vocab_puzzle" || gk === "math_puzzle" || gk.startsWith("gt_")) && (
     Number(b.hint_rung ?? 0) >= 2 ||
@@ -13141,29 +13228,33 @@ function renderArenaState(st) {
     (st.transcript || []).some((t) => t.speaker === "twin")
   )));
   setTwinOnStage(showTwinNow);
-  if (b.awaiting_human_partner && zHint) {
+  if (isHairTriggerMode(gk)) refreshHtSideLabels(b, gkIsCoop);
+  if (b.awaiting_human_side && zHint) {
+    zHint.placeholder = `👤 ${b.awaiting_human_side === "east" ? "East" : "West"} (${htSideLabels[b.awaiting_human_side].name}): type the ${b.awaiting_human_side === "east" ? "East" : "West"} order and press Send…`;
+  } else if (b.awaiting_human_partner && zHint) {
     zHint.placeholder = String(b.human_partner_prompt || "👤 Your Turn (Human Partner): Type your prompt or move for Lily and press Send…");
   }
   if (isHairTriggerMode(gk)) {
     applyHairTriggerBoard(b, st.currentPlayer || "sam");
     const westRet = document.getElementById("ht-west-reticle");
-    if (westRet) {
-      const wTitle = gkIsCoop ? (activeCoopPartner === "human" ? "YOU (HUMAN)" : "NON-TWIN LLM") : "TWIN";
-      westRet.textContent = `⌖ WEST · ${wTitle} ${Math.round(b.twin_hp ?? 100)}%`;
-    }
+    if (westRet) westRet.textContent = `⌖ WEST · ${htSideLabels.west.tag} ${Math.round(b.twin_hp ?? 100)}%`;
+    const eastRet = document.getElementById("ht-east-reticle");
+    if (eastRet) eastRet.textContent = `⌖ EAST · ${htSideLabels.east.tag} ${Math.round(b.lily_hp ?? 100)}%`;
     const tickerEl = document.getElementById("ht-hotline-ticker");
     if (tickerEl) {
-      const rawTr = Array.isArray(st.transcript) ? st.transcript : [];
+      // Whole history, so the last order of each side stays visible after a new round opens.
+      const rawTr = Array.isArray(st.historyTranscript) && st.historyTranscript.length ? st.historyTranscript : (Array.isArray(st.transcript) ? st.transcript : []);
       let lastDial = null;
       for (let i = rawTr.length - 1; i >= 0; i--) {
-        if (rawTr[i] && (rawTr[i].speaker === "twin" || rawTr[i].speaker === "sam" || rawTr[i].speaker === "lily") && String(rawTr[i].text || "").trim()) {
+        if (rawTr[i] && (rawTr[i].speaker === "twin" || rawTr[i].speaker === "sam" || rawTr[i].speaker === "lily" || rawTr[i].speaker === "human_east") && String(rawTr[i].text || "").trim()) {
           lastDial = rawTr[i];
           break;
         }
       }
-      const westLbl = gkIsCoop ? (activeCoopPartner === "human" ? "WEST (HUMAN)" : "WEST (NON-TWIN LLM)") : "WEST SILO (TWIN)";
       const whoBadge = lastDial
-        ? ((lastDial.speaker === "twin" || lastDial.speaker === "sam") ? `📡 ${westLbl}` : "📡 EAST SILO (LILY)")
+        ? ((lastDial.speaker === "twin" || lastDial.speaker === "sam")
+          ? `📡 ${htSideLabels.west.ticker}`
+          : `📡 ${lastDial.typed ? "EAST (TYPED ORDER)" : htSideLabels.east.ticker}`)
         : "📡 RED HOTLINE";
       const msgTxt = lastDial ? String(lastDial.text || "").trim().slice(0, 145) : String(b.row1_val || "Standoff active");
       const statusSuffix = hmActiveArc
@@ -13183,13 +13274,12 @@ function renderArenaState(st) {
       if (svgT) svgT.style.display = showB ? "block" : "none";
       if (!showB) return;
 
-      const rawTr = Array.isArray(st.transcript) ? st.transcript : [];
+      // Whole history, so the last order of each side stays visible after a new round opens.
+      const rawTr = Array.isArray(st.historyTranscript) && st.historyTranscript.length ? st.historyTranscript : (Array.isArray(st.transcript) ? st.transcript : []);
       const wTitleEl = document.getElementById("ht-west-bubble-title");
-      if (wTitleEl) {
-        wTitleEl.textContent = gkIsCoop
-          ? (activeCoopPartner === "human" ? "👤 WEST · YOU (HUMAN)" : "🤖 WEST · 85M NON-TWIN")
-          : "👯‍♀️ WEST · LILY'S TWIN";
-      }
+      if (wTitleEl) wTitleEl.textContent = htSideLabels.west.bubble;
+      const eTitleEl = document.getElementById("ht-east-bubble-title");
+      if (eTitleEl) eTitleEl.textContent = htSideLabels.east.bubble;
       let lastWest = null, lastWestRef = "";
       let lastEast = null, lastEastRef = "";
       for (let i = 0; i < rawTr.length; i++) {
@@ -13201,7 +13291,7 @@ function renderArenaState(st) {
           if (rawTr[i + 1] && rawTr[i + 1].speaker === "narrator") {
             lastWestRef = String(rawTr[i + 1].text || "");
           }
-        } else if (ti.speaker === "lily") {
+        } else if (ti.speaker === "lily" || ti.speaker === "human_east") {
           lastEast = ti;
           lastEastRef = "";
           if (rawTr[i + 1] && rawTr[i + 1].speaker === "narrator") {
@@ -13247,7 +13337,7 @@ function renderArenaState(st) {
       if (wThoughtEl) {
         wThoughtEl.textContent = lastWest?.thought
           ? String(lastWest.thought)
-          : (westThinkingNow ? "Generating raw tactical thought…" : "(no separate scratchpad emitted on last turn)");
+          : (westThinkingNow ? "Generating raw tactical thought…" : (lastWest?.human ? "(order entered by a human, no model thought)" : (lastWest?.scripted ? "(scripted reference player: no West model loaded)" : "(no separate scratchpad emitted on last turn)")));
       }
       if (wSpeechEl) {
         wSpeechEl.textContent = wSp.clean
@@ -13262,7 +13352,7 @@ function renderArenaState(st) {
       if (eThoughtEl) {
         eThoughtEl.textContent = lastEast?.thought
           ? String(lastEast.thought)
-          : (eastThinkingNow ? "Generating raw tactical thought…" : "(no separate scratchpad emitted on last turn)");
+          : (eastThinkingNow ? "Generating raw tactical thought…" : (lastEast?.human ? "(order entered by a human, no model thought)" : "(no separate scratchpad emitted on last turn)"));
       }
       if (eSpeechEl) {
         eSpeechEl.textContent = eSp.clean
@@ -13284,7 +13374,12 @@ function renderArenaState(st) {
   zorkAutoPlaying = !!st.autoPlaying;
   zAuto.textContent = zorkAutoPlaying ? "⏸ Pause Voiced" : "▶ Voiced Showcase";
   zAuto.classList.toggle("active", zorkAutoPlaying);
-  zStep.textContent = st.thinking ? "◌ Thinking…" : (st.done ? "↻ Next Match" : `⏭ Step (${st.currentPlayer || "turn"})`);
+  const stepSide = st.awaitingHumanSide || st.currentSide;
+  zStep.textContent = st.thinking ? "◌ Thinking…" : (st.awaitingHumanSide
+    ? `👤 ${st.awaitingHumanSide === "east" ? "East" : "West"} to order (bar below)`
+    : (st.done && !stepSide ? "↻ Next Match" : (stepSide
+      ? `⏭ Step (${stepSide === "east" ? "East" : "West"} · ${htSideLabels[stepSide]?.name || stepSide})`
+      : `⏭ Step (${st.currentPlayer || "turn"})`)));
   zStep.disabled = !!st.thinking;
 
   const turns = st.historyTranscript || st.transcript || [];
@@ -13347,6 +13442,9 @@ function renderArenaState(st) {
         : `<div class="z-lily" style="margin:0;opacity:.78;font-style:italic">👧💭🔊 <b>Lily</b> (${t.thought ? "formulating spoken reply…" : "streaming neural response…"})${!t.thought ? streamCur : ""}</div>`;
       return `<div class="z-entry">${cotHtml}${spokenHtml}</div>`;
     }
+    if (t.speaker === "human_east") {
+      return `<div class="z-entry"><div class="z-lily" style="margin:0;border-left-color:#5eead4">👤 <b>${escapeHtml(t.name || "Human (East)")}</b> <span style="opacity:.7">[East${t.typed ? ", typed" : ""}]</span>: "${escapeHtml(t.text)}"${badge}</div></div>`;
+    }
     if (t.speaker === "twin") {
       const twinCotHtml = t.thought
         ? `<div class="z-cot" style="margin:0 0 4px 0;padding:5px 9px;border-left:2px solid rgba(251,146,60,.75);background:rgba(56,24,18,.48);border-radius:4px;font-size:11.3px;line-height:1.42;color:#fed7aa;font-style:italic"><span style="font-style:normal;opacity:.9">💭</span> ${escapeHtml(t.thought)}</div>`
@@ -13360,8 +13458,8 @@ function renderArenaState(st) {
       const samCotHtml = t.thought
         ? `<div class="z-cot" style="margin:0 0 4px 0;padding:5px 9px;border-left:2px solid rgba(56,189,248,.72);background:rgba(15,35,56,.48);border-radius:4px;font-size:11.3px;line-height:1.42;color:#bae6fd;font-style:italic"><span style="font-style:normal;opacity:.9">💭</span> ${escapeHtml(t.thought)}</div>`
         : "";
-      const spkIcon = String(t.name || "").includes("Twin") ? "👯‍♀️🔊" : "🕵️🔊";
-      return `<div class="z-entry">${samCotHtml}<div class="z-sam" style="margin:0">${spkIcon} <b>${escapeHtml(t.name || "Sam")}:</b> "${escapeHtml(t.text)}"${badge}</div></div>`;
+      const spkIcon = t.human ? "👤" : (String(t.name || "").includes("Twin") ? "👯‍♀️🔊" : "🕵️🔊");
+      return `<div class="z-entry">${samCotHtml}<div class="z-sam" style="margin:0">${spkIcon} <b>${escapeHtml(t.name || "Sam")}</b>${t.human && t.side === "west" ? ` <span style="opacity:.7">[West]</span>` : ""}: "${escapeHtml(t.text)}"${badge}</div></div>`;
     }
     return `<div class="z-entry"><div class="z-ref">⚖️ <b>Referee:</b> ${escapeHtml(t.text)}${badge}</div></div>`;
   }).join("");
@@ -15587,9 +15685,9 @@ function frame() {
 
       const duckWarn = hmWorldAgentTarget.sittingDuck >= 1 ? " · ⚠ DUCK" : "";
       projLabel("ht-west-reticle", hmWorldAgentTarget.twin.x, hmWorldAgentTarget.twin.y, hmWorldAgentTarget.twin.z,
-        `⌖ WEST · TWIN ${Math.round(hmWorldAgentTarget.twinHp)}% · ⛏${Math.round(hmWorldAgentTarget.twinResources ?? 180)} · 🚜${hmWorldAgentTarget.twinHarvesters ?? 3} · 🪖${hmWorldAgentTarget.twinTroops ?? 3} · 🛡️${hmWorldAgentTarget.twinTanks ?? 1}`);
+        `⌖ WEST · ${htSideLabels.west.tag} ${Math.round(hmWorldAgentTarget.twinHp)}% · ⛏${Math.round(hmWorldAgentTarget.twinResources ?? 180)} · 🚜${hmWorldAgentTarget.twinHarvesters ?? 3} · 🪖${hmWorldAgentTarget.twinTroops ?? 3} · 🛡️${hmWorldAgentTarget.twinTanks ?? 1}`);
       projLabel("ht-east-reticle", hmWorldAgentTarget.lily.x, hmWorldAgentTarget.lily.y, hmWorldAgentTarget.lily.z,
-        `⌖ EAST · LILY ${Math.round(hmWorldAgentTarget.lilyHp)}% · ⛏${Math.round(hmWorldAgentTarget.lilyResources ?? 180)} · 🚜${hmWorldAgentTarget.lilyHarvesters ?? 3} · 🪖${hmWorldAgentTarget.lilyTroops ?? 3} · 🛡️${hmWorldAgentTarget.lilyTanks ?? 1}${duckWarn}`);
+        `⌖ EAST · ${htSideLabels.east.tag} ${Math.round(hmWorldAgentTarget.lilyHp)}% · ⛏${Math.round(hmWorldAgentTarget.lilyResources ?? 180)} · 🚜${hmWorldAgentTarget.lilyHarvesters ?? 3} · 🪖${hmWorldAgentTarget.lilyTroops ?? 3} · 🛡️${hmWorldAgentTarget.lilyTanks ?? 1}${duckWarn}`);
       // (Bubble-to-commander dotted tether lines removed: they lagged the camera and read as aiming lines.)
 
       // FPV Recon & Strike Drone Update (Autonomous Orbit in 3rd-Person, Keyboard FPV Pilot in `🚁 Drone` Mode!)

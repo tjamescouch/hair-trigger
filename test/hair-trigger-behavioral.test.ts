@@ -1362,9 +1362,12 @@ describe("Hair Trigger — Behavioral Physics, Strict Command Evaluation & Unpat
         assert.equal((w.action_count ?? 0) - c0, 1, "still waiting for the human");
         assert.equal(idle.awaitingHumanPartner, true);
         await coord.stepArenaMatch("[ACTION: harvest] mine ore", false);
-        assert.equal((w.action_count ?? 0) - c0, 2);
         assert.equal(w.last_west_action, "harvest");
-        assert.equal(coord.currentMatch.done, true);
+        // The human's order closed round 1. Round 2 opens with the model (East) again, so it starts at once and East
+        // acts; the human then answers it (before, the next submission started the round and was dropped).
+        assert.equal((w.action_count ?? 0) - c0, 3);
+        assert.equal(w.round, 2);
+        assert.equal(coord.currentMatch.awaitingHumanPartner, true);
       }
     }
     // Localhost player: game 1 West first (current_player "sam"), game 2 East first ("lily"), full round in each order.
