@@ -66,6 +66,19 @@ or tell the owner what is true.
 
     So vision perturbs the output but did not help on this small sample. Training it is the modality attenuation
     plan.
+  * **Scale sweep** (same 24 boards, model and frames, `ABL_VISION_SCALE`; the live path's scale, blank eyes unaffected; checked 2026-12-28):
+
+    | Scale | Agreement live (blank 18/24) | Valid live | Order kind changed | Reply text changed |
+    |---|---|---|---|---|
+    | ×0.1 (default) | 18/24 | 24/24 | 1 | 1 |
+    | ×0.25 | 18/24 | 24/24 | 0 | 0 |
+    | ×0.5 | 18/24 | 24/24 | 1 | 1 |
+    | ×1 | 18/24 | 23/24 | 5 | 9 |
+    | ×2 | 1/24 | 6/24 | 23 | 24 |
+
+    At ×2 the untrained visual bias breaks the model (13/24 replies had no `[ACTION:` tag, e.g. `[ACTION: and I have.`). This matches
+    the owner's observation in play (full strength corrupts the agents, ×0.25 is fine). The Settings slider keeps its 0–2 range as a
+    diagnostic but warns above ×0.5.
 * **Avatar motion has three sources:** a learned 14-gesture readout from the model's layers (`motor0.Wm`, partly hand-initialised and
   read from the finished order text), keyword matching on text for some gestures, and procedural blinks, breathing, gaze and lip sync.
   Do not describe it as only one of these.

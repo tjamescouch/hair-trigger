@@ -9,6 +9,8 @@
 // Memory-safe: one engine, boards run one at a time, each finished board is appended to out.jsonl (resume = rerun the
 // same command; done boards are skipped), and the run aborts if free system memory drops below ABL_MIN_FREE_MB
 // (default 2048) or the process RSS exceeds ABL_MAX_RSS_MB (default 6144).
+// ABL_VISION_SCALE (default 0.1, the game's default; range 0..2 like the Settings slider) sets the scale on the live-eye
+// path, so a sweep is one run per scale with its own out.jsonl. The blank-eye answer does not depend on the scale.
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -23,8 +25,20 @@ const [npz, nBoards, seedArg] = [process.argv[2], Number(process.argv[3] || 24),
 const outPath = process.argv[5] || `vision_ablation_${seedArg}.jsonl`;
 const os = await import("node:os");
 const MIN_FREE = Number(process.env.ABL_MIN_FREE_MB || 2048), MAX_RSS = Number(process.env.ABL_MAX_RSS_MB || 6144);
+// os.freemem() on macOS counts only truly free pages (often < 1 GB with tens of GB reclaimable), which tripped the guard
+// on an idle machine. On darwin count free + inactive + speculative + purgeable pages from vm_stat instead.
+const { execFileSync } = await import("node:child_process");
+function availableMB() {
+  if (process.platform !== "darwin") return os.freemem() / 1048576;
+  try {
+    const out = execFileSync("vm_stat", { encoding: "utf8" });
+    const page = Number(/page size of (\d+)/.exec(out)?.[1] || 16384);
+    const n = (k) => Number(new RegExp(`Pages ${k}:\\s+(\\d+)`).exec(out)?.[1] || 0);
+    return (n("free") + n("inactive") + n("speculative") + n("purgeable")) * page / 1048576;
+  } catch { return os.freemem() / 1048576; }
+}
 function memCheck(tag) {
-  const free = os.freemem() / 1048576, rss = process.memoryUsage().rss / 1048576;
+  const free = availableMB(), rss = process.memoryUsage().rss / 1048576;
   process.stderr.write(`[mem ${tag}] free ${free.toFixed(0)} MB, rss ${rss.toFixed(0)} MB\n`);
   if (rss > MAX_RSS) { process.stderr.write(`ABORT: rss ${rss.toFixed(0)} MB > ${MAX_RSS}\n`); process.exit(3); }
   if (free < MIN_FREE) { process.stderr.write(`ABORT: free memory ${free.toFixed(0)} MB < ${MIN_FREE}\n`); process.exit(3); }
@@ -36,6 +50,7 @@ const buf = fs.readFileSync(npz);
 const { tensors, shapes } = await loadNpzTensors(new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength));
 await engine.hotSwapTensors(tensors, shapes, path.basename(npz), { isBootstrap: false });
 engine.autoSleepEnabled = false;
+const visionScale = engine.setVisionScale(Number(process.env.ABL_VISION_SCALE ?? 0.1));
 if (process.env.FULLCTX === "1") Object.defineProperty(engine, "paramCount", { get: () => 19_000_000 });
 const hadWv = Object.prototype.hasOwnProperty.call(tensors, "vision0.Wv");
 
@@ -118,5 +133,5 @@ const n = rows.length;
 const agreeB = rows.filter((r) => r.blank === r.label).length, agreeL = rows.filter((r) => r.live === r.label).length;
 const kindChanged = rows.filter((r) => r.blank !== r.live).length, textChanged = rows.filter((r) => !r.sameText).length;
 const validB = rows.filter((r) => r.blank !== "invalid").length, validL = rows.filter((r) => r.live !== "invalid").length;
-console.log(JSON.stringify({ seed: seedArg, npz: path.basename(npz), checkpointHasVisionWv: hadWv, frameSource: "proxy top-down terrain render (not the in-game eye)", n,
+console.log(JSON.stringify({ seed: seedArg, npz: path.basename(npz), visionScale, checkpointHasVisionWv: hadWv, frameSource: "proxy top-down terrain render (not the in-game eye)", n,
   agreement: { blank: agreeB, live: agreeL }, valid: { blank: validB, live: validL }, drift: { orderKindChanged: kindChanged, replyTextChanged: textChanged }, rows }, null, 1));
