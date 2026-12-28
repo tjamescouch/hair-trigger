@@ -101,6 +101,7 @@ function bundleBrowserEsm(inFile, outFile) {
 }
 
 const inlineWorkerCode = bundleBrowserEsm(workerEntryPath, workerBundlePath);
+const inlineAimWorkerCode = bundleBrowserEsm(join(webSrcDir, "aim-worker.mjs"), join(webDir, "aim-worker-bundle.mjs"));
 const inlineBundleCode = bundleBrowserEsm(entryPath, bundlePath);
 
 // Escape `</script` inside string literals (e.g. BPE vocab tokens or WGSL comments) so inline `<script>` never terminates early!
@@ -110,9 +111,12 @@ const safeInlineJs = inlineBundleCode
 const safeWorkerJson = inlineWorkerCode
   ? JSON.stringify(inlineWorkerCode).replace(/<\/script/gi, "<\\/script")
   : '""';
+const safeAimWorkerJson = inlineAimWorkerCode
+  ? JSON.stringify(inlineAimWorkerCode).replace(/<\/script/gi, "<\\/script")
+  : '""';
 
 const BOOT_SNIPPET = safeInlineJs
-  ? `<script type="module">\nwindow.__HT_LLM_WORKER_CODE__ = ${safeWorkerJson};\n${safeInlineJs}\nwindow.__KINDERA_BOOT_PROMISE__ = bootKinderaInBrowser();\nawait window.__KINDERA_BOOT_PROMISE__;\n</script>`
+  ? `<script type="module">\nwindow.__HT_LLM_WORKER_CODE__ = ${safeWorkerJson};\nwindow.__HT_AIM_WORKER_CODE__ = ${safeAimWorkerJson};\n${safeInlineJs}\nwindow.__KINDERA_BOOT_PROMISE__ = bootKinderaInBrowser();\nawait window.__KINDERA_BOOT_PROMISE__;\n</script>`
   : `<script type="module">\nimport { bootKinderaInBrowser } from "./inbrowser-host.mjs";\nwindow.__KINDERA_BOOT_PROMISE__ = bootKinderaInBrowser();\nawait window.__KINDERA_BOOT_PROMISE__;\n</script>`;
 
 function transformHtmlForStaticWeb(rawHtml, isIndex) {
