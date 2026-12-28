@@ -1027,6 +1027,7 @@ export class KinderaBrowserEngine {
     this._visionFrames = 0;
     this._visionVersion = (this._visionVersion || 0) + 1;
     if (this.visionMode !== "blank") this.visionMode = "live";
+    if (!Number.isFinite(this.visionScale)) this.visionScale = 0.1; // default 0.1; preserved across checkpoint swaps
     this.paramCount = Object.values(tensors).reduce((acc, arr) => acc + arr.length, 0);
 
     if (!skipSyncLayerBuild) {
@@ -1202,6 +1203,7 @@ export class KinderaBrowserEngine {
         this._workerPending.clear();
       };
       const initRes = await this._callWorker("init", { bpeSpec, forceCpu: this.forceCpu, sliceBudgetMs: globalThis.__HT_SLICE_BUDGET_MS__ });
+      if (Number.isFinite(this.visionScale)) void this._callWorker("setVisionScale", { scale: this.visionScale }).catch(() => {});
       if (this.gpu) {
         this.gpu.destroy();
         this.gpu = null;
@@ -3297,13 +3299,13 @@ export class KinderaBrowserEngine {
    * ("adds it to the input embedding"); the Python source (kindera_server.py) is not in this repo, so the exact
    * server math could not be compared line by line. `visionMode`: "live" (default) uses the latest eye frame;
    * "blank" (diagnostic) adds nothing, i.e. a zero retinal vector. Before the first frame the vector is zero, so
-   * live == blank until the eye has seen something. `visionScale` (Settings slider, 0..2, default 1) multiplies the
+   * live == blank until the eye has seen something. `visionScale` (Settings slider, 0..2, default 0.1, persisted) multiplies the
    * bias; at 0 nothing is added at all (exactly as blank), so vision can be turned off completely.
    * NOTE: vision0.Wv is not in the Hair Trigger checkpoints; it is initialised from token embeddings x 0.015
    * (see hotSwapTensors) and adapted online in ingestRetinalRgba96. It was never trained.
    */
   _visionBias() {
-    const k = this.visionScale ?? 1;
+    const k = this.visionScale ?? 0.1;
     if (this.visionMode === "blank" || !(k > 0) || !this.liveRetinalVec || !this._visionFrames) return null;
     const wv = this.tensors?.["vision0.Wv"];
     const DM = this.spec?.DM;
@@ -3348,7 +3350,7 @@ export class KinderaBrowserEngine {
   /** Scale of the vision input, clamped to [0, 2]; 0 turns vision off completely (no bias is added). */
   setVisionScale(scale) {
     const v = Number(scale);
-    this.visionScale = Number.isFinite(v) ? Math.max(0, Math.min(2, v)) : 1;
+    this.visionScale = Number.isFinite(v) ? Math.max(0, Math.min(2, v)) : 0.1;
     this._visionVersion = (this._visionVersion || 0) + 1;
     if (this._worker && !this._isInsideWorker) {
       void this._callWorker("setVisionScale", { scale: this.visionScale }).catch(() => {});

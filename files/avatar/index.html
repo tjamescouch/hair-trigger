@@ -1588,8 +1588,8 @@
     <label style="margin-left:10px"><input type="radio" name="ht-vision-mode" value="blank"> Blank eyes (diagnostic)</label>
     <div style="display:flex;align-items:center;gap:8px;margin-top:6px">
       <label for="ht-vision-scale" style="white-space:nowrap">Input scale</label>
-      <input id="ht-vision-scale" type="range" min="0" max="2" step="0.05" value="1" aria-label="Vision input scale (0 = off)" style="flex:1">
-      <span id="ht-vision-scale-val" style="min-width:58px;text-align:right">×1.00</span>
+      <input id="ht-vision-scale" type="range" min="0" max="2" step="0.05" value="0.1" aria-label="Vision input scale (0 = off)" style="flex:1">
+      <span id="ht-vision-scale-val" style="min-width:58px;text-align:right">×0.10</span>
     </div>
     <div style="color:#94a3b8;font-size:10px;margin-top:3px">Live: the 96×96 eye frame, pooled to 384 numbers, is added to every token's input through <code>vision0.Wv</code>. That projection is not in the checkpoint (initialised from token embeddings, adapted online) and the model was fine-tuned on text only, so effects are not trained behaviour. Blank: no visual input. Input scale multiplies the visual input; 0 turns vision off completely (same as Blank).</div>
   </div>
@@ -8681,18 +8681,30 @@ for (const r of document.querySelectorAll('input[name="ht-vision-mode"]')) {
     fetch("/vision/mode", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode: r.value }) }).catch(() => {});
   });
 }
-// Vision input scale (Settings slider): 0 = off, 1 = as wired, up to 2 -> in-browser runtime /vision/scale.
+// Vision input scale (Settings slider): 0 = off, default 0.1, up to 2 -> in-browser runtime /vision/scale.
+// Persisted in localStorage (ht_vision_scale) and re-applied on every page load, so it never resets unless changed.
 (() => {
   const sl = document.getElementById("ht-vision-scale");
   const out = document.getElementById("ht-vision-scale-val");
   if (!sl || !out) return;
+  const KEY = "ht_vision_scale", DEFAULT = 0.1;
+  let saved = Number.parseFloat(localStorage.getItem(KEY));
+  if (!Number.isFinite(saved)) saved = DEFAULT;
+  sl.value = String(saved);
   const show = () => { const v = Number(sl.value); out.textContent = v === 0 ? "off" : `×${v.toFixed(2)}`; };
+  const apply = (tries = 0) => {
+    fetch("/vision/scale", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ scale: Number(sl.value) }) })
+      .then((r) => { if (!r.ok) throw new Error(String(r.status)); })
+      .catch(() => { if (tries < 20) setTimeout(() => apply(tries + 1), 1500); });
+  };
   sl.addEventListener("input", show);
   sl.addEventListener("change", () => {
     show();
-    fetch("/vision/scale", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ scale: Number(sl.value) }) }).catch(() => {});
+    try { localStorage.setItem(KEY, String(Number(sl.value))); } catch {}
+    apply();
   });
   show();
+  apply();
 })();
 // Main-thread op timing: any handler that blocks for >100 ms is recorded (window.__htSlowOps) and shown in the frame meter.
 window.__htSlowOps = window.__htSlowOps || [];
