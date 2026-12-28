@@ -224,6 +224,9 @@ export const HT_MAX_ROUNDS = 32;
 // Reply budget for a Hair Trigger turn: '[ACTION: name] short flavour text' is ~20-30 BPE tokens; 24 clipped it mid-sentence.
 // Prompt (<=400) + thought (<=28 + wrapper) + this must stay inside the 512-token context (a test checks it).
 export const HT_REPLY_TOKENS = 40;
+// Transcript labels for play that does NOT come from a loaded model (bootstrap, i.e. no real checkpoint).
+export const HT_WEST_SCRIPTED_TAG = "[scripted reference player, no model loaded]";
+export const HT_EAST_PLACEHOLDER_TAG = "[placeholder: Mini-Lily 1.9M ranking canned lines, 85M not loaded]";
 
 /**
  * Power rules (⚡ energy). All numbers live here so the README, prompt, and tests share one source.
@@ -4739,6 +4742,8 @@ export class BrowserGameCoordinator {
     }
     if (!headless) this._arenaStepInFlight = true;
     const run = (async () => {
+      // Only awaited when a load is pending, so an ordinary step keeps running synchronously up to its first model call.
+      if (!headless && this._modelLoad) await this._waitForModelLoad();
       const gk = this.currentMatch?.gameKey || this.activeMode;
       const anyHuman = this._htSideIsHuman("west", gk) || this._htSideIsHuman("east", gk);
       if (!headless && anyHuman) return await this._htStepWithHumans(String(userOverrideHint || ""), opts);
@@ -4750,6 +4755,49 @@ export class BrowserGameCoordinator {
     } finally {
       if (!headless) { this._arenaStepInFlight = false; this._arenaStepPromise = null; }
     }
+  }
+
+  /**
+   * The browser host calls this when it starts loading the default model (`promise` settles when the load ends, in
+   * success or failure). Until then a Hair Trigger step waits, so no turn is played by the scripted reference player
+   * (West) or the bootstrap Mini-Lily ranking canned lines (East) while the real model is on its way.
+   */
+  setModelLoading(promise, label = "the model") {
+    if (!promise) {
+      this._modelLoad = null;
+      return;
+    }
+    const entry = { label: String(label || "the model"), announced: false };
+    entry.promise = Promise.resolve(promise).catch(() => null).finally(() => {
+      if (this._modelLoad === entry) this._modelLoad = null;
+    });
+    this._modelLoad = entry;
+  }
+
+  async _waitForModelLoad() {
+    const load = this._modelLoad;
+    if (!load || !this.engine?.isBootstrap) return;
+    if (!String(this.activeMode || "").includes("hair_trigger")) return;
+    if (!this.currentMatch || this.currentMatch.done) this.startArenaMatch(this.activeMode, false);
+    const tr = this.currentMatch?.transcript;
+    if (tr && !load.announced) {
+      load.announced = true;
+      tr.push({ speaker: "narrator", name: "Referee", text: `⏳ Loading ${load.label}. No turns are played until it is ready (progress is in the model pill at the top).`, delta: 0 });
+    }
+    this.onGameEvent?.(this._arenaSnapshot());
+    // A newer load (another model picked meanwhile) replaces this one: wait for whichever is current.
+    for (let i = 0; i < 8 && this._modelLoad && this.engine?.isBootstrap; i++) await this._modelLoad.promise;
+    if (tr && this.currentMatch?.transcript === tr) {
+      tr.push({
+        speaker: "narrator",
+        name: "Referee",
+        text: this.engine?.isBootstrap
+          ? `⚠️ ${load.label} did not load. Play continues with placeholders: the scripted reference player (West) and the bootstrap Mini-Lily ranking canned lines (East).`
+          : `✓ ${load.label} loaded. Play starts.`,
+        delta: 0,
+      });
+    }
+    this.onGameEvent?.(this._arenaSnapshot());
   }
 
   /**
@@ -5008,7 +5056,7 @@ export class BrowserGameCoordinator {
         m.transcript.push({
           speaker: sc.partnerSpeaker,
           // No West model loaded (bootstrap): the order came from the hand-written reference player, so say so.
-          name: westScripted && !headless ? `${sc.partnerName} [scripted reference player, no model loaded]` : sc.partnerName,
+          name: westScripted && !headless ? `${sc.partnerName} ${HT_WEST_SCRIPTED_TAG}` : sc.partnerName,
           scripted: westScripted || undefined,
           text: sc.partnerPrompt,
           thought: westThought || undefined,
@@ -5051,13 +5099,16 @@ export class BrowserGameCoordinator {
       lilyText = String(this.htEastPolicy(sc.meta.ht) || "");
     }
     let lilyThought = "";
+    let eastPlaceholder = false;
     if (!lilyText) {
       if (headless) {
         const picked = this.engine.scoreCandidateOptions(eastPromptForLily, sc.candidates, 0.35);
         lilyText = picked.bestOption;
       } else if (this.engine.isBootstrap) {
+        // No real model loaded: the tiny bootstrap Mini-Lily only ranks pre-written candidate lines. Labelled below.
         const picked = this.engine.scoreCandidateOptions(eastPromptForLily, sc.candidates, 0.25);
         lilyText = picked.bestOption;
+        eastPlaceholder = true;
       } else {
         // Real loaded `.npz` checkpoint (`!isBootstrap`): two-stage causal Chain-of-Thought -> spoken order!
         const isHeavyCpuFallback = !this.engine.gpu && !this.engine._workerHasGpu && !this.engine._worker && this.engine.paramCount >= 20_000_000;
@@ -5153,7 +5204,9 @@ export class BrowserGameCoordinator {
 
     m.transcript.push(typedEast
       ? { speaker: "human_east", name: "Typed order (East, not Lily)", side: "east", human: true, typed: true, text: lilyText, delta: 0 }
-      : { speaker: "lily", name: "Lily", text: lilyText, thought: lilyThought || undefined, delta: effDelta });
+      : (eastPlaceholder
+        ? { speaker: "lily", name: `Lily ${HT_EAST_PLACEHOLDER_TAG}`, placeholder: true, text: lilyText, delta: effDelta }
+        : { speaker: "lily", name: "Lily", text: lilyText, thought: lilyThought || undefined, delta: effDelta }));
     m.transcript.push({ speaker: "narrator", name: "Referee", text: verdictNote, delta: 0 });
     // West-first: East closes the round. East-first: the round stays open for West unless East's action ended the game.
     const roundClosed = endsRound || Boolean(sc.meta?.ht?.done);
@@ -5404,6 +5457,8 @@ export class BrowserGameCoordinator {
       awaitingHumanPartner: awaitingHuman,
       awaitingHumanSide,
       eastCommander: this.eastCommander,
+      // Set while the default model is still loading: model turns wait (see setModelLoading), the UI says so.
+      modelLoading: this._modelLoad ? this._modelLoad.label : null,
       currentSide: isHt ? this._htPendingSide() : null,
       currentPlayer: m.done ? "done" : (m.turn === 0 ? "sam" : "lily"),
       candidates: awaitingHuman ? humanCands : (sc.candidates || []),
