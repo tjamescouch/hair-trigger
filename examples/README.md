@@ -10,8 +10,9 @@ exactly as it appeared on screen, including lines that were cut off or ungrammat
 shows when that side has no current line. Scores (`+15 PTS! WIN`), HP, arcs and impacts are what the rules resolved
 (`src/web/browser-arena.mjs`); nothing in the 3D view is a visual-only outcome.
 
-These pictures show what the game looks like. They are not evidence of how well the model plays: no win rate has been
-measured (see the [README](../README.md#status-what-is-and-isnt-true-today)).
+These pictures show what the game looks like. They are not evidence of how well the model plays. For measured win
+rates (the model loses to the reference player 7–17 over 24 matches), see the
+[README](../README.md#status-what-is-and-isnt-true-today).
 
 ## The game
 

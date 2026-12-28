@@ -100,7 +100,7 @@ Recommended first try: **A + B**, keeping rung 4 fixed at p = 1. D is a later ab
 Evaluate on held-out boards (`src/training/eval_states.mjs`, currently 144) and on alternating-first-mover matches
 (AGENTS.md: first mover matters). Always state n.
 
-* **Stage 1 → 2:** text-only agreement with the reference player is at least the current 88.9% / 144 boards.
+* **Stage 1 → 2:** text-only agreement with the reference player is at least the current 85.4% / 144 boards (v3; v2 had 88.9% under older rules).
 * **Stage 2 → 3:**
   * Image+text is no worse than text-only (within 1 SE).
   * Counterfactual-pair accuracy is clearly above chance.

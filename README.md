@@ -18,16 +18,25 @@ The model runs in the browser on WebGPU. The physics (terrain, wind field, balli
 
 ## Status: what is and isn't true today
 
-- **The model:** the default is [`tjamescouch/hair-trigger-lily-85m`](https://huggingface.co/tjamescouch/hair-trigger-lily-85m).
-  It was trained to imitate a hand-written reference player and agrees with it on 88.9% of 144 held-out boards.
-  **No win rate against any opponent has been measured.**
+- **The model:** the default is [`tjamescouch/hair-trigger-lily-85m`](https://huggingface.co/tjamescouch/hair-trigger-lily-85m)
+  (v3, the same file as the local `lily_ht_v3_sel_85m.npz`: identical sha256). It was trained to imitate a hand-written
+  reference player and agrees with it on 85.4% of 144 held-out boards (123/144; the 88.9% quoted here before was v2's).
+- **Win rates (measured 2026-12-28, `src/training/eval_winrate.mjs`):** full matches under the rules at commit
+  `64d6ce9`, blank eyes, seats and first mover balanced, 95% Wilson intervals.
+  **The model loses to the reference player it imitates: 7 wins, 17 losses in 24 matches (29%, 15–49%).**
+  It beats a random legal player 21 of 24 (88%, 69–96%). The reference player beats the same random player
+  195 of 200 (98%, 94–99%). The model never wrote an unparseable order (0 of 1,899 moves), but the rules refused about
+  10% of its orders (for example `drone_strike` with no drones), and they never refused the reference player's.
+  Not measured: play against humans, with vision on, other checkpoints, or the population/cities rules. The details are in
+  [docs/rules-and-engine.md](docs/rules-and-engine.md#win-rates).
 - **No fakes:** speech and thought bubbles show the model's raw output. There is no canned fallback text and no
   hand-tuned logit mask. The 3D view shows only what the rules resolved.
 - **Vision is wired in but untrained:** the eye image is added to the model's input in the browser engine. The
   checkpoints were trained on text only, and a small ablation (24 boards) showed no gain. Settings → Vision input can
   turn it off.
-- **Move order matters more than faction:** between the two reference players the second mover won every probe game
-  (it answers inside the same round), so fair comparisons alternate who moves first.
+- **Seat matters more than move order (current rules):** between two reference players, West (Swarm) won 88 of
+  100 distinct games (80–93%) and the first mover won 44 of 100 (35–54%). An earlier probe, under older rules, had the
+  second mover winning every game. Fair comparisons still put each player in both seats and alternate who moves first.
 - **SEL port of the rules (for GPU self-play) is partial:** the economy, basic orders, missiles and salvos match the
   JavaScript rulebook exactly in differential tests. Building, placement and faction specials are not ported yet.
 

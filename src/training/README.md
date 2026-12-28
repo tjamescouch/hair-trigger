@@ -53,6 +53,34 @@ Reported: how often the order is valid, how often it equals the reference policy
 changes when the board is shuffled (a model that ignores the board would not change). Agreement with the
 hand-written player is a ceiling for this method: the model learns to imitate it, not to beat it.
 
+### Win rates (`eval_winrate.mjs`)
+
+Full matches through the rulebook, played the way the game's coordinator plays them: economy tick, then the first
+mover, then the second mover. The model's text goes straight into `executeHairTriggerSideAction`, so an unparseable
+reply is the game's `invalid_order`: the turn is used up and nothing happens on the board.
+
+Players:
+
+* `model`: the game's call, `generateThoughtAndReply` with a 28-token thought, an `HT_REPLY_TOKENS` reply,
+  temperature 0.42 for West and 0.34 for East, full context, blank eyes, ICL off, sampling seeded per move.
+* `reference`: `selectStateAwareHairTriggerAction`.
+* `random`: uniform over the offered orders that a dry run shows the rules would not refuse.
+
+Matches come in blocks of 4 on one map: each player in each seat, and each side moving first. Every row records the
+map seed, the git commit and hash of `browser-arena.mjs`, and the `.npz` sha256, so runs after a rules change or
+retraining can be compared.
+
+```bash
+cd src
+# pairings: model-ref model-random model-model ref-random ref-ref; resumable (rerun = continue); shard i/k per process
+npm run eval:winrate -- play model-ref 24 ../wr_model-ref_s0.jsonl ~/dev/lily_ht_v3_sel_85m.npz 0/6
+node training/eval_winrate.mjs summary ../wr_*.jsonl --md    # W/L/D, Wilson 95% intervals, seat and first-mover split
+```
+
+The 85M model on the Node CPU path takes about 30 s per move (one core of an M3 Ultra, with other jobs running), so
+a match takes 15–25 minutes. Run several shards in parallel. The reference player is deterministic, so in `ref-ref`
+the two seat assignments of a block play the same game (100 distinct games per 200 matches).
+
 ## 4. Zigzag run (`zigzag.sh`): 85M → 382M → 1.61B → 382M → 85M
 
 One script runs the whole thing end to end. In order:

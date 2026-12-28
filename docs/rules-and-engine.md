@@ -12,6 +12,7 @@ measured as stated in each section.
 - [Tech trees (West = Swarm, East = Heavy)](#tech-trees-west--swarm-east--heavy)
 - [Free placement (silos, reactors, wind turbines)](#free-placement-silos-reactors-wind-turbines)
 - [SEL rules port (in progress: economy, basic orders, missiles and salvos)](#sel-rules-port-in-progress-economy-basic-orders-missiles-and-salvos)
+- [Win rates](#win-rates)
 - [Prompt size](#prompt-size)
 - [Known Limitations & Fix Roadmap](#known-limitations--fix-roadmap)
 - [Repository Layout](#repository-layout)
@@ -131,6 +132,58 @@ SEL2METAL=~/dev/sel2metal/build/sel2metal node src/training/sel_aim_diff.mjs --s
 SEL2METAL=~/dev/sel2metal/build/sel2metal node src/training/sel_fallout_diff.mjs --shots 300                       # flight + ABM shrapnel alone
 ```
 
+## Win rates
+
+Measured 2026-12-28 with `src/training/eval_winrate.mjs` (how it plays a match: [`src/training/README.md`](../src/training/README.md)).
+
+**Setup:**
+
+* Rules at commit `64d6ce9` (`browser-arena.mjs` sha256 prefix `7d05843e7a1d1a95`). This is before the population/cities change.
+* Factions as in the game: West Swarm, East Heavy.
+* Every 4-match block uses one map seed and puts player A in each seat with each side moving first. The map seeds come
+  from the game's range (10000–99998) and skip the training generator's maps.
+* Model: `hair_trigger_lily_85m.npz` v3 (sha256 `2d17462f…`, the HF file).
+  * The game's generation call: 28-token thought, 40-token reply, temperature 0.42 for West and 0.34 for East, full 512-token context.
+  * Blank eyes, no in-context recaps, sampling seeded per move.
+  * Node CPU path (`FULLCTX=1`). The browser runs the same engine code on WebGPU.
+* Intervals are 95% Wilson.
+
+| Pairing (A vs B) | N | A W / L / D | A win rate | A as West | A as East | A moves first | B moves first | Mean rounds |
+|---|---|---|---|---|---|---|---|---|
+| model vs reference | 24 | 7 / 17 / 0 | 29.2% (14.9–49.2%) | 4/8/0 | 3/9/0 | 4/8/0 | 3/9/0 | 29.9 |
+| model vs random | 24 | 21 / 3 / 0 | 87.5% (69.0–95.7%) | 9/3/0 | 12/0/0 | 11/1/0 | 10/2/0 | 28.3 |
+| model vs model | 8 | West 1, East 7 | n/a (mirror) | | | | | 32.0 |
+| reference vs random | 200 | 195 / 5 / 0 | 97.5% (94.3–98.9%) | 96/4/0 | 99/1/0 | 98/2/0 | 97/3/0 | 25.5 |
+| reference vs reference | 200 (100 distinct) | West 176, East 24 | n/a (mirror) | | | first mover won 88/200 | | 27.9 |
+
+What this shows:
+
+* **The model plays worse than the reference player it was trained to imitate.** It wins 29% against it. The interval
+  (15–49%) only just excludes an even match. 85% agreement per board is not enough to keep the reference's strength
+  over 32 rounds.
+* **The gap is in the West (Swarm) seat.**
+  * West vs the reference: the reference wins 88/100 distinct games (80–93%); the model wins 4/12 (14–61%).
+  * East vs the reference: the reference wins 12/100 (7–20%); the model wins 3/12 (9–53%).
+  * In the mirror, East won 7 of 8, the reverse of the reference mirror. N is small.
+* **The model beats random play** (88%), but less clearly than the reference does (98%). All 3 of its losses to random
+  came as West.
+* **Orders:**
+  * The model never wrote an unparseable order or stayed silent: 0 of 1,899 moves (95% interval 0–0.2%). The game would
+    have scored such a reply as `invalid_order` or `silence`, a lost turn.
+  * The rules refused 183 of 1,899 model orders (9.6%). The rules refused none of the reference player's: 0 of 717 in these matches, 0 of 5,074 against random. The most common refusals:
+    `drone_strike` with no drones (47), `cut_water` when the enemy has no pumps left (29), and `abm_defense` with no
+    interceptor, already armed or without energy (40).
+* **Seat matters more than move order under these rules.** Between two reference players, West wins 88% and the first
+  mover 44% (35–54%). The reference player is deterministic, so its mirror has 100 distinct games.
+* **Speed:** 29 s per model move with one process on an M3 Ultra. With 12–16 processes in parallel plus other jobs, it
+  was 35–68 s (median 51 s per match). A match against a scripted player is about 30 model moves.
+
+Summary JSON: [`docs/results/winrate_2026-12-28_summary.json`](results/winrate_2026-12-28_summary.json). The raw per-match rows (about 1 MB) are not in git.
+
+**Not measured:** play against humans, with vision on, other checkpoints (v2, the 382M/1.6B zigzag models), with
+in-context recaps, or under the population/cities rules. After a rules change or retraining, rerun the harness. Each row
+records the rules commit and the checkpoint hash.
+
 ## Prompt size
 
 The board prompt must leave room for a reason and an order inside the model's 512-token context. The order list is plain names for your own tree (`Reply [ACTION: name], name in: build_reactor build_wind ... fire.`; the parser still reads `[ACTION: name]`). The prompt carries no wind line (the aim solver, not the model, uses wind), the enemy clause has no energy and no reactor or turbine detail, clauses use one bracket (`silos=1(main down,+1 building,2 lost)`), the opponent echo is capped at 32 characters and the build-failure reason at 20. The worst case over all four faction pairings and both seats (4 silos in mixed states, 3 turbines, reactors, irradiated, 48 drones, 12 decoys, 2 lasers, a build error, long opponent text; `test/hair-trigger-behavioral.test.ts`) is measured with the real `default-bpe.json` and must stay at or under 400 tokens. **Measured max: 395 tokens.** A fresh board is about 280.
@@ -162,7 +215,7 @@ The items below are **documented honestly** and remain under active work:
      | swarm | heavy | East (Heavy) first | 100% | 0% | -81.8 | 34 / 0 | 28.0 |
      | heavy | swarm | West (Heavy) first | 100% | 0% | +80.3 | 0 / 32 | 28.9 |
      | heavy | swarm | East (Swarm) first | 0% | 100% | -30.9 | 0 / 0 | 32.0 |
-   - *Which order helps which faction:* in this engine **the second mover wins every episode, for either faction**, because it sees and answers the first mover's action inside the same round. Moving second as Swarm means a KO (34 of 40 and 32 of 40); moving second as Heavy means surviving the barrages behind lasers/ABMs and winning on points at round 32. So giving the first move to a "weaker" tree would hurt it, and a fixed order cannot be balanced by cost tuning alone (rocket pads, barrage cadence, drone damage moved the margin but never took either order out of 0-100%). The default `"alternate"` is what produces the 50/50 above, so the balance numbers above are balance *over both orders*, not under either one. **The live game now honours the same setting.** `BrowserGameCoordinator` and the localhost arena player resolve `first_side` per game (`"alternate"` = West first in game 1, East first in game 2, and so on; `west` / `east` pin a side) and store it on the world. With East first, East acts on the board and West answers inside the same round, with the same prompts, streaming bubbles, Sleep & Learn recording, ABM/solver worker paths and Human Commander mode (when the human plays West and East moves first, East opens the round, then the human is prompted). The round-32 cap ends the game after the *second* mover's action, so both sides always get all 32 actions. The transcript says "East moves first this game" and the HUD shows `▶ EAST moves first`. The model's prompt reports the opponent's *last* action as before: when East moves first that is West's action from the previous round, and in round 1 there is none (`init`, no clause). The worst-case prompt is unchanged at 395 tokens (tests assert <= 400 for both orders).
+   - *(Measured under older rules. Under the rules at `64d6ce9` it no longer holds: the first mover wins 44% and West wins 88%; see [Win rates](#win-rates).)* *Which order helps which faction:* in this engine **the second mover wins every episode, for either faction**, because it sees and answers the first mover's action inside the same round. Moving second as Swarm means a KO (34 of 40 and 32 of 40); moving second as Heavy means surviving the barrages behind lasers/ABMs and winning on points at round 32. So giving the first move to a "weaker" tree would hurt it, and a fixed order cannot be balanced by cost tuning alone (rocket pads, barrage cadence, drone damage moved the margin but never took either order out of 0-100%). The default `"alternate"` is what produces the 50/50 above, so the balance numbers above are balance *over both orders*, not under either one. **The live game now honours the same setting.** `BrowserGameCoordinator` and the localhost arena player resolve `first_side` per game (`"alternate"` = West first in game 1, East first in game 2, and so on; `west` / `east` pin a side) and store it on the world. With East first, East acts on the board and West answers inside the same round, with the same prompts, streaming bubbles, Sleep & Learn recording, ABM/solver worker paths and Human Commander mode (when the human plays West and East moves first, East opens the round, then the human is prompted). The round-32 cap ends the game after the *second* mover's action, so both sides always get all 32 actions. The transcript says "East moves first this game" and the HUD shows `▶ EAST moves first`. The model's prompt reports the opponent's *last* action as before: when East moves first that is West's action from the previous round, and in round 1 there is none (`init`, no clause). The worst-case prompt is unchanged at 395 tokens (tests assert <= 400 for both orders).
    - *Live check (`node src/scripts/hair-trigger-live-check.mjs 20 swarm heavy`, 20 full games through the live coordinator turn machine, reference players on both sides, headless):* West Swarm / East Heavy: East wins 50%, West wins 50% (9 KO games); West Heavy / East Swarm: East wins 50%, West wins 50% (8 KO games); the first mover alternated 10 / 10 in both. That matches the policy probe above (50/50, KO in 40% and 37.5% of games).
    - *Faction balance:* Swarm wins 50% and Heavy wins 50% when the two reference players meet, in either seat (target 45-55%). Read that carefully: the win count is balanced, but **the margin is not**. most of Swarm's wins are KOs (16 of its 20 as West, 15 of its 20 as East), while Heavy's wins come on points at round 32 after surviving; the average HP difference is about 26 points in Swarm's favour. The rate is also coarse: 40 episodes, deterministic policies, and the same terrain seeds in every pairing. Treat 50/50 as "no faction is hopeless against the other reference player", not as a precise equilibrium. The numbers tuned were `rocketsPerPad` (8 → 3), the Swarm barrage cadence (every 3rd round), `rocketDmg` and `droneDmg`; no rules were added for balance. The Heavy mirror never produces a KO (lasers + ABMs + hardened silos), and the Swarm mirror ends by KO in 27.9 rounds on average.
    - *Match length:* the cap went from 16 to 32 rounds and damage was cut (missile 8-22 → 3-8 HP, ground offensive 14 → 6, repulsed assault 10 → 5, dehydration 9 → 4/round, dry-siege pump strike 12 → 5, ABM shrapnel ×0.4). The reactor meltdown stays at −10 HP. Before silos 95% of mirror matches ran the full 32 rounds. With the two tech trees, 60% of Heavy-vs-Swarm matches do, and policies that ignore the board lose every match by KO. Policies that ignore the board are still knocked out, at round 17-22 on average.

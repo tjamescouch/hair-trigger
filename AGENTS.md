@@ -69,9 +69,20 @@ or tell the owner what is true.
 * **Avatar motion has three sources:** a learned 14-gesture readout from the model's layers (`motor0.Wm`, partly hand-initialised and
   read from the finished order text), keyword matching on text for some gestures, and procedural blinks, breathing, gaze and lip sync.
   Do not describe it as only one of these.
-* **First-mover order matters a lot** (second mover answers inside the round). Fair comparisons alternate who moves first.
-* The default hosted model is `tjamescouch/hair-trigger-lily-85m`. It imitates the hand-written reference player (88.9% agreement
-  on 144 held-out boards); no win rate against any opponent has been measured.
+* **Seat and move order both matter.** The second mover answers inside the round. Under the rules at `64d6ce9`, between
+  two reference players West (Swarm) wins 88/100 distinct games and the first mover 44/100. Fair comparisons put each
+  player in both seats and alternate who moves first.
+* The default hosted model is `tjamescouch/hair-trigger-lily-85m` (v3; the HF file has the same sha256 as the local
+  `lily_ht_v3_sel_85m.npz`). It imitates the hand-written reference player: 85.4% agreement on 144 held-out boards
+  (the 88.9% quoted before was v2's).
+  * **Win rates** (2026-12-28, `src/training/eval_winrate.mjs`, rules at `64d6ce9`, blank eyes, seats and first mover
+    balanced, 95% Wilson intervals):
+    * vs the reference player: **7 wins, 17 losses in 24 matches (29%, 15–49%). The model plays worse than the player it imitates**, mostly as West.
+    * vs a random legal player: 21/24 (88%, 69–96%). The reference wins 195/200 against the same random player.
+    * Mirror: East won 7 of 8.
+  * Orders: 0 of 1,899 model orders were unparseable, but the rules refused 9.6% of them; they refused none of the reference's.
+  * Not measured: vs humans, with vision, other checkpoints, with ICL recaps, or under the population/cities rules.
+    Details: docs/rules-and-engine.md#win-rates.
 
 ## 5. Working agreements
 
