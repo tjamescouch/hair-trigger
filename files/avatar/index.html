@@ -1638,6 +1638,11 @@
       <input id="ht-sleep-learn-chk" type="checkbox" aria-label="Sleep and learn between matches" style="accent-color:#38bdf8;cursor:pointer;margin:0;width:15px;height:15px" />
     </label>
     <div style="font-size:9.5px;color:#94a3b8;margin:4px 2px 0">Experimental, off by default. Effect on win rate not yet measured.</div>
+    <label title="After each Hair Trigger match, a short recap built only from rule-resolved facts (result, rounds, final HP, most-used orders and their outcomes, the enemy order that cost the most HP) is put into each simulation agent's context for the next matches (last 2, max 40 tokens each; dropped when the context is full). No weights change - that is Sleep &amp; Learn. The model was not trained with recaps; effect unmeasured." style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 8px;margin-top:6px;border-radius:7px;background:rgba(14,34,52,.48);border:1px solid rgba(148,163,184,.28);cursor:pointer;user-select:none">
+      <span style="font-size:10.5px;font-weight:700;color:#e2e8f0">📝 In-context learning after each match</span>
+      <input id="ht-icl-chk" type="checkbox" aria-label="In-context learning after each match" style="accent-color:#38bdf8;cursor:pointer;margin:0;width:15px;height:15px" />
+    </label>
+    <div style="font-size:9.5px;color:#94a3b8;margin:4px 2px 0">Off by default. Context only, no weight updates. Untrained use; effect unmeasured.</div>
   </div>
   <div style="margin-bottom:10px;padding-bottom:9px;border-bottom:1px solid rgba(148,163,184,.18)">
     <div style="font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#38bdf8;margin-bottom:6px">🔬 Physics, World &amp; View</div>
@@ -13545,6 +13550,14 @@ if (sleepLearnChk) {
   sleepLearnChk.addEventListener("click", (e) => e.stopPropagation());
   sleepLearnChk.addEventListener("change", () => {
     try { localStorage.setItem("ht_sleep_learn", sleepLearnChk.checked ? "1" : "0"); } catch {}
+  });
+}
+const iclChk = document.getElementById("ht-icl-chk");
+if (iclChk) {
+  try { iclChk.checked = localStorage.getItem("ht_icl_after_match") === "1"; } catch {}
+  iclChk.addEventListener("click", (e) => e.stopPropagation());
+  iclChk.addEventListener("change", () => {
+    try { localStorage.setItem("ht_icl_after_match", iclChk.checked ? "1" : "0"); } catch {}
   });
 }
 const computeDeviceNote = document.getElementById("ht-compute-device-note");
