@@ -35,34 +35,6 @@ JavaScript rulebook stays the **reference** until a differential test proves the
 * **Example of a training program in SEL:** `ei-pure-sel/src/models/emergent_game_bpe.sel`, run by
   `Sel2MetalBpeRunner` (in `ei-pure-sel/emergent_inference/menagerie.py`).
 
-## Status (update when a stage lands)
-
-* **Stages 0 and 1: done for the economy tick (2026-12-28).** `src/sel/hair_trigger_rules.sel` mirrors
-  `advanceHairTriggerRoundEconomy`; `src/training/sel_rules_diff.mjs` and `test/sel-rules-diff.test.ts` compare it
-  with the JS. 0 of 29,700,000 values differ over 20,000 random states x 32 ticks on `--backend cpu`. Numbers and
-  limits are in the README section "SEL rules port".
-* **Departures from the plan as written, and things found:**
-  * The tick has no randomness, so there is **no noise tensor yet**. The first random rule brings it in.
-  * There are no orders yet, so "random games" are **random starting states** with the tick applied 32 times.
-    Neither side stops at `done` (that is stage 7).
-  * `.npz` is written and read by the harness itself (stored zip, float64); `src/web/npz.mjs` writes float32 only.
-  * The program that runs is generated: constants from the JS tables + `hair_trigger_ballistics.sel` (wind) +
-    `hair_trigger_rules.sel`. Names from the ballistics file are taken (`water`, `g`, `dt`, `H`, `drag`), so the
-    water reserve is `h2o` in SEL.
-  * **sel2metal limits met** (binary built from sel2metal `17c752f`):
-    * A recurrence takes one time index, so `x[t, b]` is refused; state is a whole tensor per step (`x[t]` of shape
-      `[B, 2]`), with elementwise arithmetic.
-    * A state may read other states only at `t-1`. The tick's in-step chain (water, then reactor 0, then reactor 1,
-      then dehydration, then ore) is therefore written as functions of the previous state and repeated in each
-      equation. This will get long for orders; packing the state into one tensor with one step function is the
-      likely way out.
-    * An equation over `t` that does not read its own previous step is refused, so three outputs carry
-      `0 * x[t-1] +`.
-    * `sel` and `sel2metal` are not installed in GitHub CI, so the test is skipped there (with a message).
-  * **Throughput: no gain measured** (README has the numbers). 20 outputs are requested from one process and the
-    time includes compiling. Measure properly before stage 8 depends on it.
-* **Next: stage 2** (basic orders). Needs the order as a per-round input tensor and the move order.
-
 ## Design principles
 
 1. **One source of truth, enforced by tests.** Until SEL can generate the game's JavaScript, keep the JS as the

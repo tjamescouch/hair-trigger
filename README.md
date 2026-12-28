@@ -100,20 +100,6 @@ Invalid coordinates fail cleanly (`build_*_denied`, -7 pts) with the reason (`un
 
 The 3D view places meshes at the stored positions every update (`silo_sites`, `power_sites`), so what you see is where the rules put it.
 
-## SEL rules port (in progress: economy tick only)
-
-The plan is to run the rules as a batched SEL program on a GPU for self-play ([`src/sel/SEL_PORT_PLAN.md`](src/sel/SEL_PORT_PLAN.md)). The JavaScript rulebook stays the reference; the SEL version is only trusted where a differential test shows it matches.
-
-- **Ported (stages 0–1):** the round economy tick, `advanceHairTriggerRoundEconomy`: water pumps and drain, reactor construction, cooling and scram, wind output from the SEL wind field, energy income and cap, laser upkeep and charges, silo construction timers, dehydration, ore income with irradiation, and the KO check. It is in [`src/sel/hair_trigger_rules.sel`](src/sel/hair_trigger_rules.sel). The `HT_POWER` and `HT_DAMAGE` numbers are written into the program from the JS tables at run time, so they are not copied.
-- **Not ported:** every order (harvest, build, fire, salvo, drones, …), missiles and the aim solver, ABM and shrapnel, placement, turn order, the 32-round cap and stopping at the end of a match. No game can be played in SEL yet.
-- **Test:** [`src/training/sel_rules_diff.mjs`](src/training/sel_rules_diff.mjs) starts each game from a seeded world with its economy fields set at random (no orders are played), applies the tick 32 times in JS and in SEL (`sel2metal --backend cpu`, float64) and compares 45 values per game after every tick. Measured on an M3 Ultra: **0 of 29,700,000 values differ** over 20,000 random states × 32 ticks; the hub wind speed (a float) differs by at most 3.6e-15 m/s. On `metal-f32` the same run also has 0 differences in those values, and the wind speed differs by up to 5.6e-6 m/s. Four bugs planted in the SEL text (cooling water 6→7, no troop loss, rounding down, West/East winner swapped) were each caught. `test/sel-rules-diff.test.ts` runs 200 states and two planted bugs; it is **skipped with a message** when the `sel2metal` binary is missing, which is the case in GitHub CI today.
-- **What this does not show:** states reached only through orders are covered only as far as the random start states resemble them. It is one tick function, not a game.
-- **Speed: no gain measured.** For 20,000 states × 32 ticks the `sel2metal` process took about 7.5 s (cpu) and 8.2 s (metal-f32), including compiling and file I/O and evaluating 20 outputs; the JS loop took about 4.8 s including recording the state. Not a like-for-like benchmark, and not optimised.
-
-```bash
-SEL2METAL=~/dev/sel2metal/build/sel2metal node src/training/sel_rules_diff.mjs --games 1000 --rounds 32
-```
-
 ## Prompt size
 
 The board prompt must leave room for a reason and an order inside the model's 512-token context. The order list is plain names for your own tree (`Reply [ACTION: name], name in: build_reactor build_wind ... fire.`; the parser still reads `[ACTION: name]`). The prompt carries no wind line (the aim solver, not the model, uses wind), the enemy clause has no energy and no reactor or turbine detail, clauses use one bracket (`silos=1(main down,+1 building,2 lost)`), the opponent echo is capped at 32 characters and the build-failure reason at 20. The worst case over all four faction pairings and both seats (4 silos in mixed states, 3 turbines, reactors, irradiated, 48 drones, 12 decoys, 2 lasers, a build error, long opponent text; `test/hair-trigger-behavioral.test.ts`) is measured with the real `default-bpe.json` and must stay at or under 400 tokens. **Measured max: 395 tokens.** A fresh board is about 280.
