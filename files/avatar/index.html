@@ -6687,11 +6687,8 @@ function ensureHeightMap3DRoomMounted() {
   hmCityState.west = makeCitySlots("west", -580.0);
   hmCityState.east = makeCitySlots("east", 580.0);
 
-  // 2d. High-Speed Cyan ABM Missile Defense Interceptor Rocket + Plasma Trail!
-  hmAbmState.mesh = new THREE.Mesh(
-    new THREE.SphereGeometry(0.46, 12, 12),
-    new THREE.MeshBasicMaterial({ color: 0x67e8f9, fog: false })
-  );
+  // 2d. ABM interceptor (slender pointed kill vehicle, see htMissileKit) + cyan glow and trail.
+  hmAbmState.mesh = htMakeInterceptorMesh();
   hmAbmState.mesh.visible = false;
   const abmGlow = new THREE.PointLight(0x22d3ee, 16.0, 38.0);
   hmAbmState.mesh.add(abmGlow);
@@ -6946,10 +6943,8 @@ function ensureHeightMap3DRoomMounted() {
   window._hmWindLines = hmWindLines;
 
   // 4. Slow-Burn Ballistic Missile Warhead + Plume Light + Thermobaric Detonation Sphere & Shockwave Ring
-  hmShellMesh = new THREE.Mesh(
-    new THREE.SphereGeometry(0.58, 14, 14),
-    new THREE.MeshBasicMaterial({ color: 0xfff1dc, fog: false })
-  );
+  // Booster on ascent, blunted sphere-cone RV on descent (htMissileKit); posed on the rules' arc each frame.
+  hmShellMesh = htMakeMissileRig();
   hmShellMesh.visible = false;
   const shGlow = new THREE.PointLight(0xff5522, 18.0, 42.0);
   hmShellMesh.add(shGlow);
@@ -7558,6 +7553,246 @@ function animateHairTriggerPowerStructures(t, dt) {
 
 
 // ---------------------------------------------------------------------------------------------
+// 🚀 Missile meshes (view only). Every missile is posed on the arc the rules integrated (`last_arc` / `last_arcs`)
+// and pointed along that arc's tangent; nothing here changes a path, a time, a hit or an intercept.
+//   * Ascent (arc points before the highest one): a booster with an ogive (pointed) fairing, the shape real boosters
+//     use to cut drag while climbing through dense air. Body length-to-diameter ~11.7:1, between Minuteman III
+//     (~18.2 m x 1.67 m, ~11:1) and Peacekeeper (~21.8 m x 2.34 m, ~9:1) style proportions; approximate.
+//   * Descent (from the highest arc point on): a separated re-entry vehicle, a blunted sphere-cone (8 deg half-angle,
+//     nose radius 0.2 x base radius, length ~2.9 x base diameter, roughly a Mk21-class RV; approximate). Allen &
+//     Eggers' blunt-body result: a blunt nose holds the bow shock off the surface so most of the heat stays in the
+//     shocked air instead of reaching the vehicle. So the nose is blunted, not a needle, and not a literal flat disc.
+//     The dark aeroshell stands for an ablative heat shield.
+//   * The glow at the RV nose (a bow-shock shell) is decorative: it brightens with the square root of the descent
+//     fraction times the cube of the arc's own point spacing (speed). The game's speeds are tens of m/s, far below
+//     real re-entry speeds, so it is a stylisation.
+//   * The rules' arc is unpowered (a launch speed, then gravity, drag and wind), so the booster shows no exhaust flame.
+//     The staging point (the arc's highest point) is a visual choice; real RVs separate before apogee.
+//   * Interceptors (ABM): a slender pointed kill vehicle (endo-atmospheric, so a sharp nose is right), body ~13:1,
+//     PAC-3-like in spirit (~5.2 m x 0.255 m, ~20:1); approximate.
+// All geometry is built once and shared by every missile, salvo slot, interceptor and decoy. Materials: one
+// MeshStandardMaterial with vertex colours for all bodies (one more shader program, compiled the first time a missile
+// is drawn) and additive, double-sided MeshBasicMaterials for the glow (per rig, since their opacity varies).
+// ---------------------------------------------------------------------------------------------
+function htMissileKit() {
+  if (htMissileKit.cache) return htMissileKit.cache;
+  const Z = (a, b, t) => a + (b - a) * t;
+  // Lathe a profile [[r, axial], ...] (axial increasing tail -> nose) about the axis, nose toward +Z.
+  // colorAt(axial, angle) -> [r, g, b].
+  const lathe = (prof, seg, colorAt) => {
+    const g = new THREE.LatheGeometry(prof.map(([r, a]) => new THREE.Vector2(r, a)), seg);
+    const p = g.attributes.position;
+    const col = new Float32Array(p.count * 3);
+    for (let i = 0; i < p.count; i++) {
+      const c = colorAt(p.getY(i), Math.atan2(p.getZ(i), p.getX(i)));
+      col[i * 3] = c[0]; col[i * 3 + 1] = c[1]; col[i * 3 + 2] = c[2];
+    }
+    g.setAttribute("color", new THREE.BufferAttribute(col, 3));
+    g.deleteAttribute("uv");
+    g.rotateX(Math.PI / 2); // lathe axis +Y -> +Z
+    return g.toNonIndexed();
+  };
+  // `count` thin trapezoid fins (root at radius r0, from axial z0 aft edge), one colour.
+  const fins = (r0, z0, rootLen, tipLen, span, thick, rgb, count = 4, roll = Math.PI / 4) => {
+    const s = new THREE.Shape();
+    s.moveTo(0, z0);
+    s.lineTo(0, z0 + rootLen);
+    s.lineTo(span, z0 + tipLen);
+    s.lineTo(span, z0);
+    s.closePath();
+    const out = [];
+    for (let k = 0; k < count; k++) {
+      const g = new THREE.ExtrudeGeometry(s, { depth: thick, bevelEnabled: false });
+      g.deleteAttribute("uv");
+      g.translate(r0 - 0.01, 0, -thick / 2);
+      g.rotateX(Math.PI / 2); // (radial x, axial y, thickness z) -> (x, -thick, axial z)
+      g.rotateZ(roll + (k * Math.PI * 2) / count);
+      const ng = g.index ? g.toNonIndexed() : g;
+      const n = ng.attributes.position.count;
+      const col = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) { col[i * 3] = rgb[0]; col[i * 3 + 1] = rgb[1]; col[i * 3 + 2] = rgb[2]; }
+      ng.setAttribute("color", new THREE.BufferAttribute(col, 3));
+      out.push(ng);
+    }
+    return out;
+  };
+  const merge = (geos) => {
+    let n = 0;
+    for (const g of geos) n += g.attributes.position.count;
+    const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), col = new Float32Array(n * 3);
+    let o = 0;
+    for (const g of geos) {
+      pos.set(g.attributes.position.array, o);
+      nor.set(g.attributes.normal.array, o);
+      col.set(g.attributes.color.array, o);
+      o += g.attributes.position.count * 3;
+      g.dispose();
+    }
+    const m = new THREE.BufferGeometry();
+    m.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    m.setAttribute("normal", new THREE.BufferAttribute(nor, 3));
+    m.setAttribute("color", new THREE.BufferAttribute(col, 3));
+    m.computeBoundingSphere();
+    return m;
+  };
+  // Tangent ogive from radius R at axial a0 to a point at a0 + len (r(d) = sqrt(rho^2 - (len - d)^2) + R - rho,
+  // d measured from the tip).
+  const ogive = (R, a0, len, steps) => {
+    const rho = (R * R + len * len) / (2 * R);
+    const pts = [];
+    for (let i = 1; i <= steps; i++) {
+      const d = len - (len * i) / steps; // distance from the tip
+      pts.push([Math.max(0, Math.sqrt(rho * rho - (len - d) * (len - d)) + R - rho), a0 + len - d]);
+    }
+    pts[pts.length - 1][0] = 0;
+    return pts;
+  };
+
+  // Booster: length 5.4, diameter 0.46 (11.7:1), centred on the origin, nose at +2.7.
+  const BR = 0.23, BT = -2.7, BBODY = 1.25, BN = 2.7;
+  // Vertex colours are linear (three.js colour management): 0.05 linear is a dark grey on screen.
+  const white = [0.8, 0.81, 0.82], grey = [0.22, 0.23, 0.25], dark = [0.035, 0.037, 0.04];
+  const boosterProf = [
+    [0.001, BT], [0.15, BT], [0.17, BT + 0.06], [0.2, BT + 0.12], [BR, BT + 0.2],
+    [BR, -0.75], [BR, -0.7], [BR, BBODY], ...ogive(BR, BBODY, BN - BBODY, 10),
+  ];
+  const boosterCol = (a) => {
+    if (a < BT + 0.2) return dark; // nozzle skirt
+    if (a > -0.78 && a < -0.62) return grey; // interstage band
+    return white;
+  };
+  const booster = merge([
+    lathe(boosterProf, 18, boosterCol),
+    ...fins(BR, BT + 0.22, 0.62, 0.3, 0.26, 0.025, grey),
+  ]);
+
+  // Re-entry vehicle: sphere-cone, half-angle 8 deg, base radius 0.34, nose radius 0.068.
+  const th = (8 * Math.PI) / 180, rb = 0.34, rn = 0.2 * rb;
+  const coneLen = (rb - rn * Math.cos(th)) / Math.tan(th);
+  const capLen = rn * (1 - Math.sin(th));
+  const rvL = 0.03 + coneLen + capLen;
+  const ra = -rvL * 0.55; // aft plate (centre of the group a little ahead of mid-length)
+  const rvProf = [[0.001, ra], [rb * 0.82, ra], [rb * 0.97, ra + 0.01], [rb, ra + 0.03]];
+  for (let i = 1; i <= 6; i++) {
+    const r = Z(rb, rn * Math.cos(th), i / 6);
+    rvProf.push([r, ra + 0.03 + (coneLen * i) / 6]);
+  }
+  const zc = ra + 0.03 + coneLen - rn * Math.sin(th); // nose-cap sphere centre
+  for (let i = 1; i <= 6; i++) {
+    const phi = (Math.PI / 2 - th) * (1 - i / 6);
+    rvProf.push([Math.max(0.0005, rn * Math.sin(phi)), zc + rn * Math.cos(phi)]);
+  }
+  const rvTip = zc + rn;
+  const rvCol = (a, ang) => {
+    if (a < ra + 0.035) return [0.13, 0.13, 0.14]; // aft cover, metal
+    const u = (a - ra) / (rvTip - ra); // 0 aft .. 1 nose
+    const streak = 0.86 + 0.14 * Math.sin(ang * 9.0 + u * 5.0) * Math.sin(ang * 4.0);
+    const k = Z(0.05, 0.012, Math.pow(u, 1.5)) * streak; // ablative shell, charred toward the nose
+    return [k * 1.2, k * 0.95, k * 0.8];
+  };
+  const rv = merge([lathe(rvProf, 18, rvCol)]);
+
+  // Bow-shock glow: paraboloid shells standing off the blunt nose. A short bright cap close to the nose (the hottest
+  // shock layer) and a longer faint sheath wrapping back past the base.
+  const shock = (rimR, back, standoff) => {
+    const prof = [];
+    for (let i = 0; i <= 8; i++) {
+      const u = i / 8; // 0 = rear rim, 1 = apex
+      prof.push(new THREE.Vector2(Math.max(0.0005, rimR * Math.sqrt(1 - u)), Z(rvTip - back, rvTip + standoff, u)));
+    }
+    const g = new THREE.LatheGeometry(prof, 14);
+    g.deleteAttribute("uv");
+    g.rotateX(Math.PI / 2);
+    return g;
+  };
+  const plasma = shock(rb * 0.55, 0.32, 0.05);
+  const sheath = shock(rb * 1.25, rvL + 0.5, 0.1);
+
+  // Interceptor: length 3.2, diameter 0.24 (13:1), pointed ogive nose, small tail fins.
+  const IR = 0.12, IT = -1.6, IB = 0.95, IN = 1.6;
+  const abmProf = [[0.001, IT], [0.09, IT], [IR, IT + 0.08], [IR, IB], ...ogive(IR, IB, IN - IB, 8)];
+  const abmCol = (a) => (a > IB + 0.15 ? [0.05, 0.055, 0.06] : a < IT + 0.08 ? dark : [0.8, 0.81, 0.82]);
+  const abm = merge([
+    lathe(abmProf, 12, abmCol),
+    ...fins(IR, IT + 0.04, 0.34, 0.16, 0.16, 0.018, grey),
+  ]);
+
+  const bodyMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.25 });
+  const plasmaMat = new THREE.MeshBasicMaterial({
+    color: 0xffe2b0, side: THREE.DoubleSide, transparent: true, opacity: 0, fog: false,
+    blending: THREE.AdditiveBlending, depthWrite: false,
+  });
+  const sheathMat = plasmaMat.clone();
+  sheathMat.color.setHex(0xff6a2a);
+  htMissileKit.cache = { booster, rv, plasma, sheath, abm, bodyMat, plasmaMat, sheathMat, rvLen: rvL };
+  return htMissileKit.cache;
+}
+
+// A missile rig: booster (ascent), RV + bow-shock glow (descent). The glow materials are per rig (opacity varies).
+function htMakeMissileRig() {
+  const kit = htMissileKit();
+  const g = new THREE.Group();
+  const booster = new THREE.Mesh(kit.booster, kit.bodyMat);
+  const rv = new THREE.Mesh(kit.rv, kit.bodyMat);
+  const plasma = new THREE.Mesh(kit.plasma, kit.plasmaMat.clone());
+  const sheath = new THREE.Mesh(kit.sheath, kit.sheathMat.clone());
+  rv.visible = false;
+  plasma.visible = sheath.visible = false;
+  g.add(booster, rv, plasma, sheath);
+  g.userData.htRig = { booster, rv, plasma, sheath, arcKey: null, apex: 0, maxSeg: 1 };
+  return g;
+}
+
+function htMakeInterceptorMesh() {
+  const kit = htMissileKit();
+  return new THREE.Mesh(kit.abm, kit.bodyMat);
+}
+
+const htRigTmp = { a: null, b: null, z: null };
+// Pose a rig on segment (x0..x1) of an arc with `n` points; getY(i) / segLen(i) read the arc (stats cached per arcKey).
+// `fIdx` is the fractional arc index the flight code already uses.
+function htPoseMissileRig(g, arcKey, n, getY, segLen, fIdx, x0, y0, z0, x1, y1, z1) {
+  const r = g.userData.htRig;
+  if (!r) return;
+  if (r.arcKey !== arcKey) {
+    r.arcKey = arcKey;
+    let apex = 0, best = -Infinity, maxSeg = 1e-6;
+    for (let i = 0; i < n; i++) {
+      const y = getY(i);
+      if (y > best) { best = y; apex = i; }
+      if (i < n - 1) maxSeg = Math.max(maxSeg, segLen(i));
+    }
+    r.apex = apex;
+    r.maxSeg = maxSeg;
+  }
+  if (!htRigTmp.a) { htRigTmp.a = new THREE.Vector3(); htRigTmp.z = new THREE.Vector3(0, 0, 1); }
+  const d = htRigTmp.a.set(x1 - x0, y1 - y0, z1 - z0);
+  const len = d.length();
+  if (len > 1e-5) g.quaternion.setFromUnitVectors(htRigTmp.z, d.multiplyScalar(1 / len));
+  const descending = fIdx >= r.apex && r.apex < n - 1;
+  r.booster.visible = !descending;
+  r.rv.visible = descending;
+  if (descending) {
+    const u = Math.min(1, (fIdx - r.apex) / Math.max(1, n - 1 - r.apex));
+    const s = Math.min(1, len / r.maxSeg);
+    const heat = Math.sqrt(u) * s * s * s;
+    r.plasma.visible = r.sheath.visible = heat > 0.02;
+    r.plasma.material.opacity = Math.min(0.95, heat * 1.6);
+    r.sheath.material.opacity = Math.min(0.35, heat * 0.45);
+  } else {
+    r.plasma.visible = r.sheath.visible = false;
+  }
+}
+
+// Point a mesh (nose = +Z) along the direction from (px,py,pz) to its current position.
+function htPointAlong(m, px, py, pz) {
+  if (!htRigTmp.b) { htRigTmp.b = new THREE.Vector3(); htRigTmp.z = htRigTmp.z || new THREE.Vector3(0, 0, 1); }
+  const d = htRigTmp.b.set(m.position.x - px, m.position.y - py, m.position.z - pz);
+  const len = d.length();
+  if (len > 1e-5) m.quaternion.setFromUnitVectors(htRigTmp.z, d.multiplyScalar(1 / len));
+}
+
+// ---------------------------------------------------------------------------------------------
 // 🚀🚀 Salvo. `board.last_arcs` carries every warhead of the last salvo: arc points from its own silo, the rules'
 // result (hit / miss / intercepted) and a stagger `delay`. Missile 0 uses the single-shot path above (camera,
 // ABM and ticker as usual); missiles 1..23 use the preallocated pool below (no allocation per frame).
@@ -7569,11 +7804,6 @@ const htSalvo = { init: false, active: false, slots: [], blasts: [], abms: [], l
 function ensureHtSalvoPool() {
   if (htSalvo.init || !hmRoomGroup) return htSalvo.init;
   htSalvo.init = true;
-  const geo = new THREE.SphereGeometry(0.55, 8, 8);
-  const mats = {
-    twin: new THREE.MeshBasicMaterial({ color: 0xffd2a8, fog: false }),
-    lily: new THREE.MeshBasicMaterial({ color: 0xbafcf0, fog: false }),
-  };
   const trailMats = {
     twin: new THREE.LineBasicMaterial({ color: 0xff5a36, fog: false }),
     lily: new THREE.LineBasicMaterial({ color: 0x5eead4, fog: false }),
@@ -7582,11 +7812,10 @@ function ensureHtSalvoPool() {
     twin: new THREE.LineDashedMaterial({ color: 0xff5a36, dashSize: 4, gapSize: 4, transparent: true, opacity: 0.6, fog: false }),
     lily: new THREE.LineDashedMaterial({ color: 0x5eead4, dashSize: 4, gapSize: 4, transparent: true, opacity: 0.6, fog: false }),
   };
-  htSalvo.mats = mats;
   htSalvo.trailMats = trailMats;
   htSalvo.rayMats = rayMats;
   for (let i = 0; i < HT_SALVO_POOL; i++) {
-    const mesh = new THREE.Mesh(geo, mats.twin);
+    const mesh = htMakeMissileRig(); // shared geometry (htMissileKit); side colour is on the trail
     mesh.visible = false;
     const trailPos = new Float32Array(HT_SALVO_PTS * 3);
     const tg = new THREE.BufferGeometry();
@@ -7611,7 +7840,7 @@ function ensureHtSalvoPool() {
     htSalvo.blasts.push({ mesh: m, age: -1 });
   }
   for (let i = 0; i < 4; i++) {
-    const m = new THREE.Mesh(new THREE.SphereGeometry(0.4, 8, 8), new THREE.MeshBasicMaterial({ color: 0x67e8f9, fog: false }));
+    const m = htMakeInterceptorMesh();
     m.visible = false;
     hmRoomGroup.add(m);
     htSalvo.abms.push({ mesh: m, slot: -1 });
@@ -7646,7 +7875,7 @@ function startHtSalvo(arcs) {
     const pts = a.arc;
     const side = String(a.shooter) === "lily" ? "lily" : "twin";
     sl.side = side;
-    sl.mesh.material = htSalvo.mats[side];
+    sl.arcKey = {}; // new arc: htPoseMissileRig recomputes apex and speed scale
     sl.trail.material = htSalvo.trailMats[side];
     sl.ray.material = htSalvo.rayMats[side];
     const stride = pts.length > HT_SALVO_PTS ? Math.ceil(pts.length / HT_SALVO_PTS) : 1;
@@ -7748,6 +7977,12 @@ function animateHtSalvo(dt) {
     const y = sl.trailPos[i0 * 3 + 1] + (sl.trailPos[i1 * 3 + 1] - sl.trailPos[i0 * 3 + 1]) * f;
     const z = sl.trailPos[i0 * 3 + 2] + (sl.trailPos[i1 * 3 + 2] - sl.trailPos[i0 * 3 + 2]) * f;
     sl.mesh.position.set(x, y, z);
+    {
+      const tp = sl.trailPos, j0 = i1 > i0 ? i0 : Math.max(0, i0 - 1), j1 = i1 > i0 ? i1 : i0;
+      htPoseMissileRig(sl.mesh, sl.arcKey, sl.n, (k) => tp[k * 3 + 1],
+        (k) => Math.hypot(tp[k * 3 + 3] - tp[k * 3], tp[k * 3 + 4] - tp[k * 3 + 1], tp[k * 3 + 5] - tp[k * 3 + 2]), fIdx,
+        tp[j0 * 3], tp[j0 * 3 + 1], tp[j0 * 3 + 2], tp[j1 * 3], tp[j1 * 3 + 1], tp[j1 * 3 + 2]);
+    }
     sl.trail.geometry.setDrawRange(0, Math.max(2, i1 + 1));
     if (sl.intercepted && !sl.interceptDone) {
       // Same arc fraction (0.64) the rules use for the shrapnel fallout; the interceptor launches at 0.24.
@@ -7759,11 +7994,14 @@ function animateHtSalvo(dt) {
         const mi = Math.min(last, Math.floor(0.64 * last));
         const mx = sl.trailPos[mi * 3], my = sl.trailPos[mi * 3 + 1], mz = sl.trailPos[mi * 3 + 2];
         const uu = Math.pow(u, 0.85);
+        const ppx = ab.mesh.position.x, ppy = ab.mesh.position.y, ppz = ab.mesh.position.z, wasOn = ab.mesh.visible;
         ab.mesh.position.set(
           htSalvo.abmOrigin.x + (mx - htSalvo.abmOrigin.x) * uu,
           htSalvo.abmOrigin.y + (my - htSalvo.abmOrigin.y) * uu + Math.sin(uu * Math.PI) * 6.5,
           htSalvo.abmOrigin.z + (mz - htSalvo.abmOrigin.z) * uu,
         );
+        if (wasOn) htPointAlong(ab.mesh, ppx, ppy, ppz);
+        else ab.mesh.lookAt(mx, my, mz);
         ab.mesh.visible = true;
       }
       if (sl.t >= 0.64) {
@@ -8014,7 +8252,7 @@ function ensureHtFactionPool() {
   htFac.init = true;
   const dGeo = new THREE.OctahedronGeometry(0.95, 0);
   const rGeo = new THREE.TorusGeometry(1.4, 0.13, 4, 10);
-  const kGeo = new THREE.SphereGeometry(1.5, 10, 8);
+  const kGeo = htMissileKit().rv; // decoys mimic the re-entry vehicle (shared geometry)
   for (const side of ["west", "east"]) {
     const col = side === "west" ? 0x60a5fa : 0xf87171;
     const bodyMat = new THREE.MeshStandardMaterial({ color: 0x1f2937, emissive: col, emissiveIntensity: 0.55, roughness: 0.6 });
@@ -8041,6 +8279,8 @@ function ensureHtFactionPool() {
     const decoys = [];
     for (let i = 0; i < HT_DECOY_POOL; i++) {
       const m = new THREE.Mesh(kGeo, decoyMat);
+      m.scale.setScalar(2.2);
+      m.rotation.x = -Math.PI / 2; // nose up
       m.visible = false;
       hmRoomGroup.add(m);
       decoys.push(m);
@@ -15747,6 +15987,11 @@ function frame() {
         const fIdx = hmActiveArcT * (hmActiveArc.length - 1);
         const i0 = Math.floor(fIdx), i1 = Math.min(hmActiveArc.length - 1, i0 + 1);
         hmShellMesh.position.lerpVectors(hmActiveArc[i0], hmActiveArc[i1], fIdx - i0);
+        {
+          const arc = hmActiveArc, a0 = arc[i1 > i0 ? i0 : Math.max(0, i0 - 1)], a1 = arc[i1 > i0 ? i1 : i0];
+          htPoseMissileRig(hmShellMesh, arc, arc.length, (k) => arc[k].y, (k) => arc[k].distanceTo(arc[k + 1]), fIdx,
+            a0.x, a0.y, a0.z, a1.x, a1.y, a1.z);
+        }
         if (hmArcLine) hmArcLine.geometry.setDrawRange(0, Math.max(2, i1 + 1));
 
         // Proportional-Navigation Mid-Air ABM Missile Defense Interceptor!
@@ -15757,7 +16002,9 @@ function frame() {
           const meetPt = hmActiveArc[intIdx];
           hmAbmState.pos.lerpVectors(hmAbmState.origin, meetPt, Math.pow(uAbm, 0.85));
           hmAbmState.pos.y += Math.sin(uAbm * Math.PI) * 6.5;
+          const abmPrev = hmAbmState.trailPts[hmAbmState.trailPts.length - 1] || hmAbmState.origin;
           hmAbmState.mesh.position.copy(hmAbmState.pos);
+          htPointAlong(hmAbmState.mesh, abmPrev.x, abmPrev.y, abmPrev.z);
           hmAbmState.mesh.visible = true;
           hmAbmState.trailPts.push(hmAbmState.pos.clone());
           if (hmAbmState.trailPts.length > 88) hmAbmState.trailPts.shift();
@@ -16427,8 +16674,12 @@ function frame() {
           if (tang.lengthSq() < 1e-5) tang.set(1, 0, 0);
           tang.normalize();
           // Mount camera just behind & slightly above the glowing warhead nose-cone looking straight down the trajectory!
-          const chasePos = hmShellMesh.position.clone().addScaledVector(tang, -4.2);
-          chasePos.y = Math.max(evalHairTriggerMeters(chasePos.x, chasePos.z) + 1.2, chasePos.y + 1.35);
+          // The booster (ascent) is 5.4 long, so sit further back than behind the short re-entry vehicle; in a steep
+          // dive lift the camera a little more so the re-entry vehicle stays in view below the aim point.
+          const rigPov = hmShellMesh.userData.htRig;
+          const onBooster = Boolean(rigPov && rigPov.booster.visible);
+          const chasePos = hmShellMesh.position.clone().addScaledVector(tang, onBooster ? -7.5 : -5.0);
+          chasePos.y = Math.max(evalHairTriggerMeters(chasePos.x, chasePos.z) + 1.2, chasePos.y + 1.35 + (onBooster ? 0 : 1.4 * Math.abs(tang.y)));
           const lookAhead = hmShellMesh.position.clone().addScaledVector(tang, 28.0);
           camera.position.lerp(chasePos, 1 - Math.exp(-dt * 14.0));
           orbitControls.target.lerp(lookAhead, 1 - Math.exp(-dt * 16.0));
