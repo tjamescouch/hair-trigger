@@ -45,6 +45,8 @@ or tell the owner what is true.
 
 ## 4. Known truths (update these when they change)
 
+* **Terminology.** **Simulation agent**: a model running inside the game harness together with what the harness gives it (its board prompt and eye input, its memory/KV context, and the order parser/rules pipeline that turns its text into moves). Lily, the twin and the non-twin partner are simulation agents; "model" means the weights alone (e.g. `hair-trigger-lily-85m`). Hand-written reference players are not simulation agents.
+
 * **Vision is not trained and, in the browser engine, not wired in.** The 96x96 eye image is pooled to a 384-number vector and
   meant to enter layer 0 through `vision0.Wv`. The Python server (`kindera_server.py`) adds it to the input embedding; the
   browser engine (`webgpu-bpe-engine.mjs`) computes `liveRetinalVec` but never reads it, and updates a main-thread copy of the

@@ -1,5 +1,7 @@
 # Hair Trigger training pipeline
 
+(Terms: a *simulation agent* is a model running inside the game harness with its prompt, memory and order pipeline; see AGENTS.md section 4. This pipeline trains the model, i.e. the weights.)
+
 How the Hair Trigger checkpoints are made: supervised fine-tuning of a Lily `.npz` on
 **board state -> reason + order**, where the training network, loss and optimiser are the
 project's own SEL program (`ei-pure-sel/src/models/emergent_game_bpe.sel`) compiled and run by
