@@ -50514,7 +50514,8 @@ function ensureHeightMap3DRoomMounted() {
 let htCamPresetCurrent = "auto";
 // Spacebar cycles the camera modes in the order of the .ht-cam-btn buttons (auto, wide, drone, rocket, west, east).
 function htCameraPresetCycle() {
-  return [...document.querySelectorAll(".ht-cam-btn")].map((b) => b.getAttribute("data-htcam")).filter(Boolean);
+  // hidden buttons (the 👣 commander view without a human commander) are not in the cycle
+  return [...document.querySelectorAll(".ht-cam-btn")].filter((b) => b.style.display !== "none").map((b) => b.getAttribute("data-htcam")).filter(Boolean);
 }
 function htNextCameraPreset(current, cycle = htCameraPresetCycle()) {
   if (!cycle.length) return current;
