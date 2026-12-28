@@ -275,7 +275,10 @@ describe("Hair Trigger — Behavioral Physics, Strict Command Evaluation & Unpat
       "  'w_uncommitted_arc': len(r3['board'].get('last_arc') or []),",
       "}))",
     ].join("\n");
-    const res = spawnSync("python3", ["-c", pyCode], { encoding: "utf-8", timeout: 12000 });
+    // Three LiveArenaSession steps in Python take ~10-15 s on an M3 Ultra under load; 12 s timed out on every busy
+    // full run (2026-12-28). 90 s leaves room for a loaded machine, and a timeout now says so instead of an empty stderr.
+    const res = spawnSync("python3", ["-c", pyCode], { encoding: "utf-8", timeout: 90000 });
+    assert.ok(!res.error, `python arena session did not finish: ${res.error?.message ?? ""}`);
     assert.equal(res.status, 0, res.stderr);
     const out = JSON.parse(res.stdout.trim());
     assert.equal(out.w_fire_kind, "fire", "West raw missile command must trigger real SEL missile launch");
