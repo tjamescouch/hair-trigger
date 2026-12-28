@@ -913,6 +913,11 @@ async function _bootKinderaInBrowserImpl() {
       return jsonResponse({ ok: true, volume: typeof window !== "undefined" ? (window.__HT_MASTER_VOLUME__ ?? 0.45) : 0.45 });
     }
     if (route === "/game/state") return jsonResponse(coordinator.getState());
+    // Human commander avatar / recon drone input (Hair Trigger, rules-resolved: see HT_CMDR in browser-arena.mjs).
+    if (route === "/game/ht_input" && method === "POST") {
+      const body = await parseBodyJson(init);
+      return jsonResponse(coordinator.htCommanderInput(body.side, { walk: body.walk || null, recon: body.recon || null }));
+    }
     if (route === "/game/action" && method === "POST") {
       const body = await parseBodyJson(init);
       const { action, hint, mode, episodes, durationSec, reward, includeCode, partner, east, side } = body;

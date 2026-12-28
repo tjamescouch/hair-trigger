@@ -1115,6 +1115,7 @@
   <div id="ht-west-reticle" style="position:absolute;transform:translate(-50%,-100%);padding:3px 6px;border-radius:4px;background:rgba(24,10,12,.82);border:1px solid rgba(248,113,113,.65);color:#fecaca;box-shadow:0 0 12px rgba(220,38,38,.28);white-space:nowrap">⌖ WEST · TWIN 100%</div>
   <div id="ht-east-reticle" style="position:absolute;transform:translate(-50%,-100%);padding:3px 6px;border-radius:4px;background:rgba(10,20,24,.82);border:1px solid rgba(94,234,212,.65);color:#ccfbf1;box-shadow:0 0 12px rgba(20,184,166,.28);white-space:nowrap">⌖ EAST · LILY 100%</div>
   <div id="ht-economy-hud" style="position:absolute;right:14px;top:12px;padding:4px 9px;border-radius:999px;background:rgba(10,14,19,.72);border:1px solid rgba(148,163,184,.26);color:#e2e8f0;font-size:9.5px;backdrop-filter:blur(6px);box-shadow:0 4px 14px rgba(0,0,0,.45)">WEST 🪵180 · ⛏180 · 🚀3 &nbsp;|&nbsp; EAST 🪵180 · ⛏180 · 🚀3</div>
+  <div id="ht-fog-note" style="display:none;position:absolute;right:14px;top:40px;max-width:46%;padding:4px 9px;border-radius:8px;background:rgba(10,14,19,.78);border:1px solid rgba(125,211,252,.45);color:#bae6fd;font-size:9.5px;backdrop-filter:blur(6px)"></div>
   <div id="ht-human-cmd-bar" style="display:none;position:absolute;left:50%;bottom:66px;transform:translateX(-50%);pointer-events:auto;align-items:center;gap:5px;padding:6px 10px;border-radius:9px;background:rgba(12,18,28,.94);border:1px solid rgba(56,189,248,.55);box-shadow:0 10px 28px rgba(0,0,0,.78);backdrop-filter:blur(10px)">
     <span id="ht-human-cmd-side" style="color:#7dd3fc;font-weight:700;font-size:10.5px;white-space:nowrap">👤 WEST ORDER:</span>
     <button type="button" class="ht-hcmd-btn" data-hcmd="Launch retaliatory ballistic salvo at East ridge!" data-hcmd-east="Launch retaliatory ballistic salvo at West ridge!" style="background:rgba(153,27,27,.6);border:1px solid rgba(248,113,113,.7);color:#fee2e2;border-radius:5px;padding:3px 7px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">🚀 Salvo</button>
@@ -1143,6 +1144,7 @@
     <button type="button" class="ht-cam-btn" data-htcam="auto" title="Automatic Camera Director" style="flex:1;background:rgba(59,13,17,.75);color:#fecaca;border:1px solid rgba(239,68,68,.55);border-radius:4px;padding:2px 3px;cursor:pointer;font-size:9px">🎬</button>
     <button type="button" class="ht-cam-btn" data-htcam="wide" title="Wide Continental Theatre View" style="flex:1;background:rgba(28,25,34,.85);color:#cbd5e1;border:1px solid rgba(148,163,184,.35);border-radius:4px;padding:2px 3px;cursor:pointer;font-size:9px">🏔</button>
     <button type="button" class="ht-cam-btn" data-htcam="drone" title="FPV Recon &amp; Strike Drone (Mode 2 · W/S Throttle · A/D Yaw · ↑/↓ Pitch · ←/→ Roll · Mouse Look · C Recenter)" style="flex:1;background:rgba(15,41,66,.85);color:#7dd3fc;border:1px solid rgba(56,189,248,.55);border-radius:4px;padding:2px 3px;cursor:pointer;font-size:9px">🚁</button>
+    <button type="button" class="ht-cam-btn" data-htcam="walk" title="Commander (first person): W/S walk · A/D strafe · mouse look · walking is limited by the rules (speed, metres per round, no water, no steep slopes) · leaving the bunker risks decapitation" style="display:none;flex:1;background:rgba(40,32,10,.85);color:#fde68a;border:1px solid rgba(250,204,21,.55);border-radius:4px;padding:2px 3px;cursor:pointer;font-size:9px">👣</button>
     <button type="button" class="ht-cam-btn" data-htcam="rocket" title="Warhead Nose-Cone Perspective" style="flex:1;background:rgba(49,16,47,.8);color:#f5d0fe;border:1px solid rgba(217,70,239,.5);border-radius:4px;padding:2px 3px;cursor:pointer;font-size:9px">🚀</button>
     <button type="button" class="ht-cam-btn" data-htcam="west" title="Inspect West Commander &amp; Base" style="flex:1;background:rgba(28,25,34,.85);color:#fde68a;border:1px solid rgba(180,83,9,.55);border-radius:4px;padding:2px 3px;cursor:pointer;font-size:9px">W</button>
     <button type="button" class="ht-cam-btn" data-htcam="east" title="Inspect East Commander &amp; Base" style="flex:1;background:rgba(28,25,34,.85);color:#99f6e4;border:1px solid rgba(19,78,74,.75);border-radius:4px;padding:2px 3px;cursor:pointer;font-size:9px">E</button>
@@ -3505,6 +3507,26 @@ let htDroneFpvEnabled = false;
 const HT_DRONE_LOOK_MAX_PITCH = 85 * Math.PI / 180;
 const HT_DRONE_LOOK_SENS = 0.0025; // radians per mouse pixel
 const htDroneLook = { yaw: 0, pitch: 0, dragging: false, lastX: 0, lastY: 0 };
+// 👣 Human commander avatar + fog-of-war view state (declared early: camera presets read it). See htCmdrFrame.
+const HT_FOG_NOTE = "🌫 Fog of war: AI sees the whole board; you see what your drones see (recon drone + your commander's eyes).";
+const HT_WALK_RULE = "speed and distance per round capped, no water, no steep slopes";
+const htCmdr = {
+  board: null,         // last board: { west_cmdr, east_cmdr, west_recon, east_recon, ht_fog_side, ht_fog, ... }
+  fogSide: null,       // the one human side whose view is fogged (null: no human or hot seat)
+  mySide: null,        // the human side whose avatar the walk camera embodies (fog side, else the awaiting side)
+  walkEnabled: false,
+  inflight: false,
+  lastSendMs: 0,
+  pendDt: 0,
+  pendDir: [0, 0],
+  reconDt: 0,
+  meshes: { west: null, east: null },
+  rings: [],
+  ghosts: [],
+  hidden: [],
+  decapShown: "",
+};
+window._htCmdr = htCmdr; // diagnostics
 function htDroneLookApply(look, dx, dy, sens = HT_DRONE_LOOK_SENS, maxPitch = HT_DRONE_LOOK_MAX_PITCH) {
   // Mouse right turns the view right (drone yaw grows to the left); mouse up looks up.
   const TAU = Math.PI * 2;
@@ -4493,9 +4515,15 @@ function syncHairTriggerEconomyHud() {
   };
   const wSil = (hmWorldAgentTarget.twinSilos !== undefined ? ` · 🚀silos ${hmWorldAgentTarget.twinSilos}` : "") + facHud("west") + popHud("west");
   const eSil = (hmWorldAgentTarget.lilySilos !== undefined ? ` · 🚀silos ${hmWorldAgentTarget.lilySilos}` : "") + facHud("east") + popHud("east");
+  // Fog of war (one human side): the enemy half shows only what the rules' fog view gives (its HP while its base is seen).
+  const fogEnemy = typeof htFogActive === "function" && htFogActive() ? (htCmdr.fogSide === "west" ? "east" : "west") : null;
+  const fogHp = fogEnemy ? htCmdr.board.ht_fog.enemyHp : null;
+  const westTxt = `WEST ${wWatTag}${wPow}${wSil} · 🪵${wWood} · ⛏${Math.round(hmWorldAgentTarget.twinResources ?? 180)} · 🚜${wHarv} · 🛡️${wTanks} · 🚀${hmWorldAgentTarget.twinAmmo ?? 3}`;
+  const eastTxt = `EAST ${eWatTag}${ePow}${eSil} · 🪵${eWood} · ⛏${Math.round(hmWorldAgentTarget.lilyResources ?? 180)} · 🚜${eHarv} · 🛡️${eTanks} · 🚀${hmWorldAgentTarget.lilyAmmo ?? 3}`;
+  const fogTxt = (sideU) => `${sideU} 🌫 ${fogHp !== null && fogHp !== undefined ? `HP ${Math.round(fogHp)}% (base in sight)` : "unknown (fog)"}`;
   econHud.textContent =
-    `WEST ${wWatTag}${wPow}${wSil} · 🪵${wWood} · ⛏${Math.round(hmWorldAgentTarget.twinResources ?? 180)} · 🚜${wHarv} · 🛡️${wTanks} · 🚀${hmWorldAgentTarget.twinAmmo ?? 3}  |  ` +
-    `EAST ${eWatTag}${ePow}${eSil} · 🪵${eWood} · ⛏${Math.round(hmWorldAgentTarget.lilyResources ?? 180)} · 🚜${eHarv} · 🛡️${eTanks} · 🚀${hmWorldAgentTarget.lilyAmmo ?? 3}` +
+    `${fogEnemy === "west" ? fogTxt("WEST") : westTxt}  |  ` +
+    `${fogEnemy === "east" ? fogTxt("EAST") : eastTxt}` +
     (hmWorldAgentTarget.firstSide ? `  |  ▶ ${String(hmWorldAgentTarget.firstSide).toUpperCase()} moves first` : "");
   econHud.style.borderColor = (wWater <= 25 || eWater <= 25 || wPumps <= 0 || ePumps <= 0)
     ? "rgba(56,189,248,.72)"
@@ -7602,7 +7630,33 @@ function htShowCameraModeLabel(preset) {
 }
 window.htNextCameraPreset = htNextCameraPreset;
 function setHairTriggerCameraPreset(preset = "wide") {
+  // Fog of war (one human side): cameras that would show the whole map or the unscouted enemy base go to the
+  // commander's eyes instead; "inspect enemy" goes to its last-seen position if it was scouted.
+  if (htCmdr.fogSide) {
+    const enemy = htCmdr.fogSide === "west" ? "east" : "west";
+    if (preset === "auto") preset = "walk";
+    if (preset === enemy) {
+      const fog = htCmdr.board && htCmdr.board.ht_fog;
+      const known = fog && [...(fog.visible || []), ...(fog.ghosts || [])].find((g) => g.kind === "base");
+      if (!known) { htCmdrToast("🌫 The enemy base has not been scouted: fly your recon drone (🚁) to find it."); preset = "walk"; }
+    }
+  }
   htCamPresetCurrent = preset;
+  htCmdr.walkEnabled = preset === "walk";
+  if (preset === "walk") {
+    htDroneFpvEnabled = false;
+    htRocketPovEnabled = false;
+    htAutoCamEnabled = false;
+    htManualCamHoldUntil = performance.now() + 600000;
+    htDirectorTweenLeft = 0;
+    htDroneLookRecenter();
+    camera.fov = 70;
+    camera.updateProjectionMatrix();
+    const osdW = document.getElementById("ht-drone-osd");
+    if (osdW) osdW.style.display = "none";
+    for (const b of document.querySelectorAll(".ht-cam-btn")) b.style.outline = (b.getAttribute("data-htcam") || "") === "walk" ? "1.5px solid #fde68a" : "none";
+    return;
+  }
   for (const b of document.querySelectorAll(".ht-cam-btn")) {
     const isAct = (b.getAttribute("data-htcam") || "") === preset;
     b.style.outline = isAct ? "1.5px solid #fde68a" : "none";
@@ -7634,9 +7688,15 @@ function setHairTriggerCameraPreset(preset = "wide") {
     camera.fov = 58;
     camera.updateProjectionMatrix();
     // If no missile is currently mid-air, stage nose-cam perched right on the active launcher's rail looking downrange!
-    const fromWest = htCurrentTurnPlayer === "sam";
+    let fromWest = htCurrentTurnPlayer === "sam";
+    if (htCmdr.fogSide) fromWest = htCmdr.fogSide === "west"; // fogged: stage on your own launcher
     const src = fromWest ? hmWorldAgentTarget.twin : hmWorldAgentTarget.lily;
-    const dst = fromWest ? hmWorldAgentTarget.lily : hmWorldAgentTarget.twin;
+    let dst = fromWest ? hmWorldAgentTarget.lily : hmWorldAgentTarget.twin;
+    if (htCmdr.fogSide) {
+      const fog = htCmdr.board.ht_fog;
+      const known = [...(fog.visible || []), ...(fog.ghosts || [])].find((g) => g.kind === "base");
+      dst = known ? { x: known.x, y: evalHairTriggerMeters(known.x, known.z), z: known.z } : { x: src.x + (fromWest ? 600 : -600), y: src.y, z: src.z };
+    }
     camera.position.set(src.x, src.y + 1.8, src.z);
     orbitControls.target.set(dst.x, dst.y + 12.0, dst.z);
     orbitControls.update();
@@ -7657,11 +7717,21 @@ function setHairTriggerCameraPreset(preset = "wide") {
   camera.fov = 44;
   camera.updateProjectionMatrix();
   if (preset === "west") {
-    const tx = hmWorldAgentTarget.twin.x, ty = hmWorldAgentTarget.twin.y, tz = hmWorldAgentTarget.twin.z;
+    let tx = hmWorldAgentTarget.twin.x, ty = hmWorldAgentTarget.twin.y, tz = hmWorldAgentTarget.twin.z;
+    if (htCmdr.fogSide === "east") {
+      const fog = htCmdr.board.ht_fog;
+      const known = [...(fog.visible || []), ...(fog.ghosts || [])].find((g) => g.kind === "base");
+      tx = known.x; tz = known.z; ty = evalHairTriggerMeters(tx, tz);
+    }
     camera.position.set(tx - 22.0, ty + 10.5, tz + 24.0);
     orbitControls.target.set(tx + 2.0, ty + 2.8, tz);
   } else if (preset === "east") {
-    const lx = hmWorldAgentTarget.lily.x, ly = hmWorldAgentTarget.lily.y, lz = hmWorldAgentTarget.lily.z;
+    let lx = hmWorldAgentTarget.lily.x, ly = hmWorldAgentTarget.lily.y, lz = hmWorldAgentTarget.lily.z;
+    if (htCmdr.fogSide === "west") {
+      const fog = htCmdr.board.ht_fog;
+      const known = [...(fog.visible || []), ...(fog.ghosts || [])].find((g) => g.kind === "base");
+      lx = known.x; lz = known.z; ly = evalHairTriggerMeters(lx, lz);
+    }
     camera.position.set(lx + 22.0, ly + 10.5, lz + 24.0);
     orbitControls.target.set(lx - 2.0, ly + 2.8, lz);
   } else {
@@ -8994,8 +9064,13 @@ function applyHairTriggerBoard(board, curPlayer = "sam") {
     };
     rebuildSeededHairTriggerTerrain(craters);
   }
-  syncHairTriggerSkyline(board);
-  syncHairTriggerCityRings(board);
+  // Fog of war: cities (owner style, owner ring, unrest ring, defection flash) come from the rules' fog view, which
+  // shows owner and unrest only for cities the human side owns or sees now (else last seen owner, unrest unknown).
+  const cityBoard = board.ht_fog && Array.isArray(board.ht_fog.cities) && htCmdr.fogSide
+    ? { ...board, cities: board.ht_fog.cities.map((c) => ({ ...c, unrest: c.unrest ?? 0 })), last_defections: board.ht_fog.defections || [] }
+    : board;
+  syncHairTriggerSkyline(cityBoard);
+  syncHairTriggerCityRings(cityBoard);
   hmWorldAgentTarget.population = board.population || null;
   syncHairTriggerPowerStructures(board);
   syncHairTriggerSilos(board);
@@ -14588,6 +14663,7 @@ function renderArenaState(st) {
     zHint.placeholder = String(b.human_partner_prompt || "👤 Your Turn (Human Partner): Type your prompt or move for Lily and press Send…");
   }
   if (isHairTriggerMode(gk)) {
+    htCmdrApplyBoard(b);
     applyHairTriggerBoard(b, st.currentPlayer || "sam");
     const westRet = document.getElementById("ht-west-reticle");
     if (westRet) westRet.textContent = `⌖ WEST · ${htSideLabels.west.tag} ${Math.round(b.twin_hp ?? 100)}%`;
@@ -15443,7 +15519,8 @@ const htDroneOsdEl = (() => {
 // Desktop drone mouse-look input: click the 3D view to capture the mouse (Pointer Lock; Esc releases it). Where pointer
 // lock is unavailable or refused, holding the left button and dragging looks around instead.
 function htDroneLookActive() {
-  return htDroneFpvEnabled && hmRoomVisible && !renderer.xr?.isPresenting;
+  // the FPV drone, or the commander's first-person walk view (HT_CMDR)
+  return (htDroneFpvEnabled && hmRoomVisible && !renderer.xr?.isPresenting) || (htCmdr.walkEnabled && hmRoomVisible && !renderer.xr?.isPresenting);
 }
 renderer.domElement.addEventListener("pointerdown", (ev) => {
   if (!htDroneLookActive() || ev.button !== 0) return;
@@ -15940,6 +16017,295 @@ window.toggleMetaQuestVR = toggleMetaQuestVR;
 const hudState = document.getElementById("hud-state");
 const clock = new THREE.Clock();
 let tPrev = 0;
+// =========================================================================================================
+// 👣 HUMAN COMMANDER AVATAR + 🌫 FOG OF WAR (Hair Trigger, human-commanded sides only; rules: HT_CMDR in
+// browser-arena.mjs). The view never moves the avatar or the recon drone itself: it sends the human's input to
+// `/game/ht_input` and draws the positions the rules return. The fog (what the human may see) comes from the rules'
+// `hairTriggerFogView` (board.ht_fog): enemy objects outside its sight circles are hidden for the main render only
+// (the AI eye cameras still render the full scene, so the model's vision input is unchanged).
+// =========================================================================================================
+function htFogSees(fog, x, z) {
+  if (!fog || !Array.isArray(fog.sources)) return true;
+  for (const s of fog.sources) if (Math.hypot(s.x - x, s.z - z) <= s.r) return true;
+  return false;
+}
+function htFogActive() {
+  return Boolean(htCmdr.fogSide && htCmdr.board && htCmdr.board.ht_fog && hmRoomVisible && isHairTriggerMode(currentMode));
+}
+function htCmdrMakeMesh(side) {
+  const g = new THREE.Group();
+  const col = side === "west" ? 0xf87171 : 0x5eead4;
+  const mat = new THREE.MeshStandardMaterial({ color: 0x1f2937, emissive: col, emissiveIntensity: 0.55, roughness: 0.6 });
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.45, 1.3, 10), mat);
+  body.position.y = 0.75;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.28, 12, 10), mat);
+  head.position.y = 1.65;
+  const ring = new THREE.Mesh(new THREE.RingGeometry(1.6, 2.0, 24), new THREE.MeshBasicMaterial({ color: col, side: THREE.DoubleSide, transparent: true, opacity: 0.8 }));
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = 0.08;
+  g.add(body, head, ring);
+  g.visible = false;
+  g.userData.htCmdrSide = side;
+  return g;
+}
+function htCmdrEnsureObjects() {
+  if (!hmRoomGroup) return false;
+  for (const side of ["west", "east"]) {
+    if (!htCmdr.meshes[side]) { htCmdr.meshes[side] = htCmdrMakeMesh(side); hmRoomGroup.add(htCmdr.meshes[side]); }
+  }
+  while (htCmdr.rings.length < 4) {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(65 * 3), 3));
+    const ln = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.7, fog: false }));
+    ln.frustumCulled = false;
+    ln.visible = false;
+    ln.userData.sig = "";
+    hmRoomGroup.add(ln);
+    htCmdr.rings.push(ln);
+  }
+  return true;
+}
+function htCmdrGhostSprite(text) {
+  const cv = document.createElement("canvas");
+  cv.width = 256; cv.height = 64;
+  const ctx = cv.getContext("2d");
+  ctx.fillStyle = "rgba(15,23,42,.72)";
+  ctx.fillRect(0, 0, 256, 64);
+  ctx.strokeStyle = "rgba(148,163,184,.7)";
+  ctx.strokeRect(1, 1, 254, 62);
+  ctx.fillStyle = "#cbd5e1";
+  ctx.font = "600 24px ui-monospace, Menlo, monospace";
+  ctx.fillText(text, 10, 41);
+  const tex = new THREE.CanvasTexture(cv);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, opacity: 0.55, depthTest: false, fog: false }));
+  sp.scale.set(96, 24, 1);
+  sp.renderOrder = 990;
+  return sp;
+}
+/** Apply a board (full snapshot or the compact /game/ht_input reply) to the commander/fog state. */
+function htCmdrApplyBoard(b) {
+  if (!b) return;
+  const prev = htCmdr.board || {};
+  htCmdr.board = { ...prev, ...b };
+  htCmdr.fogSide = htCmdr.board.ht_fog_side || null;
+  const humans = ["west", "east"].filter((s) => htCmdr.board[`${s}_cmdr`]);
+  htCmdr.mySide = htCmdr.fogSide || (humans.includes(htCmdr.board.awaiting_human_side) ? htCmdr.board.awaiting_human_side : (humans[0] || null));
+  const walkBtn = document.querySelector('.ht-cam-btn[data-htcam="walk"]');
+  if (walkBtn) walkBtn.style.display = humans.length ? "" : "none";
+  if (!humans.length && htCmdr.walkEnabled) setHairTriggerCameraPreset("wide");
+  // First board of a fogged match: start in the commander's eyes (the overview cameras would show the whole map).
+  if (htCmdr.fogSide && !prev.ht_fog_side && !htCmdr.walkEnabled && !htDroneFpvEnabled) setHairTriggerCameraPreset("walk");
+  const note = document.getElementById("ht-fog-note");
+  if (note) {
+    const mine = htCmdr.mySide ? htCmdr.board[`${htCmdr.mySide}_cmdr`] : null;
+    const left = htCmdr.mySide && htCmdr.board.ht_cmdr_walk_left ? htCmdr.board.ht_cmdr_walk_left[htCmdr.mySide] : null;
+    const status = mine ? (mine.alive ? `👣 ${htCmdr.mySide.toUpperCase()} commander alive · walk left this round ${Math.round(left ?? 0)} m (rules: ${HT_WALK_RULE})` : `💀 ${htCmdr.mySide.toUpperCase()} commander killed: ${mine.cause}`) : "";
+    note.style.display = humans.length ? "block" : "none";
+    note.textContent = `${htCmdr.fogSide ? HT_FOG_NOTE : "👥 Hot seat: no fog (one shared screen); both commanders can be killed."}${status ? ` · ${status}` : ""}`;
+  }
+  const dec = htCmdr.board.end_reason === "decapitated" ? (htCmdr.board.decapitations || []).slice(-1)[0] : null;
+  const decSig = dec ? `${dec.side}:${dec.round}:${dec.x}` : "";
+  if (dec && decSig !== htCmdr.decapShown) {
+    htCmdr.decapShown = decSig;
+    htCmdrToast(`💀 DECAPITATED · ${dec.side.toUpperCase()} commander killed (${dec.cause}) · ${dec.side.toUpperCase()} loses`);
+  }
+  htCmdrSyncRetina();
+}
+function htCmdrToast(text) {
+  let el = document.getElementById("ht-decap-toast");
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "ht-decap-toast";
+    el.style.cssText = "position:fixed;top:42%;left:50%;transform:translate(-50%,-50%);z-index:140;padding:14px 22px;border-radius:12px;background:rgba(30,6,8,.92);border:2px solid rgba(248,113,113,.85);color:#fecaca;font:800 18px/1.3 ui-monospace,Menlo,monospace;pointer-events:none;text-align:center;max-width:80vw";
+    document.body.appendChild(el);
+  }
+  el.textContent = text;
+  el.style.display = "block";
+  clearTimeout(el._t);
+  el._t = setTimeout(() => { el.style.display = "none"; }, 9000);
+}
+/** The AI eye feeds show the AI's full view, so they are covered while the human's view is fogged. */
+function htCmdrSyncRetina() {
+  const fogOn = Boolean(htCmdr.fogSide);
+  for (const id of ["west-retina-img", "lily-retina-img"]) {
+    const cv = document.getElementById(id);
+    if (cv) cv.style.visibility = fogOn ? "hidden" : "";
+  }
+  const lbl = document.getElementById("lily-retina-pos");
+  if (lbl && fogOn) lbl.textContent = "🌫 AI eye feeds hidden (fog of war)";
+}
+async function htCmdrSend(body) {
+  htCmdr.inflight = true;
+  try {
+    const r = await fetch("/game/ht_input", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    if (r.ok) {
+      const out = await r.json();
+      if (out && out.ok) htCmdrApplyBoard(out);
+      if (out && out.done && out.end_reason === "decapitated") fetch("/game/state").then((s) => s.json()).then((st) => renderGameState(st)).catch(() => {});
+    }
+  } catch (e) {
+    console.warn("ht_input:", e);
+  } finally {
+    htCmdr.inflight = false;
+  }
+}
+/** Per frame: collect walk input, send it (and the recon drone target) to the rules ~8x/s, place camera and markers. */
+function htCmdrFrame(dt) {
+  if (!htCmdrEnsureObjects()) return;
+  const b = htCmdr.board;
+  const ht = isHairTriggerMode(currentMode) && hmRoomVisible && b;
+  const side = htCmdr.mySide;
+  const me = ht && side ? b[`${side}_cmdr`] : null;
+  // Walk input (W/S forward/back, A/D strafe) relative to where the commander looks.
+  if (htCmdr.walkEnabled && me && me.alive && !b.done) {
+    const dir = htDroneLookDir(0, 0, htDroneLook);
+    let fx = dir[0], fz = dir[2];
+    const fl = Math.hypot(fx, fz) || 1;
+    fx /= fl; fz /= fl;
+    let mx = 0, mz = 0;
+    if (htKeysDown.has("w") || htKeysDown.has("arrowup")) { mx += fx; mz += fz; }
+    if (htKeysDown.has("s") || htKeysDown.has("arrowdown")) { mx -= fx; mz -= fz; }
+    if (htKeysDown.has("d") || htKeysDown.has("arrowright")) { mx += -fz; mz += fx; }
+    if (htKeysDown.has("a") || htKeysDown.has("arrowleft")) { mx -= -fz; mz -= fx; }
+    if (mx || mz) {
+      htCmdr.pendDir = [mx, mz];
+      htCmdr.pendDt += dt;
+    }
+  }
+  if (ht && side && htDroneFpvEnabled && b[`${side}_recon`]) htCmdr.reconDt += dt;
+  const now = performance.now();
+  if (ht && side && !htCmdr.inflight && now - htCmdr.lastSendMs > 120 && (htCmdr.pendDt > 0 || htCmdr.reconDt > 0)) {
+    const body = { side };
+    if (htCmdr.pendDt > 0) body.walk = { dx: htCmdr.pendDir[0], dz: htCmdr.pendDir[1], dt: Math.min(0.5, htCmdr.pendDt) };
+    if (htCmdr.reconDt > 0) {
+      const dp = htPlayerDrone.root.position;
+      body.recon = { x: dp.x, z: dp.z, dt: Math.min(0.5, htCmdr.reconDt) };
+    }
+    htCmdr.pendDt = 0;
+    htCmdr.reconDt = 0;
+    htCmdr.lastSendMs = now;
+    htCmdrSend(body);
+  }
+  // Recon drone: the piloted drone may not outrun the rules' recon drone; when not piloted it hovers at the rules position.
+  const rc = ht && side ? b[`${side}_recon`] : null;
+  if (rc && htCmdr.fogSide) {
+    const dp = htPlayerDrone.root.position;
+    const dx = dp.x - rc.x, dz = dp.z - rc.z;
+    const lag = Math.hypot(dx, dz);
+    if (!htDroneFpvEnabled) {
+      dp.x = rc.x; dp.z = rc.z;
+      dp.y = Math.max(evalHairTriggerMeters(rc.x, rc.z), getActiveBiomeSeaLevel()) + 60;
+    } else if (lag > 40) {
+      dp.x = rc.x + (dx / lag) * 40;
+      dp.z = rc.z + (dz / lag) * 40;
+    }
+  }
+  // Commander markers: rules positions only.
+  for (const s of ["west", "east"]) {
+    const m = htCmdr.meshes[s];
+    const c = ht ? b[`${s}_cmdr`] : null;
+    if (!c) { m.visible = false; continue; }
+    const y = evalHairTriggerMeters(c.x, c.z);
+    m.position.set(c.x, y, c.z);
+    m.rotation.set(c.alive ? 0 : Math.PI / 2, 0, 0);
+    // hide your own body while looking through its eyes; the enemy's only shows where the fog lets you see it
+    m.visible = !(htCmdr.walkEnabled && s === side) && (!htCmdr.fogSide || s === htCmdr.fogSide || htFogSees(b.ht_fog, c.x, c.z));
+  }
+  // Sight circles + last-seen ghosts (fogged side only).
+  const fog = htFogActive() ? b.ht_fog : null;
+  const srcs = fog ? fog.sources : [];
+  htCmdr.rings.forEach((ln, i) => {
+    const s = srcs[i];
+    ln.visible = Boolean(s);
+    if (!s) return;
+    const sig = `${s.x.toFixed(0)},${s.z.toFixed(0)},${s.r}`;
+    if (sig === ln.userData.sig) return;
+    ln.userData.sig = sig;
+    ln.material.color.setHex(s.kind === "recon" ? 0x7dd3fc : (s.kind === "commander" ? 0xfde68a : 0xf472b6));
+    const arr = ln.geometry.attributes.position.array;
+    for (let k = 0; k <= 64; k++) {
+      const a = (k / 64) * Math.PI * 2;
+      const x = s.x + Math.cos(a) * s.r, z = s.z + Math.sin(a) * s.r;
+      arr[k * 3] = x; arr[k * 3 + 1] = Math.max(evalHairTriggerMeters(x, z), getActiveBiomeSeaLevel()) + 1.5; arr[k * 3 + 2] = z;
+    }
+    ln.geometry.attributes.position.needsUpdate = true;
+  });
+  const gl = fog ? fog.ghosts || [] : [];
+  const gsig = gl.map((g) => `${g.kind}${g.idx}:${g.round}:${g.state}`).join("|");
+  if (gsig !== htCmdr.ghostSig) {
+    htCmdr.ghostSig = gsig;
+    for (const g of htCmdr.ghosts) { hmRoomGroup.remove(g); g.material.map?.dispose(); g.material.dispose(); }
+    htCmdr.ghosts = gl.map((g) => {
+      const sp = htCmdrGhostSprite(`${g.kind}${g.kind === "silo" ? ` #${g.idx + 1}` : ""} · seen R${g.round}${g.state && g.state !== "standing" ? ` (${g.state})` : ""}`);
+      sp.position.set(g.x, evalHairTriggerMeters(g.x, g.z) + 22, g.z);
+      hmRoomGroup.add(sp);
+      return sp;
+    });
+  }
+  // Walk camera: the commander's eyes (1.7 m above the rules position), looking where the mouse points.
+  if (htCmdr.walkEnabled && me) {
+    const eyeY = evalHairTriggerMeters(me.x, me.z) + (me.alive ? 1.7 : 0.3);
+    const target = new THREE.Vector3(me.x, eyeY, me.z);
+    camera.position.lerp(target, 1 - Math.exp(-dt * 10.0));
+    const ld = htDroneLookDir(0, 0, htDroneLook);
+    orbitControls.target.set(camera.position.x + ld[0] * 30, camera.position.y + ld[1] * 30, camera.position.z + ld[2] * 30);
+  }
+}
+/** Hide enemy objects the fog does not show, for the main render only (restored right after it). */
+function htFogApply() {
+  htCmdr.hidden.length = 0;
+  if (!htFogActive()) {
+    for (const id of ["ht-east-reticle", "ht-west-reticle"]) { const el = document.getElementById(id); if (el && el.style.visibility) el.style.visibility = ""; }
+    return;
+  }
+  const fog = htCmdr.board.ht_fog;
+  const enemy = htCmdr.fogSide === "west" ? "east" : "west";
+  const v = new THREE.Vector3();
+  const hide = (o) => {
+    if (!o || !o.isObject3D || !o.visible) return;
+    let x, z;
+    const pa = (o.isLine || o.isLineSegments) && o.geometry?.attributes?.position;
+    if (pa && pa.count > 0) { x = pa.getX(0); z = pa.getZ(0); } else { o.getWorldPosition(v); x = v.x; z = v.z; }
+    if (htFogSees(fog, x, z)) return;
+    o.visible = false;
+    htCmdr.hidden.push(o);
+  };
+  const fromEntry = (e) => {
+    if (!e) return;
+    for (const val of Object.values(e)) {
+      if (val && val.isObject3D) hide(val);
+      else if (Array.isArray(val)) for (const it of val) { if (it && it.isObject3D) hide(it); else if (it && it.mesh && it.mesh.isObject3D) hide(it.mesh); }
+    }
+  };
+  for (const e of htPowerState.turbines) if (e.side === enemy) fromEntry(e);
+  for (const e of htPowerState.reactors) if (e.side === enemy) fromEntry(e);
+  for (const e of htSiloState.silos) if (e.side === enemy) fromEntry(e);
+  const fs = htFac.sides && htFac.sides[enemy];
+  if (fs) { for (const d of fs.drones || []) fromEntry(d); for (const k of fs.decoys || []) hide(k); for (const t of fs.towers || []) hide(t); }
+  for (const bm of htFac.beams || []) hide(bm);
+  if (htRefineries[enemy]) fromEntry(htRefineries[enemy]);
+  if (htWarFactories[enemy]) fromEntry(htWarFactories[enemy]);
+  for (const u of window._htCombatUnits || []) if (u.side === enemy) fromEntry(u);
+  for (const h of window._htHarvesters || []) if (h.side === enemy) fromEntry(h);
+  const enemyVrm = enemy === "east" ? vrm : vrmTwin;
+  if (enemyVrm && enemyVrm.scene) hide(enemyVrm.scene);
+  if (hmAbmState && hmAbmState.mesh) hide(hmAbmState.mesh);
+  if (hmAbmState && hmAbmState.trailLine) hide(hmAbmState.trailLine);
+  const ret = document.getElementById(enemy === "east" ? "ht-east-reticle" : "ht-west-reticle");
+  const ag = enemy === "east" ? hmWorldAgentTarget.lily : hmWorldAgentTarget.twin;
+  if (ret) {
+    const seen = htFogSees(fog, ag.x, ag.z);
+    ret.style.visibility = seen ? "" : "hidden";
+    // only what the fog view gives: the side tag and (base seen now) its HP; no economy numbers
+    if (seen) ret.textContent = `⌖ ${enemy.toUpperCase()} · ${htSideLabels[enemy].tag} ${fog.enemyHp !== null && fog.enemyHp !== undefined ? `${Math.round(fog.enemyHp)}%` : "?"}`;
+  }
+}
+function htFogRestore() {
+  for (const o of htCmdr.hidden) o.visible = true;
+  htCmdr.hidden.length = 0;
+}
+window.htFogApply = htFogApply;
+
 function frame() {
   const nowPerfMs = performance.now();
   if (_htGovLastFramePerfMs > 0 && hmRoomVisible) {
@@ -17085,7 +17451,7 @@ function frame() {
       }
 
       // Smooth WASD / Arrow-Key / Q-E Free-Flight Camera Navigation + Non-Intrusive Turn Transition Director!
-      if (!htDroneFpvEnabled && htKeysDown.size > 0) {
+      if (!htDroneFpvEnabled && !htCmdr.walkEnabled && htKeysDown.size > 0) {
         const fwd = new THREE.Vector3();
         camera.getWorldDirection(fwd);
         fwd.y = 0;
@@ -17440,6 +17806,7 @@ function frame() {
     animateHtSalvo(dt);
     animateHtFactions(t, dt);
   }
+  htCmdrFrame(dt);
   htDnUpdate(dt, t);
   // Drone mouse-look owns the mouse on desktop: orbit controls are off while it is active and back on otherwise.
   const htDroneLookOn = htDroneLookActive();
@@ -17452,7 +17819,9 @@ function frame() {
   } else {
     updateMetaQuestWebXR(dt, performance.now());
   }
+  htFogApply();
   renderer.render(scene, camera);
+  htFogRestore();
   captureEyeViewfinderAfterRender(performance.now());
 }
 renderer.setAnimationLoop(frame);

@@ -12,6 +12,7 @@ measured as stated in each section.
 - [Tech trees (West = Swarm, East = Heavy)](#tech-trees-west--swarm-east--heavy)
 - [Free placement (silos, reactors, wind turbines)](#free-placement-silos-reactors-wind-turbines)
 - [Cities: population, unit cap, unrest and defection](#cities-population-unit-cap-unrest-and-defection)
+- [Human commander: avatar, decapitation, recon drone and fog of war](#human-commander-avatar-decapitation-recon-drone-and-fog-of-war)
 - [SEL rules port (in progress: economy, basic orders, missiles and salvos)](#sel-rules-port-in-progress-economy-basic-orders-missiles-and-salvos)
 - [Prompt size](#prompt-size)
 - [Known Limitations & Fix Roadmap](#known-limitations--fix-roadmap)
@@ -191,6 +192,41 @@ income and the round-cap score), which is unchanged.
   ABM or laser charges anywhere). Ownership at generation goes by distance to the base, so 6% of maps start one side
   with no city (its cap is then floor(40 / 4) = 10). The shipped model was trained before these rules (see the README).
 
+## Human commander: avatar, decapitation, recon drone and fog of war
+
+Only a side played by a person has these (`HT_CMDR` in `src/web/browser-arena.mjs`; AI-vs-AI worlds are unchanged and
+the SEL-ported subset never sees them). Turned on by the coordinator when East is human (`?east=human`) or West is
+human (coop); hot seat (both human) has no fog.
+
+- **The avatar** (`w.<side>_cmdr`) starts at its base. You walk it in first person (👣 camera, WASD + mouse look; the
+  view sends input to `/game/ht_input`). The rules move it (`hairTriggerWalkCommander`): at most `walkSpeed` 7 m/s,
+  `maxStepSec` 0.5 s per input and `walkPerRound` 150 m per round, in `subStep` 2 m steps, never into water
+  (ground at or below sea + `shoreMargin` 0.5 m), never up a slope steeper than `maxSlope` 0.9, never past the map
+  edge. Deterministic: the same inputs give the same path.
+- **Decapitation loses the match** (`end_reason: "decapitated"`, the other side wins). Causes, all from what the rules
+  resolved: a new crater within `blastRadius` 24 m (12 m for a rocket crater), ABM shrapnel within 6 m, an enemy
+  drone strike that got through with its target within 40 m, an enemy ground offensive while the avatar is within
+  80 m of its own base, or standing within 80 m of the enemy base while it has any troops or tanks (garrison). Within
+  `bunkerRadius` 10 m of its own base the avatar is safe from craters, shrapnel and drones. Friendly fire counts.
+- **The AI learns where the avatar is only if it is spotted:** within 150 m of one of the AI's structures (base, pump,
+  silos, reactors, standing turbines), or within 200 m of the AI's own drone-strike target that round. Then, and only
+  then, the AI's board prompt gets ` leader@X,Z` (in units of 100 m) after the enemy troops, and the order `snipe`
+  (a missile at the spotted position; fire control uses the exact spot) is offered. The opponent's quoted words are
+  dropped from the prompt while the line shows, so the line costs no tokens in the worst case (397 with or without
+  it, measured on the current main with cities). The reference player snipes when it can (or forges a warhead to).
+  **The shipped model was never trained on this line or on `snipe`.**
+- **Fog of war, human side only** (`hairTriggerFogView`): you see what your commander (120 m), your recon drone
+  (260 m; flies at most 60 m/s, cannot be shot down) and your drone strike this round (200 m around its target) see.
+  Things seen before stay as dimmed "last seen R#" ghosts. **The AI sees the whole board.** The view hides unseen enemy
+  objects in the main render (power, silos, drones, decoys, lasers, factories, units, harvesters, the enemy general,
+  ABM), shows the enemy half of the economy HUD as "unknown (fog)" (or HP while its base is in sight), hides the
+  enemy-side eye panels, redacts narrator coordinates on the enemy half in the transcript, and points the enemy-base
+  camera and the missile nose-cam at the base only if known. Cities: owner, unrest and defections only for cities you
+  own or see now; other cities keep the owner last seen (or the owner at map start) with unknown unrest.
+- **Not fogged (known):** the skyline buildings themselves (map geography, fixed at generation), missile arcs and
+  craters (they reveal the firing silo, which the rules also mark as revealed when it fires), the AI's speech and
+  order text (may name positions), and the view-only drone F/G strikes already in the view.
+
 ## SEL rules port (in progress: economy, basic orders, missiles and salvos)
 
 The plan is to run the rules as a batched SEL program on a GPU for self-play ([`src/sel/SEL_PORT_PLAN.md`](../src/sel/SEL_PORT_PLAN.md)). The JavaScript rulebook stays the reference; the SEL version is only trusted where a differential test shows it matches.
@@ -231,7 +267,7 @@ SEL2METAL=~/dev/sel2metal/build/sel2metal node src/training/sel_fallout_diff.mjs
 
 ## Prompt size
 
-The board prompt must leave room for a reason and an order inside the model's 512-token context. The order list is plain names for your own tree (`Reply [ACTION: name], name in: build_reactor build_wind ... fire.`; the parser still reads `[ACTION: name]`). The prompt carries no wind line (the aim solver, not the model, uses wind), the enemy clause has no energy and no reactor or turbine detail, clauses use one bracket (`silos=1(main down,+1 building,2 lost)`), the opponent echo is capped at 28 characters (was 32, shortened for the population clause) and the build-failure reason at 20. The worst case over all four faction pairings and both seats (4 silos in mixed states, 3 turbines, reactors, irradiated, 48 drones, 12 decoys, 2 lasers, a build error, long opponent text, and the seat owning 5 cities with the cap at 99 and unrest at 99; `test/hair-trigger-behavioral.test.ts`) is measured with the real `default-bpe.json` and must stay at or under 400 tokens. **Measured max: 397 tokens** (395 before the population clause, which costs about 15; `irr=`, dropping the enemy's irradiation and the shorter echo paid for most of it). A fresh board is 302 (was 289).
+The board prompt must leave room for a reason and an order inside the model's 512-token context. The order list is plain names for your own tree (`Reply [ACTION: name], name in: build_reactor build_wind ... fire.`; the parser still reads `[ACTION: name]`). The prompt carries no wind line (the aim solver, not the model, uses wind), the enemy clause has no energy and no reactor or turbine detail, clauses use one bracket (`silos=1(main down,+1 building,2 lost)`), the opponent echo is capped at 28 characters (was 32, shortened for the population clause) and the build-failure reason at 20. The worst case over all four faction pairings and both seats (4 silos in mixed states, 3 turbines, reactors, irradiated, 48 drones, 12 decoys, 2 lasers, a build error, long opponent text, and the seat owning 5 cities with the cap at 99 and unrest at 99; `test/hair-trigger-behavioral.test.ts`) is measured with the real `default-bpe.json` and must stay at or under 400 tokens. **Measured max: 397 tokens** (395 before the population clause, which costs about 15; `irr=`, dropping the enemy's irradiation and the shorter echo paid for most of it). A fresh board is 302 (was 289). The human-commander line (` leader@X,Z`, only when an AI side has spotted a human avatar) costs 0 in the worst case because the quoted opponent words are dropped while it shows (`test/human-avatar-fog.test.ts`, 397 with the line).
 
 ## Known Limitations & Fix Roadmap
 
