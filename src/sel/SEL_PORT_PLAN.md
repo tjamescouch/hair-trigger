@@ -98,3 +98,103 @@ JavaScript rulebook stays the **reference** until a differential test proves the
 * Keep the 400-token prompt test passing; the prompt is not part of the port.
 * No model weights or large data in git.
 * Claims need evidence: diff counts, test output, benchmark logs.
+
+---
+
+# Part 2: Vision plan (make the eyes real, or prove they don't help)
+
+## Where vision stands today (verified 2026-12-27)
+
+* **What exists:** each commander has a 96x96 first-person "eye" render (WebGL). `ingestRetinalRgba96` in
+  `src/web/webgpu-bpe-engine.mjs` pools it to a **384-vector** (8x8 patches x [R, G, B, depth, relief, salience]).
+  An adapter `vision0.Wv` [384 x d_model] is meant to project it into the layer-0 input.
+* **Python server path** (`ei-pure-sel/scripts/kindera_server.py`): this one works. It adds the projected vector to
+  every position, `h = Em[ids] + P + v`, with `||v|| <= 0.06 * mean||Em||`, and ignores it after 180 s.
+* **Browser engine (the hosted game):** **not wired.** The vector is stored as `liveRetinalVec` and never read; the
+  input step is `Em + P` only. The ingest also runs on the main-thread copy of the engine, not the LLM worker that
+  holds the live weights.
+* **Weights:** `vision0.Wv` is untrained. It is initialised from scaled embedding rows and nudged by a tiny
+  predictive-coding rule that isn't tied to any task. The Hair Trigger model was fine-tuned on **text only**.
+* **Measured effect:** an earlier live-vs-blank ablation on the older checkpoints found about 0.0001–0.005 nats KL
+  and 0/4 top-1 flips. All three Hugging Face model cards now say this.
+* **Unfinished work in progress:** a Phase A branch, `feat/vision-wiring`, in the worktree
+  `scratch/hair-trigger-vision`. It has **uncommitted, untested** edits to 10 files (engine, worker, host, view,
+  tests, README, AGENTS.md); its author stopped on a quota limit. **Review and test it before using any of it.**
+
+## Phase A: wiring (no training)
+
+1. Send the pooled vector from the main thread to the LLM worker, as a new worker message with a transferable
+   Float32Array.
+2. In the worker engine, compute `v = cap((r - 0.35) @ Wv)` once per update and add it to **every position** in
+   `_buildTokenPosEmbedBatch`, so the GPU-fused prefill and the CPU single-token paths both get it. Mirror the
+   Python cap and the staleness rule. Invalidate the KV cache when `v` changes materially.
+3. Add a Settings toggle, "👁 Eyes feed the model (experimental)". **It is off by default**, and behaviour must be
+   bit-identical when it's off. The online predictive update runs only where the weights live and only when
+   enabled, or is removed.
+4. Honest labels in the HUD, Settings, README and model cards. Show a status in the eye HUD:
+   `eyes -> model: OFF | ON (|v| = x% of embedding)`.
+5. Tests:
+   * live ≠ blank when `Wv ≠ 0`
+   * off/blank is identical to today
+   * KV invalidation
+   * the worker message path
+   * stale vectors are ignored
+6. `src/training/vision_ablation.mjs`: KL(live || blank), top-1 flips, and the change in the chosen order, on a
+   fixed set of (prompt, eye) cases. Report the numbers as they are (expect ~0 before training).
+
+## Phase B: training data where seeing matters
+
+The images have to carry information the board text does not, or the model will learn to ignore them.
+
+1. **Information check first.** For each candidate field, probe whether it can be decoded from the 384-vector
+   (linear and small-MLP probes on held-out frames). Candidate fields: enemy silo positions/count, incoming
+   missile bearing/time-to-impact, crater locations, enemy reactor/turbine presence, which structures are wrecked,
+   and enemy unit masses. **Only fields that decode above chance go forward.** Report the per-field table.
+2. **Frames at scale.** Two routes, chosen by measurement:
+   * **(a) Real renderer.** Headless Chrome running the game fast-forwarded and logging (eye frame, board state,
+     order) every turn. Perfect fidelity, slow.
+   * **(b) A synthetic SEL retina.** A heightfield raycast written in SEL, using the same terrain/wind functions as
+     `hair_trigger_ballistics.sel`, with structures and missiles as simple shapes, pooled to the same 384-vector.
+     Compile with sel2metal (Metal/CUDA): thousands of frames per second, and it fits the batched SEL self-play
+     loop (Part 1, stage 8).
+   * **Domain-gap check (required for b):** render the same states with both (a) and (b); report the per-channel
+     distance between the pooled vectors. Train on (b) only if the gap is small, or mix in (a) as needed.
+3. **Optional fly-inspired channel.** A compound-eye style low-resolution array plus a **temporal-difference
+   (motion) channel**: the change between consecutive pooled frames. Missiles in flight are motion cues.
+   Validate it with the same ablations.
+
+## Phase C: training regimen (text attenuated so the eyes must work)
+
+* **Modality dropout with a curriculum:** in each example, replace decodable fields in the board text with `?`.
+  The probability ramps from 0 to high over training. The eye frame is always present, and **the label is the
+  reference order for the true state**, so the masked facts must be recovered from the image.
+* **Model:** the 85M through the SEL training pipeline (`src/training`), with `vision0.Wv` trainable (and the
+  trunk lightly, with an anchor). Later, the same recipe for larger models.
+* **Controls:**
+  * blank eyes
+  * shuffled eyes (an eye frame from a different state)
+  * text-only with the same masks
+* **Success criterion:** per masked field, accuracy with live eyes far above all three controls, on held-out
+  seeds and states. If not, report that vision does not help at this resolution. That is a valid result.
+* **Only after that** may the model card and Hugging Face tags mention image input, and only for what the ablation
+  shows.
+
+## Phase D: the body (honest readout from the brain)
+
+* Today, avatar motion comes from three sources:
+  1. A 14-gesture readout `motor0.Wm` from pooled early, middle and late activations. It is partly
+     hand-initialised and read from the **finished order text**.
+  2. Keyword rules on text.
+  3. Procedural blink, breath, gaze and lip sync.
+* **Plan:**
+  1. Log hidden states **during** the real reply.
+  2. Find groups of units that fire together (the repo's sparse-autoencoder microscope).
+  3. Learn a mapping from those groups to gesture groups, with targets from game events (intercepts, launches,
+     losses).
+  4. **Validate on held-out games:** does the readout predict the events better than chance and better than a
+     text-keyword baseline? If not, say so and keep the gestures labelled as scripted.
+
+## Ownership
+
+* Phases A and B are suitable for the external coding agent, following the same rules as Part 1.
+* The training runs and evaluation (Phase C) stay with the training co-pilot.
