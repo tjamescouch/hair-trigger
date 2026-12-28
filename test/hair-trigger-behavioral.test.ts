@@ -1243,6 +1243,134 @@ describe("Hair Trigger — Behavioral Physics, Strict Command Evaluation & Unpat
     }
   });
 
+  it("move order: the live coordinator alternates who acts first per game, resolves both orders, never double-acts, and caps at 32 rounds", async () => {
+    const bpeMod = await import(pathToFileURL(join(repoRoot, "src", "web", "bpe.mjs")).href);
+    const engMod = await import(pathToFileURL(join(repoRoot, "src", "web", "webgpu-bpe-engine.mjs")).href);
+    const A = await import(pathToFileURL(join(repoRoot, "src", "web", "browser-arena.mjs")).href);
+    const tok = new bpeMod.BPETokenizer(JSON.parse(readFileSync(join(repoRoot, "src", "web", "default-bpe.json"), "utf-8")));
+    const coord = new A.BrowserGameCoordinator(new engMod.KinderaBrowserEngine(tok));
+    coord.htWorldOpts = { west: "heavy", east: "heavy" }; // heavy mirror: no KO, so games run the full 32 rounds
+    coord.htEastPolicy = (w: any) => A.selectStateAwareHairTriggerAction(w, "east");
+    const firsts: string[] = [];
+    coord.startArenaMatch("hair_trigger", false);
+    assert.match(coord.currentMatch.transcript[0].text, /West moves first this game/);
+    for (let g = 0; g < 4; g++) {
+      const w = coord._htWorld;
+      firsts.push(w.first_side);
+      let steps = 0;
+      let lastCount = w.action_count ?? 0;
+      let lastRound = w.round;
+      while (!w.done && steps++ < 200) {
+        await coord.stepArenaMatch("", true);
+        // Exactly two actions per round (one per side), and the round counter advances by exactly 1.
+        assert.equal((w.action_count ?? 0) - lastCount, w.done && w.round === lastRound ? (w.action_count ?? 0) - lastCount : 2, "each step is one full round of two actions");
+        lastCount = w.action_count ?? 0;
+        assert.ok(steps === 1 ? w.round === lastRound : w.round === lastRound + 1, "round counter advances once per round");
+        lastRound = w.round;
+      }
+      assert.ok(w.round <= 32);
+      if (w.round === 32 && w.winner !== "east" && w.winner !== "west") assert.equal(w.action_count, 64);
+      assert.equal(w.round, 32, "heavy mirror runs the full 32 rounds");
+      assert.equal(w.action_count, 64, "both sides acted in all 32 rounds, whoever moved first");
+      coord.startArenaMatch("hair_trigger", false);
+      if (g < 3) assert.match(coord.currentMatch.transcript[0].text, new RegExp(`${g % 2 === 0 ? "East" : "West"} moves first this game`));
+    }
+    assert.deepEqual(firsts, ["west", "east", "west", "east"]);
+    // The world setting pins a side.
+    const pinned = A.createHairTriggerWorld(1, { firstMover: "east", gameIndex: 0 });
+    assert.equal(pinned.first_side, "east");
+    assert.equal(A.createHairTriggerWorld(1, { firstMover: "west", gameIndex: 1 }).first_side, "west");
+    assert.equal(A.createHairTriggerWorld(1, { gameIndex: 1 }).first_side, "east");
+  });
+
+  it("move order: step-by-step, East-first lets East act, then West answers in the same round; the prompt reports the right opponent action", async () => {
+    const bpeMod = await import(pathToFileURL(join(repoRoot, "src", "web", "bpe.mjs")).href);
+    const engMod = await import(pathToFileURL(join(repoRoot, "src", "web", "webgpu-bpe-engine.mjs")).href);
+    const A = await import(pathToFileURL(join(repoRoot, "src", "web", "browser-arena.mjs")).href);
+    const tok = new bpeMod.BPETokenizer(JSON.parse(readFileSync(join(repoRoot, "src", "web", "default-bpe.json"), "utf-8")));
+    for (const first of ["west", "east"]) {
+      const coord = new A.BrowserGameCoordinator(new engMod.KinderaBrowserEngine(tok));
+      coord._htGameCount = first === "east" ? 1 : 0;
+      coord.startArenaMatch("hair_trigger", false);
+      const w = coord._htWorld;
+      assert.equal(w.first_side, first);
+      const p1 = A.formatHairTriggerPrompt(w, "east", w.last_west_text, w.last_west_action);
+      assert.ok(!/West did/.test(p1), "round 1: no previous opponent action ('init')");
+      assert.ok(tokLen(tok, p1) <= 400);
+      const c0 = w.action_count ?? 0;
+      await coord.stepArenaMatch("", false);
+      assert.equal((w.action_count ?? 0) - c0, 1, "first step: exactly one side has acted");
+      assert.equal(w.last_shooter, first === "east" ? "lily" : "twin", `${first} acted first`);
+      assert.equal(coord.currentMatch.done, false);
+      await coord.stepArenaMatch("", false);
+      assert.equal((w.action_count ?? 0) - c0, 2, "second step: the other side answered");
+      assert.equal(w.last_shooter, first === "east" ? "twin" : "lily");
+      assert.equal(coord.currentMatch.done, true);
+      assert.equal(w.round, 1);
+      // Round 2 East prompt names West's round-1 action either way.
+      coord.startArenaMatch("hair_trigger", false);
+      assert.equal(w.round, 2);
+      const p2 = A.formatHairTriggerPrompt(w, "east", w.last_west_text, w.last_west_action);
+      assert.match(p2, /West did \w+/);
+      assert.ok(tokLen(tok, p2) <= 400);
+    }
+    function tokLen(t: any, s: string) { return t.encode(s).length; }
+  });
+
+  it("move order: Human Commander (human plays West) works in both orders; localhost player alternates too", async () => {
+    const bpeMod = await import(pathToFileURL(join(repoRoot, "src", "web", "bpe.mjs")).href);
+    const engMod = await import(pathToFileURL(join(repoRoot, "src", "web", "webgpu-bpe-engine.mjs")).href);
+    const A = await import(pathToFileURL(join(repoRoot, "src", "web", "browser-arena.mjs")).href);
+    const tok = new bpeMod.BPETokenizer(JSON.parse(readFileSync(join(repoRoot, "src", "web", "default-bpe.json"), "utf-8")));
+    for (const first of ["west", "east"]) {
+      const coord = new A.BrowserGameCoordinator(new engMod.KinderaBrowserEngine(tok));
+      coord.coopPartner = "human";
+      coord._htGameCount = first === "east" ? 1 : 0;
+      coord.startArenaMatch("coop_hair_trigger", false);
+      const w = coord._htWorld;
+      assert.equal(w.first_side, first);
+      const c0 = w.action_count ?? 0;
+      if (first === "west") {
+        assert.equal(coord.currentMatch.awaitingHumanPartner, true, "human West goes first: waiting for the human");
+        const idle = await coord.stepArenaMatch("", false);
+        assert.equal((w.action_count ?? 0) - c0, 0, "no action until the human submits");
+        assert.equal(idle.awaitingHumanPartner, true);
+        await coord.stepArenaMatch("[ACTION: harvest] mine ore", false);
+        assert.equal((w.action_count ?? 0) - c0, 2);
+        assert.equal(w.last_west_action, "harvest");
+      } else {
+        assert.equal(coord.currentMatch.awaitingHumanPartner, false, "East (the model) moves first");
+        const s1 = await coord.stepArenaMatch("", false);
+        assert.equal((w.action_count ?? 0) - c0, 1, "East acted; the human has not");
+        assert.equal(s1.awaitingHumanPartner, true, "now it is the human's turn");
+        const idle = await coord.stepArenaMatch("", false);
+        assert.equal((w.action_count ?? 0) - c0, 1, "still waiting for the human");
+        assert.equal(idle.awaitingHumanPartner, true);
+        await coord.stepArenaMatch("[ACTION: harvest] mine ore", false);
+        assert.equal((w.action_count ?? 0) - c0, 2);
+        assert.equal(w.last_west_action, "harvest");
+        assert.equal(coord.currentMatch.done, true);
+      }
+    }
+    // Localhost player: game 1 West first (current_player "sam"), game 2 East first ("lily"), full round in each order.
+    process.env.KINDERA_MUTE = "1";
+    const apMod = await import(pathToFileURL(join(repoRoot, "src", "games", "arena-player.ts")).href);
+    const p = apMod.arenaPlayer as any;
+    p.htGameCount = 0;
+    const g1 = await p.sendReq({ op: "start_match", game: "hair_trigger" });
+    p.state.gameKey = "hair_trigger";
+    assert.equal(g1.current_player, "sam");
+    assert.equal((await p.sendReq({ op: "step_match", west_utterance: "[ACTION: harvest]" })).current_player, "lily");
+    assert.equal((await p.sendReq({ op: "step_match", lily_utterance: "[ACTION: harvest]" })).current_player, "sam");
+    const g2 = await p.sendReq({ op: "start_match", game: "hair_trigger" });
+    assert.equal(g2.current_player, "lily");
+    assert.match(String(g2.transcript[0].text), /East moves first this game/);
+    assert.equal((await p.sendReq({ op: "step_match", lily_utterance: "[ACTION: harvest]" })).current_player, "sam");
+    const afterWest = await p.sendReq({ op: "step_match", west_utterance: "[ACTION: harvest]" });
+    assert.equal(afterWest.current_player, "lily", "round over, East opens the next round");
+    assert.equal(afterWest.board.round, 2);
+  });
+
   it("Sleep & Learn: batched outcome-rewarded update moves the plastic weights, rollback restores them, and it is opt-in", async () => {
     const bpeMod = await import(pathToFileURL(join(repoRoot, "src", "web", "bpe.mjs")).href);
     const engMod = await import(pathToFileURL(join(repoRoot, "src", "web", "webgpu-bpe-engine.mjs")).href);

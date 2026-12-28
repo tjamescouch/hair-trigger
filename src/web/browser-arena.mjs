@@ -1293,7 +1293,9 @@ export function formatHairTriggerPrompt(w, side = "east", opponentText = "", opp
  */
 export const HT_FIRST_MOVER = "alternate";
 
-export function createHairTriggerWorld(seedOverride = null, { west = "swarm", east = "heavy", firstMover = HT_FIRST_MOVER } = {}) {
+export function createHairTriggerWorld(seedOverride = null, { west = "swarm", east = "heavy", firstMover = HT_FIRST_MOVER, firstSide = null, gameIndex = 0 } = {}) {
+  // Resolve who acts first in every round of THIS game: an explicit side, else the setting ("alternate" = by game index).
+  const resolvedFirst = firstSide || (firstMover === "east" ? "east" : (firstMover === "west" ? "west" : (gameIndex % 2 === 1 ? "east" : "west")));
   const tSeed = seedOverride !== null ? Number(seedOverride) : Math.floor(10000 + Math.random() * 89999);
   const tC0 = Number((0.84 + ((tSeed * 17) % 100) * 0.0042).toFixed(3));
   const tC1 = Number((0.82 + ((tSeed * 31) % 100) * 0.0044).toFixed(3));
@@ -1312,6 +1314,7 @@ export function createHairTriggerWorld(seedOverride = null, { west = "swarm", ea
     twin_silos: [_htNewSilo(true), null, null, null],
     lily_silos: [_htNewSilo(true), null, null, null],
     first_mover: firstMover,
+    first_side: resolvedFirst,
     twin_faction: west,
     lily_faction: east,
     twin_drones: HT_FACTION[west].startDrones ?? 0,
@@ -1563,6 +1566,7 @@ export function executeHairTriggerSideAction(w, side, spokenText, { precomputedA
       verdict += ` 🏗️ ${h.destroyed ? "DESTROYED" : `damaged (${h.hits}/${h.max} hits)`} ${oppLbl} silo #${h.idx + 1}.`;
     }
     w.last_shooter = me;
+    w.action_count = (w.action_count ?? 0) + 1;
     w.last_action_kind = actionKind;
     if (isWest) {
       w.last_west_action = actionKind;
@@ -1581,7 +1585,8 @@ export function executeHairTriggerSideAction(w, side, spokenText, { precomputedA
       w.winner = isWest ? "east" : "west";
       rawDelta -= 24;
       won = false;
-    } else if (!isWest && w.round >= HT_MAX_ROUNDS) {
+    } else if (side === (w.first_side === "east" ? "west" : "east") && w.round >= HT_MAX_ROUNDS) {
+      // The round cap ends the game after the SECOND mover's action, so both sides get all HT_MAX_ROUNDS actions.
       w.done = true;
       const eScore = w.lily_hp + w.lily_cities * 2 + w.lily_tanks * 4 + w.lily_water_pumps * 5;
       const wScore = w.twin_hp + w.twin_cities * 2 + w.twin_tanks * 4 + w.twin_water_pumps * 5;
@@ -2481,11 +2486,12 @@ export function runHairTriggerPolicyProbe(
   for (let ep = 0; ep < episodes; ep++) {
     // Move order: explicit `firstMover`, else the legacy `alternateFirstMover` flag, defaulting to HT_FIRST_MOVER.
     const fm = firstMover || (alternateFirstMover ? HT_FIRST_MOVER : "west");
-    const w = createHairTriggerWorld(seedBase + ep * 37, { ...(factions || {}), firstMover: fm });
+    const epEastFirst = fm === "east" || (fm === "alternate" && ep % 2 === 1);
+    const w = createHairTriggerWorld(seedBase + ep * 37, { ...(factions || {}), firstMover: fm, firstSide: epEastFirst ? "east" : "west" });
     let epReward = 0;
     // Fairness: alternate which side moves first each episode, so neither seat gets a built-in
     // second-mover advantage (reacting to the opponent's move within the same round).
-    const eastFirst = fm === "east" || (fm === "alternate" && ep % 2 === 1);
+    const eastFirst = epEastFirst;
     const playWest = () => {
       const westOrder = wPolicy(w, rng);
       executeHairTriggerSideAction(w, "west", westOrder);
@@ -3403,7 +3409,9 @@ export class BrowserGameCoordinator {
 
     if (gameKey === "hair_trigger") {
       if (!this._htWorld || this._htWorld.done) {
-        this._htWorld = createHairTriggerWorld();
+        // Move order alternates per game (HT_FIRST_MOVER); `htWorldOpts` lets tests/benchmarks pick factions or a side.
+        this._htWorld = createHairTriggerWorld(undefined, { ...(this.htWorldOpts || {}), gameIndex: this._htGameCount || 0 });
+        this._htGameCount = (this._htGameCount || 0) + 1;
         this._htExperience = [];
       }
       const w = this._htWorld;
@@ -3632,10 +3640,12 @@ export class BrowserGameCoordinator {
     const elo = this._eloOf(gameKey);
     this.stats.skill_elo = elo;
     this.stats.skill_tier = skillEloLabel(elo);
-    const awaitingHuman = Boolean(isCoop && this.coopPartner === "human");
+    const htFirst = sc.meta?.ht?.first_side || null;
+    const awaitingHuman = Boolean(isCoop && this.coopPartner === "human" && htFirst !== "east");
+    const firstNote = htFirst ? ` · ${htFirst === "east" ? "East" : "West"} moves first this game` : "";
     const introMsg = awaitingHuman
-      ? `${sc.title} · 👤 Your Turn (Human Partner): Type or click your Partner prompt/move below for Lily!`
-      : `${sc.title} · ${skillEloLabel(elo)}`;
+      ? `${sc.title}${firstNote} · 👤 Your Turn (Human Partner): Type or click your Partner prompt/move below for Lily!`
+      : `${sc.title}${firstNote} · ${skillEloLabel(elo)}`;
     this.currentMatch = {
       gameKey,
       scenario: sc,
@@ -3675,15 +3685,59 @@ export class BrowserGameCoordinator {
     const sc = m.scenario;
     const { baseKey, isCoop } = unwrapCoopMode(m.gameKey);
     const trimmedHint = String(userOverrideHint || "").trim();
+    const htw = baseKey === "hair_trigger" && sc.meta?.ht ? sc.meta.ht : null;
 
-    // Step 1: Partner speaks prompt (Human Partner, Non-Twin LLM, or Twin/Sam!)
+    if (htw && htw.first_side === "east") {
+      // East moves first this game: East acts on the board, then West answers inside the same round.
+      const humanWest = isCoop && this.coopPartner === "human" && !headless;
+      if (m.turn === 0) {
+        const snapE = await this._htEastTurn(m, sc, baseKey, headless, humanWest ? "" : userOverrideHint, { endsRound: false, eastFirst: true });
+        if (m.done || !headless) {
+          if (!m.done && humanWest) {
+            m.awaitingHumanPartner = true;
+            const snapH = this._arenaSnapshot();
+            this.onGameEvent?.(snapH);
+            return snapH;
+          }
+          return snapE;
+        }
+      }
+      if (m.turn === 1) {
+        if (humanWest && !trimmedHint) {
+          m.awaitingHumanPartner = true;
+          const snapH = this._arenaSnapshot();
+          this.onGameEvent?.(snapH);
+          return snapH;
+        }
+        m.awaitingHumanPartner = false;
+        const wr = await this._htWestTurn(m, sc, baseKey, isCoop, headless, trimmedHint, true);
+        return wr.ret || this._arenaSnapshot();
+      }
+      return this._arenaSnapshot();
+    }
+
+    // West moves first (classic order): Step 1 partner/West, Step 2 Lily/East.
     if (m.turn === 0) {
+      const wr = await this._htWestTurn(m, sc, baseKey, isCoop, headless, trimmedHint, false);
+      if (wr.ret) return wr.ret;
+      if (wr.clearHint) userOverrideHint = "";
+    }
+    return await this._htEastTurn(m, sc, baseKey, headless, userOverrideHint, { endsRound: true, eastFirst: false });
+  }
+
+  /**
+   * West's half of a Hair Trigger round (Human Commander, loaded West LLM, or the reference policy). `endsRound` =
+   * West moves second this game, so this turn also closes the round. Returns { ret: snapshot|null, clearHint }.
+   */
+  async _htWestTurn(m, sc, baseKey, isCoop, headless, trimmedHint, endsRound) {
+    let clearHint = false;
+    {
       if (isCoop && this.coopPartner === "human" && !headless) {
         if (!trimmedHint) {
           m.awaitingHumanPartner = true;
           const snap = this._arenaSnapshot();
           this.onGameEvent?.(snap);
-          return snap;
+          return { ret: snap };
         }
         // Human Partner submitted their turn! Record it and immediately continue to Lily's response!
         m.awaitingHumanPartner = false;
@@ -3694,14 +3748,15 @@ export class BrowserGameCoordinator {
           { const r = executeHairTriggerSideActionMaybeAsync(sc.meta.ht, "west", trimmedHint); if (r && typeof r.then === "function") await r; }
           sc.boardExtra = { ...sc.meta.ht, current_turn: sc.meta.ht.round, max_turns: HT_MAX_ROUNDS };
         }
-        m.turn = 1;
+        m.turn = endsRound ? 2 : 1;
+        if (endsRound) m.done = true;
         m.transcript.push({
           speaker: "sam",
           name: "You (Human)",
           text: trimmedHint,
           delta: 0,
         });
-        userOverrideHint = "";
+        clearHint = true;
       } else {
         m.awaitingHumanPartner = false;
         let westThought = sc.partnerThought || "";
@@ -3769,7 +3824,8 @@ export class BrowserGameCoordinator {
             if (ntLine && ntLine.trim()) sc.partnerPrompt = ntLine.trim();
           } catch {}
         }
-        m.turn = 1;
+        m.turn = endsRound ? 2 : 1;
+        if (endsRound) m.done = true;
         m.transcript.push({
           speaker: sc.partnerSpeaker,
           name: sc.partnerName,
@@ -3784,16 +3840,35 @@ export class BrowserGameCoordinator {
           this.onSpeakEvent?.({ text: sc.partnerPrompt, speaker: sc.partnerSpeaker });
           const snap = this._arenaSnapshot();
           this.onGameEvent?.(snap);
-          return snap;
+          if (endsRound && sc.meta?.ht?.done) await this._maybeSleepAndLearn(sc.meta.ht);
+          return { ret: snap };
         }
       }
     }
+    if (endsRound) {
+      const snap = this._arenaSnapshot();
+      if (!headless) this.onGameEvent?.(snap);
+      return { ret: snap, clearHint };
+    }
+    return { ret: null, clearHint };
+  }
 
-    // Step 2: Lily responds (receiving FULL live board state + West's real move/message!)
+  /**
+   * East's (Lily's) half of a Hair Trigger round. `endsRound` = East moves second (the classic order) and closes the
+   * round; `eastFirst` = East moves first this game, so its prompt reports West's action from the previous round.
+   */
+  async _htEastTurn(m, sc, baseKey, headless, userOverrideHint, { endsRound, eastFirst }) {
+    // Lily responds (receiving FULL live board state + West's real move/message!)
     const eastPromptForLily = (baseKey === "hair_trigger" && sc.meta?.ht)
-      ? formatHairTriggerPrompt(sc.meta.ht, "east", sc.partnerPrompt, sc.meta.ht.last_west_action)
+      ? (eastFirst
+        // East moves first: the opponent's last action is West's action from the previous round ("init" in round 1).
+        ? formatHairTriggerPrompt(sc.meta.ht, "east", sc.meta.ht.last_west_text, sc.meta.ht.last_west_action)
+        : formatHairTriggerPrompt(sc.meta.ht, "east", sc.partnerPrompt, sc.meta.ht.last_west_action))
       : sc.partnerPrompt;
     let lilyText = String(userOverrideHint || "").trim();
+    if (!lilyText && headless && baseKey === "hair_trigger" && sc.meta?.ht && typeof this.htEastPolicy === "function") {
+      lilyText = String(this.htEastPolicy(sc.meta.ht) || "");
+    }
     let lilyThought = "";
     if (!lilyText) {
       if (headless) {
@@ -3893,8 +3968,10 @@ export class BrowserGameCoordinator {
 
     m.transcript.push({ speaker: "lily", name: "Lily", text: lilyText, thought: lilyThought || undefined, delta: effDelta });
     m.transcript.push({ speaker: "narrator", name: "Referee", text: verdictNote, delta: 0 });
-    m.turn = 2;
-    m.done = true;
+    // West-first: East closes the round. East-first: the round stays open for West unless East's action ended the game.
+    const roundClosed = endsRound || Boolean(sc.meta?.ht?.done);
+    m.turn = roundClosed ? 2 : 1;
+    m.done = roundClosed;
 
     this.stats.episodes_zipped += 1;
     if (cleanWin) this.stats.wins += 1;
@@ -4088,7 +4165,7 @@ export class BrowserGameCoordinator {
     const sc = m.scenario;
     const { baseKey, isCoop } = unwrapCoopMode(m.gameKey);
     const twinCmp = this._buildTwinComparison(m.gameKey);
-    const awaitingHuman = Boolean(m.awaitingHumanPartner && !m.done && m.turn === 0);
+    const awaitingHuman = Boolean(m.awaitingHumanPartner && !m.done && m.turn === (m.scenario?.meta?.ht?.first_side === "east" ? 1 : 0));
     const humanCands = [sc.partnerPrompt, ...(sc.candidates || []).slice(0, 2)].filter(Boolean);
     return {
       ok: true,
