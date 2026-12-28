@@ -4234,7 +4234,7 @@ window.syncHairTriggerSkyline = syncHairTriggerSkyline;
 
 // Irregular spawn: random point in a disc around the rally point (radius HT_UNIT_SPAWN.radius, grows on retries),
 // on dry land (mean sea + HT_UNIT_SPAWN.dryClear, above the tide), not too steep, and >= minGap from live units.
-const HT_UNIT_SPAWN = Object.freeze({ radius: 16.0, maxRadius: 40.0, dryClear: 0.75, minGap: { troop: 2.6, tank: 6.0 }, tries: 60 });
+const HT_UNIT_SPAWN = Object.freeze({ radius: 45.0, maxRadius: 110.0, dryClear: 0.75, minGap: { troop: 2.6, tank: 6.0 }, tries: 60 });
 function htPickUnitSpawn(side, kind, cx, cz) {
   const S = HT_UNIT_SPAWN;
   const live = Array.isArray(window._htCombatUnits) ? window._htCombatUnits.filter((u) => u && u.alive && u.group) : [];
@@ -4243,7 +4243,7 @@ function htPickUnitSpawn(side, kind, cx, cz) {
   const maxGrad = UNIT_MAX_GRADIENT[kind] || 0.6;
   let fallback = null;
   for (let i = 0; i < S.tries; i++) {
-    const r = Math.min(S.maxRadius, S.radius * (1 + i / 20)) * Math.sqrt(Math.random());
+    const r = Math.min(S.maxRadius, S.radius * (1 + i / 15)) * Math.sqrt(Math.random());
     const a = Math.random() * Math.PI * 2;
     const x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r;
     const y = evalHairTriggerMeters(x, z);

@@ -403,7 +403,7 @@ export const HT_PLACE = Object.freeze({
   minSpacing: 40,
   minAbsX: 30,
   maxAbsX: 680,
-  maxAbsZ: 260,
+  maxAbsZ: 400, // was 260: the terrain is 2.8 km square, so more of the land is usable
   coastReach: 120,
   craterPad: 4,
   gridStep: 20,
@@ -413,15 +413,15 @@ export const HT_PLACE = Object.freeze({
 /**
  * REGIONAL SEA LEVEL + TIDES. Each world gets `w.sea_level` = `baseLevel` + an offset drawn (seeded by the terrain
  * seed, uniform) from [`minOffset`, `maxOffset`] m, or set explicitly with `createHairTriggerWorld(seed, { seaLevel })`.
- * Measured on 5 seeds over the build area (|x| <= 680, |z| <= 260): land fraction ~0.84-0.91 at offset -12 m,
- * ~0.77-0.87 at 0, ~0.28-0.45 at +16 m, so some maps are mostly land and some mostly water.
+ * Measured land fraction of the build area (|x| <= 680, |z| <= 400, 20 m grid, ground > sea + seaMargin), 20 seeds,
+ * min/mean/max: offset -32 m: 0.95/0.98/1.00; 0 m: 0.75/0.82/0.89; +16 m: 0.46/0.56/0.69.
  * The tide is VISUAL ONLY: the 3D view moves the water by `tideAmplitude` * cos(2*pi*(dayPhase - 0.5)) (high at noon,
  * low at midnight). The rules have no time of day, so all rule logic uses the mean `w.sea_level`; HT_PLACE.seaMargin
  * (3 m) > tideAmplitude keeps every valid build site dry at high tide.
  */
 export const HT_SEA = Object.freeze({
   baseLevel: -8.5,
-  minOffset: -12,
+  minOffset: -32, // was -12: low-sea maps are now mostly land (see measurements above)
   maxOffset: 16,
   tideAmplitude: 0.6,
 });
@@ -447,27 +447,31 @@ function _htMulberry32(a) {
 }
 
 /**
- * Seeded, less regular base (HQ) placement: rejection-sample (x, z) in |x| in [440, 640], |z| <= 200 on the side's
- * half, accepting the first point that is dry (ground > sea + seaMargin + 1), not steep (slope <= maxSlope.silo) and
- * >= 60 m from the side's fixed water pump. Falls back to the highest sampled point if nothing qualifies.
+ * Seeded base (HQ) placement over the side's WHOLE half: rejection-sample (x, z) with |x| in [minAbsX, HT_PLACE.maxAbsX]
+ * and |z| <= HT_PLACE.maxAbsZ, accepting the first point that is dry (ground > sea + seaMargin + 1), not steep
+ * (slope <= maxSlope.silo), >= pumpClear m from the side's water pump and (East only) >= minSeparation m from the
+ * West base (fairness: the bases never start close together). Falls back to the highest far-enough sample.
  */
-export const HT_BASE_SPAWN = Object.freeze({ minAbsX: 440, maxAbsX: 640, maxAbsZ: 200, pumpClear: 60, tries: 400 });
+export const HT_BASE_SPAWN = Object.freeze({ minAbsX: 150, pumpClear: 60, minSeparation: 700, tries: 800 });
 
-function _htPickBase(sign, rnd, t, sea) {
+function _htPickBase(sign, rnd, t, sea, other = null) {
   const B = HT_BASE_SPAWN;
   const pump = { x: sign * 455, z: sign * 135 };
-  let best = null;
+  let best = null, bestFar = null;
   for (let i = 0; i < B.tries; i++) {
-    const x = sign * (B.minAbsX + rnd() * (B.maxAbsX - B.minAbsX));
-    const z = (rnd() * 2 - 1) * B.maxAbsZ;
+    const x = sign * (B.minAbsX + rnd() * (HT_PLACE.maxAbsX - B.minAbsX));
+    const z = (rnd() * 2 - 1) * HT_PLACE.maxAbsZ;
     const y = _htTerrainY(x, z, ...t);
+    const far = !other || Math.hypot(x - other.x, z - other.z) >= B.minSeparation;
     if (!best || y > best.y) best = { x, z, y };
+    if (far && (!bestFar || y > bestFar.y)) bestFar = { x, z, y };
+    if (!far) continue;
     if (y <= sea + HT_PLACE.seaMargin + 1) continue;
     if (_htSlopeAt(x, z, t) > HT_PLACE.maxSlope.silo) continue;
     if (Math.hypot(x - pump.x, z - pump.z) < B.pumpClear) continue;
     return { x, z, y };
   }
-  return best;
+  return bestFar || best;
 }
 
 function _htTerrainY(x, z, tSeed, c0, c1, c2) {
@@ -1441,7 +1445,7 @@ export function createHairTriggerWorld(seedOverride = null, { west = "swarm", ea
   const baseRnd = _htMulberry32(tSeed ^ 0x0ba5e5ed);
   const tParams = [tSeed, tC0, tC1, tC2];
   const wb = _htPickBase(-1, baseRnd, tParams, sea);
-  const eb = _htPickBase(1, baseRnd, tParams, sea);
+  const eb = _htPickBase(1, baseRnd, tParams, sea, wb);
   const tx = wb.x, tz = wb.z, lx = eb.x, lz = eb.z;
   const skyline = hairTriggerGenerateSkyline(tSeed, tParams, sea, [
     { x: tx, z: tz }, { x: lx, z: lz }, { x: -455, z: -135 }, { x: 455, z: 135 },
