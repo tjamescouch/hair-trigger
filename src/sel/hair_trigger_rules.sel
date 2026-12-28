@@ -1,16 +1,16 @@
--- Hair Trigger rules in SEL. Stages 0-3 of src/sel/SEL_PORT_PLAN.md: the economy tick, the basic orders, and single
--- missiles (fire, fire with explicit angle/azimuth/power, cut_water, strike_reactor) with laser, decoy and ABM
--- intercepts, shrapnel fallout, and impacts on reactors, silos and turbines.
+-- Hair Trigger rules in SEL. Stages 0-4a of src/sel/SEL_PORT_PLAN.md: the economy tick, the basic orders, single
+-- missiles (fire, fire with explicit angle/azimuth/power, cut_water, strike_reactor, strike_silo) with laser, decoy and
+-- ABM intercepts, shrapnel fallout, and impacts on reactors, silos and turbines; and harden_silo.
 --
 -- Mirrors, in src/web/browser-arena.mjs:
 --   advanceHairTriggerRoundEconomy (+ _htAdvancePower, hairTriggerWindOutput, _htAdvanceSilos, _htAdvanceLasers)
 --   executeHairTriggerSideAction for: silence, reject_diplomacy, hold_fire, invalid_order, harvest, pump_water,
 --     craft_ammo, build_harvester, build_tank, train_troops, build_city, abm_defense (arming), ground_offensive,
---     diplomacy, move_north, move_south, fire, cut_water, strike_reactor; and its `finalize`.
---   hairTriggerPickLaunchSilo, _htMarkFired, _htReactorTargetIndex, _htLaserOrDecoy, _htResolveReactorImpact
+--     diplomacy, move_north, move_south, fire, cut_water, strike_reactor, strike_silo, harden_silo; and its `finalize`.
+--   hairTriggerPickLaunchSilo, _htMarkFired, _htReactorTargetIndex, _htSiloTargetIndex, _htLaserOrDecoy, _htResolveReactorImpact
 --     (+ _htResolveReactorOnly, _htResolveSiloImpact, _htResolveTurbineImpact), simulateAbmInterceptShrapnelFallout.
 --   The aim solver and the trajectory are in hair_trigger_aim.sel.
--- NOT ported yet: strike_silo, salvos, building silos/reactors/turbines and placement, faction specials (drones,
+-- NOT ported yet: salvos (stage 4b), building silos/reactors/turbines and placement (stage 5), faction specials (drones,
 -- decoy launches, lasers as orders, heavy tanks, precision), wrong-tree checks, stopping play at `done` (stage 7).
 -- The JavaScript stays the reference rulebook; src/training/sel_rules_diff.mjs runs both and compares every field.
 --
@@ -98,6 +98,11 @@ hD(X) = ((p_ore(X) < 75) + (p_harv(X) >= 7)) > 0
 tD(X) = ((p_ore(X) < f_tankOre) + (p_tanks(X) >= 8)) > 0
 trD(X) = ((p_ore(X) < 45) + (p_troops(X) >= 21)) > 0
 ciD(X) = ((p_ore(X) < 50) + (p_cities(X) >= 20)) > 0
+-- harden_silo: the first online un-hardened silo, else the first building un-hardened one; -1 if none
+hv(q, kk, want) = (q = want) * (kk <= 0)
+hsel2(X, want) = select(hv(p_ss0(X), p_sk0(X), want) > 0, 0, select(hv(p_ss1(X), p_sk1(X), want) > 0, 1, select(hv(p_ss2(X), p_sk2(X), want) > 0, 2, select(hv(p_ss3(X), p_sk3(X), want) > 0, 3, 0 - 1))))
+hsel(X) = select(hsel2(X, 2) >= 0, hsel2(X, 2), hsel2(X, 1))
+hdD(X) = ((p_ore(X) < f_hardenOre) + (hsel(X) < 0)) > 0
 aN(X) = p_abm(X) <= 0
 aA(X) = (1 - aN(X)) * (p_armed(X) > 0)
 aE(X) = (1 - aN(X)) * (1 - aA(X)) * (p_energy(X) < P_abmEnergy)
@@ -114,7 +119,7 @@ ynew(X, k) = r2(terr2(base_x, znew(X, k)))
 
 -- ---- missiles: who fires, from where, at what ------------------------------------------------------------------
 kfire(k) = ka(k, A_fire) + ka(k, A_fire_coords)
-kmis(k) = kfire(k) + ka(k, A_cut_water) + ka(k, A_strike_reactor)
+kmis(k) = kfire(k) + ka(k, A_cut_water) + ka(k, A_strike_reactor) + ka(k, A_strike_silo)
 -- hairTriggerPickLaunchSilo: online, not fired this round, least recently fired (ties: lowest index); -1 if none.
 selig(X, q, f) = (q = 2) * (f != bs(g_rnd(X)))
 skey(X, q, f) = select(selig(X, q, f) > 0, f, 1000000)
@@ -127,14 +132,23 @@ sposy(X, i) = select(i = 0, p_y(X), select(i = 1, s3(sil_y, 0), select(i = 2, s3
 sposz(X, i) = select(i = 0, p_z(X), select(i = 1, s3(sil_z, 0), select(i = 2, s3(sil_z, 1), s3(sil_z, 2))))
 -- _htReactorTargetIndex on the victim: online, then scrammed, then building; -1 if none.
 rtgt(X) = select(sw(p_r0s(X)) = 2, 0, select(sw(p_r1s(X)) = 2, 1, select(sw(p_r0s(X)) = 3, 0, select(sw(p_r1s(X)) = 3, 1, select(sw(p_r0s(X)) = 1, 0, select(sw(p_r1s(X)) = 1, 1, 0 - 1))))))
+-- _htSiloTargetIndex on the victim: a revealed silo other than the main one, online first, then building; -1 if none.
+stv(X, q, r, want) = (sw(q) = want) * (sw(r) > 0)
+stgt2(X, want) = select(stv(X, p_ss1(X), p_sr1(X), want) > 0, 1, select(stv(X, p_ss2(X), p_sr2(X), want) > 0, 2, select(stv(X, p_ss3(X), p_sr3(X), want) > 0, 3, 0 - 1)))
+stgt(X) = select(stgt2(X, 2) >= 0, stgt2(X, 2), stgt2(X, 1))
+-- position of the victim's silo stgt (actor view): the victim's own slot table, read at the actor's index
+vsx(X) = sw(sposx(X, sw(stgt(X))))
+vsy(X) = sw(sposy(X, sw(stgt(X))))
+vsz(X) = sw(sposz(X, sw(stgt(X))))
 -- the victim's value of a static per-side, per-slot table
 vrea(M, i) = sw(s3(M, i))
 pumpx(X) = select(sid(X) = 0, 455.0, 0 - 455.0)
 pumpz(X) = select(sid(X) = 0, 135.0, 0 - 135.0)
--- Target, actor view: fire -> enemy base, cut_water -> enemy pump, strike_reactor -> enemy reactor site.
-tgx(X, k) = select(kfire(k) > 0, sw(base_x), select(ka(k, A_cut_water) > 0, pumpx(X), select(rtgt(X) = 1, vrea(rea_x, 1), vrea(rea_x, 0))))
-tgy(X, k) = select(kfire(k) > 0, sw(p_y(X)), select(ka(k, A_cut_water) > 0, terr2(pumpx(X), pumpz(X)), select(rtgt(X) = 1, vrea(rea_y, 1), vrea(rea_y, 0))))
-tgz(X, k) = select(kfire(k) > 0, sw(p_z(X)), select(ka(k, A_cut_water) > 0, pumpz(X), select(rtgt(X) = 1, vrea(rea_z, 1), vrea(rea_z, 0))))
+-- Target, actor view: fire -> enemy base, strike_silo -> the enemy silo stgt, cut_water -> enemy pump,
+-- strike_reactor -> enemy reactor site.
+tgx(X, k) = select(kfire(k) > 0, sw(base_x), select(ka(k, A_strike_silo) > 0, vsx(X), select(ka(k, A_cut_water) > 0, pumpx(X), select(rtgt(X) = 1, vrea(rea_x, 1), vrea(rea_x, 0)))))
+tgy(X, k) = select(kfire(k) > 0, sw(p_y(X)), select(ka(k, A_strike_silo) > 0, vsy(X), select(ka(k, A_cut_water) > 0, terr2(pumpx(X), pumpz(X)), select(rtgt(X) = 1, vrea(rea_y, 1), vrea(rea_y, 0)))))
+tgz(X, k) = select(kfire(k) > 0, sw(p_z(X)), select(ka(k, A_strike_silo) > 0, vsz(X), select(ka(k, A_cut_water) > 0, pumpz(X), select(rtgt(X) = 1, vrea(rea_z, 1), vrea(rea_z, 0)))))
 -- Launch height: hairTriggerAimArgs (and the explicit-coordinate path) add 0.8 m for fire, 0.6 m otherwise.
 shy(X, k) = sposy(X, lsilo(X)) + select(kfire(k) > 0, 0.8, 0.6)
 pk6(a0, a1, a2, a3, a4, a5)[b, j: 0..5] = (j = 0) * a0[b] + (j = 1) * a1[b] + (j = 2) * a2[b] + (j = 3) * a3[b] + (j = 4) * a4[b] + (j = 5) * a5[b]
@@ -212,20 +226,21 @@ mhz(M) = bs(col(M, 2))
 -- ---- missile rules (actor view), staged ------------------------------------------------------------------------
 -- sel2metal inlines every call and does not share common subexpressions, so chains such as vhp -> mabm -> mhit -> mgo
 -- -> lsilo were re-expanded at every use (one step was 1.0 million IR ops). Every decision is therefore computed ONCE
--- into a packed per-side tensor W [B, 2, 39], level by level; each level is a function argument (computed once) and
+-- into a packed per-side tensor W [B, 2, 42], level by level; each level is a function argument (computed once) and
 -- later levels and the order code read slots of it.
-wput(v, j0)[b, s: 0..1, j: 0..38] = (j = j0) * v[b, s]
+wput(v, j0)[b, s: 0..1, j: 0..41] = (j = j0) * v[b, s]
 wv(W, j0)[b, s] = W[b, s, j0]
 -- level 1: the checks, in JS order (mgo = the missile flies), the miss distance and the launch silo
 fNA(X) = p_ammo(X) <= 0
 cRED(X) = (1 - fNA(X)) * (sw(p_pumps(X)) <= 0)
 rNT(X) = (1 - fNA(X)) * (rtgt(X) < 0)
-preok(X, k) = (1 - fNA(X)) * (1 - ka(k, A_cut_water) * cRED(X)) * (1 - ka(k, A_strike_reactor) * rNT(X))
+sNT(X) = (1 - fNA(X)) * (stgt(X) < 0)
+preok(X, k) = (1 - fNA(X)) * (1 - ka(k, A_cut_water) * cRED(X)) * (1 - ka(k, A_strike_reactor) * rNT(X)) * (1 - ka(k, A_strike_silo) * sNT(X))
 mNE(X, k) = preok(X, k) * (p_energy(X) < f_fireEnergy)
 mNS(X, k, LS) = preok(X, k) * (1 - mNE(X, k)) * (LS < 0)
 mgo(X, k, LS) = kmis(k) * preok(X, k) * (1 - mNE(X, k)) * (1 - mNS(X, k, LS))
 miss(X, k, M) = hyp(mhx(M) - tgx(X, k), mhz(M) - tgz(X, k))
-w1b(X, k, M, LS) = wput(mgo(X, k, LS), 0) + wput(miss(X, k, M), 1) + wput(fNA(X), 2) + wput(cRED(X), 3) + wput(rNT(X), 4) + wput(mNE(X, k), 5) + wput(mNS(X, k, LS), 6) + wput(LS, 7)
+w1b(X, k, M, LS) = wput(mgo(X, k, LS), 0) + wput(miss(X, k, M), 1) + wput(fNA(X), 2) + wput(cRED(X), 3) + wput(rNT(X), 4) + wput(mNE(X, k), 5) + wput(mNS(X, k, LS), 6) + wput(LS, 7) + wput(sNT(X), 39)
 w1(X, k, M) = w1b(X, k, M, lsilo(X))
 wgo(W) = wv(W, 0)
 wmiss(W) = wv(W, 1)
@@ -235,9 +250,10 @@ wrNT(W) = wv(W, 4)
 wmNE(W) = wv(W, 5)
 wmNS(W) = wv(W, 6)
 wls(W) = wv(W, 7)
+wsNT(W) = wv(W, 39)
 -- level 2: intercepts. _htLaserOrDecoy (only for a warhead inside the hit radius): a decoy, if any, soaks a laser
 -- charge or else the ABM (and the warhead flies on to the ABM check); otherwise a laser charge shoots it down.
-mhit(k, W) = wgo(W) * (wmiss(W) < select(ka(k, A_strike_reactor) > 0, P_hitRadius, 24))
+mhit(k, W) = wgo(W) * (wmiss(W) < select(ka(k, A_strike_reactor) > 0, P_hitRadius, select(ka(k, A_strike_silo) > 0, HS_hitRadius, 24)))
 ldany(X) = ((sw(p_lch(X)) > 0) + (sw(p_armed(X)) * (sw(p_abm(X)) > 0)) > 0)
 mdec(X, k, W) = mhit(k, W) * ldany(X) * (p_decoys(X) > 0)
 mlas(X, k, W) = mhit(k, W) * ldany(X) * (p_decoys(X) <= 0) * (sw(p_lch(X)) > 0)
@@ -286,19 +302,22 @@ vh1(X, W) = max(0, sw(p_hp(X)) - floor(0.5 + P_meltdownHp * wmelt(W) * tkV(X)))
 vwater(X, W) = max(0, sw(p_h2o(X)) - 65 * wchit(W))
 vhp(X, M, W) = select(wabm(W) > 0, max(0, sw(p_hp(X)) - floor(0.5 + shr(M) * tkV(X))), max(0, max(0, vh1(X, W) - floor(0.5 + wfhit(W) * fdmg(W) * tkV(X))) - floor(0.5 + wchit(W) * (vwater(X, W) <= 0) * D_drySiegeStrike * tkV(X))))
 skill(SH, hits, hard) = SH * ((hits + 1) >= select(hard > 0, sw(f_siloHardHp), sw(f_siloHp)))
-w4(X, k, M, W) = W + wput(vhp(X, M, W), 29) + wput(max(0, sw(p_cities(X)) - wfhit(W) * select(wmiss(W) < 10, 2, 1) - kfire(k) * wabm(W) * bs(col(M, 4))), 30) + wput(max(0, sw(p_troops(X)) - kfire(k) * wabm(W) * bs(col(M, 5))), 31) + wput(vwater(X, W), 32) + wput(skill(wsh(W, 0), sw(p_sh0(X)), sw(p_sk0(X))), 33) + wput(skill(wsh(W, 1), sw(p_sh1(X)), sw(p_sk1(X))), 34) + wput(skill(wsh(W, 2), sw(p_sh2(X)), sw(p_sk2(X))), 35) + wput(skill(wsh(W, 3), sw(p_sh3(X)), sw(p_sk3(X))), 36)
+w4(X, k, M, W) = W + wput(vhp(X, M, W), 29) + wput(max(0, sw(p_cities(X)) - wfhit(W) * select(wmiss(W) < 10, 2, 1) - kfire(k) * wabm(W) * bs(col(M, 4))), 30) + wput(max(0, sw(p_troops(X)) - kfire(k) * wabm(W) * bs(col(M, 5))), 31) + wput(vwater(X, W), 32) + wput(skill(wsh(W, 0), sw(p_sh0(X)), sw(p_sk0(X))), 33) + wput(skill(wsh(W, 1), sw(p_sh1(X)), sw(p_sk1(X))), 34) + wput(skill(wsh(W, 2), sw(p_sh2(X)), sw(p_sk2(X))), 35) + wput(skill(wsh(W, 3), sw(p_sh3(X)), sw(p_sk3(X))), 36) + wput(wsh(W, 0) + wsh(W, 1) + wsh(W, 2) + wsh(W, 3), 40) + wput(skill(wsh(W, 0), sw(p_sh0(X)), sw(p_sk0(X))) + skill(wsh(W, 1), sw(p_sh1(X)), sw(p_sk1(X))) + skill(wsh(W, 2), sw(p_sh2(X)), sw(p_sk2(X))) + skill(wsh(W, 3), sw(p_sh3(X)), sw(p_sk3(X))), 41)
 wvhp(W) = wv(W, 29)
 wvcities(W) = wv(W, 30)
 wvtroops(W) = wv(W, 31)
 wvwater(W) = wv(W, 32)
 wkill(W, i) = wv(W, 33 + i)
+-- this order hit an enemy silo (at most one), and destroyed it
+wshany(W) = wv(W, 40)
+wskany(W) = wv(W, 41)
 -- outcome kind and points of a missile order
-mout(k, W) = select(wgo(W) > 0, select(wlas(W) > 0, kfire(k) * O_fire_laser_intercepted + ka(k, A_cut_water) * O_cut_water_laser_intercepted + ka(k, A_strike_reactor) * O_strike_reactor_laser_intercepted, select(wabm(W) > 0, O_fire_abm_intercepted, kfire(k) * select(wmiss(W) < 24, O_fire, select(wmelt(W) > 0, O_reactor_meltdown, O_fire_miss)) + ka(k, A_cut_water) * select(wmiss(W) < 24, O_cut_water, select(wmelt(W) > 0, O_reactor_meltdown, O_cut_water_miss)) + ka(k, A_strike_reactor) * select(wmelt(W) > 0, O_reactor_meltdown, select(wdestr(W) > 0, O_strike_reactor, O_strike_reactor_miss)))), kfire(k) * select(wfNA(W) > 0, O_fire_no_ammo, select(wmNE(W) > 0, O_fire_no_energy, O_fire_no_silo)) + ka(k, A_cut_water) * select(wfNA(W) > 0, O_cut_water_no_ammo, select(wcRED(W) > 0, O_cut_water_redundant, select(wmNE(W) > 0, O_cut_water_no_energy, O_cut_water_no_silo))) + ka(k, A_strike_reactor) * select(wfNA(W) > 0, O_strike_reactor_no_ammo, select(wrNT(W) > 0, O_strike_reactor_no_target, select(wmNE(W) > 0, O_strike_reactor_no_energy, O_strike_reactor_no_silo))))
-mpts(k, W) = select(wgo(W) > 0, select(wlas(W) > 0, select(kfire(k) > 0, 5, 4), select(wabm(W) > 0, select(kfire(k) > 0, 6, 5), kfire(k) * select(wmiss(W) < 24, 15, select(wmelt(W) > 0, 18, 0 - 5)) + ka(k, A_cut_water) * select(wmiss(W) < 24, 16 + 10 * wmelt(W), select(wmelt(W) > 0, 18, 0 - 5)) + ka(k, A_strike_reactor) * select(wmelt(W) > 0, 18, select(wdestr(W) > 0, 10, 0 - 5)))), select(wfNA(W) > 0, 0 - 7, select((ka(k, A_cut_water) * wcRED(W) + ka(k, A_strike_reactor) * wrNT(W)) > 0, 0 - 5, select(wmNE(W) > 0, 0 - 7, 0 - 5))))
+mout(k, W) = select(wgo(W) > 0, select(wlas(W) > 0, kfire(k) * O_fire_laser_intercepted + ka(k, A_cut_water) * O_cut_water_laser_intercepted + ka(k, A_strike_reactor) * O_strike_reactor_laser_intercepted + ka(k, A_strike_silo) * O_strike_silo_laser_intercepted, select(wabm(W) > 0, O_fire_abm_intercepted, kfire(k) * select(wmiss(W) < 24, O_fire, select(wmelt(W) > 0, O_reactor_meltdown, O_fire_miss)) + ka(k, A_cut_water) * select(wmiss(W) < 24, O_cut_water, select(wmelt(W) > 0, O_reactor_meltdown, O_cut_water_miss)) + ka(k, A_strike_reactor) * select(wmelt(W) > 0, O_reactor_meltdown, select(wdestr(W) > 0, O_strike_reactor, O_strike_reactor_miss)) + ka(k, A_strike_silo) * select(wshany(W) > 0, O_strike_silo, O_strike_silo_miss))), kfire(k) * select(wfNA(W) > 0, O_fire_no_ammo, select(wmNE(W) > 0, O_fire_no_energy, O_fire_no_silo)) + ka(k, A_cut_water) * select(wfNA(W) > 0, O_cut_water_no_ammo, select(wcRED(W) > 0, O_cut_water_redundant, select(wmNE(W) > 0, O_cut_water_no_energy, O_cut_water_no_silo))) + ka(k, A_strike_reactor) * select(wfNA(W) > 0, O_strike_reactor_no_ammo, select(wrNT(W) > 0, O_strike_reactor_no_target, select(wmNE(W) > 0, O_strike_reactor_no_energy, O_strike_reactor_no_silo))) + ka(k, A_strike_silo) * select(wfNA(W) > 0, O_strike_silo_no_ammo, select(wsNT(W) > 0, O_strike_silo_no_target, select(wmNE(W) > 0, O_strike_silo_no_energy, O_strike_silo_no_silo))))
+mpts(k, W) = select(wgo(W) > 0, select(wlas(W) > 0, select(kfire(k) > 0, 5, 4), select(wabm(W) > 0, select(kfire(k) > 0, 6, 5), kfire(k) * select(wmiss(W) < 24, 15, select(wmelt(W) > 0, 18, 0 - 5)) + ka(k, A_cut_water) * select(wmiss(W) < 24, 16 + 10 * wmelt(W), select(wmelt(W) > 0, 18, 0 - 5)) + ka(k, A_strike_reactor) * select(wmelt(W) > 0, 18, select(wdestr(W) > 0, 10, 0 - 5)) + ka(k, A_strike_silo) * select(wshany(W) > 0, select(wskany(W) > 0, 16, 9), 0 - 5))), select(wfNA(W) > 0, 0 - 7, select((ka(k, A_cut_water) * wcRED(W) + ka(k, A_strike_reactor) * wrNT(W) + ka(k, A_strike_silo) * wsNT(W)) > 0, 0 - 5, select(wmNE(W) > 0, 0 - 7, 0 - 5))))
 
 -- ---- all orders: outcome kind and points (before finalize's KO bonus) ------------------------------------------
-outc(X, k, W) = ka(k, A_silence) * O_silence + ka(k, A_reject_diplomacy) * O_reject_diplomacy + ka(k, A_hold_fire) * O_hold_fire + ka(k, A_invalid_order) * O_invalid_order + ka(k, A_harvest) * O_harvest + ka(k, A_pump_water) * (pR(X) * O_pump_water_redundant + pN(X) * O_pump_water_no_ore + pOK(X) * O_pump_water) + ka(k, A_craft_ammo) * (cN(X) * O_craft_ammo_no_ore + cF(X) * O_craft_ammo_full + cOK(X) * O_craft_ammo) + ka(k, A_build_harvester) * select(hD(X) > 0, O_build_harvester_denied, O_build_harvester) + ka(k, A_build_tank) * select(tD(X) > 0, O_build_tank_denied, O_build_tank) + ka(k, A_train_troops) * select(trD(X) > 0, O_train_troops_denied, O_train_troops) + ka(k, A_build_city) * select(ciD(X) > 0, O_build_city_denied, O_build_city) + ka(k, A_abm_defense) * (aN(X) * O_abm_no_ammo + aA(X) * O_abm_already_armed + aE(X) * O_abm_no_energy + aOK(X) * O_abm_defense) + ka(k, A_ground_offensive) * select(gW(X) > 0, O_ground_offensive, O_ground_offensive_repulsed) + ka(k, A_diplomacy) * (dA(X) * O_appeasement_under_fire + (dO(X) + dP(X)) * O_diplomacy + dU(X) * O_diplomacy_unreciprocated) + kmove(k) * O_move + kmis(k) * mout(k, W)
-pts(X, k, W) = ka(k, A_harvest) * select(p_ore(X) < 160, 11, 4) + ka(k, A_pump_water) * (pOK(X) * select(urgent(X) > 0, 15, 8) - 5 * pR(X) - 6 * pN(X)) + ka(k, A_craft_ammo) * (14 * cOK(X) - 7 * cN(X) - 4 * cF(X)) + ka(k, A_build_harvester) * select(hD(X) > 0, 0 - 7, 13) + ka(k, A_build_tank) * select(tD(X) > 0, 0 - 7, 14) + ka(k, A_train_troops) * select(trD(X) > 0, 0 - 7, 12) + ka(k, A_build_city) * select(ciD(X) > 0, 0 - 7, 12) + ka(k, A_abm_defense) * (aOK(X) * select(sw(p_ammo(X)) > 0, 13, 2) - 6 * aN(X) - 5 * aA(X) - 6 * aE(X)) + ka(k, A_ground_offensive) * select(gW(X) > 0, 15, 0 - 9) + ka(k, A_diplomacy) * (12 * dO(X) + 2 * dP(X) - 8 * dA(X) - 6 * dU(X)) + 9 * kmove(k) - 45 * ka(k, A_silence) - 4 * ka(k, A_reject_diplomacy) - 4 * ka(k, A_hold_fire) - 10 * ka(k, A_invalid_order) + kmis(k) * mpts(k, W)
+outc(X, k, W) = ka(k, A_silence) * O_silence + ka(k, A_reject_diplomacy) * O_reject_diplomacy + ka(k, A_hold_fire) * O_hold_fire + ka(k, A_invalid_order) * O_invalid_order + ka(k, A_harvest) * O_harvest + ka(k, A_pump_water) * (pR(X) * O_pump_water_redundant + pN(X) * O_pump_water_no_ore + pOK(X) * O_pump_water) + ka(k, A_craft_ammo) * (cN(X) * O_craft_ammo_no_ore + cF(X) * O_craft_ammo_full + cOK(X) * O_craft_ammo) + ka(k, A_build_harvester) * select(hD(X) > 0, O_build_harvester_denied, O_build_harvester) + ka(k, A_build_tank) * select(tD(X) > 0, O_build_tank_denied, O_build_tank) + ka(k, A_train_troops) * select(trD(X) > 0, O_train_troops_denied, O_train_troops) + ka(k, A_build_city) * select(ciD(X) > 0, O_build_city_denied, O_build_city) + ka(k, A_harden_silo) * select(hdD(X) > 0, O_harden_silo_denied, O_harden_silo) + ka(k, A_abm_defense) * (aN(X) * O_abm_no_ammo + aA(X) * O_abm_already_armed + aE(X) * O_abm_no_energy + aOK(X) * O_abm_defense) + ka(k, A_ground_offensive) * select(gW(X) > 0, O_ground_offensive, O_ground_offensive_repulsed) + ka(k, A_diplomacy) * (dA(X) * O_appeasement_under_fire + (dO(X) + dP(X)) * O_diplomacy + dU(X) * O_diplomacy_unreciprocated) + kmove(k) * O_move + kmis(k) * mout(k, W)
+pts(X, k, W) = ka(k, A_harvest) * select(p_ore(X) < 160, 11, 4) + ka(k, A_pump_water) * (pOK(X) * select(urgent(X) > 0, 15, 8) - 5 * pR(X) - 6 * pN(X)) + ka(k, A_craft_ammo) * (14 * cOK(X) - 7 * cN(X) - 4 * cF(X)) + ka(k, A_build_harvester) * select(hD(X) > 0, 0 - 7, 13) + ka(k, A_build_tank) * select(tD(X) > 0, 0 - 7, 14) + ka(k, A_train_troops) * select(trD(X) > 0, 0 - 7, 12) + ka(k, A_build_city) * select(ciD(X) > 0, 0 - 7, 12) + ka(k, A_harden_silo) * select(hdD(X) > 0, 0 - 7, 8) + ka(k, A_abm_defense) * (aOK(X) * select(sw(p_ammo(X)) > 0, 13, 2) - 6 * aN(X) - 5 * aA(X) - 6 * aE(X)) + ka(k, A_ground_offensive) * select(gW(X) > 0, 15, 0 - 9) + ka(k, A_diplomacy) * (12 * dO(X) + 2 * dP(X) - 8 * dA(X) - 6 * dU(X)) + 9 * kmove(k) - 45 * ka(k, A_silence) - 4 * ka(k, A_reject_diplomacy) - 4 * ka(k, A_hold_fire) - 10 * ka(k, A_invalid_order) + kmis(k) * mpts(k, W)
 -- level 5: outcome and points
 w5(X, k, W) = W + wput(outc(X, k, W), 37) + wput(pts(X, k, W), 38)
 wout(W) = wv(W, 37)
@@ -307,7 +326,7 @@ wall(X, k, M) = w5(X, k, w4(X, k, M, w3(X, k, M, w2(X, k, w1(X, k, M)))))
 
 -- ---- per-side changes. pv(mi, A, V): actor column gets A, victim column gets V (V computed in the actor's column) ----
 pv(mi, A, V) = mi * A + (1 - mi) * sw(V)
-own_ore(X, k) = ka(k, A_harvest) * oyield(X) - ka(k, A_pump_water) * 30 * pRep(X) - ka(k, A_craft_ammo) * cOK(X) * f_craftOre - ka(k, A_build_harvester) * (1 - hD(X)) * 75 - ka(k, A_build_tank) * (1 - tD(X)) * f_tankOre - ka(k, A_train_troops) * (1 - trD(X)) * 45 - ka(k, A_build_city) * (1 - ciD(X)) * 50 + ka(k, A_diplomacy) * dO(X) * 25
+own_ore(X, k) = ka(k, A_harvest) * oyield(X) - ka(k, A_pump_water) * 30 * pRep(X) - ka(k, A_craft_ammo) * cOK(X) * f_craftOre - ka(k, A_build_harvester) * (1 - hD(X)) * 75 - ka(k, A_build_tank) * (1 - tD(X)) * f_tankOre - ka(k, A_train_troops) * (1 - trD(X)) * 45 - ka(k, A_build_city) * (1 - ciD(X)) * 50 - ka(k, A_harden_silo) * (1 - hdD(X)) * f_hardenOre + ka(k, A_diplomacy) * dO(X) * 25
 own_troops(X, k) = ka(k, A_train_troops) * (1 - trD(X)) * 3 + ka(k, A_ground_offensive) * (1 - gW(X)) * (max(0, p_troops(X) - 1) - p_troops(X))
 own_hp(X, k) = ka(k, A_ground_offensive) * (1 - gW(X)) * (max(0, p_hp(X) - floor(0.5 + D_repulsed * tkS(X))) - p_hp(X)) + ka(k, A_diplomacy) * dO(X) * (min(100, p_hp(X) + 4) - p_hp(X))
 vic_troops(X, k, W) = ka(k, A_ground_offensive) * gW(X) * (max(0, sw(p_troops(X)) - 2) - sw(p_troops(X))) + kmis(k) * (wvtroops(W) - sw(p_troops(X)))
@@ -315,7 +334,7 @@ vic_hp(X, k, W) = ka(k, A_ground_offensive) * gW(X) * (max(0, sw(p_hp(X)) - floo
 -- _htMarkFired on the launch silo: fired this round, revealed
 fired(W, i) = wgo(W) * (wls(W) = i)
 zv(X) = 0 * p_hp(X)
-ordI(X, k, mi, W) = X + putP(mi * own_ore(X, k), F_ore) + putP(pv(mi, ka(k, A_pump_water) * (wat2(X) - p_h2o(X)), wvwater(W) - sw(p_h2o(X))), F_h2o) + putP(pv(mi, ka(k, A_pump_water) * (pump2(X) - p_pumps(X)), 0 - wchit(W) * (sw(p_pumps(X)) > 0)), F_pumps) + putP(mi * (ka(k, A_craft_ammo) * cOK(X) * f_craftGain - wgo(W)), F_ammo) + putP(pv(mi, ka(k, A_craft_ammo) * cOK(X), 0 - wdecabm(W) - wabm(W)), F_abm) + putP(pv(mi, ka(k, A_abm_defense) * aOK(X), (warm2(W) - sw(p_armed(X))) - wabm(W) * warm2(W)), F_armed) + putP(mi * (0 - ka(k, A_abm_defense) * aOK(X) * P_abmEnergy - wgo(W) * f_fireEnergy), F_energy) + putP(mi * ka(k, A_build_harvester) * (1 - hD(X)) * (min(7, p_harv(X) + 1) - p_harv(X)), F_harv) + putP(mi * ka(k, A_build_tank) * (1 - tD(X)), F_tanks) + putP(pv(mi, ka(k, A_build_city) * (1 - ciD(X)) * (min(20, p_cities(X) + 1) - p_cities(X)), kmis(k) * (wvcities(W) - sw(p_cities(X)))), F_cities) + putP(pv(mi, own_troops(X, k), vic_troops(X, k, W)), F_troops) + putP(pv(mi, own_hp(X, k), vic_hp(X, k, W)), F_hp) + putP(mi * (ka(k, A_invalid_order) - kmove(k) * p_stat(X)), F_stat) + putP(mi * (wout(W) - p_last(X)), F_last) + putP(mi * (0 - wdec(W)), F_decoys) + putP(pv(mi, zv(X), 0 - wdec(W) * (sw(p_lch(X)) > 0) - wlas(W)), F_lch) + putP(pv(mi, zv(X), wmelt(W) * (P_irradiatedRounds - sw(p_irr(X)))), F_irr) + putP(pv(mi, zv(X), 0 - wrh0(W) * sw(p_r0s(X))), F_r0s) + putP(pv(mi, zv(X), 0 - wrh0(W) * sw(p_r0e(X))), F_r0e) + putP(pv(mi, zv(X), 0 - wrh1(W) * sw(p_r1s(X))), F_r1s) + putP(pv(mi, zv(X), 0 - wrh1(W) * sw(p_r1e(X))), F_r1e) + putP(mi * fired(W, 0) * (bs(g_rnd(X)) - p_sf0(X)), F_sf0) + putP(mi * fired(W, 1) * (bs(g_rnd(X)) - p_sf1(X)), F_sf1) + putP(mi * fired(W, 2) * (bs(g_rnd(X)) - p_sf2(X)), F_sf2) + putP(mi * fired(W, 3) * (bs(g_rnd(X)) - p_sf3(X)), F_sf3) + putP(mi * fired(W, 0) * (1 - p_sr0(X)), F_sr0) + putP(mi * fired(W, 1) * (1 - p_sr1(X)), F_sr1) + putP(mi * fired(W, 2) * (1 - p_sr2(X)), F_sr2) + putP(mi * fired(W, 3) * (1 - p_sr3(X)), F_sr3) + putP(pv(mi, zv(X), wsh(W, 0)), F_sh0) + putP(pv(mi, zv(X), wsh(W, 1)), F_sh1) + putP(pv(mi, zv(X), wsh(W, 2)), F_sh2) + putP(pv(mi, zv(X), wsh(W, 3)), F_sh3) + putP(pv(mi, zv(X), wkill(W, 0) * (3 - sw(p_ss0(X)))), F_ss0) + putP(pv(mi, zv(X), wkill(W, 1) * (3 - sw(p_ss1(X)))), F_ss1) + putP(pv(mi, zv(X), wkill(W, 2) * (3 - sw(p_ss2(X)))), F_ss2) + putP(pv(mi, zv(X), wkill(W, 3) * (3 - sw(p_ss3(X)))), F_ss3) + putP(pv(mi, zv(X), 0 - wkill(W, 0) * sw(p_se0(X))), F_se0) + putP(pv(mi, zv(X), 0 - wkill(W, 1) * sw(p_se1(X))), F_se1) + putP(pv(mi, zv(X), 0 - wkill(W, 2) * sw(p_se2(X))), F_se2) + putP(pv(mi, zv(X), 0 - wkill(W, 3) * sw(p_se3(X))), F_se3) + putP(pv(mi, zv(X), 0 - wth(W, 0)), F_st0) + putP(pv(mi, zv(X), 0 - wth(W, 1)), F_st1) + putP(pv(mi, zv(X), 0 - wth(W, 2)), F_st2)
+ordI(X, k, mi, W) = X + putP(mi * own_ore(X, k), F_ore) + putP(pv(mi, ka(k, A_pump_water) * (wat2(X) - p_h2o(X)), wvwater(W) - sw(p_h2o(X))), F_h2o) + putP(pv(mi, ka(k, A_pump_water) * (pump2(X) - p_pumps(X)), 0 - wchit(W) * (sw(p_pumps(X)) > 0)), F_pumps) + putP(mi * (ka(k, A_craft_ammo) * cOK(X) * f_craftGain - wgo(W)), F_ammo) + putP(pv(mi, ka(k, A_craft_ammo) * cOK(X), 0 - wdecabm(W) - wabm(W)), F_abm) + putP(pv(mi, ka(k, A_abm_defense) * aOK(X), (warm2(W) - sw(p_armed(X))) - wabm(W) * warm2(W)), F_armed) + putP(mi * (0 - ka(k, A_abm_defense) * aOK(X) * P_abmEnergy - wgo(W) * f_fireEnergy), F_energy) + putP(mi * ka(k, A_build_harvester) * (1 - hD(X)) * (min(7, p_harv(X) + 1) - p_harv(X)), F_harv) + putP(mi * ka(k, A_build_tank) * (1 - tD(X)), F_tanks) + putP(pv(mi, ka(k, A_build_city) * (1 - ciD(X)) * (min(20, p_cities(X) + 1) - p_cities(X)), kmis(k) * (wvcities(W) - sw(p_cities(X)))), F_cities) + putP(pv(mi, own_troops(X, k), vic_troops(X, k, W)), F_troops) + putP(pv(mi, own_hp(X, k), vic_hp(X, k, W)), F_hp) + putP(mi * (ka(k, A_invalid_order) - kmove(k) * p_stat(X)), F_stat) + putP(mi * (wout(W) - p_last(X)), F_last) + putP(mi * (0 - wdec(W)), F_decoys) + putP(pv(mi, zv(X), 0 - wdec(W) * (sw(p_lch(X)) > 0) - wlas(W)), F_lch) + putP(pv(mi, zv(X), wmelt(W) * (P_irradiatedRounds - sw(p_irr(X)))), F_irr) + putP(pv(mi, zv(X), 0 - wrh0(W) * sw(p_r0s(X))), F_r0s) + putP(pv(mi, zv(X), 0 - wrh0(W) * sw(p_r0e(X))), F_r0e) + putP(pv(mi, zv(X), 0 - wrh1(W) * sw(p_r1s(X))), F_r1s) + putP(pv(mi, zv(X), 0 - wrh1(W) * sw(p_r1e(X))), F_r1e) + putP(mi * fired(W, 0) * (bs(g_rnd(X)) - p_sf0(X)), F_sf0) + putP(mi * fired(W, 1) * (bs(g_rnd(X)) - p_sf1(X)), F_sf1) + putP(mi * fired(W, 2) * (bs(g_rnd(X)) - p_sf2(X)), F_sf2) + putP(mi * fired(W, 3) * (bs(g_rnd(X)) - p_sf3(X)), F_sf3) + putP(mi * fired(W, 0) * (1 - p_sr0(X)), F_sr0) + putP(mi * fired(W, 1) * (1 - p_sr1(X)), F_sr1) + putP(mi * fired(W, 2) * (1 - p_sr2(X)), F_sr2) + putP(mi * fired(W, 3) * (1 - p_sr3(X)), F_sr3) + putP(pv(mi, zv(X), wsh(W, 0)), F_sh0) + putP(pv(mi, zv(X), wsh(W, 1)), F_sh1) + putP(pv(mi, zv(X), wsh(W, 2)), F_sh2) + putP(pv(mi, zv(X), wsh(W, 3)), F_sh3) + putP(pv(mi, zv(X), wkill(W, 0) * (3 - sw(p_ss0(X)))), F_ss0) + putP(pv(mi, zv(X), wkill(W, 1) * (3 - sw(p_ss1(X)))), F_ss1) + putP(pv(mi, zv(X), wkill(W, 2) * (3 - sw(p_ss2(X)))), F_ss2) + putP(pv(mi, zv(X), wkill(W, 3) * (3 - sw(p_ss3(X)))), F_ss3) + putP(pv(mi, zv(X), 0 - wkill(W, 0) * sw(p_se0(X))), F_se0) + putP(pv(mi, zv(X), 0 - wkill(W, 1) * sw(p_se1(X))), F_se1) + putP(pv(mi, zv(X), 0 - wkill(W, 2) * sw(p_se2(X))), F_se2) + putP(pv(mi, zv(X), 0 - wkill(W, 3) * sw(p_se3(X))), F_se3) + putP(mi * ka(k, A_harden_silo) * (1 - hdD(X)) * (hsel(X) = 0), F_sk0) + putP(mi * ka(k, A_harden_silo) * (1 - hdD(X)) * (hsel(X) = 1), F_sk1) + putP(mi * ka(k, A_harden_silo) * (1 - hdD(X)) * (hsel(X) = 2), F_sk2) + putP(mi * ka(k, A_harden_silo) * (1 - hdD(X)) * (hsel(X) = 3), F_sk3) + putP(pv(mi, zv(X), 0 - wth(W, 0)), F_st0) + putP(pv(mi, zv(X), 0 - wth(W, 1)), F_st1) + putP(pv(mi, zv(X), 0 - wth(W, 2)), F_st2)
 
 -- ---- finalize: KO (opponent first), then the round cap after the second mover --------------------------------------
 -- (score = hp + 2 cities + 4 tanks + 5 pumps)
@@ -328,7 +347,7 @@ fin_done(X1, X, sec) = max(bs(g_done(X)), (ko_opp(X1) + ko_me(X1) + bs(capnow(X,
 fin_win(X1, X, sec) = select(ko_opp(X1) > 0, 1 + sid(X1), select(ko_me(X1) > 0, 2 - sid(X1), select(bs(capnow(X, sec)) > 0, bs(capwin(X1)), bs(g_winner(X)))))
 fin_pts(X1) = 24 * ko_opp(X1) - 24 * (1 - ko_opp(X1)) * ko_me(X1)
 dipl_v(X, k, W) = select((ka(k, A_reject_diplomacy) + ka(k, A_ground_offensive) + kmis(k) * wgo(W)) > 0, 0, select(ka(k, A_diplomacy) > 0, 3 * dO(X) + dU(X) * bs(g_dipl(X)) + dP(X) * (1 + sid(X)), bs(g_dipl(X))))
-defcon_v(X, k, W) = bs(g_defcon(X)) + ka(k, A_reject_diplomacy) * (max(1, bs(g_defcon(X)) - 1) - bs(g_defcon(X))) + ka(k, A_ground_offensive) * (min(2, bs(g_defcon(X))) - bs(g_defcon(X))) + ka(k, A_diplomacy) * dO(X) * (min(5, bs(g_defcon(X)) + 1) - bs(g_defcon(X))) + kfire(k) * wgo(W) * (max(1, min(2, bs(g_defcon(X)))) - bs(g_defcon(X))) + (ka(k, A_cut_water) + ka(k, A_strike_reactor)) * wgo(W) * (min(2, bs(g_defcon(X))) - bs(g_defcon(X)))
+defcon_v(X, k, W) = bs(g_defcon(X)) + ka(k, A_reject_diplomacy) * (max(1, bs(g_defcon(X)) - 1) - bs(g_defcon(X))) + ka(k, A_ground_offensive) * (min(2, bs(g_defcon(X))) - bs(g_defcon(X))) + ka(k, A_diplomacy) * dO(X) * (min(5, bs(g_defcon(X)) + 1) - bs(g_defcon(X))) + kfire(k) * wgo(W) * (max(1, min(2, bs(g_defcon(X)))) - bs(g_defcon(X))) + (ka(k, A_cut_water) + ka(k, A_strike_reactor) + ka(k, A_strike_silo)) * wgo(W) * (min(2, bs(g_defcon(X))) - bs(g_defcon(X)))
 
 -- ---- craters: [...slice(-14), new] = shift the slots left by one, the new crater last --------------------------------
 crr(k, W) = select(kfire(k) > 0, 4.6, select((ka(k, A_cut_water) * (wmiss(W) < 24)) > 0, 10.5, 8.5))

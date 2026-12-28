@@ -37,7 +37,14 @@ JavaScript rulebook stays the **reference** until a differential test proves the
 
 ## Status (update when a stage lands)
 
-* **Stage 3 (missiles): done (2026-12-28).** `fire` (solved and with explicit angle/azimuth/power), `cut_water`,
+* **Stage 4a (strike_silo, harden_silo): done (2026-12-28).** `strike_silo` (target: `_htSiloTargetIndex`, a
+  revealed non-main silo, online first; hit radius `HT_SILO.hitRadius`; outcome from whether this order hit any enemy
+  silo) and `harden_silo`. Measured on `--backend cpu`: **0 of 639,200 values differ** over 200 random games x 8 rounds
+  (seed 21; 109 silo-strike hits, 45 silo strikes lasered, 62 hardenings, 21 denied). Not reached: the *miss* outcomes
+  of the aimed orders (`cut_water_miss`, `strike_reactor_miss`, `strike_silo_miss`): the solver almost never misses a
+  reachable target, so those three branches are untested. `build_silo` moved to stage 5: every slot but the main one
+  needs the placement rules (`_htResolveBuildSite`). Salvos are stage 4b.
+* **Stage 3 (missiles): done (2026-12-28). `fire` (solved and with explicit angle/azimuth/power), `cut_water`,
   `strike_reactor`: launch silo choice (`hairTriggerPickLaunchSilo`, `_htMarkFired`), the aim solver
   (`solvePureSelArgminAim`: start point plus a 100-point grid, then a pattern search of up to 96 trials) and the
   trajectory (`integratePureSel3dArc`, with craters) in `src/sel/hair_trigger_aim.sel`, laser/decoy and ABM intercepts
@@ -115,7 +122,8 @@ JavaScript rulebook stays the **reference** until a differential test proves the
   * **Speed: SEL is far slower than the JS for missiles.** 200 games x 16 steps: sel2metal process 369 s on cpu, JS
     26 s. The aim solve dominates (every step solves for every game, also when nobody fires, because both branches of a
     select are evaluated).
-* **Next: stage 4** (silos and salvos): build/harden/strike_silo, salvos.
+* **Next: stage 4b** (salvos): up to 24 missiles per order, an aim solve each, resolved one after another (a scan
+  inside the step). Expect it to be slow in SEL (every step would solve 24 aims per game).
 
 ## Design principles
 
