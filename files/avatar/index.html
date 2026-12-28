@@ -3511,6 +3511,8 @@ const htDroneLook = { yaw: 0, pitch: 0, dragging: false, lastX: 0, lastY: 0 };
 const HT_FOG_NOTE = "🌫 Fog of war: AI sees the whole board; you see what your drones see (recon drone + your commander's eyes).";
 const HT_WALK_RULE = "speed and distance per round capped, no water, no steep slopes";
 const htCmdr = {
+  yaw: { west: null, east: null }, // facing of each commander body (VRM yaw)
+  model: {},           // per side: HT_COMMANDER_MODEL_URL load state (undefined not started, null loading, false failed, {obj, vrm})
   board: null,         // last board: { west_cmdr, east_cmdr, west_recon, east_recon, ht_fog_side, ht_fog, ... }
   fogSide: null,       // the one human side whose view is fogged (null: no human or hot seat)
   mySide: null,        // the human side whose avatar the walk camera embodies (fog side, else the awaiting side)
@@ -4742,6 +4744,7 @@ function syncHairTriggerCityRings(board) {
   htCityRings = group;
 }
 window.syncHairTriggerCityRings = syncHairTriggerCityRings;
+window._htCityRings = () => htCityRings; // diagnostics (browser checks)
 
 // Irregular spawn: random point in a disc around the rally point (radius HT_UNIT_SPAWN.radius, grows on retries),
 // on dry land (mean sea + HT_UNIT_SPAWN.dryClear, above the tide), not too steep, and >= minGap from live units.
@@ -16033,20 +16036,74 @@ function htFogSees(fog, x, z) {
 function htFogActive() {
   return Boolean(htCmdr.fogSide && htCmdr.board && htCmdr.board.ht_fog && hmRoomVisible && isHairTriggerMode(currentMode));
 }
+// ONE hook for the human commander's body model. null (today): the body is that side's general figure, East Lily's
+// VRM (kaldera.vrm), West the Twin's VRM, both female. Set a .vrm/.glb URL to use a dedicated commander model
+// instead (loaded once per side by htCmdrLoadModel; on a load error the general figure stays the body).
+const HT_COMMANDER_MODEL_URL = null;
+/** Load HT_COMMANDER_MODEL_URL for a side into its commander marker (once); falls back silently to the general figure. */
+function htCmdrLoadModel(side) {
+  if (!HT_COMMANDER_MODEL_URL || htCmdr.model[side] !== undefined) return;
+  htCmdr.model[side] = null; // loading
+  gltfLoader.load(HT_COMMANDER_MODEL_URL, (gltf) => {
+    const v = gltf.userData && gltf.userData.vrm;
+    const obj = v ? v.scene : gltf.scene;
+    if (v) { try { VRMUtils.rotateVRM0(v); } catch (_) {} }
+    obj.name = `ht-cmdr-model-${side}`;
+    htCmdr.meshes[side]?.add(obj);
+    htCmdr.model[side] = { obj, vrm: v || null };
+  }, undefined, (err) => {
+    console.warn(`[hair-trigger] commander model ${HT_COMMANDER_MODEL_URL} failed to load; using the general figure`, err);
+    htCmdr.model[side] = false;
+  });
+}
+// The body follows the rules position with this smoothing; the walk camera uses the same rate, so they stay together.
+// It follows the rules position with this smoothing; the walk camera uses the same rate, so they stay together.
+function HT_CMDR_FOLLOW(dt) { return 1 - Math.exp(-dt * 10.0); }
+/** The rules commander of a side when it has one (a human plays it), else null. */
+function htCmdrBody(side) {
+  const b = htCmdr.board;
+  if (!b) return null;
+  const c = b[`${side}_cmdr`];
+  return c && Number.isFinite(c.x) && Number.isFinite(c.z) ? c : null;
+}
+/** Facing of the commander body (VRM convention, yaw = atan2(fx, fz)): where you look in the walk view, else where it walks. */
+function htCmdrFacing(side, dx, dz, speed) {
+  if (htCmdr.walkEnabled && htCmdr.mySide === side) {
+    const ld = htDroneLookDir(0, 0, htDroneLook);
+    htCmdr.yaw[side] = Math.atan2(ld[0], ld[2]);
+  } else if (speed > 0.5) htCmdr.yaw[side] = Math.atan2(dx, dz);
+  return htCmdr.yaw[side] ?? (side === "east" ? hmWorldAgentTarget.lily.yaw : hmWorldAgentTarget.twin.yaw);
+}
+/**
+ * Commander marker at the rules position: a ring on the ground (side colour) and, only if that side's VRM is not
+ * loaded, a simple stylised female figure (long dress, hair) as a stand-in body.
+ */
 function htCmdrMakeMesh(side) {
   const g = new THREE.Group();
   const col = side === "west" ? 0xf87171 : 0x5eead4;
-  const mat = new THREE.MeshStandardMaterial({ color: 0x1f2937, emissive: col, emissiveIntensity: 0.55, roughness: 0.6 });
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.45, 1.3, 10), mat);
-  body.position.y = 0.75;
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.28, 12, 10), mat);
-  head.position.y = 1.65;
+  const dressMat = new THREE.MeshStandardMaterial({ color: side === "west" ? 0x7f1d1d : 0x115e59, emissive: col, emissiveIntensity: 0.25, roughness: 0.7 });
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0xe8c4a8, roughness: 0.8 });
+  const hairMat = new THREE.MeshStandardMaterial({ color: 0x2b1b12, roughness: 0.9 });
+  const fig = new THREE.Group();
+  fig.name = "ht-cmdr-fallback-body";
+  const dress = new THREE.Mesh(new THREE.ConeGeometry(0.55, 1.15, 14), dressMat);
+  dress.position.y = 0.62;
+  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.26, 0.45, 12), dressMat);
+  torso.position.y = 1.32;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.17, 14, 12), skinMat);
+  head.position.y = 1.7;
+  const hair = new THREE.Mesh(new THREE.SphereGeometry(0.19, 14, 12, 0, Math.PI * 2, 0, Math.PI * 0.62), hairMat);
+  hair.position.y = 1.73;
+  const hairBack = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.12, 0.42, 12), hairMat);
+  hairBack.position.set(0, 1.5, -0.1);
+  fig.add(dress, torso, head, hair, hairBack);
   const ring = new THREE.Mesh(new THREE.RingGeometry(1.6, 2.0, 24), new THREE.MeshBasicMaterial({ color: col, side: THREE.DoubleSide, transparent: true, opacity: 0.8 }));
   ring.rotation.x = -Math.PI / 2;
   ring.position.y = 0.08;
-  g.add(body, head, ring);
+  g.add(fig, ring);
   g.visible = false;
   g.userData.htCmdrSide = side;
+  g.userData.fig = fig;
   return g;
 }
 function htCmdrEnsureObjects() {
@@ -16066,22 +16123,48 @@ function htCmdrEnsureObjects() {
   }
   return true;
 }
-function htCmdrGhostSprite(text) {
+/**
+ * A last-seen ghost: dimmed but outlined. A grey outline ring on the ground where the thing was last seen, a thin
+ * post up from it, and a small "kind · last seen R#" tag that keeps a fixed size on screen (readable from any distance).
+ */
+function htCmdrGhostMarker(text, x, z, stack = 0) {
+  const grp = new THREE.Group();
+  grp.name = "ht-ghost";
+  const gy = Math.max(evalHairTriggerMeters(x, z), getActiveBiomeSeaLevel());
+  const ringPts = [];
+  for (let k = 0; k <= 48; k++) {
+    const a = (k / 48) * Math.PI * 2;
+    const px = x + Math.cos(a) * 16, pz = z + Math.sin(a) * 16;
+    ringPts.push(new THREE.Vector3(px, Math.max(evalHairTriggerMeters(px, pz), getActiveBiomeSeaLevel()) + 1.2, pz));
+  }
+  const lineMat = () => new THREE.LineBasicMaterial({ color: 0xe2e8f0, transparent: true, opacity: 0.75, depthTest: false, fog: false });
+  const ring = new THREE.Line(new THREE.BufferGeometry().setFromPoints(ringPts), lineMat());
+  ring.renderOrder = 989;
+  grp.add(ring);
+  const post = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(x, gy + 1.2, z), new THREE.Vector3(x, gy + 26, z)]), lineMat());
+  post.renderOrder = 989;
+  grp.add(post);
   const cv = document.createElement("canvas");
-  cv.width = 256; cv.height = 64;
+  cv.width = 320; cv.height = 64;
   const ctx = cv.getContext("2d");
-  ctx.fillStyle = "rgba(15,23,42,.72)";
-  ctx.fillRect(0, 0, 256, 64);
-  ctx.strokeStyle = "rgba(148,163,184,.7)";
-  ctx.strokeRect(1, 1, 254, 62);
-  ctx.fillStyle = "#cbd5e1";
-  ctx.font = "600 24px ui-monospace, Menlo, monospace";
-  ctx.fillText(text, 10, 41);
+  ctx.fillStyle = "rgba(15,23,42,.62)"; // dimmed
+  ctx.fillRect(2, 2, 316, 60);
+  ctx.setLineDash([10, 6]);
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = "rgba(226,232,240,.95)"; // outlined
+  ctx.strokeRect(3, 3, 314, 58);
+  ctx.fillStyle = "rgba(226,232,240,.92)";
+  ctx.font = "700 26px ui-monospace, Menlo, monospace";
+  ctx.fillText(text, 14, 42, 296);
   const tex = new THREE.CanvasTexture(cv);
-  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, opacity: 0.55, depthTest: false, fog: false }));
-  sp.scale.set(96, 24, 1);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, opacity: 0.85, depthTest: false, fog: false, sizeAttenuation: false }));
+  sp.scale.set(0.28, 0.056, 1); // screen-space size (fraction of the view height)
+  // ghosts close together stack their tags upward on screen instead of overlapping
+  sp.center.set(0.5, -1.15 * stack);
+  sp.position.set(x, gy + 27, z);
   sp.renderOrder = 990;
-  return sp;
+  grp.add(sp);
+  return grp;
 }
 /** Apply a board (full snapshot or the compact /game/ht_input reply) to the commander/fog state. */
 function htCmdrApplyBoard(b) {
@@ -16100,7 +16183,18 @@ function htCmdrApplyBoard(b) {
   if (note) {
     const mine = htCmdr.mySide ? htCmdr.board[`${htCmdr.mySide}_cmdr`] : null;
     const left = htCmdr.mySide && htCmdr.board.ht_cmdr_walk_left ? htCmdr.board.ht_cmdr_walk_left[htCmdr.mySide] : null;
-    const status = mine ? (mine.alive ? `👣 ${htCmdr.mySide.toUpperCase()} commander alive · walk left this round ${Math.round(left ?? 0)} m (rules: ${HT_WALK_RULE})` : `💀 ${htCmdr.mySide.toUpperCase()} commander killed: ${mine.cause}`) : "";
+    const U = htCmdr.mySide ? htCmdr.mySide.toUpperCase() : "";
+    const over = Boolean(htCmdr.board.done || htCmdr.board.end_reason);
+    // Read the rules' alive flag and end state; never offer walking once the commander is dead or the match is over.
+    let status = "";
+    if (mine && !mine.alive) status = `💀 ${U} commander killed (decapitated: ${mine.cause || "unknown cause"}, round ${mine.round ?? htCmdr.board.round ?? "?"})`;
+    else if (mine && over) status = `🏁 match over (${htCmdr.board.end_reason || "ended"}) · ${U} commander alive`;
+    else if (mine) status = `👣 ${U} commander alive · walk left this round ${Math.round(left ?? 0)} m (rules: ${HT_WALK_RULE})`;
+    // The coordinator opens the next match right after a decapitation; say what ended the last one until the new
+    // match's second round, so the fresh "alive" status is not mistaken for the old commander surviving.
+    if (htCmdr.lastResult && !over && Number(htCmdr.board.round ?? 0) <= 1) {
+      status += ` · previous match: ${htCmdr.lastResult.text}`;
+    } else if (!over && Number(htCmdr.board.round ?? 0) > 1) htCmdr.lastResult = null;
     note.style.display = humans.length ? "block" : "none";
     note.textContent = `${htCmdr.fogSide ? HT_FOG_NOTE : "👥 Hot seat: no fog (one shared screen); both commanders can be killed."}${status ? ` · ${status}` : ""}`;
   }
@@ -16108,7 +16202,13 @@ function htCmdrApplyBoard(b) {
   const decSig = dec ? `${dec.side}:${dec.round}:${dec.x}` : "";
   if (dec && decSig !== htCmdr.decapShown) {
     htCmdr.decapShown = decSig;
+    htCmdr.lastResult = { text: `${dec.side.toUpperCase()} commander killed (decapitated: ${dec.cause}, round ${dec.round}), ${dec.side.toUpperCase()} lost` };
     htCmdrToast(`💀 DECAPITATED · ${dec.side.toUpperCase()} commander killed (${dec.cause}) · ${dec.side.toUpperCase()} loses`);
+  } else if (!dec && !htCmdr.board.done && htCmdr.decapShown) {
+    // a new match is open: the old toast must not hang over it
+    const el = document.getElementById("ht-decap-toast");
+    if (el) { el.style.display = "none"; clearTimeout(el._t); }
+    htCmdr.decapShown = "";
   }
   htCmdrSyncRetina();
 }
@@ -16208,7 +16308,16 @@ function htCmdrFrame(dt) {
     if (!c) { m.visible = false; continue; }
     const y = evalHairTriggerMeters(c.x, c.z);
     m.position.set(c.x, y, c.z);
-    m.rotation.set(c.alive ? 0 : Math.PI / 2, 0, 0);
+    // the stand-in figure only when this side's VRM is missing (the VRM is the body otherwise); lies down when dead
+    htCmdrLoadModel(s);
+    const sideVrm = s === "east" ? vrm : vrmTwin;
+    const custom = htCmdr.model[s];
+    m.userData.fig.visible = !custom && !(sideVrm && sideVrm.scene);
+    m.userData.fig.rotation.set(c.alive ? 0 : Math.PI / 2, 0, 0);
+    if (custom) {
+      custom.obj.rotation.set(c.alive ? 0 : -Math.PI * 0.48, htCmdr.yaw[s] ?? 0, 0);
+      if (custom.vrm) custom.vrm.update(dt);
+    }
     // hide your own body while looking through its eyes; the enemy's only shows where the fog lets you see it
     m.visible = !(htCmdr.walkEnabled && s === side) && (!htCmdr.fogSide || s === htCmdr.fogSide || htFogSees(b.ht_fog, c.x, c.z));
   }
@@ -16235,19 +16344,27 @@ function htCmdrFrame(dt) {
   const gsig = gl.map((g) => `${g.kind}${g.idx}:${g.round}:${g.state}`).join("|");
   if (gsig !== htCmdr.ghostSig) {
     htCmdr.ghostSig = gsig;
-    for (const g of htCmdr.ghosts) { hmRoomGroup.remove(g); g.material.map?.dispose(); g.material.dispose(); }
-    htCmdr.ghosts = gl.map((g) => {
-      const sp = htCmdrGhostSprite(`${g.kind}${g.kind === "silo" ? ` #${g.idx + 1}` : ""} · seen R${g.round}${g.state && g.state !== "standing" ? ` (${g.state})` : ""}`);
-      sp.position.set(g.x, evalHairTriggerMeters(g.x, g.z) + 22, g.z);
-      hmRoomGroup.add(sp);
-      return sp;
+    for (const g of htCmdr.ghosts) {
+      hmRoomGroup.remove(g);
+      g.traverse((o) => { o.geometry?.dispose(); o.material?.map?.dispose(); o.material?.dispose(); });
+    }
+    htCmdr.ghosts = gl.map((g, i) => {
+      // stack tags of ghosts that could share a screen spot (within 400 m of each other) so they never overlap
+      const near = gl.slice(0, i).filter((o) => Math.hypot(o.x - g.x, o.z - g.z) < 400).length;
+      const mk = htCmdrGhostMarker(`${g.kind}${g.kind === "silo" ? ` #${g.idx + 1}` : ""} · last seen R${g.round}${g.state && g.state !== "standing" ? ` (${g.state})` : ""}`, g.x, g.z, near);
+      hmRoomGroup.add(mk);
+      return mk;
     });
   }
   // Walk camera: the commander's eyes (1.7 m above the rules position), looking where the mouse points.
   if (htCmdr.walkEnabled && me) {
-    const eyeY = evalHairTriggerMeters(me.x, me.z) + (me.alive ? 1.7 : 0.3);
+    // Eye height of the drawn body: the VRM is drawn at HT_AVATAR_TINY_SCALE (the view's exaggerated unit scale, as
+    // troopers are 2.9 m), eyes at about 1.45 m of model height; the stand-in figure's eyes are at 1.7 m.
+    const ownVrm = side === "east" ? vrm : vrmTwin;
+    const eyeH = htCmdr.model[side] ? 1.6 : (ownVrm && ownVrm.scene ? 1.45 * HT_AVATAR_TINY_SCALE : 1.7);
+    const eyeY = evalHairTriggerMeters(me.x, me.z) + (me.alive ? eyeH : 0.3);
     const target = new THREE.Vector3(me.x, eyeY, me.z);
-    camera.position.lerp(target, 1 - Math.exp(-dt * 10.0));
+    camera.position.lerp(target, HT_CMDR_FOLLOW(dt));
     const ld = htDroneLookDir(0, 0, htDroneLook);
     orbitControls.target.set(camera.position.x + ld[0] * 30, camera.position.y + ld[1] * 30, camera.position.z + ld[2] * 30);
   }
@@ -16255,6 +16372,16 @@ function htCmdrFrame(dt) {
 /** Hide enemy objects the fog does not show, for the main render only (restored right after it). */
 function htFogApply() {
   htCmdr.hidden.length = 0;
+  // First person: the camera IS your commander, so your own body (its VRM) is not drawn in your view.
+  if (htCmdr.walkEnabled && htCmdr.mySide && htCmdrBody(htCmdr.mySide)) {
+    const own = htCmdr.mySide === "east" ? vrm : vrmTwin;
+    if (own && own.scene && own.scene.visible) { own.scene.visible = false; htCmdr.hidden.push(own.scene); }
+  }
+  // With HT_COMMANDER_MODEL_URL loaded, that model (in the commander marker) is the body; the general figure is not drawn.
+  for (const s of ["west", "east"]) {
+    const gen = s === "east" ? vrm : vrmTwin;
+    if (htCmdr.model[s] && htCmdrBody(s) && gen && gen.scene && gen.scene.visible) { gen.scene.visible = false; htCmdr.hidden.push(gen.scene); }
+  }
   if (!htFogActive()) {
     for (const id of ["ht-east-reticle", "ht-west-reticle"]) { const el = document.getElementById(id); if (el && el.style.visibility) el.style.visibility = ""; }
     return;
@@ -16306,6 +16433,12 @@ function htFogRestore() {
   htCmdr.hidden.length = 0;
 }
 window.htFogApply = htFogApply;
+// diagnostics (browser checks): where each side's general/commander figure is drawn, and a camera pointed at a spot
+window._htCmdrDiag = {
+  body: (side) => { const v = side === "west" ? vrmTwin : vrm; return v && v.scene ? { x: v.scene.position.x, y: v.scene.position.y, z: v.scene.position.z, visible: v.scene.visible, rx: v.scene.rotation.x } : null; },
+  camera: () => ({ x: camera.position.x, y: camera.position.y, z: camera.position.z }),
+  lookAt: (x, y, z, dx, dy, dz) => { camera.position.set(x + dx, y + dy, z + dz); orbitControls.target.set(x, y, z); orbitControls.update(); },
+};
 
 function frame() {
   const nowPerfMs = performance.now();
@@ -16505,12 +16638,15 @@ function frame() {
     // Embodied 3D Hair Trigger Locomotion (5m Commander Silhouette on East Ridge!) + Continuous Ridge Patrol & Bipedal Walking Gait!
     vrm.scene.scale.setScalar(hmRoomVisible ? HT_AVATAR_TINY_SCALE : 1.0);
     const baseStageX = (!hmRoomVisible && twinOnStage) ? -0.27 : 0.0;
-    const lilyPatrolX = hmRoomVisible ? (Math.sin(t * 0.24) * 6.5) : 0.0;
-    const lilyPatrolZ = hmRoomVisible ? (Math.sin(t * 0.16) * 14.0) : 0.0;
-    const targetLilyX = hmRoomVisible ? (hmWorldAgentTarget.lily.x + lilyPatrolX) : baseStageX;
-    const targetLilyZ = hmRoomVisible ? (hmWorldAgentTarget.lily.z + lilyPatrolZ) : 0;
+    // A human-commanded East: this figure IS the human's commander (HT_CMDR). It stands at the rules position (no
+    // patrol, no wander), so it moves only when the human walks and stands still otherwise.
+    const lilyCmdr = hmRoomVisible ? htCmdrBody("east") : null;
+    const lilyPatrolX = hmRoomVisible && !lilyCmdr ? (Math.sin(t * 0.24) * 6.5) : 0.0;
+    const lilyPatrolZ = hmRoomVisible && !lilyCmdr ? (Math.sin(t * 0.16) * 14.0) : 0.0;
+    const targetLilyX = lilyCmdr ? lilyCmdr.x : (hmRoomVisible ? (hmWorldAgentTarget.lily.x + lilyPatrolX) : baseStageX);
+    const targetLilyZ = lilyCmdr ? lilyCmdr.z : (hmRoomVisible ? (hmWorldAgentTarget.lily.z + lilyPatrolZ) : 0);
     const prevLx = vrm.scene.position.x, prevLz = vrm.scene.position.z;
-    const kLoc = hmRoomVisible ? (1 - Math.exp(-dt * 1.6)) : (1 - Math.exp(-dt * 2.6));
+    const kLoc = lilyCmdr ? HT_CMDR_FOLLOW(dt) : (hmRoomVisible ? (1 - Math.exp(-dt * 1.6)) : (1 - Math.exp(-dt * 2.6)));
     vrm.scene.position.x = lerp(vrm.scene.position.x, targetLilyX, kLoc);
     vrm.scene.position.z = lerp(vrm.scene.position.z, targetLilyZ, kLoc);
     const targetLilyY = hmRoomVisible ? evalHairTriggerMeters(vrm.scene.position.x, vrm.scene.position.z) : 0;
@@ -16518,9 +16654,10 @@ function frame() {
     const lilySpeed = Math.hypot(stepDx, stepDz) / Math.max(1e-4, dt);
     const lilyWalkBlend = clamp(lilySpeed * (hmRoomVisible ? 0.36 : 2.6), 0, 1);
     if (lilyWalkBlend > 0.02) lilyWalkCycle += dt * (4.2 + Math.min(7.5, lilySpeed * 0.75));
-    const walkYaw = (hmRoomVisible && !speaking && lilySpeed > 0.85)
-      ? Math.atan2(stepDx, stepDz)
-      : hmWorldAgentTarget.lily.yaw;
+    const walkYaw = lilyCmdr ? htCmdrFacing("east", stepDx, stepDz, lilySpeed)
+      : (hmRoomVisible && !speaking && lilySpeed > 0.85)
+        ? Math.atan2(stepDx, stepDz)
+        : hmWorldAgentTarget.lily.yaw;
     const targetLilyRotY = hmRoomVisible ? walkYaw : (twinOnStage ? 0.16 : 0.0);
     vrm.scene.rotation.y = lerp(vrm.scene.rotation.y, targetLilyRotY, 1 - Math.exp(-dt * 2.4));
 
@@ -16995,6 +17132,17 @@ function frame() {
     if (hmRoomVisible && window._htRagdoll) {
       for (const [who, avatarObj, hpVal] of [["lily", vrm?.scene, hmWorldAgentTarget.lilyHp], ["twin", vrmTwin?.scene, hmWorldAgentTarget.twinHp]]) {
         const rg = window._htRagdoll[who];
+        // A human's commander body is never thrown by this view-only blast effect: it stays at the rules position and
+        // lies down only when the rules say it was killed.
+        const cmdrBody = htCmdrBody(who === "lily" ? "east" : "west");
+        if (cmdrBody) {
+          rg.active = false;
+          if (avatarObj) {
+            avatarObj.rotation.x = lerp(avatarObj.rotation.x || 0, cmdrBody.alive ? 0 : -Math.PI * 0.48, 1 - Math.exp(-dt * 5));
+            avatarObj.rotation.z = lerp(avatarObj.rotation.z || 0, 0, 1 - Math.exp(-dt * 5));
+          }
+          continue;
+        }
         const tgt = hmWorldAgentTarget[who];
         if (hpVal === 100 && !rg.active) {
           rg.rx = lerp(rg.rx || 0, 0, 1 - Math.exp(-dt * 5));
@@ -17672,12 +17820,14 @@ function frame() {
       const gT = Math.sin(t * 1.12 + 0.7) * twinGestureEnv;
 
       vrmTwin.scene.scale.setScalar(hmRoomVisible ? HT_AVATAR_TINY_SCALE : 1.0);
-      const twinPatrolX = hmRoomVisible ? (Math.cos(t * 0.22 + 1.4) * 6.5) : 0.0;
-      const twinPatrolZ = hmRoomVisible ? (Math.sin(t * 0.15 + 0.9) * 14.0) : 0.0;
-      const tgtTx = hmRoomVisible ? (hmWorldAgentTarget.twin.x + twinPatrolX) : 0.25;
-      const tgtTz = hmRoomVisible ? (hmWorldAgentTarget.twin.z + twinPatrolZ) : -0.04;
+      // A human-commanded West: this figure IS the human's commander (HT_CMDR), at the rules position, no patrol.
+      const twinCmdr = hmRoomVisible ? htCmdrBody("west") : null;
+      const twinPatrolX = hmRoomVisible && !twinCmdr ? (Math.cos(t * 0.22 + 1.4) * 6.5) : 0.0;
+      const twinPatrolZ = hmRoomVisible && !twinCmdr ? (Math.sin(t * 0.15 + 0.9) * 14.0) : 0.0;
+      const tgtTx = twinCmdr ? twinCmdr.x : (hmRoomVisible ? (hmWorldAgentTarget.twin.x + twinPatrolX) : 0.25);
+      const tgtTz = twinCmdr ? twinCmdr.z : (hmRoomVisible ? (hmWorldAgentTarget.twin.z + twinPatrolZ) : -0.04);
       const prevTx = vrmTwin.scene.position.x, prevTz = vrmTwin.scene.position.z;
-      const kTwinLoc = hmRoomVisible ? (1 - Math.exp(-dt * 1.6)) : (1 - Math.exp(-dt * 2.2));
+      const kTwinLoc = twinCmdr ? HT_CMDR_FOLLOW(dt) : (hmRoomVisible ? (1 - Math.exp(-dt * 1.6)) : (1 - Math.exp(-dt * 2.2)));
       vrmTwin.scene.position.x = lerp(vrmTwin.scene.position.x, tgtTx, kTwinLoc);
       vrmTwin.scene.position.z = lerp(vrmTwin.scene.position.z, tgtTz, kTwinLoc);
       const tgtTy = hmRoomVisible ? evalHairTriggerMeters(vrmTwin.scene.position.x, vrmTwin.scene.position.z) : 0.0;
@@ -17685,9 +17835,10 @@ function frame() {
       const twinSpd = Math.hypot(tStepDx, tStepDz) / Math.max(1e-4, dt);
       const twinWalkBlend = clamp(twinSpd * (hmRoomVisible ? 0.36 : 2.2), 0, 1);
       if (twinWalkBlend > 0.02) twinWalkCycle += dt * (4.2 + Math.min(7.5, twinSpd * 0.75));
-      const twinWalkYaw = (hmRoomVisible && !twinSpeaking && twinSpd > 0.85)
-        ? Math.atan2(tStepDx, tStepDz)
-        : hmWorldAgentTarget.twin.yaw;
+      const twinWalkYaw = twinCmdr ? htCmdrFacing("west", tStepDx, tStepDz, twinSpd)
+        : (hmRoomVisible && !twinSpeaking && twinSpd > 0.85)
+          ? Math.atan2(tStepDx, tStepDz)
+          : hmWorldAgentTarget.twin.yaw;
       const tgtTRot = hmRoomVisible ? twinWalkYaw : -0.18;
       vrmTwin.scene.position.y = lerp(vrmTwin.scene.position.y || 0, tgtTy + Math.abs(Math.sin(twinWalkCycle)) * 0.06 * twinWalkBlend, 1 - Math.exp(-dt * 6.0));
       vrmTwin.scene.rotation.y = lerp(vrmTwin.scene.rotation.y, tgtTRot, 1 - Math.exp(-dt * 2.2));
