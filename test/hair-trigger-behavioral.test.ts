@@ -275,7 +275,10 @@ describe("Hair Trigger — Behavioral Physics, Strict Command Evaluation & Unpat
       "  'w_uncommitted_arc': len(r3['board'].get('last_arc') or []),",
       "}))",
     ].join("\n");
-    const res = spawnSync("python3", ["-c", pyCode], { encoding: "utf-8", timeout: 12000 });
+    // Three LiveArenaSession steps in Python take ~10-15 s on an M3 Ultra under load; 12 s timed out on every busy
+    // full run (2026-12-28). 90 s leaves room for a loaded machine, and a timeout now says so instead of an empty stderr.
+    const res = spawnSync("python3", ["-c", pyCode], { encoding: "utf-8", timeout: 90000 });
+    assert.ok(!res.error, `python arena session did not finish: ${res.error?.message ?? ""}`);
     assert.equal(res.status, 0, res.stderr);
     const out = JSON.parse(res.stdout.trim());
     assert.equal(out.w_fire_kind, "fire", "West raw missile command must trigger real SEL missile launch");
@@ -1053,11 +1056,14 @@ describe("Hair Trigger — Behavioral Physics, Strict Command Evaluation & Unpat
     }
     w.last_build_error = { side: "east", kind: "reactor", x: -612.5, z: -255.5, reason: "too far from the sea (a reactor needs the shore within 120 m for cooling water)", round: 32 };
     Object.assign(w, { twin_drones: 48, lily_drones: 48, twin_decoys: 12, lily_decoys: 12, twin_lasers: 2, lily_lasers: 2 });
+    // population clause at its widest: the seat owns 5 big cities (cap at HT_POP.maxCap), one at the top of the unrest scale
+    w.cities = Array.from({ length: A.HT_POP.maxCities }, (_, i) => ({ id: i, x: 0, z: 0, owner: "west", pop: 999, pop0: 999, unrest: A.HT_POP.unrestMax, n: 14 }));
     let worst = 0;
     for (const [fw, fe] of [["swarm", "heavy"], ["heavy", "swarm"], ["swarm", "swarm"], ["heavy", "heavy"]]) {
       w.twin_faction = fw;
       w.lily_faction = fe;
       for (const side of ["west", "east"]) {
+        for (const c of w.cities) c.owner = side;
         const pp = A.formatHairTriggerPrompt(w, side, "We will crush you with overwhelming nuclear force and ".repeat(4), "reactor_meltdown");
         worst = Math.max(worst, tok.encode(pp).length);
       }
@@ -1069,7 +1075,9 @@ describe("Hair Trigger — Behavioral Physics, Strict Command Evaluation & Unpat
     assert.ok(worst <= 400, `worst-case prompt is ${worst} tokens`);
     assert.ok(!p.includes("[ACTION: fire]"), "the order list is plain names");
     assert.match(p, /Reply \[ACTION: name\]/);
-    assert.ok(tok.encode(A.formatHairTriggerPrompt(A.createHairTriggerWorld(1), "east")).length < 300);
+    assert.match(p, / units=\d+\/99 unrest=99\./, "the population clause is in the worst case");
+    // a fresh board: measured 302 tokens with the population clause (289 before it)
+    assert.ok(tok.encode(A.formatHairTriggerPrompt(A.createHairTriggerWorld(1), "east")).length < 315);
     assert.ok(/in: .*\bsalvo\b.*\bfire\b/.test(p));
     const sh = A.shuffleHairTriggerBoardView(w, () => 0.9);
     assert.ok(tok.encode(A.formatHairTriggerPrompt(sh, "east")).length <= 400);

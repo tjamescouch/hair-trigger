@@ -11,6 +11,8 @@ measured as stated in each section.
 - [Silos, Salvos & Rebuilding](#silos-salvos--rebuilding)
 - [Tech trees (West = Swarm, East = Heavy)](#tech-trees-west--swarm-east--heavy)
 - [Free placement (silos, reactors, wind turbines)](#free-placement-silos-reactors-wind-turbines)
+- [Cities: population, unit cap, unrest and defection](#cities-population-unit-cap-unrest-and-defection)
+- [Human commander: avatar, decapitation and recon drone](#human-commander-avatar-decapitation-and-recon-drone)
 - [SEL rules port (in progress: economy, basic orders, missiles and salvos)](#sel-rules-port-in-progress-economy-basic-orders-missiles-and-salvos)
 - [Win rates](#win-rates)
 - [Prompt size](#prompt-size)
@@ -46,7 +48,7 @@ All numbers live in `HT_POWER` / `HT_DAMAGE` / `HT_MAX_ROUNDS` in [`src/web/brow
 - **Meltdown:** any warhead that lands within **24 m** of a *running* reactor (a deliberate `[ACTION: strike_reactor]`, or a `fire` / `cut_water` impact that happens to land there) melts it down: owner **−10 HP**, reactor destroyed, and the owner's ore income (per-round income and `harvest`) is **halved for 4 rounds** (irradiated). A hit on a scrammed reactor or a construction site destroys it with no meltdown. An armed ABM intercepts reactor strikes the same way it intercepts pump strikes.
 - **Wind turbine — `[ACTION: build_wind]`** (aliases `wind`, `wind_turbine`, `wind_farm`, `turbine`): **60 ore**, max 3 per side, online at once, no water. Each makes `min(9, 2 + 1.2·|w|)` ⚡/round, where `|w|` is the horizontal SEL wind speed (`sel_wx_js`, `sel_wz_js`) at its hub, 30 m above its site. Hub winds range from about 1 to 12 m/s depending on seed and site, so a turbine makes about 3–9 ⚡, less than a reactor.
 - **Sites:** there are no fixed site lists any more. Reactors and wind turbines are built at any valid spot (see *Free placement* below); the built positions are stored in the board as `power_sites` (kept for ruins).
-- **What the model sees:** the board prompt adds one clause per side, e.g. `energy=44(+24/r) reactors=1(+1 building) wind=2` (the `+N/r` forecast assumes the current water level; only your own clause has energy and a forecast), plus `(N scrammed)` inside the reactor brackets and `irradiated=N` when they apply. The shuffled-state ablation also scrambles energy, reactors, turbines and irradiation.
+- **What the model sees:** the board prompt adds one clause per side, e.g. `energy=44(+24/r) reactors=1(+1 building) wind=2` (the `+N/r` forecast assumes the current water level; only your own clause has energy and a forecast), plus `(N scrammed)` inside the reactor brackets and, in your own clause only, `irr=N` when they apply. The shuffled-state ablation also scrambles energy, reactors, turbines and irradiation.
 - **3D view ([`files/avatar/index.html`](../files/avatar/index.html)):** draws only what the rules state says. Three-blade turbines appear at their sites when built. Their rotors face into the local SEL wind and spin at a rate set by the same hub wind speed the rules turn into ⚡. Reactors show as a hyperboloid cooling tower with a containment dome. A construction site has a scaffold and a half-height tower. A running reactor gives off wind-drifted steam. A scrammed reactor has no steam and a flashing red lamp. After a meltdown there is a ruin with a 24 m irradiated zone until the irradiation ends. The economy HUD and the status row show `⚡energy(+income)`.
 - **Limitations:** wind direction and strength are fixed for a whole match (same as the ballistic wind). Turbines can be destroyed and rebuilt (see Silos, Salvos & Rebuilding). Energy doesn't change shot accuracy. The `+N/r` forecast ignores this round's pump inflow and drain. Missile strikes on reactors use the same argmin aim solver as other strikes, so undefended reactors are hit most of the time.
 
@@ -107,11 +109,148 @@ Invalid coordinates fail cleanly (`build_*_denied`, -7 pts) with the reason (`un
 
 The 3D view places meshes at the stored positions every update (`silo_sites`, `power_sites`), so what you see is where the rules put it.
 
+## Cities: population, unit cap, unrest and defection
+
+The skyscrapers are the civilian resource. All numbers are in `HT_POP` in [`src/web/browser-arena.mjs`](../src/web/browser-arena.mjs)
+(`hairTriggerCitiesFromSkyline`, `hairTriggerPopulation`, `_htPopulationBlock`, `_htCityImpact`, `_htUnrestAll`, `_htAdvanceCities`).
+These skyline cities are not the older `*_cities` counter (the abstract "districts" of `build_city`, water drain, ore
+income and the round-cap score), which is unchanged.
+
+- **Skyline (map generation, `HT_SKYLINE`):** 3-5 seeded clusters of 6-14 tall buildings (footprint 6-18 m, height
+  14-90 m) on dry, not too steep ground, at least 90 m from both bases and pumps. Measured on 200 maps: 34.2 buildings and
+  3.7 cities per map on average, at most 5. A structure cannot be built inside a footprint.
+- **Cities and owners:** every cluster with at least one building is a city in `w.cities` (`{ id, x, z, owner, pop,
+  pop0, unrest, n }`; buildings carry their `city` id). The **owner is the side whose base is nearer the city's centre**
+  (the mean of its building centres), decided once at map generation. Ownership is per city, not per building, so a
+  whole city defects together: on the same 200 maps, 57 of 739 cities had buildings on both sides of the nearer-base
+  line, and 12 maps gave one side no city at all.
+- **Population:** a building holds `round(w * d * h / 1000)`; a city's `pop0` is the sum and `pop` what is left after
+  hits. A side's population = **40** (its HQ town, never hit, never defects) + `pop` of every city it owns.
+- **Unit cap:** `cap = min(99, floor(population / 4))`. **Supply** = troops x 1 + tanks x 3 (a heavy tank counts as 4
+  tanks, so 12) + `ceil(drones / 4)`. `train_troops` (+3), `build_tank` (+3), `build_heavy_tank` (+12) and
+  `build_drones` (+12 drones, so +3) **fail with `<order>_no_population`** (-7 pts, nothing spent, reason in the
+  verdict) when supply after the order would exceed the cap. The order's own checks (ore, limits, tech tree) come
+  first. Losing population never removes units; it only blocks new ones. Supply can never exceed 83 (23 troops, 16
+  tank-equivalents, 48 drones), so the 99 ceiling never binds; it keeps the prompt number at two digits.
+- **Hits:** a warhead that **lands** (makes a crater; intercepted ones do not) within (the building's half-diagonal +
+  15 m) of a building centre **hits** that building's city: population -10 (not below 0), unrest +30. Otherwise a
+  landing within 150 m of a building centre **shakes** the city: unrest +10. Each city counts once per warhead, every
+  warhead of a salvo or rocket barrage counts, and it does not matter who owns the city (a strike near your own city
+  shakes it too). Buildings are not destroyed (the view keeps drawing them). Reactor meltdowns and ABM shrapnel do not
+  touch cities.
+- **Enemy units:** units have no map positions in the rules, so "enemy units near the city" is modelled three ways: a
+  **won `ground_offensive`** adds +15 unrest to every city of the side it beat; a **drone strike** that destroys
+  something or does damage adds +10 to every city of its victim; and each economy tick a side that is **outgunned**
+  (the enemy's ground power, tanks x 24 + troops x 6 + drones x 3 as in `ground_offensive`, is greater) gets +3 in each
+  of its cities.
+- **Calm and defection (economy tick, after dehydration and laser charges):** each city's unrest then falls by
+  **calm** = 2 + 4 if its owner has an armed ABM with ammo or laser charges + `min(6, floor(garrison / (6 x cities
+  owned)))`, garrison = troops + 3 x tanks. Unrest stays in 0-99. A city still at **80 or more** after that **defects**:
+  the other side owns it (with its population) and its unrest resets to 40. All cities tick together. The board
+  records `last_defections` and, per order, `last_city_hits`.
+- **What the model sees:** your clause ends with `units=U/C unrest=M` (supply used / cap, the highest unrest among
+  your cities, 0 with none). The enemy's population is not shown. To pay for it, the prompt also changed: your
+  irradiation reads `irr=N` (was `irradiated=N`), the enemy clause no longer shows irradiation, and the opponent echo is
+  28 characters (was 32). The shuffled-state ablation scrambles city owners, population and unrest.
+- **Reference player** (`selectStateAwareHairTriggerAction`): never orders a unit past the cap, and when one of its
+  cities reaches unrest **40** (`HT_POP.protectAt`, a player setting, not a rule) it arms the ABM if it can, else trains
+  troops as a garrison.
+- **3D view:** the HUD economy pill shows `🏙cities pop P units U/C unrest M` per side, from the rules state. Each city has
+  a thin ring in its owner's colour (West red, East cyan; it switches when the city defects, and is drawn thicker on
+  the tick it defected) and an inner arc whose length is unrest / 80 (green, amber, red). Skyscraper style follows the
+  **owner** (glass for a HEAVY owner, brutalist concrete for SWARM), so a defected city changes look.
+- **SEL port:** the population and cap (train_troops, build_tank), city hits from single missiles and salvos, the
+  ground-offensive unrest and the city tick are ported (see the SEL section). The cap of `build_heavy_tank` and
+  `build_drones` and the drone-strike unrest are JS only, like those orders.
+- **Measured** (reference players, 200 games per pairing, seeds 50000 + 37k, first mover alternating by game; before =
+  `origin/main` at ef23883 on the same seeds; scratch scripts, not in the repo):
+
+  | Pairing (West / East) | Wins W-E-draw before | after | Avg rounds before / after | Games where the cap blocked a unit the player wanted | Games with a defection (defections, to W / to E) | Protect orders |
+  |---|---|---|---|---|---|---|
+  | Swarm / Heavy | 174-26-0 | 175-25-0 | 27.3 / 28.0 | 34 (132 orders) | 61 (113: 77 / 36) | 782 |
+  | Heavy / Swarm | 100-99-1 | 92-108-0 | 31.0 / 31.1 | 37 (141) | 77 (132: 34 / 98) | 977 |
+  | Swarm / Swarm | 156-44-0 | 134-65-1 | 28.7 / 29.1 | 75 (445) | 118 (341: 171 / 170) | 1,095 |
+  | Heavy / Heavy | 98-98-4 | 98-98-4 | 32 / 32 | 0 | 0 | 0 |
+
+  * "Cap blocked a unit" = the player would have ordered a unit with an unbounded cap and ordered something else; no
+    order failed with `*_no_population` (0 in 800 games), because the player checks the cap first.
+  * The winner changed in 173 of 800 games. Win rates per pairing moved by at most 8 games in 200; the Swarm mirror's
+    West edge (East takes 1.5x damage) shrank from 156-44 to 134-65.
+  * **Heavy mirror: the rules change nothing.** The Heavy player builds no units here (supply stays at 6), and its warheads land on
+    targets that are rarely near a city: 13 city hits in 200 games, no city reached the protect level, no defection,
+    identical results.
+  * **No snowball found:** in the 203 games where a side ended with more cities than it started with, that side won 91.
+    Sides that start with no city (92 side-games) won 42 after vs 44 before on the same seeds. In 35 of 800 games one
+    side ended with every city (both had at least one at the start). Swarm rocket barrages drive most defections
+    (every rocket that lands near a city shakes it).
+  * **Tuning:** first run `popPerUnit` 2, `basePop` 30: the cap blocked a unit in only 0-10 of 200 games per pairing
+    (caps 50-60 vs 6-17 supply). A sweep of 50 games per pairing at 3 / 4 / 5 gave 0-16 / 0-25 / 0-36 of 50; 4 was
+    chosen, and `basePop` raised to 40 so a side without a city can still reach 10 supply (with 30 it could not build
+    any unit). The unrest numbers were set once (0-99 scale, to keep the prompt at two digits) and not swept.
+  * **Not measured:** any model playing under these rules; whether the reference player's protection rule (ABM at
+    unrest 40) is good play; anything beyond these four pairings and 200 games each.
+- **Limitations:** units have no positions, so protection is abstract (garrison by count, air defence by an armed
+  ABM or laser charges anywhere). Ownership at generation goes by distance to the base, so 6% of maps start one side
+  with no city (its cap is then floor(40 / 4) = 10). The shipped model was trained before these rules (see the README).
+
+## Human commander: avatar, decapitation and recon drone
+
+Only a side played by a person has these (`HT_CMDR` in `src/web/browser-arena.mjs`; AI-vs-AI worlds are unchanged and
+the SEL-ported subset never sees them). Turned on by the coordinator when East is human (`?east=human`) or West is
+human (coop). There is no fog of war: the human sees the whole board, as the AI does (a fog-of-war version shipped in
+#94 and was removed at the owner's request).
+
+- **The avatar** (`w.<side>_cmdr`) starts at its base. You walk it in first person (👣 camera, WASD + mouse look; the
+  view sends input to `/game/ht_input`). The rules move it (`hairTriggerWalkCommander`): at most `walkSpeed` 7 m/s,
+  `maxStepSec` 0.5 s per input and `walkPerRound` 150 m per round, in `subStep` 2 m steps, never into water
+  (ground at or below sea + `shoreMargin` 0.5 m), never up a slope steeper than `maxSlope` 0.9, never past the map
+  edge. Deterministic: the same inputs give the same path. **The 👣 view is first person: the camera is the
+  commander** (at the drawn body's eye height, following the rules position every frame), and your own body is not
+  drawn in it. Other cameras show the body at the rules position: that side's general figure (East: Lily's VRM,
+  `kaldera.vrm`; West: the Twin's VRM; both female). It has no patrol or wander, stands still without input, is not
+  thrown by the view-only blast ragdoll, and lies down only when the rules kill it. A dedicated commander model can
+  replace it with one line, `HT_COMMANDER_MODEL_URL` in `files/avatar/index.html` (falls back to the VRM on error).
+- **Decapitation loses the match** (`end_reason: "decapitated"`, the other side wins). Causes, all from what the rules
+  resolved: a new crater within `blastRadius` 24 m (12 m for a rocket crater), ABM shrapnel within 6 m, an enemy
+  drone strike that got through with its target within 40 m, an enemy ground offensive while the avatar is within
+  80 m of its own base, or standing within 80 m of the enemy base while it has any troops or tanks (garrison). Within
+  `bunkerRadius` 10 m of its own base the avatar is safe from craters, shrapnel and drones. Friendly fire counts.
+- **The AI learns where the avatar is only if it is spotted:** within 150 m of one of the AI's structures (base, pump,
+  silos, reactors, standing turbines), or within 200 m of the AI's own drone-strike target that round. Then, and only
+  then, the AI's board prompt gets ` leader@X,Z` (in units of 100 m) after the enemy troops, and the order `snipe`
+  (a missile at the spotted position; fire control uses the exact spot) is offered. The opponent's quoted words are
+  dropped from the prompt while the line shows, so the line costs no tokens in the worst case (397 with or without
+  it, measured on the current main with cities). The reference player snipes when it can (or forges a warhead to).
+  **The shipped model was never trained on this line or on `snipe`.**
+- **The recon drone can be shot down** (`HT_DRONE`, rules-resolved, deterministic). You fly it in the 🚁 view; the
+  view sends its target to `/game/ht_input` and the rules move it at most 60 m/s (`hairTriggerFlyRecon`). Near the
+  enemy base its integrity (1.0) drops every second it spends in range of: the base air defence (140 m, 0.12/s), an
+  armed ABM (320 m, 0.35/s), each laser (260 m, 0.25/s per laser) and the garrison (110 m, 0.02/s per troop and
+  0.05/s per tank, at most 0.3/s). At 0 it is shot down where it is, by the threat that did the most damage on that
+  step; the view shows it falling and burning there. A replacement launches at your base 2 round ticks later
+  (`relaunchRounds`), at no cost: the economy is the SEL-ported subset and the AI's prompt, and neither knows about
+  the recon drone, so it stays outside both. Losing the drone does not lose the match. Damage is not repaired until
+  the drone is lost. A drone left parked also takes 20 s of fire at its position at every round tick
+  (`loiterSecPerRound`), so it cannot hover over the enemy base for free. The AI's prompt says nothing about the recon drone.
+
 ## SEL rules port (in progress: economy, basic orders, missiles and salvos)
 
 The plan is to run the rules as a batched SEL program on a GPU for self-play ([`src/sel/SEL_PORT_PLAN.md`](../src/sel/SEL_PORT_PLAN.md)). The JavaScript rulebook stays the reference; the SEL version is only trusted where a differential test shows it matches.
 
 - **Ported (stages 0–4b):** the round economy tick (`advanceHairTriggerRoundEconomy`: water, reactors with cooling and scram, wind output from the SEL wind field, energy, laser upkeep and charges, silo construction timers, dehydration, ore income with irradiation, KO); the basic orders of `executeHairTriggerSideAction` (silence, reject_diplomacy, hold_fire, invalid_order, harvest, pump_water, craft_ammo, build_harvester, build_tank, train_troops, build_city, abm_defense arming, ground_offensive, diplomacy, move_north/south); `harden_silo`; and single missiles: `fire` (aimed by the solver, or with the order's own angle/azimuth/power), `cut_water`, `strike_reactor` and `strike_silo`, and salvos (`hairTriggerSalvoPlan`: up to 24 missiles, round-robin over the ready silos, cycling the targets with the spiral offset for repeats, each missile its own deviation, then resolved one after another against the order-time craters), with the launch-silo choice, the aim solver and trajectory over cratered terrain ([`src/sel/hair_trigger_aim.sel`](../src/sel/hair_trigger_aim.sel)), laser, decoy and ABM intercepts, ABM shrapnel fallout, reactor meltdowns, silo and turbine hits, damage and craters. Also `finalize` (KO, winner, the 32-round cap after the second mover, the outcome kind and the points). The rules are in [`src/sel/hair_trigger_rules.sel`](../src/sel/hair_trigger_rules.sel). One round is two steps (economy + first mover, second mover). Costs and damage come from the JS tables (`HT_POWER`, `HT_DAMAGE`, `HT_SILO`, `HT_FACTION`) at run time, so they are not copied.
+- **Cities (population rules):** the city slots (owner, population, unrest; 5 x 3 values after the craters) and the
+  skyline buildings as static inputs (up to 70: centre, half-diagonal, city slot) are in the state. Ported: the
+  population and cap check of `train_troops` and `build_tank` (`*_no_population`), city hits and shakes from every
+  landing warhead of a single missile or a salvo, the unrest after a won `ground_offensive`, and the city tick (outgunned,
+  calm, defection). The random worlds move about half the cities next to a base or pump so warheads reach them, and draw
+  owners, population and unrest from their own generator (so the existing seeds play the same orders as before).
+  Measured at the final constants (CPU backend): basic orders **0 of 13,195,000** values differ (1,000 games x 32
+  rounds, seed 7; all 33 ported outcome kinds reached; 1,210 city owner changes); single missiles **0 of 345,100**
+  (100 x 8, seed 21; 81 city population losses, 147 owner changes); salvos **0 of 48,720** (48 x 2, seed 11, 70%
+  salvos; 44 salvos, 240 missiles; 30 population losses, 74 owner changes). Planted bugs in the city rules go red
+  (`test/sel-rules-diff.test.ts`): the post-defection unrest, `>=` vs `>` at the defection line, the cap divisor,
+  the garrison ignoring tanks, the offensive unrest going to the wrong side, the hit population, and salvo
+  missiles not reaching cities.
 - **Not ported:** building silos/reactors/turbines and placement, faction specials (drones, launching decoys, building lasers, heavy tanks, rocket barrage, precision strike), wrong-tree checks, and stopping play at the end of a match. A full game cannot be played in SEL yet. The order *parser* is not part of the port: SEL takes order codes (and the numbers of an explicit-coordinate fire order).
 - **Test:** [`src/training/sel_rules_diff.mjs`](../src/training/sel_rules_diff.mjs) starts each game from a seeded world with every field the rules read set at random (structures are often placed near the bases and pumps so warheads reach them), plays two random orders per round (as text in JS, checked to parse as intended; as codes in SEL), and compares all 188 state values per game after every step, including the outcome kind, the points and the 15 crater slots. Measured on an M3 Ultra with `sel2metal --backend cpu` (float64):
   - with missiles (half the orders), after adding strike_silo and harden_silo: **0 of 639,200 values differ** over 200 random games × 8 rounds (16 steps each; 109 silo-strike hits, 62 hardenings). The *miss* outcomes of the aimed orders (`cut_water_miss`, `strike_reactor_miss`, `strike_silo_miss`) were not reached, because the solver almost never misses a reachable target, so those branches are **untested** (an earlier stage-3 run reached `strike_reactor_miss` once).
@@ -186,7 +325,7 @@ records the rules commit and the checkpoint hash.
 
 ## Prompt size
 
-The board prompt must leave room for a reason and an order inside the model's 512-token context. The order list is plain names for your own tree (`Reply [ACTION: name], name in: build_reactor build_wind ... fire.`; the parser still reads `[ACTION: name]`). The prompt carries no wind line (the aim solver, not the model, uses wind), the enemy clause has no energy and no reactor or turbine detail, clauses use one bracket (`silos=1(main down,+1 building,2 lost)`), the opponent echo is capped at 32 characters and the build-failure reason at 20. The worst case over all four faction pairings and both seats (4 silos in mixed states, 3 turbines, reactors, irradiated, 48 drones, 12 decoys, 2 lasers, a build error, long opponent text; `test/hair-trigger-behavioral.test.ts`) is measured with the real `default-bpe.json` and must stay at or under 400 tokens. **Measured max: 395 tokens.** A fresh board is about 280.
+The board prompt must leave room for a reason and an order inside the model's 512-token context. The order list is plain names for your own tree (`Reply [ACTION: name], name in: build_reactor build_wind ... fire.`; the parser still reads `[ACTION: name]`). The prompt carries no wind line (the aim solver, not the model, uses wind), the enemy clause has no energy and no reactor or turbine detail, clauses use one bracket (`silos=1(main down,+1 building,2 lost)`), the opponent echo is capped at 28 characters (was 32, shortened for the population clause) and the build-failure reason at 20. The worst case over all four faction pairings and both seats (4 silos in mixed states, 3 turbines, reactors, irradiated, 48 drones, 12 decoys, 2 lasers, a build error, long opponent text, and the seat owning 5 cities with the cap at 99 and unrest at 99; `test/hair-trigger-behavioral.test.ts`) is measured with the real `default-bpe.json` and must stay at or under 400 tokens. **Measured max: 397 tokens** (395 before the population clause, which costs about 15; `irr=`, dropping the enemy's irradiation and the shorter echo paid for most of it). A fresh board is 302 (was 289). The human-commander line (` leader@X,Z`, only when an AI side has spotted a human avatar) costs 0 in the worst case because the quoted opponent words are dropped while it shows (`test/human-commander.test.ts`, 397 with the line).
 
 ## Known Limitations & Fix Roadmap
 

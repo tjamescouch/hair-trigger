@@ -27,6 +27,64 @@ node src/training/tok_ht_sft.mjs ht_sft.jsonl ht_sft_tok.jsonl      # game BPE; 
 * The board prompt plus reason plus order must fit the model's 512-token context. There is a test that the
   worst-case prompt is at most 400 tokens.
 
+### Human commander (`leader@X,Z`, `snipe`): the shipped model was never trained on it
+
+When a person plays a side, that side has a commander avatar (`HT_CMDR`, see `docs/rules-and-engine.md`). When an AI
+side spots it, the AI's prompt gets ` leader@X,Z` and the order `snipe`; the reference player then snipes (or forges a
+warhead to). `gen_ht_sft.mjs` now gives one side a commander in a share of matches (`HT_CMDR_SHARE`, default 0.3),
+moved by a **scripted walker** (not a person, not a model): toward the nearest enemy structure (60%) or a random
+point on its own half. A regenerated copy (not in git; same 16 x 40 matches, seeds 21-36) has **19,663 examples**
+(fewer than before because decapitations end some matches early), longest 430 tokens, from 186 walker matches;
+**150 prompts carry the leader line, 68 labels are `snipe` and 13 are "forge a warhead for the leader"**. That is a
+small share; a model trained on it may not learn the line well, and none has been trained yet. **The default model,
+`hair-trigger-lily-85m`, has never seen the line or the order.**
+
+`cmdr_baseline.mjs` plays reference player vs reference player with one side's avatar moved by the scripted walker
+(bunker / scout / wander) and reports wins, decapitations by cause and how often the leader line appeared.
+Measured (`node src/training/cmdr_baseline.mjs 40 1`, 40 games per mode, first mover and walker side alternate;
+scripted on both sides, so this says nothing about the model or about a person):
+
+| walker | walker side wins | decapitations | prompts with the leader line | snipes ordered | mean rounds |
+|---|---|---|---|---|---|
+| bunker (stays home) | 18/40 | 0 | 0 / 1,155 | 0 | 29.0 |
+| scout (walks to the nearest enemy structure) | 10/40 | 22 (all warhead impact) | 88 / 654 | 50 | 16.4 |
+| wander (random point on its own half) | 18/40 | 2 (warhead impact, never spotted: stray hits) | 0 / 1,107 | 0 | 27.8 |
+
+So walking up to the enemy as the scripted walker does is usually fatal against the reference player; 40 games per
+mode is a small sample.
+
+### Population rules (cities, unit cap, unrest): the shipped model predates them
+
+The population rules (`HT_POP` in `browser-arena.mjs`, see `docs/rules-and-engine.md`) changed both the rules and the
+board prompt: your clause now ends with `units=U/C unrest=M`, your own irradiation reads `irr=N` (was `irradiated=N`),
+the enemy clause no longer shows irradiation, and the opponent echo is cut at 28 characters (was 32). **The default
+model, `hair-trigger-lily-85m`, was trained before all of this.** It has never seen those fields, does not know that
+unit orders can now fail with `*_no_population`, and was never shown the reference player's new "protect the cities"
+orders. Expect it to order units past the cap (each such order fails and spends nothing) and to ignore unrest.
+
+Retrain plan (not started; nothing on Hugging Face was changed):
+
+1. Regenerate the SFT data with the current rules (step 1 above, same 16 x 40 matches, seeds 21-36). A regenerated
+   copy made with this change (not in git; generated data stays out of the repo) has **20,464 examples**, longest
+   430 tokens, every prompt with the `units=`/`unrest=` fields. Labels: build_reactor 3,885, build_silo 3,259,
+   pump_water 2,250, build_wind 2,038, abm_defense 1,990, fire 1,173, rocket_barrage 1,142, build_laser 819,
+   build_drones 792, craft_ammo 734, drone_strike 654, cut_water 481, launch_decoys 458, train_troops 344, salvo 315,
+   precision_strike 97, strike_silo 22, strike_reactor 7, harvest 3, ground_offensive 1. 606 of the reasons are
+   the new "restless cities" ones (ABM or garrison because a city reached unrest 40).
+2. Fine-tune from the checkpoint behind `hair-trigger-lily-85m` (that is `lily_ht_v3_sel_85m.npz`: the same sha256,
+   `2d17462f…`, as the HF file; checked 2026-12-28) rather than from the base model: most of the board is unchanged, and
+   the new fields need only a short run. Start with the usual 1,500 steps at 3e-5 and compare with a from-base run of
+   the same length if the agreement numbers below are poor.
+3. Evaluate on held-out boards (step 3) and report, separately:
+   * agreement with the reference player overall (v3: 85.4% on 144 boards; v2 had 88.9% under older rules);
+   * agreement on the boards where the label is a population decision (a "protect the cities" order, or a unit
+     order the cap allows), and how often the model orders a unit past the cap (a `*_no_population` failure);
+   * the change in order when `units=`/`unrest=` are shuffled (does the model read them at all?).
+   * win rates with `eval_winrate.mjs` (model-ref and model-random, at least 24 matches each), next to the
+     pre-population baseline: 7/24 vs the reference and 21/24 vs random, at rules `64d6ce9`.
+4. Only then publish a new model repo (or a new revision with a card that says which rules it was trained on), and
+   update the labels in `src/web/inbrowser-host.mjs` that today say "trained before the population rules".
+
 ## 2. Train through SEL (`train_ht_sft_sel.py`)
 
 ```bash

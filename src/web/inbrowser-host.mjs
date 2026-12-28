@@ -355,6 +355,34 @@ export function assessBrowserMemory(env = {}) {
   };
 }
 
+/**
+ * Which model the page loads at boot, from the URL and host only (pure; see test/model-boot.test.ts).
+ *   ?npz=<url>                      -> "npz"   (that file)
+ *   ?model=tiny|bootstrap|mini|...  -> "tiny"  (stay on the bootstrap Mini-Lily, on purpose)
+ *   XR headset with no ?model=      -> "cache-only": a checkpoint cached in IndexedDB or ./checkpoints/default.npz,
+ *                                      else the bootstrap Mini-Lily (no 338 MB download on a headset)
+ *   ?model=gen1 / 1.6b / 84m|gen2   -> that model
+ *   ?model=ht (or 85m, hf, ...)     -> "ht"
+ *   no ?model=, hosted (Pages)      -> "ht": Hair Trigger Lily 85M, the default (the Twin uses the same weights)
+ *   no ?model=, localhost / file:   -> "local-then-ht": the last checkpoint cached in IndexedDB, else
+ *                                      ./checkpoints/default.npz, else the same Hair Trigger Lily 85M as Pages
+ * A low-memory device still blocks the Hugging Face download itself (see the boot code), not the plan.
+ */
+export function planDefaultModelBoot({ modelParam = "", npzParam = "", isLocalHost = false, isXrHeadset = false } = {}) {
+  const raw = String(modelParam || "").trim();
+  if (String(npzParam || "").trim()) return { kind: "npz", label: "the requested .npz" };
+  if (/^(tiny|bootstrap|mini|scratch|0|false)$/i.test(raw)) return { kind: "tiny", label: "" };
+  if (!raw && isXrHeadset) return { kind: "cache-only", label: "a cached checkpoint" };
+  if (/^(gen1|v1|v1\.0-gen1|84m-gen1)$/i.test(raw)) return { kind: "gen1", label: "the 84.3M Gen-1 model" };
+  if (/^(1\.6b|1\.61b|16b|1610m|biggest|top|kindera-biggest-lily-1\.6b)$/i.test(raw)) return { kind: "1.6b", label: "the 1.61B Biggest-Lily model" };
+  if (/^(84m|85m|gen2|golden|sawtooth)$/i.test(raw)) return { kind: "84m", label: "the 85.2M Gen-2 model" };
+  if (/^(ht|hair-trigger|hair-trigger-lily-85m|hf|kindera-lily-84m|1|true)$/i.test(raw)) return { kind: "ht", label: "Hair Trigger Lily 85M" };
+  if (raw) return { kind: "ht", label: "Hair Trigger Lily 85M" };
+  return isLocalHost
+    ? { kind: "local-then-ht", label: "Hair Trigger Lily 85M" }
+    : { kind: "ht", label: "Hair Trigger Lily 85M" };
+}
+
 // Share one runtime across same-origin frames (an embedding page and its iframes).
 export function bootKinderaInBrowser() {
   if (window.__KINDERA_WEB_RUNTIME__) return Promise.resolve(window.__KINDERA_WEB_RUNTIME__);
@@ -913,6 +941,11 @@ async function _bootKinderaInBrowserImpl() {
       return jsonResponse({ ok: true, volume: typeof window !== "undefined" ? (window.__HT_MASTER_VOLUME__ ?? 0.45) : 0.45 });
     }
     if (route === "/game/state") return jsonResponse(coordinator.getState());
+    // Human commander avatar / recon drone input (Hair Trigger, rules-resolved: see HT_CMDR in browser-arena.mjs).
+    if (route === "/game/ht_input" && method === "POST") {
+      const body = await parseBodyJson(init);
+      return jsonResponse(coordinator.htCommanderInput(body.side, { walk: body.walk || null, recon: body.recon || null }));
+    }
     if (route === "/game/action" && method === "POST") {
       const body = await parseBodyJson(init);
       const { action, hint, mode, episodes, durationSec, reward, includeCode, partner, east, side } = body;
@@ -1136,15 +1169,18 @@ async function _bootKinderaInBrowserImpl() {
   const searchParams = new URLSearchParams(window.location.search);
   const rawModelParam = (searchParams.get("model") || searchParams.get("hf") || "").trim();
   const isXrHeadsetBrowser = /OculusBrowser|Quest|MetaQuest|Pacific|\bVR\b|Vive|Pico/i.test(String(navigator?.userAgent || ""));
-  const wantTinyBootstrap = /^(tiny|bootstrap|mini|scratch|0|false)$/i.test(rawModelParam) || (!rawModelParam && isXrHeadsetBrowser);
-  const wantGen1DeepLink = !wantTinyBootstrap && /^(gen1|v1|v1\.0-gen1|84m-gen1)$/i.test(rawModelParam);
-  const want16bDeepLink = !wantTinyBootstrap && /^(1\.6b|1\.61b|16b|1610m|biggest|top|kindera-biggest-lily-1\.6b)$/i.test(rawModelParam);
   const isLocalHost = /^(localhost|127\.0\.0\.1)$/i.test(window.location.hostname || "") || window.location.protocol === "file:";
-  const want84mDeepLink = !wantTinyBootstrap && !want16bDeepLink && !wantGen1DeepLink && (
-    /^(ht|hair-trigger|hair-trigger-lily-85m|84m|85m|gen2|golden|hf|kindera-lily-84m|1|true)$/i.test(rawModelParam) ||
-    (!isLocalHost && !isXrHeadsetBrowser && !searchParams.get("npz"))
-  );
-  const explicitGen2Param = /^(84m|85m|gen2|golden|sawtooth)$/i.test(rawModelParam);
+  const bootPlan = planDefaultModelBoot({
+    modelParam: rawModelParam,
+    npzParam: searchParams.get("npz") || "",
+    isLocalHost,
+    isXrHeadset: isXrHeadsetBrowser,
+  });
+  const wantGen1DeepLink = bootPlan.kind === "gen1";
+  const want16bDeepLink = bootPlan.kind === "1.6b";
+  // The default (no ?model=) on every host, localhost included, is the Hair Trigger Lily 85M.
+  const want84mDeepLink = bootPlan.kind === "ht" || bootPlan.kind === "84m" || bootPlan.kind === "local-then-ht";
+  const explicitGen2Param = bootPlan.kind === "84m";
   let activeHfTierKey = want16bDeepLink ? "1.6b" : (wantGen1DeepLink ? "gen1" : (want84mDeepLink ? (explicitGen2Param ? "84m" : "ht") : "tiny"));
   const dynamicHfModels = new Map();
 
@@ -1946,7 +1982,16 @@ async function _bootKinderaInBrowserImpl() {
   }
   runtime.streamHairTriggerLily = streamHairTriggerLily;
 
-  async function selectHuggingFaceModelByKey(key, { skipConfirm16b = false } = {}) {
+  // A model picked on the start card or in Settings: Hair Trigger turns wait for it like for the boot model.
+  async function selectHuggingFaceModelByKey(key, opts = {}) {
+    const load = selectHuggingFaceModelByKeyNow(key, opts);
+    if (key !== "tiny" && key !== "custom" && typeof coordinator.setModelLoading === "function") {
+      coordinator.setModelLoading(load, key === "ht" ? "Hair Trigger Lily 85M" : "the selected model");
+    }
+    return await load;
+  }
+
+  async function selectHuggingFaceModelByKeyNow(key, { skipConfirm16b = false } = {}) {
     if (hfDownloading && activeHfAbort) {
       try { activeHfAbort.abort(); } catch {}
       hfDownloading = false;
@@ -2215,7 +2260,7 @@ async function _bootKinderaInBrowserImpl() {
             </summary>
             <div style="margin-top:6px">
               <select id="kw-model-tier-select" style="width:100%;padding:6px 8px;border-radius:6px;background:rgba(7,13,20,0.95);border:1px solid rgba(148,163,184,0.35);color:#f1f5f9;font:600 11.2px ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer">
-                <option value="ht" ${defaultTier === "ht" ? "selected" : ""}>🎯 Hair Trigger Lily 85M (plays the game · 338 MB · Recommended)</option>
+                <option value="ht" ${defaultTier === "ht" ? "selected" : ""}>🎯 Hair Trigger Lily 85M (plays the game; trained before the population rules · 338 MB · Recommended)</option>
                 <option value="gen1" ${defaultTier === "gen1" ? "selected" : ""}>🕰️ 84.3M Gen-1 Baseline (Fluent English${hasWebGpu ? " · Recommended Default" : ""})</option>
                 <option value="84m" ${defaultTier === "84m" ? "selected" : ""}>⚡ 85.2M Gen-2 Sawtooth (338 MB · 512 ctx · Experimental)</option>
                 <option value="1.6b" ${defaultTier === "1.6b" ? "selected" : ""}>👑 1.61B Biggest-Lily Top-of-the-Line (3.22 GB fp16)</option>
@@ -2234,7 +2279,9 @@ async function _bootKinderaInBrowserImpl() {
               ? "🪶 1.87M Instant Model ready (0 MB · recommended for CPU-only browsers)"
               : (want16bDeepLink
                 ? "👑 One click enters & streams 1.61B Biggest-Lily (3.22 GB fp16)"
-                : "⚡ One click enters immediately & streams 85.2M Gen-2 (338 MB)")}
+                : (defaultTier === "ht"
+                  ? "🎯 Hair Trigger Lily 85M (338 MB) loads now; turns wait until it is ready"
+                  : "⚡ One click enters immediately & streams 85.2M Gen-2 (338 MB)"))}
           </div>
           <button id="kw-start-84m-btn" type="button" style="cursor:pointer;width:100%;padding:12px 18px;border-radius:10px;border:1px solid rgba(251,191,36,0.78);background:linear-gradient(180deg,rgba(180,83,9,0.52) 0%,rgba(15,118,110,0.42) 100%);color:#fef3c7;font:700 13px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:0.01em">
             ${tierButtonLabel(defaultTier)}
@@ -2291,7 +2338,7 @@ async function _bootKinderaInBrowserImpl() {
           if (st) st.textContent = "👑 Optional 1.61B Biggest-Lily selected (3.22 GB fp16 · enters & streams on click)";
           if (sb) sb.textContent = "⬇ Download & Enter Hair Trigger (1.61B · 3.22 GB)";
         } else if (tier === "ht") {
-          if (st) st.textContent = "🎯 Hair Trigger Lily 85M selected (fine-tuned to play: reads the board, writes a reason and an order)";
+          if (st) st.textContent = "🎯 Hair Trigger Lily 85M selected (fine-tuned to play: reads the board, writes a reason and an order). Trained BEFORE the population rules (cities, unit cap, unrest): it has never seen the units= / unrest= fields and does not know about them.";
           if (sb) sb.textContent = "⬇ Download & Enter Hair Trigger (Lily 85M · 338 MB)";
         } else if (tier === "gen1") {
           if (st) st.textContent = "🕰️ 84.3M Gen-1 Baseline (v1.0-gen1 · 128 ctx) selected";
@@ -2365,7 +2412,7 @@ async function _bootKinderaInBrowserImpl() {
     bar.innerHTML = `
       <div style="display:flex;align-items:center;gap:6px;width:100%">
         <select id="kw-live-hf-select" aria-label="Select Hugging Face Model" title="Hot-swap live between any Kindera / Lily model on Hugging Face (Gen-2 85.2M, Gen-1 84.3M, Biggest-Lily 1.61B, or custom HF repo)" style="flex:1;min-width:0;padding:5px 8px;border-radius:7px;background:rgba(15,23,36,0.95);border:1px solid rgba(94,234,212,0.42);color:#e2e8f0;font:600 11px ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer">
-          <option value="ht" ${activeHfTierKey === "ht" ? "selected" : ""}>🎯 Hair Trigger Lily 85M (plays the game)</option>
+          <option value="ht" ${activeHfTierKey === "ht" ? "selected" : ""}>🎯 Hair Trigger Lily 85M (plays the game; trained before the population rules)</option>
           <option value="84m" ${activeHfTierKey === "84m" ? "selected" : ""}>🤗 Gen-2 Sawtooth 85.2M</option>
           <option value="gen1" ${activeHfTierKey === "gen1" ? "selected" : ""}>🕰️ Gen-1 Baseline 84.3M</option>
           <option value="1.6b" ${activeHfTierKey === "1.6b" ? "selected" : ""}>👑 Biggest-Lily 1.61B</option>
@@ -2665,11 +2712,17 @@ async function _bootKinderaInBrowserImpl() {
     mountCheckpointToolbar();
   }
 
-  // 5. Auto-restore cached IndexedDB checkpoint OR auto-stream `?model=84m` (on >= 8 GB RAM) / `?npz=<url>`!
+  // 5. Load the boot model (see planDefaultModelBoot). While it loads, Hair Trigger turns wait (coordinator.setModelLoading),
+  // so nothing is played by the scripted reference player / bootstrap Mini-Lily in the meantime. The start card does not
+  // gate this: the default game boot hides it on its own, so waiting for an Enter click left the page on the bootstrap.
+  let releaseBootGate = null;
+  if (bootPlan.kind !== "tiny" && typeof coordinator.setModelLoading === "function") {
+    coordinator.setModelLoading(new Promise((resolve) => { releaseBootGate = resolve; }), bootPlan.label || "the model");
+  }
   void (async () => {
     try {
-      const urlParam = new URLSearchParams(window.location.search).get("npz");
-      if (urlParam) {
+      if (bootPlan.kind === "npz") {
+        const urlParam = searchParams.get("npz");
         updateHudPill(`⏳ Fetching ${urlParam.split("/").pop()}…`);
         const r = await nativeFetch(urlParam);
         if (r.ok) {
@@ -2692,73 +2745,59 @@ async function _bootKinderaInBrowserImpl() {
         await new Promise((r) => setTimeout(r, 450));
         const bootMem = assessBrowserMemory({ gpuMaxBufferSize: engine.gpu?.device?.limits?.maxBufferSize || 0 });
         if (!bootMem.lowMemory) {
-          const cached16b = Boolean(await readCachedHfBlob(HF_BIGGEST_16B_URL, 900 * 1024 * 1024));
-          const playOv = document.getElementById("yt-play-overlay");
-          if (!cached16b && !rawModelParam && playOv && !playOv.classList.contains("hidden")) {
-            const st = document.getElementById("kw-84m-boot-status");
-            if (st) st.textContent = "👑 Click Enter to download & cache 1.61B (3.22 GB), or open ⚙️ Model Selection above";
-            updateHudPill();
-            return;
-          }
           await streamHuggingFace16B({ skipConfirm: true });
           return;
         }
         updateHudPill("⚠️ 1.61B auto-download paused (<8 GB RAM)");
         return;
       }
+      if (bootPlan.kind === "local-then-ht" || bootPlan.kind === "cache-only") {
+        // Local dev: a checkpoint you loaded before (IndexedDB) or ./checkpoints/default.npz wins over the download.
+        const cached = await loadCheckpointFromIdb(({ loaded, total }) => {
+          if (loaded % 10 === 0 || loaded === total) updateHudPill(`⏳ Restoring IndexedDB (${loaded}/${total})…`);
+        });
+        if (cached && cached.tensors && cached.tensors["embed0.Em"]) {
+          await engine.hotSwapTensors(cached.tensors, cached.shapes, cached.meta.checkpointName || "cached_lily.npz");
+          updateHudPill();
+          broadcastSseNamed("mech", engine.getMechInterp());
+          broadcastSseNamed("game", coordinator.getState());
+          return;
+        }
+        try {
+          const defResp = await nativeFetch(new URL("./checkpoints/default.npz", window.location.href), { method: "GET" });
+          if (defResp.ok && (defResp.headers.get("content-type") || "").indexOf("text/html") === -1) {
+            const blob = await defResp.blob();
+            if (blob.size > 1024) {
+              await loadNpzBlobIntoRuntime(blob, "default.npz", true);
+              return;
+            }
+          }
+        } catch { /* no local default: fall through to the Hair Trigger Lily 85M */ }
+      }
       if (want84mDeepLink) {
-        // Yield 800ms so the 3D terrain, dispersive ocean, skybox, and Start Card render smoothly at 60 FPS!
+        // Yield 800ms so the 3D terrain, ocean, skybox and start card get their first frames before the download starts.
         await new Promise((r) => setTimeout(r, 800));
         const bootMem = assessBrowserMemory({ gpuMaxBufferSize: engine.gpu?.device?.limits?.maxBufferSize || 0 });
         if (!bootMem.lowMemory) {
-          const playOv = document.getElementById("yt-play-overlay");
-          if (playOv && !playOv.classList.contains("hidden")) {
-            const st = document.getElementById("kw-84m-boot-status");
-            if (st) st.textContent = "⚡ Ready: pick Gen-2 85.2M, Gen-1 84.3M, or 1.61B above & click Enter";
-            updateHudPill();
+          const selTier = document.getElementById("kw-model-tier-select")?.value;
+          if (explicitGen2Param || selTier === "84m") {
+            await streamHuggingFace84M();
             return;
           }
-          const selTier = document.getElementById("kw-model-tier-select")?.value;
           if (selTier === "gen1") {
             await streamHuggingFaceGen1();
             return;
           }
-          if (!selTier || selTier === "ht") {
-            await streamHairTriggerLily();
-            return;
-          }
-          if (selTier !== "84m") return;
-          await streamHuggingFace84M();
+          await streamHairTriggerLily();
           return;
         }
-        // On < 8 GB / mobile devices, halt auto-download before 1 byte is fetched so the tab never OOMs!
-        updateHudPill("⚠️ 84M auto-download paused (<8 GB RAM)");
+        // On < 8 GB / mobile devices, halt auto-download before 1 byte is fetched so the tab never OOMs.
+        updateHudPill("⚠️ 85M auto-download paused (<8 GB RAM): placeholder play, pick a model in ⚙️ Settings");
         return;
       }
-      const cached = await loadCheckpointFromIdb(({ loaded, total }) => {
-        if (loaded % 10 === 0 || loaded === total) updateHudPill(`⏳ Restoring IndexedDB (${loaded}/${total})…`);
-      });
-      if (cached && cached.tensors && cached.tensors["embed0.Em"]) {
-        await engine.hotSwapTensors(cached.tensors, cached.shapes, cached.meta.checkpointName || "cached_lily.npz");
-        updateHudPill();
-        if (engine.paramCount >= 80_000_000 && engine.paramCount <= 90_000_000) {
-          const btn84 = document.getElementById("kw-load-hf-84m");
-          if (btn84) btn84.textContent = "✓ 84M Active";
-        }
-        broadcastSseNamed("mech", engine.getMechInterp());
-        broadcastSseNamed("game", coordinator.getState());
-        return;
-      }
-      // Probe optional static `./checkpoints/default.npz`
-      const defResp = await nativeFetch(new URL("./checkpoints/default.npz", window.location.href), { method: "GET" });
-      if (defResp.ok && (defResp.headers.get("content-type") || "").indexOf("text/html") === -1) {
-        const blob = await defResp.blob();
-        if (blob.size > 1024) {
-          await loadNpzBlobIntoRuntime(blob, "default.npz", true);
-          return;
-        }
-      }
-    } catch { /* stay on instant Bootstrap Mini-Lily until user drops an .npz */ }
+    } catch { /* stay on the bootstrap Mini-Lily until the user loads a model; its play is labelled as placeholder */ } finally {
+      releaseBootGate?.();
+    }
     updateHudPill();
   })();
 

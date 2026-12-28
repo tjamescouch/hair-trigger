@@ -4,6 +4,111 @@ Goal: upgrade the opt-in SEL wave-PDE ocean to depth-averaged 2D Navier–Stokes
 
 ## Status (2026-12-28)
 
+**Post-M2 look fixes (after #91; the owner reported marbled bands, white sheets and the box outline on merged main).**
+Not reproduced on this machine at float32 (four 10-15 min headless runs on two maps, including a desert map); the
+mechanisms below were found in the code and fixed, and a half-float emulation of the solver state was measured to blow
+up within a minute:
+* Foam was `f*a + dt*src` with a 5 s decay and sources up to ~1.6 1/s: equilibrium far above 1, so it could saturate
+  into flat white. It now relaxes toward a target capped at 0.55 (a convex update: bounded for any run length), with no
+  sources in the sponge/blend band (the box outline).
+* The foam/whitecap texture was sampled in a frame rotated by the local flow direction about the world origin (~1 km
+  lever arm): marbled contour bands wherever the direction varies. It is now isotropic noise carried by the flow map.
+* The ocean colour used the 8-bit bed (1.25 m steps) with a 15 m tint ramp: a stippled ring on shelves. It now uses a
+  half-float bed in metres, low-passed for the tint and shore foam.
+* Safety: a health check every 10 s (NaN, max speed > 15 m/s, > 2% of wet cells > 3 m/s) re-seeds; three failures in
+  10 min turn the solver off (analytic ocean, reason in the HUD). No float32 render targets: solver off.
+* Still open: the polygonal coastline at the default 129² terrain mesh (smooth at 385²).
+
+**M2 done (second order, forcing, one continuous ocean with one velocity field, advected foam; opt-in).** Measured
+2026-12-28 on one machine (Apple M3 Ultra, Chrome 159 headless, ANGLE Metal). Each page load draws a new random map, so
+the GPU numbers below come from one map per run.
+
+* **Scheme (SEL, `hair_trigger_ballistics.sel`, `swe2_*`):** MUSCL reconstruction of h, η = h + b and u = q/h with a
+  generalised minmod limiter (θ = `swe_theta` = 1.3), on the same Audusse hydrostatic reconstruction; the face bed is
+  η − h; the bed-slope source is g·h·(b_e − b_w) from the same limited slopes; SSP-RK2 (Heun) in time; then implicit
+  quadratic bottom drag (`swe_cd` = 0.0025) and a wind stress (`swe2_drag_q`). The generator only gained FN_SPECS
+  entries; regenerating left every existing output unchanged apart from the embedded SEL source string and the new
+  functions.
+  * **Negative result, fixed:** with the reconstruction on everywhere, a thin film beside a dry, steep bed got the full
+    bed-slope force and no friction stopped it: 262 m/s in a 7.5 cm film after 500 steps (64², hump run). The
+    reconstruction is now off (first order) in a direction unless the cell and both neighbours hold ≥ `swe_wet2` =
+    1 cm (`swe_on`). Still, with the inviscid CPU step a 64² hump run leaves 10–31 m/s in isolated pits and thin
+    films (53 m cells over 20–40 m bed steps); the page adds drag.
+* **CPU checks (`test/swe-m2.test.ts`, driver `swe_checks.mjs` `step2`):**
+  * Lake at rest, 3 seeds, 64², 2000 steps: max |u| 9.0e-14 / 1.0e-13 / 2.6e-13 m/s; volume change ≤ 4e-16; min h 0.
+  * Mass, closed walls, 4 m hump flooding the coast, 3 seeds, 2000 steps: worst |ΔV|/V 5.5e-15 … 9.0e-15; h ≥ 0.
+  * Dam break vs Ritter (h0 10 m, t 20 s). Relative L1 error and the lag of the h > 0.01 m tip behind Ritter's
+    h = 0.01 m point:
+
+    | cells | first order | second order |
+    |---|---|---|
+    | 200 | — | 0.0051, 47 m |
+    | 400 | 0.0147, 67 m (27 cells) | 0.0025, 35 m (14 cells) |
+    | 800 | — | 0.00125, 21 m |
+    | 1600 | 0.0052, 45 m | 0.00062, 12 m |
+
+    The h = 9 / 5 / 1 m levels are −0.41 / +0.25 / +0.57 cells from Ritter at 400 cells (first order: −3.2 / +1.8 /
+    +2.7). L1 converges at about first order in dx (the dry front limits it), versus about 0.75 for the first-order
+    scheme. The thin tip still lags 14 cells at 400 cells.
+  * Generated JS = `sel2metal run` (cpu, float64) on the SEL, bit for bit: every `swe2_*` kernel, 3000 random rows
+    each plus every x face of a flooding 64² state for the face kernels (7160 rows). Python = JS on 300 rows each.
+* **GPU (`files/avatar/index.html`):** per substep 6 passes: x-face and z-face fluxes ((N+1)×N and N×(N+1) RGBA32F
+  targets, 4 cells along each face with mirrored ghosts), then the stage update, twice. Two-ghost closed walls match
+  the CPU driver. Checks with `src/scripts/swe-gpu-check.mjs`:
+  * GPU vs float64 JS (same generated kernels), closed walls, live state: max |Δh| 1.6e-5 / 4.5e-5 / 5.5e-5 m after
+    1 / 10 / 30 steps (256²) and 1.6e-5 / 3.8e-5 / 6.1e-5 m (512²); max |Δq| ≤ 1.6e-3 m²/s; relative mass
+    difference ≤ 4e-10.
+  * Mass, closed walls, 4 m hump at a coast, 2000 steps: |ΔV|/V ≤ 4.6e-10 up to step 1000 and 3.3e-7 at step 2000
+    (256²; not investigated, float32); ≤ 1.5e-8 (512²). min h = 0. M1's first-order step had 2.8e-9 at 256².
+  * Lake at rest, 2000 steps: max |u| 1.5e-4 m/s, max |η − η₀| 6.2e-5 m (256²); 1.6e-4 m/s, 3.8e-5 m (512²).
+  * Cost: 400 substeps plus a readback took 94–96 ms at 256² and 105–107 ms at 512² (3 timings each), about
+    0.25 ms per substep, nearly the same at both sizes, so still mostly per-pass overhead; GPU time is **not**
+    isolated. A synchronous compile and first draw of fresh flux + step programs: 42–45 ms (3 probes each size);
+    `compileAsync` of all four programs: 495–736 ms. **Not measured on a laptop iGPU or Quest.**
+  * dt at 256²: 0.057–0.062 s (CFL 0.2); at 512²: 0.032 s.
+* **Forcing that reaches the island (VISUAL FORCING, code constants `HT_OCEAN_*`):** a progressive tidal wave from
+  18° (current 0.4 m/s, η 1.14 m over a reference depth of 80 m, period 180 s, wavelength 5.0 km, so about 245° of
+  phase across the box), wind drift 3% of the 10 m wind, and a wind stress k|W|W with k = 4e-5 (about 25× realistic).
+  The sponge now relaxes both η and q = h·u toward this far field, so water flows through the box.
+  * Currents after 186–372 s of simulated time (`--flow`, 256², 7 snapshots, one map; wet cells with h ≥ 0.5 m inside
+    1400 m): speed p50 0.19–0.29 m/s, p95 0.92–1.10 m/s, p99 1.7–2.3 m/s, max 5.4–7.8 m/s (in 0.6–5 m deep cells).
+    In "straits" (wet cells with land within 6 cells on both sides along x or z; 888–971 cells): p95 1.2–2.3 m/s,
+    max 4–6.9 m/s. The maxima are high for a 0.4 m/s tide; they sit in shallow channels and were not checked against
+    anything.
+  * Vorticity |∂v/∂x − ∂u/∂z|: p95 6.6e-3–8.3e-3 1/s, max 0.11–0.14 1/s; 2.9–4.0% of wet cells above 0.01 1/s; in
+    straits p95 1.6e-2–3.0e-2 1/s. The debug view shows mostly paired shear layers along coasts and headlands; closed
+    eddies being shed downstream were **not** seen clearly at 256².
+* **Ring waves (test impact, isolated as the difference with an identical run without it):** a main-missile-sized
+  impact (A = −6 m, R = 60 m; a visual choice) in 20.6 m of water on the outer coast, 256²: |Δη| > 5 cm reached 203 /
+  274 / 417 / 699 / 1114 m at 2 / 4 / 8 / 16 / 32 s; peak |Δη| beyond 100 m 0.57–1.69 m; up to 1.3 m in cells
+  shallower than 2 m (run-up). 512², 14.4 m deep: 171 / 203 / 279 / 537 / 924 m. (M1, first order: 225 m.) On screen
+  the ring reads mostly as foam and a run-up; the height ring itself is faint from a high camera.
+* **Real strikes:** impacts now also count when water lies within the impact radius. 5 minutes of self-play at
+  256²: 40 rule-resolved impacts seen, 1 accepted (on land, water within 60 m), 0 in water. 3 minutes at 512² (a
+  different, wetter map): 11 seen, 6 accepted, 0 in water.
+* **Rule-positioned things on water:** none found. The water-pump nodes are placed by the view (`_htResourceNodes`),
+  not by the rules (which only count pumps), so no wakes were added.
+* **One continuous ocean:** the far-field bed is −64 m (the floor the height texture saturates at near the box edge)
+  instead of −34 m, so shore foam and the depth tint appear only at real shores at every sea level (the old bed made
+  the whole open sea "shore" on maps with sea level below about −30.6 m: the checkerboard). The solver's η and
+  velocity blend into the far field over 1250–1660 m. One velocity field (solver inside, far field outside and in
+  the Analytic / Wave PDE modes) drives flow-mapped detail normals, foam streak texture and their drift.
+  Whitecaps use the same rule everywhere. Checked by screenshots at the map's sea level and at −40.5 m in all three
+  modes (before: main at 3584476; after: this branch).
+* **Foam:** a 512² half-float tracer, advected once per frame by the solver's (u, v) (semi-Lagrangian, midpoint
+  velocity), decaying with a 5 s e-folding time, with sources from fast current, shear, steep converging fronts,
+  swash and impacts (all strengths are visual choices).
+* **Wave PDE mode did not compile on main** (`wp.z` on a `vec2` in its step shader, since it was added); fixed.
+* **Frame gaps, game self-playing, auto-governor off, 30 s windows:**
+  * 256², 5 min: median 16.7 ms every window; 3–9 frames > 100 ms per window; worst 517 ms; no frame > 1 s;
+    `stepHairTriggerOceanSwe` never took over 25.6 ms.
+  * Analytic, 5 min: median 16.7 ms; 4–7 frames > 100 ms per window; worst 367 ms; no frame > 1 s.
+  * 512², 3 min: median 16.7 ms; 4–12 frames > 100 ms per window (the first window, at start-up: 12 over 100 ms,
+    9 over 250 ms); worst 967 ms; no frame > 1 s; the call never took over 37.4 ms; 4.2 s of simulated time dropped.
+* **Not done / not checked:** eddy viscosity (numerical diffusion only), Coriolis, a nested coastal grid, GPU timer
+  queries, laptop iGPU / Quest, positivity over a full simulated day of tides, and the swell of `sel_water` still
+  travels in its own fixed directions (only the detail chop follows the flow).
+
 **M1 done (GPU solver in the page drives the sea surface, opt-in).** Settings → 🌊 Ocean (visual only) → "Shallow-water
 sim (opt-in)" (or `?swe=1`; `?swe_n=512` for a finer grid, `?swe_debug=1` colours speed and height). One selector
 replaces the old Wave PDE checkbox: Analytic (default) / Wave PDE / Shallow-water. Measured 2026-12-28 on one machine

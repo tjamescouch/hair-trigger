@@ -38,6 +38,8 @@ describe("Hair Trigger — SEL rules port vs the JS rulebook (economy, basic ord
     // Random play must reach every outcome of every ported basic order, or the comparison says nothing about it.
     const missing = diff.BASIC_OUTCOMES.filter((k: string) => !r.coverage[k]);
     assert.deepEqual(missing, [], `outcomes never reached: ${missing.join(", ")}`);
+    // the city rules (HT_POP) act in this run: defections in the tick; the cap outcomes are in BASIC_OUTCOMES above
+    assert.ok(r.cityTally.ownerChanges > 0 && r.cityTally.unrestRises > 0, JSON.stringify(r.cityTally));
     const winners = new Set<number>();
     for (let b = 0; b < 200; b++) winners.add(winnerAt(r, r.steps, b, 200));
     for (const code of [1, 2, 3]) assert.ok(winners.has(code), `winner code ${code} occurs`);
@@ -51,6 +53,8 @@ describe("Hair Trigger — SEL rules port vs the JS rulebook (economy, basic ord
     for (const k of ["fire", "fire_miss", "fire_no_ammo", "fire_abm_intercepted", "fire_laser_intercepted", "cut_water", "strike_reactor", "reactor_meltdown", "strike_silo", "harden_silo"]) {
       assert.ok(r.coverage[k], `outcome ${k} was not reached`);
     }
+    // warheads land on cities (population lost) in this run (measured: 5 losses on this seed)
+    assert.ok(r.cityTally.popLost > 0, JSON.stringify(r.cityTally));
   });
 
   it("matches the JS with salvos: 8 random games x 1 round, every missile order a salvo (cpu, float64)", { skip }, () => {
@@ -80,12 +84,25 @@ describe("Hair Trigger — SEL rules port vs the JS rulebook (economy, basic ord
     const run = (from: string, to: string) => diff.runRulesDiff({ games: 60, rounds: 16, seed: 7, sel2metal, mode: "nomissile", mutateProgram: plant(from, to) });
     assert.ok(run("P_reactorCoolingWater = 6", "P_reactorCoolingWater = 7").mismatches > 0);
     assert.ok(run("oreinc(X) = floor(0.5 + (15", "oreinc(X) = floor((15").perField.ore.mismatches > 0);
-    assert.ok(run("(1 - trD(X)) * 3", "(1 - trD(X)) * 2").perField.troops.mismatches > 0);
+    assert.ok(run("(1 - trP(X)) * 3", "(1 - trP(X)) * 2").perField.troops.mismatches > 0);
     const ko = run("fin_pts(X1) = 24 *", "fin_pts(X1) = 23 *");
     assert.ok(ko.perField.reward.mismatches > 0);
     assert.equal(ko.perField.hp.mismatches, 0);
     const ratify = run("(bs(g_dipl(X)) = 2 - sid(X))", "(bs(g_dipl(X)) = 1 + sid(X))");
     assert.ok(ratify.perField.dipl.mismatches + ratify.perField.outcome.mismatches > 0);
+  });
+
+  it("goes red when a bug is planted in the SEL city rules (cap, tick, defection, hits)", { skip }, () => {
+    const run = (from: string, to: string) => diff.runRulesDiff({ games: 50, rounds: 8, seed: 3, sel2metal, mode: "nomissile", mutateProgram: plant(from, to) });
+    assert.ok(run("(f = 2) * PO_afterDefect", "(f = 2) * (PO_afterDefect + 1)").perField["city.unrest"].mismatches > 0);
+    assert.ok(run("U[b, c] >= PO_defectAt", "U[b, c] > PO_defectAt").perField["city.owner"].mismatches > 0);
+    const cap = run("floor(popS(X) / PO_popPerUnit)", "floor(popS(X) / (PO_popPerUnit + 1))");
+    assert.ok(cap.perField.outcome.mismatches > 0);
+    assert.ok(run("floor((trN(X) * PO_troopSupply + p_tanks(X) * PO_tankSupply)", "floor((trN(X) * PO_troopSupply)").perField["city.unrest"].mismatches > 0);
+    assert.ok(run("sumside(mi * (1 - sid(X))))", "sumside(mi * sid(X)))").perField["city.unrest"].mismatches > 0);
+    // a single warhead's city hit costs one more population
+    const hit = diff.runRulesDiff({ games: 24, rounds: 4, seed: 5, sel2metal, mode: "full", salvoShare: 0, mutateProgram: plant("max(0, Y[b, c, 1] - PO_hitPop)", "max(0, Y[b, c, 1] - PO_hitPop - 1)") });
+    assert.ok(hit.perField["city.pop"].mismatches > 0);
   });
 
   it("goes red when a bug is planted in the SEL missile rules or the aim solver", { skip }, () => {
@@ -112,6 +129,8 @@ describe("Hair Trigger — SEL rules port vs the JS rulebook (economy, basic ord
     // the radius of the spiral that spreads repeated shots at one target (changes where they land). Changing the spiral
     // angle 2.399963 -> 2.4 was NOT caught: it moves the aim point by about half a millimetre.
     assert.ok(run("min(14, 7 * sqrt(ktj(PG)))", "min(14, 6 * sqrt(ktj(PG)))").perField["crater.x"].mismatches > 0);
+    // salvo missiles that land must hit / shake cities (planted: they never do)
+    assert.ok(run("yimp(cys(Z), sumside(mi * simp(V))", "yimp(cys(Z), 0 * sumside(mi * simp(V))").perField["city.pop"].mismatches > 0);
   });
 
   it("shrapnel lands on the map's own sea level, not a fixed -8.5 m (high-sea worlds; planted old clamp goes red)", { skip }, () => {

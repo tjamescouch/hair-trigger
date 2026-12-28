@@ -1,19 +1,24 @@
-"""Post-export patch: set correct alphaMode per material in the .vrm glb."""
-import os
-WORK = os.environ.get("KALDERA_AVATAR_WORK", "/tmp/kaldera-avatar-work")
-os.makedirs(WORK, exist_ok=True)
+"""Post-export patch: set correct alphaMode per material in the .vrm glb.
 
-import json, struct, sys
+Run with `python3 patch_alpha.py [--variant NAME]` (default kaldera)."""
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from variants import current, work_dir
 
-PATH = WORK + "/kaldera.vrm"
+V = current()
+WORK = work_dir(V)
+
+import json, struct
+
+PATH = WORK + f"/{V['name']}.vrm"
 # Verified against three.js r160 (kaldera's avatar/index.html):
 # - solids OPAQUE, else transparency sorting lets blended hair occlude the face
 # - hair MASK (depth-writes → crown self-occludes; BLEND leaves a dark backface blob)
 # - eyes need BLEND for the transparent cornea shell over the iris
-OPAQUE = {"Human.body", "Human.teeth_base", "Human.tongue01",
-          "Human.female_elegantsuit01"}
-BLEND = {"green_eyes", "Human.eyebrow010", "Human.eyelashes02"}
-MASK = {"Human.toigo_blunt_bob_with_bangs": 0.4}
+# The per-variant lists live in variants.py ("opaque", "blend", "mask").
+OPAQUE = set(V["opaque"])
+BLEND = set(V["blend"])
+MASK = dict(V["mask"])
 
 with open(PATH, "rb") as f:
     magic, ver, total = struct.unpack("<III", f.read(12))

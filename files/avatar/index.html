@@ -1115,6 +1115,7 @@
   <div id="ht-west-reticle" style="position:absolute;transform:translate(-50%,-100%);padding:3px 6px;border-radius:4px;background:rgba(24,10,12,.82);border:1px solid rgba(248,113,113,.65);color:#fecaca;box-shadow:0 0 12px rgba(220,38,38,.28);white-space:nowrap">⌖ WEST · TWIN 100%</div>
   <div id="ht-east-reticle" style="position:absolute;transform:translate(-50%,-100%);padding:3px 6px;border-radius:4px;background:rgba(10,20,24,.82);border:1px solid rgba(94,234,212,.65);color:#ccfbf1;box-shadow:0 0 12px rgba(20,184,166,.28);white-space:nowrap">⌖ EAST · LILY 100%</div>
   <div id="ht-economy-hud" style="position:absolute;right:14px;top:12px;padding:4px 9px;border-radius:999px;background:rgba(10,14,19,.72);border:1px solid rgba(148,163,184,.26);color:#e2e8f0;font-size:9.5px;backdrop-filter:blur(6px);box-shadow:0 4px 14px rgba(0,0,0,.45)">WEST 🪵180 · ⛏180 · 🚀3 &nbsp;|&nbsp; EAST 🪵180 · ⛏180 · 🚀3</div>
+  <div id="ht-cmdr-note" style="display:none;position:absolute;right:14px;top:40px;max-width:46%;padding:4px 9px;border-radius:8px;background:rgba(10,14,19,.78);border:1px solid rgba(125,211,252,.45);color:#bae6fd;font-size:9.5px;backdrop-filter:blur(6px)"></div>
   <div id="ht-human-cmd-bar" style="display:none;position:absolute;left:50%;bottom:66px;transform:translateX(-50%);pointer-events:auto;align-items:center;gap:5px;padding:6px 10px;border-radius:9px;background:rgba(12,18,28,.94);border:1px solid rgba(56,189,248,.55);box-shadow:0 10px 28px rgba(0,0,0,.78);backdrop-filter:blur(10px)">
     <span id="ht-human-cmd-side" style="color:#7dd3fc;font-weight:700;font-size:10.5px;white-space:nowrap">👤 WEST ORDER:</span>
     <button type="button" class="ht-hcmd-btn" data-hcmd="Launch retaliatory ballistic salvo at East ridge!" data-hcmd-east="Launch retaliatory ballistic salvo at West ridge!" style="background:rgba(153,27,27,.6);border:1px solid rgba(248,113,113,.7);color:#fee2e2;border-radius:5px;padding:3px 7px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">🚀 Salvo</button>
@@ -1143,6 +1144,7 @@
     <button type="button" class="ht-cam-btn" data-htcam="auto" title="Automatic Camera Director" style="flex:1;background:rgba(59,13,17,.75);color:#fecaca;border:1px solid rgba(239,68,68,.55);border-radius:4px;padding:2px 3px;cursor:pointer;font-size:9px">🎬</button>
     <button type="button" class="ht-cam-btn" data-htcam="wide" title="Wide Continental Theatre View" style="flex:1;background:rgba(28,25,34,.85);color:#cbd5e1;border:1px solid rgba(148,163,184,.35);border-radius:4px;padding:2px 3px;cursor:pointer;font-size:9px">🏔</button>
     <button type="button" class="ht-cam-btn" data-htcam="drone" title="FPV Recon &amp; Strike Drone (Mode 2 · W/S Throttle · A/D Yaw · ↑/↓ Pitch · ←/→ Roll · Mouse Look · C Recenter)" style="flex:1;background:rgba(15,41,66,.85);color:#7dd3fc;border:1px solid rgba(56,189,248,.55);border-radius:4px;padding:2px 3px;cursor:pointer;font-size:9px">🚁</button>
+    <button type="button" class="ht-cam-btn" data-htcam="walk" title="Commander (first person): W/S walk · A/D strafe · mouse look · walking is limited by the rules (speed, metres per round, no water, no steep slopes) · leaving the bunker risks decapitation" style="display:none;flex:1;background:rgba(40,32,10,.85);color:#fde68a;border:1px solid rgba(250,204,21,.55);border-radius:4px;padding:2px 3px;cursor:pointer;font-size:9px">👣</button>
     <button type="button" class="ht-cam-btn" data-htcam="rocket" title="Warhead Nose-Cone Perspective" style="flex:1;background:rgba(49,16,47,.8);color:#f5d0fe;border:1px solid rgba(217,70,239,.5);border-radius:4px;padding:2px 3px;cursor:pointer;font-size:9px">🚀</button>
     <button type="button" class="ht-cam-btn" data-htcam="west" title="Inspect West Commander &amp; Base" style="flex:1;background:rgba(28,25,34,.85);color:#fde68a;border:1px solid rgba(180,83,9,.55);border-radius:4px;padding:2px 3px;cursor:pointer;font-size:9px">W</button>
     <button type="button" class="ht-cam-btn" data-htcam="east" title="Inspect East Commander &amp; Base" style="flex:1;background:rgba(28,25,34,.85);color:#99f6e4;border:1px solid rgba(19,78,74,.75);border-radius:4px;padding:2px 3px;cursor:pointer;font-size:9px">E</button>
@@ -1666,15 +1668,20 @@
       <span style="font-size:10.5px;font-weight:600;color:#e2e8f0">🧱 Building Textures (SEL Concrete &amp; Steel)</span>
       <input id="ht-building-tex-chk" type="checkbox" checked aria-label="Procedural SEL building textures" style="accent-color:#a3a3a3;cursor:pointer;margin:0;width:15px;height:15px" />
     </label>
-    <div title="Which model draws the sea surface. All three are visual only: the rules never read the water. Analytic: the SEL formula sel_water (a sum of travelling waves). Wave PDE: a linear wave equation (∂tt η = ∇·(c²∇η) − γ∂t η + F) on a 256x256 grid, forced by wind, with missile splashes. Shallow-water: the shallow-water equations (depth-averaged 2-D Navier-Stokes, no viscosity or bottom friction yet) stepped with the SEL kernels swe_step_h/qx/qz (first-order Rusanov flux, hydrostatic reconstruction) on a 256x256 grid over 3.4 km (13 m cells), in real time; the bed is the game's terrain with the rules' craters; the edges are relaxed to the analytic swell plus the visual tide, and missile impacts the rules resolved that land in water displace it (the displacement size is a visual choice). First order, so waves smear and lose height with distance." style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:5px 8px;margin-bottom:4px;border-radius:7px;background:rgba(14,34,52,.65);border:1px solid rgba(56,189,248,.42)">
+    <label title="When the rules remove units (a troop or tank count falls during a match), leave a remnant: a burnt-out hull for a tank, a figure lying in a red circle for a troop. Only rule-resolved losses (ground offensive, repulsed assault, ABM shrapnel, dehydration) leave one; units the view's own skirmish animation removes do not. Placed where the view drew the unit; the rules track counts, not individual positions. No rule removes tanks today, so tank wrecks do not appear yet. Kept for the whole match (at most 200 wrecks and 400 casualties, oldest removed first), cleared at a new match. Shown on both sides. The frame-rate governor drops the smoke first, then the remnants (this session only)." style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 8px;margin-bottom:5px;border-radius:7px;background:rgba(14,34,52,.48);border:1px solid rgba(148,163,184,.28);cursor:pointer;user-select:none">
+      <span style="font-size:10.5px;font-weight:600;color:#e2e8f0">🪦 Keep destroyed units (wrecks &amp; casualties)</span>
+      <input id="ht-keep-remnants-chk" type="checkbox" aria-label="Keep destroyed units as wrecks and casualty markers" style="accent-color:#b91c1c;cursor:pointer;margin:0;width:15px;height:15px" />
+    </label>
+    <div title="Which model draws the sea surface. All three are visual only: the rules never read the water. Analytic: the SEL formula sel_water (a sum of travelling waves). Wave PDE: a linear wave equation (∂tt η = ∇·(c²∇η) − γ∂t η + F) on a 256x256 grid, forced by wind, with missile splashes. Shallow-water: the shallow-water equations (depth-averaged 2-D Navier-Stokes) stepped with the SEL kernels swe2_* (second-order MUSCL reconstruction on the Audusse hydrostatic reconstruction, SSP-RK2 time step, quadratic bottom drag) on a 256x256 (13 m cells) or 512x512 (6.6 m cells) grid over 3.4 km, in real time; the bed is the game's terrain with the rules' craters. In every mode one 2-D velocity field drives the sea: inside the solver box it is the solver's current; outside it, and in the Analytic and Wave PDE modes, it is a far field made of VISUAL FORCING (not solved, not from the rules): a tidal wave crossing the map (0.4 m/s current, 1.1 m, 180 s period) and wind drift (3% of the 10 m wind); the solver also gets a wind stress about 25x a realistic one. The solver's edges relax to that far field plus the analytic swell. Missile impacts the rules resolved in or near water displace it (size per event type is a visual choice). Foam is a tracer carried by the solver's flow; its sources (fast current, shear, steep fronts, swash, impacts) are visual choices." style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:5px 8px;margin-bottom:4px;border-radius:7px;background:rgba(14,34,52,.65);border:1px solid rgba(56,189,248,.42)">
       <label for="ht-ocean-mode-select" style="font-size:10.5px;font-weight:700;color:#e0f2fe">🌊 Ocean (visual only):</label>
       <select id="ht-ocean-mode-select" aria-label="Ocean surface model (visual only)" style="background:rgba(15,23,36,.95);color:#e2e8f0;border:1px solid rgba(56,189,248,.42);border-radius:5px;padding:2px 6px;font:600 10px ui-monospace,Menlo,monospace;cursor:pointer">
         <option value="analytic" selected>Analytic waves (default)</option>
         <option value="pde">Wave PDE (linear, opt-in)</option>
-        <option value="swe">Shallow-water sim (opt-in)</option>
+        <option value="swe">Shallow-water sim 256² (opt-in)</option>
+        <option value="swe512">Shallow-water sim 512² (opt-in, heavier)</option>
       </select>
     </div>
-    <div style="font-size:9.5px;color:#94a3b8;margin:0 2px 6px">Shallow-water sim: water height and currents come from the solver; swell and tide enter at the edges; rule-resolved strikes in water make waves.</div>
+    <div style="font-size:9.5px;color:#94a3b8;margin:0 2px 6px">Shallow-water sim: water height, currents and foam drift come from the solver; swell, a tidal wave and wind drift (visual forcing) enter at the edges; rule-resolved strikes in or near water make waves.</div>
     <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px">
       <label for="ht-prog-mesh-select" style="font-size:10px;color:#cbd5e1;font-weight:600">🏔️ Progressive Heightmap:</label>
       <select id="ht-prog-mesh-select" aria-label="Select Progressive Heightmap Refinement Target" style="background:rgba(15,23,36,.95);color:#e2e8f0;border:1px solid rgba(94,234,212,.36);border-radius:5px;padding:2px 6px;font:600 10px ui-monospace,Menlo,monospace;cursor:pointer">
@@ -3363,7 +3370,7 @@ function applyHairTriggerPerfProfile({ fromGovernor = false, reasonText = "" } =
   const ultraChk = document.getElementById("ht-ultra-gfx-chk");
   if (ultraChk) ultraChk.checked = Boolean(htUseUltraGfx);
   const oceanSel = document.getElementById("ht-ocean-mode-select");
-  if (oceanSel) oceanSel.value = htUseOceanSwe ? "swe" : (htUseOceanPde ? "pde" : "analytic");
+  if (oceanSel) oceanSel.value = htUseOceanSwe ? ((typeof window.htGetSweGrid === "function" && window.htGetSweGrid() === 512) ? "swe512" : "swe") : (htUseOceanPde ? "pde" : "analytic");
   const buildingTexChk = document.getElementById("ht-building-tex-chk");
   if (buildingTexChk) buildingTexChk.checked = Boolean(htUseBuildingTextures);
   const progSel = document.getElementById("ht-prog-mesh-select");
@@ -3455,7 +3462,7 @@ function stepHairTriggerPhysicsGovernor(frameMs) {
     if (hadBuildingTextures) window.htSetBuildingTextures(false, { persist: false });
     applyHairTriggerPerfProfile({
       fromGovernor: true,
-      reasonText: `⚡ Ultra-Lean fallback (${approxFps} FPS → 65×65 mesh & 1.0× DPR${hadBuildingTextures ? " · plain buildings" : ""})`,
+      reasonText: `⚡ Ultra-Lean fallback (${approxFps} FPS → 65×65 mesh & 1.0× DPR${hadBuildingTextures ? " · plain buildings" : ""}${htKeepRemnants ? " · remnants hidden" : ""})`,
     });
     return { shed: true, stage: 2, fps: approxFps, emaFrameMs: _htEmaFrameMs };
   }
@@ -3504,6 +3511,28 @@ let htDroneFpvEnabled = false;
 const HT_DRONE_LOOK_MAX_PITCH = 85 * Math.PI / 180;
 const HT_DRONE_LOOK_SENS = 0.0025; // radians per mouse pixel
 const htDroneLook = { yaw: 0, pitch: 0, dragging: false, lastX: 0, lastY: 0 };
+// 👣 Human commander avatar + recon drone view state (declared early: camera presets read it). See htCmdrFrame.
+// No fog of war: the human sees the whole board, as the AI does.
+const HT_WALK_RULE = "speed and distance per round capped, no water, no steep slopes";
+const htCmdr = {
+  yaw: { west: null, east: null }, // facing of each commander body (VRM yaw)
+  model: {},           // per side: HT_COMMANDER_MODEL_URL load state (undefined not started, null loading, false failed, {obj, vrm})
+  board: null,         // last board: { west_cmdr, east_cmdr, west_recon, east_recon, ht_human_side, recon_losses, ... }
+  humanSide: null,     // the one human side (null: no human, or hot seat)
+  mySide: null,        // the human side whose avatar the walk camera embodies (the human side, else the awaiting side)
+  walkEnabled: false,
+  inflight: false,
+  lastSendMs: 0,
+  pendDt: 0,
+  pendDir: [0, 0],
+  reconDt: 0,
+  meshes: { west: null, east: null },
+  hidden: [],
+  wreck: null,         // falling/burning recon drone where the rules shot it down
+  lossShown: "",
+  decapShown: "",
+};
+window._htCmdr = htCmdr; // diagnostics
 function htDroneLookApply(look, dx, dy, sens = HT_DRONE_LOOK_SENS, maxPitch = HT_DRONE_LOOK_MAX_PITCH) {
   // Mouse right turns the view right (drone yaw grows to the left); mouse up looks up.
   const TAU = Math.PI * 2;
@@ -3721,6 +3750,44 @@ function htApplyWaterLevel() {
   if (hmHorizonMistUniforms && hmHorizonMistUniforms.u_seaLevel) hmHorizonMistUniforms.u_seaLevel.value = -8.5 + off;
 }
 window.htTideOffset = htTideOffset;
+// FAR-FIELD OCEAN FLOW: VISUAL FORCING (not solved, and nothing the rules resolve). One 2-D velocity field drives the
+// whole visible sea: inside the shallow-water box it is the solver's (u, v), whose open edges relax to this far field;
+// everywhere else, and in the Analytic and Wave PDE modes, it is this far field. Two parts:
+//   * a progressive tidal wave travelling across the map (so there is a real phase difference between its sides):
+//     current U cos(k x.d - w t) along d, surface U sqrt(H/g) cos(...) (a linear long wave over depth H);
+//   * wind drift, a fraction of the 10 m wind (the board's wind vector).
+// The solver also gets a wind stress tau = k |W| W (k is about 25x a realistic rho_air C_d / rho_water ~ 1.5e-6, so
+// wind-driven currents show up in shallow water within minutes; a visual choice).
+const HT_OCEAN_TIDE_U = 0.4; // m/s, current amplitude of the tidal wave (eta amplitude 0.4 sqrt(80/9.81) = 1.14 m)
+const HT_OCEAN_TIDE_PERIOD_S = 180; // s (visual; a real semidiurnal tide is 12.42 h)
+const HT_OCEAN_TIDE_DEPTH = 80; // m, reference depth for the wave speed sqrt(g H) (28 m/s: wavelength 5.0 km)
+const HT_OCEAN_TIDE_DIR_DEG = 18; // direction of travel, degrees from +x toward +z
+const HT_OCEAN_WIND_DRIFT = 0.03; // surface drift as a fraction of the 10 m wind
+const HT_OCEAN_WIND_STRESS = 4e-5; // k in tau = k |W| W (m^2/s^2 per (m/s)^2)
+function htOceanTideEtaAmp() { return HT_OCEAN_TIDE_U * Math.sqrt(HT_OCEAN_TIDE_DEPTH / 9.81); }
+// 10 m wind from the board's wind parameters: the mean part of sel_wx / sel_wz at y = 10 m.
+function htOceanWind10(w0, wz0) { return [w0 * (0.52 + 0.018 * 10), wz0 * (0.58 + 0.017 * 10)]; }
+function htOceanTideUniform(v4, t) {
+  const a = HT_OCEAN_TIDE_DIR_DEG * Math.PI / 180, w = 2 * Math.PI / HT_OCEAN_TIDE_PERIOD_S;
+  const k = w / Math.sqrt(9.81 * HT_OCEAN_TIDE_DEPTH);
+  v4.set(Math.cos(a), Math.sin(a), k, (w * t) % (2 * Math.PI));
+}
+function htOceanDriftUniform(v2, w0, wz0) {
+  const [wx, wz] = htOceanWind10(w0, wz0);
+  v2.set(HT_OCEAN_WIND_DRIFT * wx, HT_OCEAN_WIND_DRIFT * wz);
+}
+function htOceanWindStress(v2, w0, wz0) {
+  const [wx, wz] = htOceanWind10(w0, wz0);
+  const s = HT_OCEAN_WIND_STRESS * Math.hypot(wx, wz);
+  v2.set(s * wx, s * wz);
+}
+// (eta', u, v) of the far field at world (x, z). tide = (dir.x, dir.z, k, w t), drift = wind drift (m/s).
+const HT_OCEAN_FARFIELD_GLSL = `
+  vec3 htFarField(vec2 wp, vec4 tide, vec2 drift) {
+    float c = cos(tide.z * dot(wp, tide.xy) - tide.w);
+    return vec3(${htOceanTideEtaAmp().toFixed(6)} * c, ${HT_OCEAN_TIDE_U.toFixed(6)} * c * tide.xy + drift);
+  }
+`;
 window.htSetRegionalSeaLevel = (v) => { const n = Number(v); if (Number.isFinite(n)) htRegionalSeaLevel = n; htApplyWaterLevel(); return htRegionalSeaLevel; };
 const htDn = {
   valleySun: null, coldFill: null, sunSprite: null, moonSprite: null, stars: null,
@@ -4447,8 +4514,13 @@ function syncHairTriggerEconomyHud() {
     const c = typeof htFac !== "undefined" ? htFac.counts[side] : null;
     return c ? `${c.d ? ` · 🛸${c.d}` : ""}${c.k ? ` · 🎈${c.k}` : ""}${c.l ? ` · 🔆${c.l}` : ""}` : "";
   };
-  const wSil = (hmWorldAgentTarget.twinSilos !== undefined ? ` · 🚀silos ${hmWorldAgentTarget.twinSilos}` : "") + facHud("west");
-  const eSil = (hmWorldAgentTarget.lilySilos !== undefined ? ` · 🚀silos ${hmWorldAgentTarget.lilySilos}` : "") + facHud("east");
+  // population (HT_POP, from the rules): units used / cap, population, and the highest unrest of the side's cities
+  const popHud = (side) => {
+    const p = hmWorldAgentTarget.population?.[side];
+    return p ? ` · 🏙${p.cities} pop ${p.pop} units ${p.units}/${p.cap}${p.cities ? ` unrest ${p.maxUnrest}` : ""}` : "";
+  };
+  const wSil = (hmWorldAgentTarget.twinSilos !== undefined ? ` · 🚀silos ${hmWorldAgentTarget.twinSilos}` : "") + facHud("west") + popHud("west");
+  const eSil = (hmWorldAgentTarget.lilySilos !== undefined ? ` · 🚀silos ${hmWorldAgentTarget.lilySilos}` : "") + facHud("east") + popHud("east");
   econHud.textContent =
     `WEST ${wWatTag}${wPow}${wSil} · 🪵${wWood} · ⛏${Math.round(hmWorldAgentTarget.twinResources ?? 180)} · 🚜${wHarv} · 🛡️${wTanks} · 🚀${hmWorldAgentTarget.twinAmmo ?? 3}  |  ` +
     `EAST ${eWatTag}${ePow}${eSil} · 🪵${eWood} · ⛏${Math.round(hmWorldAgentTarget.lilyResources ?? 180)} · 🚜${eHarv} · 🛡️${eTanks} · 🚀${hmWorldAgentTarget.lilyAmmo ?? 3}` +
@@ -4545,18 +4617,24 @@ function createCnCWarFactoryMesh(side) {
 }
 
 // Procedural skyline from the rules' map generation (`board.skyline`, HT_SKYLINE in browser-arena.mjs).
-// Footprints also block unit spawns (htPickUnitSpawn). The rules make the buildings neutral; the view
-// styles each one after the side whose base is nearer: that side's tech tree (`*_faction`) picks the
-// look, glass skyscrapers for HEAVY and brutalist board-formed concrete for SWARM. Style only: the
-// footprint and height are the rules' numbers either way. One InstancedMesh per style.
+// Footprints also block unit spawns (htPickUnitSpawn). Each building belongs to a city (`b.city`), and the
+// rules give every city an owner (`board.cities[i].owner`, HT_POP: the nearer base at map generation, then
+// defections). The owner's tech tree (`*_faction`) picks the look, glass skyscrapers for HEAVY and brutalist
+// board-formed concrete for SWARM, so a defected city changes style. Old boards without `cities` fall back to
+// the nearer base. Style only: the footprint and height are the rules' numbers either way. One InstancedMesh per style.
 let htSkylineMesh = null;   // a Group holding the InstancedMeshes
 let htSkylineKey = "";
 let htSkyline = [];
 function htSkylineStyleFor(b, board) {
-  const tx = Number(board?.twin_x ?? -340), tz = Number(board?.twin_z ?? 0);
-  const lx = Number(board?.lily_x ?? 340), lz = Number(board?.lily_z ?? 0);
-  const nearWest = Math.hypot(b.x - tx, b.z - tz) <= Math.hypot(b.x - lx, b.z - lz);
-  const faction = nearWest ? (board?.twin_faction ?? "swarm") : (board?.lily_faction ?? "heavy");
+  const city = Array.isArray(board?.cities) ? board.cities.find((c) => c.id === b.city) : null;
+  let west;
+  if (city) west = city.owner === "west";
+  else {
+    const tx = Number(board?.twin_x ?? -340), tz = Number(board?.twin_z ?? 0);
+    const lx = Number(board?.lily_x ?? 340), lz = Number(board?.lily_z ?? 0);
+    west = Math.hypot(b.x - tx, b.z - tz) <= Math.hypot(b.x - lx, b.z - lz);
+  }
+  const faction = west ? (board?.twin_faction ?? "swarm") : (board?.lily_faction ?? "heavy");
   return faction === "heavy" ? "glass" : "concrete";
 }
 window.htSkylineStyleFor = htSkylineStyleFor;
@@ -4567,7 +4645,8 @@ const HT_SKYLINE_MATERIALS = {
 };
 function syncHairTriggerSkyline(board) {
   const list = Array.isArray(board?.skyline) ? board.skyline : [];
-  const key = `${board?.terrain_seed}|${list.length}|${list[0]?.x ?? ""}|${board?.twin_faction}|${board?.lily_faction}|${board?.twin_x}|${board?.lily_x}`;
+  const owners = Array.isArray(board?.cities) ? board.cities.map((c) => c.owner[0]).join("") : "";
+  const key = `${board?.terrain_seed}|${list.length}|${list[0]?.x ?? ""}|${board?.twin_faction}|${board?.lily_faction}|${board?.twin_x}|${board?.lily_x}|${owners}`;
   if (key === htSkylineKey || !hmRoomGroup) return;
   htSkylineKey = key;
   htSkyline = list;
@@ -4603,6 +4682,66 @@ function syncHairTriggerSkyline(board) {
   htSkylineMesh = group;
 }
 window.syncHairTriggerSkyline = syncHairTriggerSkyline;
+
+// City markers from the rules' city state (`board.cities`, HT_POP): a thin outer ring in the owner's colour
+// (West red, East cyan; it changes colour when the city defects) and an inner unrest ring whose colour runs green ->
+// amber -> red with unrest / defectAt (hidden at 0 unrest). A city that defected in the last economy tick
+// (`board.last_defections`) gets a brighter, thicker owner ring. Drawn from rules state only.
+let htCityRings = null;
+let htCityRingsKey = "";
+function syncHairTriggerCityRings(board) {
+  const cities = Array.isArray(board?.cities) ? board.cities : [];
+  const sky = Array.isArray(board?.skyline) ? board.skyline : [];
+  const defectAt = Number(board?.population?.defectAt ?? 80);
+  const fresh = new Set((Array.isArray(board?.last_defections) ? board.last_defections : []).map((d) => d.city));
+  const key = `${board?.terrain_seed}|${cities.map((c) => `${c.id}:${c.owner}:${c.unrest}:${fresh.has(c.id) ? 1 : 0}`).join(",")}`;
+  if (key === htCityRingsKey || !hmRoomGroup) return;
+  htCityRingsKey = key;
+  if (htCityRings) {
+    hmRoomGroup.remove(htCityRings);
+    htCityRings.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); });
+    htCityRings = null;
+  }
+  if (!cities.length) return;
+  const group = new THREE.Group();
+  group.name = "ht-city-rings";
+  for (const c of cities) {
+    const bs = sky.filter((b) => b.city === c.id);
+    const r = 8 + bs.reduce((a, b) => Math.max(a, Math.hypot(b.x - c.x, b.z - c.z) + Math.hypot(b.w, b.d) / 2), 0);
+    let y = -Infinity;
+    for (let k = 0; k < 16; k++) {
+      const a = (k / 16) * Math.PI * 2;
+      y = Math.max(y, evalHairTriggerMeters(c.x + Math.cos(a) * r, c.z + Math.sin(a) * r));
+    }
+    y = Math.max(y, evalHairTriggerMeters(c.x, c.z)) + 1.5;
+    const isFresh = fresh.has(c.id);
+    const ownerHex = c.owner === "west" ? 0xef4444 : 0x22d3ee;
+    const outer = new THREE.Mesh(
+      new THREE.RingGeometry(r, r + (isFresh ? 4.5 : 1.6), 64),
+      new THREE.MeshBasicMaterial({ color: ownerHex, transparent: true, opacity: isFresh ? 0.95 : 0.6, side: THREE.DoubleSide, depthWrite: false })
+    );
+    outer.rotation.x = -Math.PI / 2;
+    outer.position.set(c.x, y, c.z);
+    outer.name = `ht-city-owner-${c.id}`;
+    group.add(outer);
+    if (c.unrest > 0) {
+      const t = Math.min(1, c.unrest / defectAt);
+      const col = new THREE.Color(0x22c55e).lerp(new THREE.Color(0xf59e0b), Math.min(1, t * 2)).lerp(new THREE.Color(0xdc2626), Math.max(0, t * 2 - 1));
+      const inner = new THREE.Mesh(
+        // arc length shows unrest / defectAt (a full circle = at the defection threshold)
+        new THREE.RingGeometry(r - 4, r - 1, 64, 1, Math.PI / 2, Math.max(0.05, t) * Math.PI * 2),
+        new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false })
+      );
+      inner.rotation.x = -Math.PI / 2;
+      inner.position.set(c.x, y + 0.05, c.z);
+      inner.name = `ht-city-unrest-${c.id}`;
+      group.add(inner);
+    }
+  }
+  hmRoomGroup.add(group);
+  htCityRings = group;
+}
+window.syncHairTriggerCityRings = syncHairTriggerCityRings;
 
 // Irregular spawn: random point in a disc around the rally point (radius HT_UNIT_SPAWN.radius, grows on retries),
 // on dry land (mean sea + HT_UNIT_SPAWN.dryClear, above the tide), not too steep, and >= minGap from live units.
@@ -5381,6 +5520,11 @@ function evalSelWindFieldJS(x, y, z, w0, wz0, swirl) {
 
 // Multi-Biome Procedural Terrain Strata Synthesizer (`beach`, `desert`, `jungle`, `volcanic`, `arctic`, `martian`) across -8.5m .. +250m!
 function htGrimStrataColor(h, xm, zm, craterHeat = 0) {
+  // The colour bands below were written for the old -8.5 m sea datum. Near and below the map's regional sea level
+  // they now follow it (fading out 40 m above the water): on a low-sea map the exposed shelf was coloured as seabed
+  // with a hard per-vertex step, which drew a stippled teal ring around the island at the waterline.
+  const seaNow = Number.isFinite(htRegionalSeaLevel) ? htRegionalSeaLevel : -8.5;
+  h -= (seaNow + 8.5) * clamp(1 - (h - seaNow) / 40, 0, 1);
   const band = 1.6 * Math.sin(xm * 0.048 + zm * 0.037) + 0.85 * Math.cos(xm * 0.14 - zm * 0.11);
   const hv = h + band;
   const biome = htTerrainParams.biome || "volcanic";
@@ -5726,6 +5870,23 @@ function ensureHeightMap3DRoomMounted() {
   oceanHeightTex.minFilter = THREE.LinearFilter;
   oceanHeightTex.magFilter = THREE.LinearFilter;
   window._htOceanHeightTex = oceanHeightTex;
+  // The same bathymetry in metres, half float (linearly filterable), for the ocean's depth tint and shore foam.
+  let oceanBedTex = new THREE.DataTexture(Uint16Array.of(THREE.DataUtils.toHalfFloat(-64.0)), 1, 1, THREE.RedFormat, THREE.HalfFloatType);
+  oceanBedTex.needsUpdate = true;
+  const htUploadOceanBed = (heights, n) => {
+    const data = new Uint16Array(n * n);
+    for (let k = 0; k < n * n; k++) data[k] = THREE.DataUtils.toHalfFloat(heights[k]);
+    if (oceanBedTex.image.width !== n) {
+      oceanBedTex.dispose();
+      oceanBedTex = new THREE.DataTexture(data, n, n, THREE.RedFormat, THREE.HalfFloatType);
+      oceanBedTex.minFilter = THREE.LinearFilter;
+      oceanBedTex.magFilter = THREE.LinearFilter;
+      if (hmOceanUniforms?.u_bedTex) hmOceanUniforms.u_bedTex.value = oceanBedTex;
+    } else {
+      oceanBedTex.image.data = data;
+    }
+    oceanBedTex.needsUpdate = true;
+  };
   window._htOceanHeightData = oceanHeightData;
 
   const buildThreeGeoFromProgressiveBuffers = (bufs) => {
@@ -5775,6 +5936,7 @@ function ensureHeightMap3DRoomMounted() {
     onBathymetryReady: ({ gridN, heightsFloat32, rgba8, provisional }) => {
       oceanHeightData.set(rgba8);
       oceanHeightTex.needsUpdate = true;
+      htUploadOceanBed(heightsFloat32, gridN);
       if (selGpuEngine) {
         selGpuEngine.uploadHeightField(heightsFloat32, gridN, HT_WORLD_SPAN);
       }
@@ -5891,15 +6053,15 @@ function ensureHeightMap3DRoomMounted() {
           return clamp(u_seaLevel - landH, 0.0, 22.0);
         }
         void main() {
-          vec2 wp = (v_uv - 0.5) * 3400.0;
+          vec2 wp = (v_uv - 0.5) * 3400.0; // (world x, world z); was read as wp.z, which never compiled
           float dC = depthAt(v_uv);
           if (dC <= 0.10) {
             gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
             return;
           }
           if (u_seedMode > 0.5) {
-            float eta0 = (sel_water(wp.x, wp.z, u_time, u_wind.x, u_wind.y) + 8.5) * smoothstep(0.10, 2.5, dC);
-            float etaPrev = (sel_water(wp.x, wp.z, u_time - u_dtPde * 0.32, u_wind.x, u_wind.y) + 8.5) * smoothstep(0.10, 2.5, dC);
+            float eta0 = (sel_water(wp.x, wp.y, u_time, u_wind.x, u_wind.y) + 8.5) * smoothstep(0.10, 2.5, dC);
+            float etaPrev = (sel_water(wp.x, wp.y, u_time - u_dtPde * 0.32, u_wind.x, u_wind.y) + 8.5) * smoothstep(0.10, 2.5, dC);
             gl_FragColor = vec4(clamp(eta0, -3.5, 3.5), clamp(etaPrev, -3.5, 3.5), dC, 1.0);
             return;
           }
@@ -5917,7 +6079,7 @@ function ensureHeightMap3DRoomMounted() {
           float c2W = sel_pde_c2(depthAt(v_uv - vec2(u_texel, 0.0)));
 
           // Wind-driven open-ocean swell forcing & boundary wave radiation + warhead/drone splash impulse
-          float edgeR = max(abs(wp.x), abs(wp.z));
+          float edgeR = max(abs(wp.x), abs(wp.y));
           float sponge = u_damp + smoothstep(1420.0, 1680.0, edgeR) * 0.085;
           vec2 wDir = normalize(u_wind + vec2(0.001, 0.001));
           float windPhase = dot(wp, wDir) * 0.024 - u_time * 1.15;
@@ -5930,7 +6092,7 @@ function ensureHeightMap3DRoomMounted() {
           }
           float uNext = sel_pde_wave_step(uC, uPrev, uN, uS, uE, uW, c2C, c2N, c2S, c2E, c2W, u_invDx2, u_dtPde, sponge, force);
           if (edgeR > 1645.0) {
-            float bndEta = (sel_water(wp.x, wp.z, u_time, u_wind.x, u_wind.y) + 8.5) * smoothstep(0.10, 2.5, dC);
+            float bndEta = (sel_water(wp.x, wp.y, u_time, u_wind.x, u_wind.y) + 8.5) * smoothstep(0.10, 2.5, dC);
             uNext = mix(uNext, bndEta, smoothstep(1645.0, 1695.0, edgeR));
           }
           uNext = clamp(uNext, -3.8, 3.8);
@@ -5990,26 +6152,33 @@ function ensureHeightMap3DRoomMounted() {
     hmOceanUniforms.u_usePde.value = 1.0;
   };
 
-  // Simulated ocean: the shallow-water equations (depth-averaged 2-D Navier–Stokes, inviscid, no friction yet),
-  // stepped on the GPU with the SEL kernels swe_step_h / swe_step_qx / swe_step_qz from hair_trigger_ballistics.sel
-  // (generated GLSL in SEL_SWE_GLSL: first-order Rusanov flux on the Audusse hydrostatic reconstruction).
-  // State (h, qx, qz) per cell in RGBA32F ping-pong targets; bed b from the game's bathymetry (terrain + rule craters).
-  // VISUAL ONLY: nothing in the rules reads this state. Sources of motion:
-  //   * open edges: a sponge band relaxes the water toward the analytic surface (sel_water swell + regional sea level
-  //     + the visual tide), so swell and tide enter from the boundary (wind-driven forcing, not a rules event);
-  //   * missile impacts the rules resolved (board.last_arc / last_arcs end points) that land in water displace it.
-  const HT_SWE_N = (() => {
+  // Simulated ocean (M2 of src/sel/SHALLOW_WATER_PLAN.md): the shallow-water equations (depth-averaged 2-D
+  // Navier–Stokes) stepped on the GPU with the SEL kernels from hair_trigger_ballistics.sel (generated GLSL in
+  // SEL_SWE_GLSL): second-order MUSCL face fluxes on the Audusse hydrostatic reconstruction (swe2_face_*), the
+  // bed-slope source (swe2_src) and an SSP-RK2 (Heun) step (swe2_stage_*); then quadratic bottom drag and wind stress
+  // (swe2_drag_q). State (h, qx, qz) per cell in RGBA32F targets; bed b from the game's bathymetry (terrain + rule
+  // craters). VISUAL ONLY: nothing in the rules reads this state. Sources of motion:
+  //   * open edges: a sponge band relaxes the water toward the far-field ocean (analytic swell + mean level + visual
+  //     tide + the progressive tidal wave and its current + wind drift; see htOceanFarField: VISUAL FORCING);
+  //   * wind stress on the whole surface (VISUAL FORCING, amplitude HT_OCEAN_WIND_STRESS);
+  //   * rule-resolved missile impacts in or near water (board.last_arc / last_arcs end points) displace it.
+  const HT_SWE_N_OPTIONS = [256, 512];
+  let htSweN = (() => {
     const q = Number(new URLSearchParams(location.search).get("swe_n"));
-    return q === 128 || q === 256 || q === 512 ? q : 256;
+    if (q === 128 || q === 256 || q === 512) return q;
+    try { return Number(localStorage.getItem("ht_swe_n")) === 512 ? 512 : 256; } catch { return 256; }
   })();
-  const HT_SWE_DX = HT_WORLD_SPAN / HT_SWE_N;
-  const HT_SWE_CFL = 0.2; // the 2-D unsplit first-order step needs <= 0.25 for h >= 0 (see SHALLOW_WATER_PLAN.md)
+  const HT_SWE_CFL = 0.2; // the 2-D unsplit step (first or second order) needs <= 0.25 for h >= 0 (SHALLOW_WATER_PLAN.md)
   const HT_SWE_MAX_SUBSTEPS = 4; // per frame; if a frame needs more, simulated time runs slower than real time
   const HT_SWE_SPONGE = [1450.0, 1700.0]; // metres from the centre (box distance) where edge relaxation ramps in
+  // Solver -> far field blend of the drawn surface and flow (wide, so there is no seam at the box edge).
+  const HT_OCEAN_BLEND = [1250.0, 1660.0];
+  // Foam (visual choices): sources in 1/s, e-folding decay time in s. Foam is a tracer carried by the solver's (u, v).
+  const HT_FOAM_N = 512;
+  const HT_FOAM_DECAY_S = 5.0;
   const htSweFloatOk = () => Boolean(renderer?.capabilities?.isWebGL2 && renderer.extensions?.has?.("EXT_color_buffer_float"));
   // Bed at cell centres, bilinear from the mesher's node-centred bathymetry (gridN nodes over the same span).
-  const htSweBedFromBathymetry = (heights, gridN, out) => {
-    const N = HT_SWE_N;
+  const htSweBedFromBathymetry = (heights, gridN, out, N) => {
     for (let j = 0; j < N; j++) {
       const fz = (((j + 0.5) / N)) * (gridN - 1);
       const z0 = Math.min(gridN - 2, Math.max(0, Math.floor(fz)));
@@ -6027,7 +6196,8 @@ function ensureHeightMap3DRoomMounted() {
   };
   const ensureHairTriggerOceanSwe = () => {
     if (hmOceanSweState) return hmOceanSweState;
-    const N = HT_SWE_N;
+    const N = htSweN;
+    const DX = HT_WORLD_SPAN / N;
     const floatOk = htSweFloatOk();
     const rtOpts = {
       type: floatOk ? THREE.FloatType : THREE.HalfFloatType,
@@ -6040,12 +6210,22 @@ function ensureHeightMap3DRoomMounted() {
       stencilBuffer: false,
       generateMipmaps: false,
     };
+    // U0 (start of step), U1 (after the first RK stage), and the output of the second stage.
     const rtA = new THREE.WebGLRenderTarget(N, N, rtOpts);
     const rtB = new THREE.WebGLRenderTarget(N, N, rtOpts);
+    const rtC = new THREE.WebGLRenderTarget(N, N, rtOpts);
+    // Face fluxes (F_h, F_qn as seen by the low cell, F_qn as seen by the high cell, F_qt): x faces (N+1) x N,
+    // z faces N x (N+1); texel i of rtFx is the face between cells i-1 and i.
+    const rtFx = new THREE.WebGLRenderTarget(N + 1, N, rtOpts);
+    const rtFz = new THREE.WebGLRenderTarget(N, N + 1, rtOpts);
     // Surface for the ocean mesh: (eta - eta0, u, v, h) in half float, linearly filtered (filterable in WebGL2).
     const rtSurf = new THREE.WebGLRenderTarget(N, N, {
       ...rtOpts, type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter,
     });
+    // Foam tracer (r), advected by the solver's velocity, finer than the solver grid.
+    const foamOpts = { ...rtOpts, type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter };
+    const rtFoamA = new THREE.WebGLRenderTarget(HT_FOAM_N, HT_FOAM_N, foamOpts);
+    const rtFoamB = new THREE.WebGLRenderTarget(HT_FOAM_N, HT_FOAM_N, foamOpts);
     const mkBed = () => {
       const t = new THREE.DataTexture(new Float32Array(N * N), N, N, THREE.RedFormat, THREE.FloatType);
       t.minFilter = THREE.NearestFilter;
@@ -6058,19 +6238,81 @@ function ensureHeightMap3DRoomMounted() {
       varying vec2 v_uv;
       void main() { v_uv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }
     `;
+    const glslHead = `
+        precision highp float;
+        precision highp int;
+        precision highp sampler2D;
+    `;
+    // Cell q of the state with closed-wall ghosts (mirror; the normal momentum flips), as in swe_checks.mjs.
+    // Returns (h, qn, qt, b) for faces along axis 0 (x: qn = qx) or 1 (z: qn = qz).
+    const cellGlsl = `
+        vec4 sweCell(sampler2D st, sampler2D bed, ivec2 q, int axis, int n) {
+          bool fx = false, fz = false;
+          if (q.x < 0) { q.x = -1 - q.x; fx = true; } else if (q.x >= n) { q.x = 2 * n - 1 - q.x; fx = true; }
+          if (q.y < 0) { q.y = -1 - q.y; fz = true; } else if (q.y >= n) { q.y = 2 * n - 1 - q.y; fz = true; }
+          vec4 s = texelFetch(st, q, 0);
+          float b = texelFetch(bed, q, 0).r;
+          float qx = fx ? -s.g : s.g;
+          float qz = fz ? -s.b : s.b;
+          return axis == 0 ? vec4(s.r, qx, qz, b) : vec4(s.r, qz, qx, b);
+        }
+    `;
+    const fluxUniforms = {
+      u_state: { value: rtA.texture },
+      u_bed: { value: bedTex[0] },
+      u_n: { value: N },
+      u_axis: { value: 0 },
+    };
+    const fluxMat = new THREE.ShaderMaterial({
+      uniforms: fluxUniforms,
+      depthTest: false,
+      depthWrite: false,
+      vertexShader: quadVert,
+      fragmentShader: `${glslHead}
+        uniform sampler2D u_state;
+        uniform sampler2D u_bed;
+        uniform int u_n;
+        uniform int u_axis;
+        varying vec2 v_uv;
+        ${SEL_SWE_GLSL}
+        ${cellGlsl}
+        void main() {
+          ivec2 p = ivec2(gl_FragCoord.xy);
+          ivec2 d = u_axis == 0 ? ivec2(1, 0) : ivec2(0, 1);
+          // face between cells p - d (L) and p (R)
+          vec4 LL = sweCell(u_state, u_bed, p - 2 * d, u_axis, u_n);
+          vec4 L = sweCell(u_state, u_bed, p - d, u_axis, u_n);
+          vec4 R = sweCell(u_state, u_bed, p, u_axis, u_n);
+          vec4 RR = sweCell(u_state, u_bed, p + d, u_axis, u_n);
+          gl_FragColor = vec4(
+            sel_swe2_face_h(LL.x, LL.y, LL.z, LL.w, L.x, L.y, L.z, L.w, R.x, R.y, R.z, R.w, RR.x, RR.y, RR.z, RR.w),
+            sel_swe2_face_qn_l(LL.x, LL.y, LL.z, LL.w, L.x, L.y, L.z, L.w, R.x, R.y, R.z, R.w, RR.x, RR.y, RR.z, RR.w),
+            sel_swe2_face_qn_r(LL.x, LL.y, LL.z, LL.w, L.x, L.y, L.z, L.w, R.x, R.y, R.z, R.w, RR.x, RR.y, RR.z, RR.w),
+            sel_swe2_face_qt(LL.x, LL.y, LL.z, LL.w, L.x, L.y, L.z, L.w, R.x, R.y, R.z, R.w, RR.x, RR.y, RR.z, RR.w));
+        }
+      `,
+    });
     const stepUniforms = {
       u_state: { value: rtA.texture },
+      u_state0: { value: rtA.texture },
+      u_fx: { value: rtFx.texture },
+      u_fz: { value: rtFz.texture },
       u_bed: { value: bedTex[0] },
       u_bedOld: { value: bedTex[1] },
       u_n: { value: N },
-      u_dx: { value: HT_SWE_DX },
+      u_dx: { value: DX },
       u_dt: { value: 0.05 },
+      u_w: { value: 0.0 },
+      u_final: { value: 0 },
       u_mode: { value: 1 },
       u_eta0: { value: -8.5 },
       u_open: { value: 1.0 },
       u_swellAmp: { value: 1.0 },
       u_time: { value: 0.0 },
       u_wind: { value: new THREE.Vector2(hmWindParams[0], hmWindParams[1]) },
+      u_tide: { value: new THREE.Vector4(1, 0, 0, 0) },
+      u_drift: { value: new THREE.Vector2() },
+      u_tau: { value: new THREE.Vector2() },
       u_imp: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] },
       u_impN: { value: 0 },
     };
@@ -6079,31 +6321,39 @@ function ensureHeightMap3DRoomMounted() {
       depthTest: false,
       depthWrite: false,
       vertexShader: quadVert,
-      fragmentShader: `
-        precision highp float;
-        precision highp int;
-        precision highp sampler2D;
+      fragmentShader: `${glslHead}
         uniform sampler2D u_state;
+        uniform sampler2D u_state0;
+        uniform sampler2D u_fx;
+        uniform sampler2D u_fz;
         uniform sampler2D u_bed;
         uniform sampler2D u_bedOld;
         uniform int u_n;
         uniform float u_dx;
         uniform float u_dt;
+        uniform float u_w;
+        uniform int u_final;
         uniform int u_mode;
         uniform float u_eta0;
         uniform float u_open;
         uniform float u_swellAmp;
         uniform float u_time;
         uniform vec2 u_wind;
+        uniform vec4 u_tide;
+        uniform vec2 u_drift;
+        uniform vec2 u_tau;
         uniform vec4 u_imp[4];
         uniform int u_impN;
         varying vec2 v_uv;
         ${SEL_WATER_GLSL}
         ${SEL_SWE_GLSL}
-        // Boundary level of the open edges: the analytic surface the old ocean draws there (same attenuation).
+        ${cellGlsl}
+        ${HT_OCEAN_FARFIELD_GLSL}
+        // Far-field surface the open edges relax to: the analytic swell (same attenuation the ocean mesh draws),
+        // the mean level (with the daily visual tide) and the progressive tidal wave.
         float boundaryEta(vec2 wp) {
           float atten = 1.0 / (1.0 + 0.00045 * length(wp));
-          return u_eta0 + u_swellAmp * atten * (sel_water(wp.x, wp.y, u_time, u_wind.x, u_wind.y) + 8.5);
+          return u_eta0 + u_swellAmp * atten * (sel_water(wp.x, wp.y, u_time, u_wind.x, u_wind.y) + 8.5) + htFarField(wp, u_tide, u_drift).x;
         }
         void main() {
           ivec2 p = ivec2(gl_FragCoord.xy);
@@ -6122,36 +6372,46 @@ function ensureHeightMap3DRoomMounted() {
             gl_FragColor = wet ? vec4(max(0.0, c.r + bo - bc), c.g, c.b, 1.0) : vec4(max(0.0, u_eta0 - bc), 0.0, 0.0, 1.0);
             return;
           }
-          // Neighbours; outside the grid a closed wall = mirror of the cell (normal momentum negated), as in swe_checks.mjs.
-          int last = u_n - 1;
-          vec4 w = p.x > 0 ? texelFetch(u_state, p + ivec2(-1, 0), 0) : vec4(c.r, -c.g, c.b, 0.0);
-          vec4 e = p.x < last ? texelFetch(u_state, p + ivec2(1, 0), 0) : vec4(c.r, -c.g, c.b, 0.0);
-          vec4 s = p.y > 0 ? texelFetch(u_state, p + ivec2(0, -1), 0) : vec4(c.r, c.g, -c.b, 0.0);
-          vec4 n = p.y < last ? texelFetch(u_state, p + ivec2(0, 1), 0) : vec4(c.r, c.g, -c.b, 0.0);
-          float bw = p.x > 0 ? texelFetch(u_bed, p + ivec2(-1, 0), 0).r : bc;
-          float be = p.x < last ? texelFetch(u_bed, p + ivec2(1, 0), 0).r : bc;
-          float bs = p.y > 0 ? texelFetch(u_bed, p + ivec2(0, -1), 0).r : bc;
-          float bn = p.y < last ? texelFetch(u_bed, p + ivec2(0, 1), 0).r : bc;
+          // One SSP-RK2 stage from the face fluxes of this stage's state (SEL swe2_stage_*, swe2_src).
+          vec4 c0 = texelFetch(u_state0, p, 0);
+          vec4 fe = texelFetch(u_fx, p + ivec2(1, 0), 0);
+          vec4 fw = texelFetch(u_fx, p, 0);
+          vec4 fn = texelFetch(u_fz, p + ivec2(0, 1), 0);
+          vec4 fs = texelFetch(u_fz, p, 0);
+          vec4 W = sweCell(u_state, u_bed, p - ivec2(1, 0), 0, u_n);
+          vec4 E = sweCell(u_state, u_bed, p + ivec2(1, 0), 0, u_n);
+          vec4 S = sweCell(u_state, u_bed, p - ivec2(0, 1), 1, u_n);
+          vec4 Nn = sweCell(u_state, u_bed, p + ivec2(0, 1), 1, u_n);
+          float sx = sel_swe2_src(W.x, W.w, c.r, bc, E.x, E.w);
+          float sz = sel_swe2_src(S.x, S.w, c.r, bc, Nn.x, Nn.w);
           float dtDx = u_dt / u_dx;
-          float hN = sel_swe_step_h(c.r, c.g, c.b, bc, w.r, w.g, w.b, bw, e.r, e.g, e.b, be, s.r, s.g, s.b, bs, n.r, n.g, n.b, bn, dtDx);
-          float qxN = sel_swe_step_qx(c.r, c.g, c.b, bc, w.r, w.g, w.b, bw, e.r, e.g, e.b, be, s.r, s.g, s.b, bs, n.r, n.g, n.b, bn, dtDx);
-          float qzN = sel_swe_step_qz(c.r, c.g, c.b, bc, w.r, w.g, w.b, bw, e.r, e.g, e.b, be, s.r, s.g, s.b, bs, n.r, n.g, n.b, bn, dtDx);
-          // Rule-resolved impacts: a zero-net-volume displacement A (1 - r^2/R^2) exp(-r^2/R^2) of wet cells.
-          for (int k = 0; k < 4; k++) {
-            if (k >= u_impN) break;
-            vec4 im = u_imp[k];
-            vec2 d = wp - im.xy;
-            float r2 = dot(d, d) / (im.w * im.w);
-            if (r2 < 9.0 && hN >= 0.001) hN = max(0.0, hN + im.z * (1.0 - r2) * exp(-r2));
-          }
-          if (u_open > 0.5) {
+          float hN = sel_swe2_stage_h(c0.r, c.r, fe.x, fw.x, fn.x, fs.x, dtDx, u_w);
+          float qxN = sel_swe2_stage_q(c0.g, c.g, fe.y, fw.z, fn.w, fs.w, sx, dtDx, u_w);
+          float qzN = sel_swe2_stage_q(c0.b, c.b, fe.w, fw.w, fn.y, fs.z, sz, dtDx, u_w);
+          if (u_final == 1 && u_open > 0.5) {
+            // Bottom drag and wind stress (SEL swe2_drag_q), once per step after the second stage.
+            float sp = length(vec2(qxN, qzN)) / max(hN, 0.001);
+            float qx2 = sel_swe2_drag_q(qxN, hN, sp, u_tau.x, u_dt);
+            float qz2 = sel_swe2_drag_q(qzN, hN, sp, u_tau.y, u_dt);
+            qxN = qx2;
+            qzN = qz2;
+            // Rule-resolved impacts: a zero-net-volume displacement A (1 - r^2/R^2) exp(-r^2/R^2) of wet cells.
+            for (int k = 0; k < 4; k++) {
+              if (k >= u_impN) break;
+              vec4 im = u_imp[k];
+              vec2 d = wp - im.xy;
+              float r2 = dot(d, d) / (im.w * im.w);
+              if (r2 < 9.0 && hN >= 0.001) hN = max(0.0, hN + im.z * (1.0 - r2) * exp(-r2));
+            }
             float edgeR = max(abs(wp.x), abs(wp.y));
             float sig = 1.5 * smoothstep(${HT_SWE_SPONGE[0].toFixed(1)}, ${HT_SWE_SPONGE[1].toFixed(1)}, edgeR);
             if (sig > 0.0) {
               float a = 1.0 - exp(-sig * u_dt);
-              hN = mix(hN, max(0.0, boundaryEta(wp) - bc), a);
-              qxN *= 1.0 - a;
-              qzN *= 1.0 - a;
+              float hT = max(0.0, boundaryEta(wp) - bc);
+              vec2 uT = htFarField(wp, u_tide, u_drift).yz;
+              hN = mix(hN, hT, a);
+              qxN = mix(qxN, hT * uT.x, a);
+              qzN = mix(qzN, hT * uT.y, a);
             }
           }
           gl_FragColor = vec4(hN, qxN, qzN, 1.0);
@@ -6168,9 +6428,7 @@ function ensureHeightMap3DRoomMounted() {
       depthTest: false,
       depthWrite: false,
       vertexShader: quadVert,
-      fragmentShader: `
-        precision highp float;
-        precision highp sampler2D;
+      fragmentShader: `${glslHead}
         uniform sampler2D u_state;
         uniform sampler2D u_bed;
         uniform float u_eta0;
@@ -6180,10 +6438,91 @@ function ensureHeightMap3DRoomMounted() {
           vec4 c = texelFetch(u_state, p, 0);
           float b = texelFetch(u_bed, p, 0).r;
           bool wet = c.r >= 0.05;
-          // Dry cells: put the surface 0.6 m under the mean level so the terrain (above it there) hides it.
-          float etaRel = wet ? (b + c.r - u_eta0) : -0.6;
+          // Dry cells next to water carry the mean free surface of their wet neighbours (5 cm lower), so the drawn
+          // surface stays level across the shoreline and the terrain cuts a smooth coastline; a dry cell with no wet
+          // neighbour sits 0.6 m under the mean level (hidden by the terrain). Before, every dry cell was put at
+          // -0.6 m, and the surface sloped down over one 13 m cell at the shore: a staircase coastline.
+          float etaRel = b + c.r - u_eta0;
+          if (!wet) {
+            float sum = 0.0, cnt = 0.0;
+            for (int dj = -1; dj <= 1; dj++) for (int di = -1; di <= 1; di++) {
+              ivec2 q = clamp(p + ivec2(di, dj), ivec2(0), ivec2(textureSize(u_state, 0) - 1));
+              vec4 cq = texelFetch(u_state, q, 0);
+              if (cq.r >= 0.05) { sum += texelFetch(u_bed, q, 0).r + cq.r - u_eta0; cnt += 1.0; }
+            }
+            etaRel = cnt > 0.0 ? sum / cnt - 0.05 : -0.6;
+          }
           vec2 u = wet ? c.gb / c.r : vec2(0.0);
           gl_FragColor = vec4(etaRel, u, wet ? c.r : 0.0);
+        }
+      `,
+    });
+    // Foam: semi-Lagrangian transport by the solver's velocity once per frame (back-trace with the midpoint
+    // velocity), exponential decay, and sources where the flow would whiten water. The sources and their
+    // strengths are visual choices; where foam goes is the solver's flow.
+    const foamUniforms = {
+      u_foam: { value: rtFoamA.texture },
+      u_surf: { value: rtSurf.texture },
+      u_dtF: { value: 0.016 },
+      u_sweTexel: { value: 1.0 / N },
+      u_imp: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] },
+      u_impN: { value: 0 },
+      u_reset: { value: 0 },
+    };
+    const foamMat = new THREE.ShaderMaterial({
+      uniforms: foamUniforms,
+      depthTest: false,
+      depthWrite: false,
+      vertexShader: quadVert,
+      fragmentShader: `${glslHead}
+        uniform sampler2D u_foam;
+        uniform sampler2D u_surf;
+        uniform float u_dtF;
+        uniform float u_sweTexel;
+        uniform vec4 u_imp[4];
+        uniform int u_impN;
+        uniform int u_reset;
+        varying vec2 v_uv;
+        void main() {
+          if (u_reset == 1) { gl_FragColor = vec4(0.0); return; }
+          const float SPAN = ${HT_WORLD_SPAN.toFixed(1)};
+          vec2 uv = v_uv;
+          vec4 s = texture2D(u_surf, uv);
+          if (s.a < 0.05) { gl_FragColor = vec4(0.0); return; } // dry
+          vec2 vel = s.gb;
+          vec2 mid = uv - 0.5 * u_dtF * vel / SPAN;
+          vec2 velMid = texture2D(u_surf, mid).gb;
+          float f = texture2D(u_foam, uv - u_dtF * velMid / SPAN).r;
+          // Relaxation toward a bounded target: f <- f*a + target*(1-a). The result is a convex combination of
+          // advected values and targets, so it can never exceed the largest target (0.55), whatever the run length.
+          // (It used to be f*a + dt*src with src up to ~1.6 1/s and a 5 s decay: equilibrium src*5 >> 1, so every
+          // shelf and current saturated at 1.0 after a few minutes and drew as a flat white sheet.)
+          float a = exp(-u_dtF / ${HT_FOAM_DECAY_S.toFixed(1)});
+          // Local flow: speed, vorticity, divergence, surface slope (central differences over one solver cell).
+          float t = u_sweTexel, dx2 = 2.0 * SPAN * t;
+          vec4 sE = texture2D(u_surf, uv + vec2(t, 0.0)), sW = texture2D(u_surf, uv - vec2(t, 0.0));
+          vec4 sN = texture2D(u_surf, uv + vec2(0.0, t)), sS = texture2D(u_surf, uv - vec2(0.0, t));
+          float vort = (sE.b - sW.b) / dx2 - (sN.g - sS.g) / dx2;
+          float div = (sE.g - sW.g) / dx2 + (sN.b - sS.b) / dx2;
+          float slope = length(vec2(sE.r - sW.r, sN.r - sS.r)) / dx2;
+          float sp = length(vel);
+          float target = 0.22 * smoothstep(1.5, 4.0, sp)                                     // fast current
+                       + 0.22 * smoothstep(0.02, 0.08, abs(vort)) * smoothstep(0.5, 1.5, sp)    // shear / eddies
+                       + 0.35 * smoothstep(0.02, 0.08, slope) * smoothstep(0.0, 0.006, -div)    // steep, converging front
+                       + 0.15 * (1.0 - smoothstep(0.3, 1.2, s.a)) * smoothstep(0.3, 0.9, sp);   // swash at the shoreline
+          vec2 wp = (uv - 0.5) * SPAN;
+          // No foam sources in the sponge / blend band at the box edge: the relaxation to the far field there is
+          // numerical, not physical, and its shear drew the box outline as a white frame.
+          target = min(target, 0.55) * (1.0 - smoothstep(1100.0, 1300.0, max(abs(wp.x), abs(wp.y))));
+          f = f * a + target * (1.0 - a);
+          // Rule-resolved impacts: a white disc that then decays and drifts (bounded by 1).
+          for (int k = 0; k < 4; k++) {
+            if (k >= u_impN) break;
+            float r = length(wp - u_imp[k].xy) / u_imp[k].w;
+            f = max(f, 0.9 * exp(-r * r * 2.0));
+          }
+          f = clamp(f, 0.0, 1.0);
+          gl_FragColor = vec4(f, 0.0, 0.0, 1.0);
         }
       `,
     });
@@ -6193,21 +6532,21 @@ function ensureHeightMap3DRoomMounted() {
     quad.frustumCulled = false;
     scene.add(quad);
     hmOceanSweState = {
-      N, dx: HT_SWE_DX, floatOk, rtA, rtB, rtSurf, bedTex, bedCur: 0, scene, cam, quad, stepMat, surfMat,
-      stepUniforms, surfUniforms,
+      N, dx: DX, floatOk, rtA, rtB, rtC, rtFx, rtFz, rtSurf, rtFoamA, rtFoamB, bedTex, bedCur: 0, scene, cam, quad,
+      fluxMat, stepMat, surfMat, foamMat, fluxUniforms, stepUniforms, surfUniforms, foamUniforms,
       bedHost: new Float32Array(N * N), bedReady: false, bedPending: null, needsSeed: true, seedSig: "",
-      dt: 0.05, hMax: 0, simAccum: 0, lastMs: 0, simTime: 0,
+      dt: 0.05, hMax: 0, simAccum: 0, lastMs: 0, simTime: 0, foamImpacts: [], foamLastMs: 0, foamReset: true,
       impulses: [], stats: { steps: 0, impulses: 0, droppedSimMs: 0, compileMs: null, lastStepMs: 0, seeds: 0, rebeds: 0 },
       closed: false, paused: false,
     };
     if (htSweBathy) hmOceanSweState.bedPending = htSweBathy;
-    // Compile both programs off the main thread where KHR_parallel_shader_compile exists: the step shader inlines
-    // three ~500-line SEL kernels and a synchronous first compile stalled the page.
+    // Compile the programs off the main thread where KHR_parallel_shader_compile exists: the flux shader inlines
+    // four long SEL kernels and a synchronous first compile would stall the page.
     const st0 = hmOceanSweState;
     st0.ready = false;
     const t0 = performance.now();
     const compileScene = new THREE.Scene();
-    for (const m of [stepMat, surfMat]) {
+    for (const m of [fluxMat, stepMat, surfMat, foamMat]) {
       const q = new THREE.Mesh(quad.geometry, m);
       q.frustumCulled = false;
       compileScene.add(q);
@@ -6220,6 +6559,26 @@ function ensureHeightMap3DRoomMounted() {
     }
     return hmOceanSweState;
   };
+  // Free the solver (grid size change or mode off); the next ensure builds a fresh one.
+  const htSweDispose = () => {
+    const st = hmOceanSweState;
+    if (!st) return;
+    for (const rt of [st.rtA, st.rtB, st.rtC, st.rtFx, st.rtFz, st.rtSurf, st.rtFoamA, st.rtFoamB]) rt.dispose();
+    for (const t of st.bedTex) t.dispose();
+    for (const m of [st.fluxMat, st.stepMat, st.surfMat, st.foamMat]) m.dispose();
+    st.quad.geometry.dispose();
+    hmOceanSweState = null;
+    if (hmOceanUniforms?.u_useSwe) hmOceanUniforms.u_useSwe.value = 0.0;
+  };
+  window.htSetSweGrid = (n) => {
+    const v = HT_SWE_N_OPTIONS.includes(Number(n)) ? Number(n) : 256;
+    try { localStorage.setItem("ht_swe_n", String(v)); } catch {}
+    if (v === htSweN && hmOceanSweState) return v;
+    htSweN = v;
+    htSweDispose();
+    return v;
+  };
+  window.htGetSweGrid = () => htSweN;
   const htSweRender = (st, mat, target) => {
     st.quad.material = mat;
     renderer.setRenderTarget(target);
@@ -6227,12 +6586,12 @@ function ensureHeightMap3DRoomMounted() {
   };
   // Mean level the solver is seeded to and relaxed toward: regional sea level + biome offset + visual tide.
   const htSweEta0 = () => -8.5 + htWaterOffsetTotal();
-  // dt from the CFL bound: the deepest water (mean level + tide + swell head-room - lowest bed) and a 4 m/s current
-  // margin; CFL 0.2 < 0.25. Recomputed whenever the bed or the mean level changes. Checked by readback in tests.
+  // dt from the CFL bound: the deepest water (mean level + tide + swell and tidal-wave head-room - lowest bed) and a
+  // 4 m/s current margin; CFL 0.2 < 0.25. Recomputed whenever the bed or the mean level changes.
   const htSweUpdateDt = (st) => {
     let bMin = Infinity;
     for (let k = 0; k < st.bedHost.length; k++) if (st.bedHost[k] < bMin) bMin = st.bedHost[k];
-    st.hMax = Math.max(0.5, htSweEta0() + HT_TIDE_AMPLITUDE + 2.5 - bMin);
+    st.hMax = Math.max(0.5, htSweEta0() + HT_TIDE_AMPLITUDE + 2.5 + htOceanTideEtaAmp() - bMin);
     st.dt = (HT_SWE_CFL * st.dx) / (Math.sqrt(9.81 * st.hMax) + 4.0);
     st.stepUniforms.u_dt.value = st.dt;
   };
@@ -6241,7 +6600,7 @@ function ensureHeightMap3DRoomMounted() {
     st.bedPending = null;
     const next = 1 - st.bedCur;
     const nb = st.bedTex[next].image.data;
-    htSweBedFromBathymetry(pend.heights, pend.gridN, nb);
+    htSweBedFromBathymetry(pend.heights, pend.gridN, nb, st.N);
     // Same map if the bed moved by more than a crater depth (6 m) in under 0.2 % of the cells; else a new map.
     let moved = 0;
     for (let k = 0; k < nb.length; k++) if (Math.abs(nb[k] - st.bedHost[k]) > 6.0) moved++;
@@ -6265,32 +6624,65 @@ function ensureHeightMap3DRoomMounted() {
     st.seedSig = pend.sig;
     st.bedCur = next;
     st.stepUniforms.u_bed.value = st.bedTex[next];
+    st.fluxUniforms.u_bed.value = st.bedTex[next];
     st.surfUniforms.u_bed.value = st.bedTex[next];
     htSweUpdateDt(st);
   };
   // Called where the rules' resolved missile impacts are animated (main arc end, salvo warheads not intercepted).
-  // Amplitude and radius are visual choices (the rules' craters are 3-16 m, below one 13 m cell), not a yield model.
-  window.htSweImpact = (x, z, amp = -6.0, radius = 45.0) => {
+  // An impact in water, or on land with water within its radius, displaces the wet cells (zero net volume) and
+  // seeds foam there. Amplitude and radius are VISUAL CHOICES per event type (the rules' craters are 3-16 m,
+  // below one 13 m cell), not a yield model: main missile A = -6 m, R = 60 m; salvo warhead A = -3.5 m, R = 38 m.
+  const HT_SWE_IMPACT = { main: [-6.0, 60.0], salvo: [-3.5, 38.0] };
+  window.htSweImpact = (x, z, kind = "main") => {
     if (!htUseOceanSwe || !hmOceanSweState || hmOceanSweState.paused) return false;
     const st = hmOceanSweState;
     st.stats.impactsSeen = (st.stats.impactsSeen || 0) + 1;
+    const [amp, radius] = HT_SWE_IMPACT[kind] || HT_SWE_IMPACT.main;
+    if (Math.max(Math.abs(x), Math.abs(z)) > HT_WORLD_SPAN * 0.5) return false;
     const seaNow = htSweEta0();
-    if (!(evalHairTriggerMeters(x, z) < seaNow) || Math.max(Math.abs(x), Math.abs(z)) > HT_WORLD_SPAN * 0.5) return false;
+    let wet = evalHairTriggerMeters(x, z) < seaNow;
+    for (let k = 0; k < 16 && !wet; k++) {
+      const r = (k < 8 ? 0.5 : 1.0) * radius, a = (k % 8) * Math.PI / 4;
+      wet = evalHairTriggerMeters(x + r * Math.cos(a), z + r * Math.sin(a)) < seaNow;
+    }
+    if (!wet) return false;
     st.impulses.push([x, z, amp, radius]);
     if (st.impulses.length > 8) st.impulses.shift();
+    st.foamImpacts.push([x, z, 0, radius]);
+    if (st.foamImpacts.length > 4) st.foamImpacts.shift();
     st.stats.impulses += 1;
+    st.stats.lastImpact = { x, z, kind, inWater: evalHairTriggerMeters(x, z) < seaNow, t: performance.now() };
     return true;
+  };
+  // Forcing uniforms for the current simulated time (same far field the ocean mesh draws).
+  const htSweSetForcing = (st, w0, wz0) => {
+    const u = st.stepUniforms;
+    htOceanTideUniform(u.u_tide.value, u.u_time.value);
+    htOceanDriftUniform(u.u_drift.value, w0, wz0);
+    htOceanWindStress(u.u_tau.value, w0, wz0);
   };
   const htSweStepOnce = (st) => {
     const u = st.stepUniforms;
     u.u_mode.value = 0;
+    u.u_open.value = st.closed ? 0.0 : 1.0;
     const take = st.impulses.splice(0, 4);
+    // stage 1: U1 = U0 + dt L(U0)
+    st.fluxUniforms.u_state.value = st.rtA.texture;
+    st.fluxUniforms.u_axis.value = 0; htSweRender(st, st.fluxMat, st.rtFx);
+    st.fluxUniforms.u_axis.value = 1; htSweRender(st, st.fluxMat, st.rtFz);
+    u.u_state.value = st.rtA.texture; u.u_state0.value = st.rtA.texture;
+    u.u_w.value = 0.0; u.u_final.value = 0; u.u_impN.value = 0;
+    htSweRender(st, st.stepMat, st.rtB);
+    // stage 2: U = 0.5 U0 + 0.5 (U1 + dt L(U1)), then drag, wind, impacts, sponge
+    st.fluxUniforms.u_state.value = st.rtB.texture;
+    st.fluxUniforms.u_axis.value = 0; htSweRender(st, st.fluxMat, st.rtFx);
+    st.fluxUniforms.u_axis.value = 1; htSweRender(st, st.fluxMat, st.rtFz);
+    u.u_state.value = st.rtB.texture; u.u_state0.value = st.rtA.texture;
+    u.u_w.value = 0.5; u.u_final.value = 1;
     u.u_impN.value = take.length;
     for (let k = 0; k < take.length; k++) u.u_imp.value[k].set(...take[k]);
-    u.u_open.value = st.closed ? 0.0 : 1.0;
-    u.u_state.value = st.rtA.texture;
-    htSweRender(st, st.stepMat, st.rtB);
-    [st.rtA, st.rtB] = [st.rtB, st.rtA];
+    htSweRender(st, st.stepMat, st.rtC);
+    [st.rtA, st.rtC] = [st.rtC, st.rtA];
     st.simTime += st.dt;
     u.u_time.value += st.dt;
     st.stats.steps += 1;
@@ -6300,6 +6692,7 @@ function ensureHeightMap3DRoomMounted() {
     u.u_mode.value = 1;
     htSweRender(st, st.stepMat, st.rtA);
     st.needsSeed = false;
+    st.foamReset = true;
     st.stats.seeds += 1;
     st.seedMean = u.u_eta0.value - htTideOffset();
   };
@@ -6308,6 +6701,19 @@ function ensureHeightMap3DRoomMounted() {
     st.surfUniforms.u_eta0.value = st.stepUniforms.u_eta0.value;
     htSweRender(st, st.surfMat, st.rtSurf);
   };
+  const htSweFoamFrame = (st, dtF) => {
+    const f = st.foamUniforms;
+    f.u_dtF.value = dtF;
+    f.u_reset.value = st.foamReset ? 1 : 0;
+    st.foamReset = false;
+    f.u_foam.value = st.rtFoamA.texture;
+    f.u_surf.value = st.rtSurf.texture;
+    const take = st.foamImpacts.splice(0, 4);
+    f.u_impN.value = take.length;
+    for (let k = 0; k < take.length; k++) f.u_imp.value[k].set(...take[k]);
+    htSweRender(st, st.foamMat, st.rtFoamB);
+    [st.rtFoamA, st.rtFoamB] = [st.rtFoamB, st.rtFoamA];
+  };
 
   window.stepHairTriggerOceanSwe = (timeSec, w0, wz0) => {
     const c0 = performance.now();
@@ -6315,16 +6721,73 @@ function ensureHeightMap3DRoomMounted() {
     const ms = performance.now() - c0;
     if (hmOceanSweState && ms > (hmOceanSweState.stats.maxCallMs || 0)) hmOceanSweState.stats.maxCallMs = Math.round(ms * 10) / 10;
   };
+  const htSweBindOcean = (st) => {
+    hmOceanUniforms.u_sweSurf.value = st.rtSurf.texture;
+    hmOceanUniforms.u_sweFoam.value = st.rtFoamA.texture;
+    hmOceanUniforms.u_sweTexel.value = 1.0 / st.N;
+    // The far field the ocean draws follows the solver's clock, so it matches what the open edges relax to.
+    hmOceanUniforms.u_flowTime.value = st.stepUniforms.u_time.value;
+    htOceanTideUniform(hmOceanUniforms.u_tide.value, st.stepUniforms.u_time.value);
+    hmOceanUniforms.u_useSwe.value = 1.0;
+  };
+  // Turn the simulated ocean off (back to the analytic ocean) for this session, with the reason in the HUD.
+  const htSweGiveUp = (reason) => {
+    htUseOceanSwe = false;
+    if (hmOceanUniforms?.u_useSwe) hmOceanUniforms.u_useSwe.value = 0.0;
+    if (hmOceanSweState) hmOceanSweState.stats.disabledReason = reason;
+    window.__htSweDisabledReason = reason;
+    console.warn(`[hair-trigger] shallow-water ocean turned off: ${reason}`);
+    try { applyHairTriggerPerfProfile({ fromGovernor: true, reasonText: `🌊 Shallow-water sim off: ${reason}` }); } catch {}
+  };
+  // Health check every 10 s (one readback of the drawn surface, a few ms): a NaN, a speed over 15 m/s, or more than
+  // 2% of wet cells over 3 m/s re-seeds the solver (measured healthy runs: max 4-8 m/s, under 0.3% over 3 m/s).
+  // Three re-seeds within 10 minutes turn the simulated ocean off instead of drawing a broken one.
+  const HT_SWE_HEALTH = { everyMs: 10000, maxSpeed: 15.0, fastSpeed: 3.0, fastFrac: 0.02, maxResets: 3, windowMs: 600000 };
+  const htSweHealthCheck = (st) => {
+    const n = st.N;
+    const raw = new Uint16Array(n * n * 4);
+    renderer.readRenderTargetPixels(st.rtSurf, 0, 0, n, n, raw);
+    const f16 = THREE.DataUtils.fromHalfFloat;
+    let wet = 0, fast = 0, maxSp = 0, bad = 0;
+    for (let k = 0; k < n * n * 4; k += 8) { // every other cell
+      const h = f16(raw[k + 3]);
+      if (!Number.isFinite(h)) { bad++; continue; }
+      if (h < 0.05) continue;
+      const u = f16(raw[k + 1]), v = f16(raw[k + 2]);
+      if (!Number.isFinite(u) || !Number.isFinite(v)) { bad++; continue; }
+      const sp = Math.hypot(u, v);
+      wet++;
+      if (sp > maxSp) maxSp = sp;
+      if (sp > HT_SWE_HEALTH.fastSpeed) fast++;
+    }
+    const fastFrac = wet ? fast / wet : 0;
+    st.stats.health = { maxSpeed: Math.round(maxSp * 100) / 100, fastFrac: Math.round(fastFrac * 1e4) / 1e4, bad, wet };
+    if (bad > 0 || maxSp > HT_SWE_HEALTH.maxSpeed || fastFrac > HT_SWE_HEALTH.fastFrac) {
+      const now = performance.now();
+      st.healthResets = (st.healthResets || []).filter((t) => now - t < HT_SWE_HEALTH.windowMs);
+      st.healthResets.push(now);
+      st.stats.healthResets = (st.stats.healthResets || 0) + 1;
+      console.warn(`[hair-trigger] shallow-water health check failed (max ${maxSp.toFixed(1)} m/s, ${(fastFrac * 100).toFixed(1)}% fast, ${bad} non-finite): re-seeding`);
+      if (st.healthResets.length >= HT_SWE_HEALTH.maxResets) {
+        htSweGiveUp(`unstable (${st.healthResets.length} failed health checks in 10 min)`);
+        return;
+      }
+      st.needsSeed = true;
+      st.foamReset = true;
+    }
+  };
   const htSweStepFrame = (timeSec, w0, wz0) => {
     if (!htUseOceanSwe || !hmOceanUniforms || renderer?.xr?.isPresenting) {
       if (hmOceanUniforms?.u_useSwe) hmOceanUniforms.u_useSwe.value = 0.0;
       return;
     }
+    // Without float32 render targets the state would be half float: measured, it blows up within a minute
+    // (spikes of tens of metres). Use the analytic ocean instead.
+    if (!htSweFloatOk()) { htSweGiveUp("this GPU has no float32 render targets (EXT_color_buffer_float)"); return; }
     const st = ensureHairTriggerOceanSwe();
     if (!st.ready) return; // programs still compiling: the analytic ocean keeps drawing
     if (st.paused) { // test hook: the checks step the solver themselves
-      hmOceanUniforms.u_sweSurf.value = st.rtSurf.texture;
-      hmOceanUniforms.u_useSwe.value = 1.0;
+      htSweBindOcean(st);
       return;
     }
     const prevTarget = renderer.getRenderTarget(); // before any pass (the bed update renders too)
@@ -6338,6 +6801,7 @@ function ensureHeightMap3DRoomMounted() {
     u.u_eta0.value = eta0;
     u.u_wind.value.set(w0, wz0);
     const nowMs = performance.now();
+    const frameS = Math.min(0.25, Math.max(0, (nowMs - (st.lastMs || nowMs)) / 1000));
     if (st.needsSeed) {
       htSweUpdateDt(st);
       u.u_time.value = timeSec;
@@ -6345,7 +6809,6 @@ function ensureHeightMap3DRoomMounted() {
       st.lastMs = nowMs;
       st.simAccum = 0;
     } else {
-      const frameS = Math.min(0.25, Math.max(0, (nowMs - (st.lastMs || nowMs)) / 1000));
       st.lastMs = nowMs;
       st.simAccum += frameS;
       let n = Math.floor(st.simAccum / st.dt);
@@ -6357,13 +6820,25 @@ function ensureHeightMap3DRoomMounted() {
         st.simAccum -= n * st.dt;
       }
       if (n === 0 && st.impulses.length) n = 1;
-      for (let k = 0; k < n; k++) htSweStepOnce(st);
+      for (let k = 0; k < n; k++) {
+        htSweSetForcing(st, w0, wz0);
+        htSweStepOnce(st);
+      }
       st.stats.lastStepCount = n;
     }
     htSweWriteSurface(st);
+    if (!st.paused) {
+      const nowH = performance.now();
+      if (!st.healthMs) st.healthMs = nowH;
+      if (nowH - st.healthMs > HT_SWE_HEALTH.everyMs) {
+        st.healthMs = nowH;
+        htSweHealthCheck(st);
+        if (!htUseOceanSwe) { renderer.setRenderTarget(prevTarget); return; }
+      }
+    }
+    htSweFoamFrame(st, Math.max(frameS, 1e-3));
     renderer.setRenderTarget(prevTarget);
-    hmOceanUniforms.u_sweSurf.value = st.rtSurf.texture;
-    hmOceanUniforms.u_useSwe.value = 1.0;
+    htSweBindOcean(st);
   };
 
   // Test hooks (used by the GPU checks; no effect unless called).
@@ -6378,7 +6853,26 @@ function ensureHeightMap3DRoomMounted() {
       renderer.readRenderTargetPixels(st.rtA, 0, 0, st.N, st.N, out);
       return out;
     },
+    // Read the drawn surface (eta - eta0, u, v, h), half float, as Float32Array RGBA.
+    readSurf: () => {
+      const st = hmOceanSweState;
+      if (!st) return null;
+      const out = new Uint16Array(st.N * st.N * 4);
+      renderer.readRenderTargetPixels(st.rtSurf, 0, 0, st.N, st.N, out);
+      return Float32Array.from(out, (h) => THREE.DataUtils.fromHalfFloat(h));
+    },
     readBed: () => (hmOceanSweState ? Float32Array.from(hmOceanSweState.bedHost) : null),
+    // Read the foam tracer (the one the ocean draws), half float, as Float32Array (one value per texel).
+    readFoam: () => {
+      const st = hmOceanSweState;
+      if (!st) return null;
+      const n = st.rtFoamA.width;
+      const out = new Uint16Array(n * n * 4);
+      renderer.readRenderTargetPixels(st.rtFoamA, 0, 0, n, n, out);
+      const f = new Float32Array(n * n);
+      for (let k = 0; k < n * n; k++) f[k] = THREE.DataUtils.fromHalfFloat(out[4 * k]);
+      return f;
+    },
     write: (rgba) => {
       const st = hmOceanSweState;
       const tex = new THREE.DataTexture(Float32Array.from(rgba), st.N, st.N, THREE.RGBAFormat, THREE.FloatType);
@@ -6399,7 +6893,8 @@ function ensureHeightMap3DRoomMounted() {
       const st = hmOceanSweState;
       if (dt) { st.dt = dt; st.stepUniforms.u_dt.value = dt; }
       const prev = renderer.getRenderTarget();
-      for (let k = 0; k < n; k++) htSweStepOnce(st);
+      const [w0, wz0] = hmWindParams;
+      for (let k = 0; k < n; k++) { htSweSetForcing(st, w0, wz0); htSweStepOnce(st); }
       htSweWriteSurface(st);
       renderer.setRenderTarget(prev);
     },
@@ -6407,21 +6902,23 @@ function ensureHeightMap3DRoomMounted() {
     setPaused: (v) => { if (hmOceanSweState) hmOceanSweState.paused = Boolean(v); },
     reseed: () => { if (hmOceanSweState) hmOceanSweState.needsSeed = true; },
     applyPendingBed: () => { const st = hmOceanSweState; st.bedPending = htSweBathy; const prev = renderer.getRenderTarget(); htSweApplyBed(st); renderer.setRenderTarget(prev); return st.lastBed; },
-    // Synchronous compile + first draw of a fresh copy of the step program (unique define: no program cache hit).
+    // Synchronous compile + first draw of fresh copies of the flux and step programs (unique define: no cache hit).
     compileProbe: () => {
       const st = hmOceanSweState;
-      const m = st.stepMat.clone();
-      m.defines = { SWE_COMPILE_PROBE: `${Date.now()}_${Math.random()}` };
       const prev = renderer.getRenderTarget();
       const px = new Float32Array(4);
       const t0 = performance.now();
-      st.stepUniforms.u_mode.value = 0;
-      htSweRender(st, m, st.rtB);
+      const mf = st.fluxMat.clone(); mf.defines = { SWE_COMPILE_PROBE: `${Date.now()}_${Math.random()}` };
+      const ms = st.stepMat.clone(); ms.defines = { SWE_COMPILE_PROBE: `${Date.now()}_${Math.random()}` };
+      st.fluxUniforms.u_state.value = st.rtA.texture;
+      htSweRender(st, mf, st.rtFx);
+      st.stepUniforms.u_mode.value = 0; st.stepUniforms.u_final.value = 0;
+      htSweRender(st, ms, st.rtB);
       renderer.readRenderTargetPixels(st.rtB, 0, 0, 1, 1, px);
-      const ms = performance.now() - t0;
+      const dtMs = performance.now() - t0;
       renderer.setRenderTarget(prev);
-      m.dispose();
-      return ms;
+      mf.dispose(); ms.dispose();
+      return dtMs;
     },
     // Point the camera like a manual orbit (manual-camera hold, as the W/E presets do), for screenshots.
     view: (ex, ey, ez, tx, ty, tz) => {
@@ -6430,6 +6927,9 @@ function ensureHeightMap3DRoomMounted() {
       orbitControls.target.set(tx, ty, tz);
       orbitControls.update();
     },
+    // Hide or show the ocean mesh (diagnostics: tell ocean artifacts from terrain ones).
+    rebuildTerrain: () => { hmProgressiveMesher.rebuildInstantAndQueueRefinement(hmPendingCraters || []); return true; },
+    oceanVisible: (v) => { if (hmOceanMesh) hmOceanMesh.visible = Boolean(v); return Boolean(hmOceanMesh?.visible); },
     // Screen position (CSS px) of a world point, to place test impacts inside the current view.
     project: (x, y, z) => {
       const v = new THREE.Vector3(x, y, z).project(camera);
@@ -6446,17 +6946,33 @@ function ensureHeightMap3DRoomMounted() {
     u_deepCol: { value: new THREE.Vector3(...initB.deepCol) },
     u_skyReflect: { value: new THREE.Vector3(...initB.skyReflect) },
     u_heightTex: { value: oceanHeightTex },
+    u_bedTex: { value: oceanBedTex },
     u_usePde: { value: htUseOceanPde ? 1.0 : 0.0 },
     u_highFidelityOcean: { value: htUseNicePhysics ? 1.0 : 0.0 },
     u_pdeTex: { value: oceanHeightTex },
     u_pdeTexel: { value: 1.0 / HT_PDE_N },
     u_useSwe: { value: 0.0 },
     u_sweSurf: { value: oceanHeightTex },
-    u_sweTexel: { value: 1.0 / HT_SWE_N },
-    u_sweDebug: { value: new URLSearchParams(location.search).get("swe_debug") === "1" ? 1.0 : 0.0 },
+    u_sweFoam: { value: oceanHeightTex },
+    u_sweTexel: { value: 1.0 / 256 },
+    // ?swe_debug=1: current speed (red) and surface height; 2: vorticity (red +, blue -); 3: the advected foam tracer.
+    u_sweDebug: { value: Number(new URLSearchParams(location.search).get("swe_debug")) || 0.0 },
+    // Far-field flow (VISUAL FORCING, see htFarField): tidal wave (dir, k, phase) and wind drift; u_flowTime drives
+    // the flow-mapped detail.
+    u_tide: { value: new THREE.Vector4(1, 0, 0, 0) },
+    u_drift: { value: new THREE.Vector2() },
+    u_flowTime: { value: 0.0 },
     u_sunDir: { value: new THREE.Vector3(-0.68, 0.52, -0.42).normalize() },
     u_sunCol: { value: new THREE.Vector3(0.96, 0.84, 0.66) },
   };
+  // Shared by the ocean's vertex and fragment shaders.
+  const oceanFlowGlsl = `
+      ${HT_OCEAN_FARFIELD_GLSL}
+      // Solver -> far-field weight (1 inside, 0 outside the blend band).
+      float htSweWeight(vec2 wp) {
+        return 1.0 - smoothstep(${HT_OCEAN_BLEND[0].toFixed(1)}, ${HT_OCEAN_BLEND[1].toFixed(1)}, max(abs(wp.x), abs(wp.y)));
+      }
+  `;
   const oceanMat = new THREE.ShaderMaterial({
     transparent: false,
     depthWrite: true,
@@ -6471,10 +6987,14 @@ function ensureHeightMap3DRoomMounted() {
       uniform sampler2D u_pdeTex;
       uniform float u_useSwe;
       uniform sampler2D u_sweSurf;
+      uniform vec4 u_tide;
+      uniform vec2 u_drift;
       varying vec3 v_worldPos;
       varying float v_waveH;
+      varying float v_swellH;
       varying vec2 v_waveGrad;
       ${SEL_WATER_GLSL}
+      ${oceanFlowGlsl}
       void main() {
         vec4 wp = modelMatrix * vec4(position, 1.0);
         float swellAtten = 1.0 / (1.0 + 0.00045 * length(wp.xz));
@@ -6492,15 +7012,19 @@ function ensureHeightMap3DRoomMounted() {
             rawWh = mix(rawWh, pdeWh, pdeBlend);
           }
         }
-        wp.y = mix(baseSea, rawWh, swellAtten);
+        // Analytic (or PDE) swell plus the far field's tidal wave: the same surface in every mode outside the box.
+        float tideEta = htFarField(wp.xz, u_tide, vec2(0.0)).x;
+        v_swellH = rawWh;
+        wp.y = mix(baseSea, rawWh, swellAtten) + tideEta;
+        rawWh += tideEta;
         if (u_useSwe > 0.5) {
-          // Simulated ocean: inside the solver's box the height IS the solver's free surface eta = b + h; the
-          // solver's open edges are relaxed to this same analytic surface, so the blend band matches.
-          float boxR = max(abs(wp.x), abs(wp.z));
-          if (boxR < 1700.0) {
+          // Simulated ocean: inside the box the height IS the solver's free surface eta = b + h; the solver's open
+          // edges relax to this same far field, and the blend band is wide (htSweWeight), so there is no seam.
+          float sw = htSweWeight(wp.xz);
+          if (sw > 0.0) {
             vec2 suv = (wp.xz / 3400.0) + 0.5;
             float sweWh = baseSea + texture2D(u_sweSurf, suv).r;
-            wp.y = mix(wp.y, sweWh, 1.0 - smoothstep(1520.0, 1690.0, boxR));
+            wp.y = mix(wp.y, sweWh, sw);
             rawWh = wp.y;
           }
         }
@@ -6519,35 +7043,72 @@ function ensureHeightMap3DRoomMounted() {
       uniform vec3 u_deepCol;
       uniform vec3 u_skyReflect;
       uniform sampler2D u_heightTex;
+      uniform sampler2D u_bedTex;
       uniform float u_usePde;
       uniform float u_highFidelityOcean;
       uniform sampler2D u_pdeTex;
       uniform float u_pdeTexel;
       uniform float u_useSwe;
       uniform sampler2D u_sweSurf;
+      uniform sampler2D u_sweFoam;
       uniform float u_sweTexel;
       uniform float u_sweDebug;
+      uniform vec4 u_tide;
+      uniform vec2 u_drift;
+      uniform float u_flowTime;
       uniform vec3 u_sunDir;
       uniform vec3 u_sunCol;
       varying vec3 v_worldPos;
       varying float v_waveH;
+      varying float v_swellH;
       varying vec2 v_waveGrad;
       ${SEL_WATER_GLSL}
+      ${oceanFlowGlsl}
+      // Value noise with its analytic gradient (cubic Hermite), for flow-mapped detail and foam texture.
+      float htHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      vec3 htNoiseG(vec2 p) {
+        vec2 i = floor(p), f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f), du = 6.0 * f * (1.0 - f);
+        float a = htHash(i), b = htHash(i + vec2(1.0, 0.0)), c = htHash(i + vec2(0.0, 1.0)), d = htHash(i + vec2(1.0, 1.0));
+        float v = a + (b - a) * u.x + (c - a) * u.y + (a - b - c + d) * u.x * u.y;
+        vec2 g = du * vec2(b - a + (a - b - c + d) * u.y, c - a + (a - b - c + d) * u.x);
+        return vec3(v, g);
+      }
       void main() {
-        float landH = -34.0;
         float boxR = max(abs(v_worldPos.x), abs(v_worldPos.z));
+        // Bed: the game's heightfield inside the map box; beyond it a deep far-field bed (-64 m, the floor the
+        // height texture saturates at near the box edge), blended, so shore foam and the depth tint only appear
+        // at real shorelines at every regional sea level (the old constant -34 m bed lit up the open sea as
+        // "shore" on low-sea maps, the checkerboard).
+        float landH = -64.0;
+        float landHSmooth = -64.0;
         if (u_noGroundDiscard < 0.5 && boxR < 1690.0) {
           vec2 huv = clamp(vec2((v_worldPos.x / 3400.0) + 0.5, (v_worldPos.z / 3400.0) + 0.5), 0.002, 0.998);
-          landH = texture2D(u_heightTex, huv).r * 320.0 - 64.0;
+          // Half-float bed in metres (the 8-bit u_heightTex has 1.25 m steps: across a shallow shelf that drew the
+          // depth tint and shore foam as stippled rings).
+          float texBed = max(texture2D(u_bedTex, huv).r, -64.0);
+          landH = mix(texBed, -64.0, smoothstep(1580.0, 1690.0, boxR));
+          // Low-passed bed (9 taps, ~40 m footprint) for the colour only. The procedural terrain has blocky
+          // ~50 m features; a 15 m tint ramp on the raw bed drew them as a stippled checkerboard ring on the shelf.
+          vec2 bo = vec2(1.6 / 256.0, 0.0);
+          float bs = texBed * 0.25;
+          bs += (texture2D(u_bedTex, huv + bo.xy).r + texture2D(u_bedTex, huv - bo.xy).r
+               + texture2D(u_bedTex, huv + bo.yx).r + texture2D(u_bedTex, huv - bo.yx).r) * 0.125;
+          bs += (texture2D(u_bedTex, huv + bo.xx * 0.7071).r + texture2D(u_bedTex, huv - bo.xx * 0.7071).r
+               + texture2D(u_bedTex, huv + vec2(bo.x, -bo.x) * 0.7071).r + texture2D(u_bedTex, huv - vec2(bo.x, -bo.x) * 0.7071).r) * 0.0625;
+          landHSmooth = mix(max(bs, -64.0), -64.0, smoothstep(1580.0, 1690.0, boxR));
         }
         float dist = length(cameraPosition - v_worldPos);
         float gradAtten = 1.0 / (1.0 + dist * 0.00085);
         float baseSea = -8.5 + u_waterOffset;
         float waveH = v_waveH;
+        float swellH = v_swellH;
         float dhdx = v_waveGrad.x * gradAtten;
         float dhdz = v_waveGrad.y * gradAtten;
+        vec3 ff = htFarField(v_worldPos.xz, u_tide, u_drift);
         if (u_highFidelityOcean > 0.5 || u_usePde > 0.5) {
-          waveH = sel_water(v_worldPos.x, v_worldPos.z, u_time, u_wind.x, u_wind.y) + u_waterOffset;
+          swellH = sel_water(v_worldPos.x, v_worldPos.z, u_time, u_wind.x, u_wind.y) + u_waterOffset;
+          waveH = swellH + ff.x;
           // Exact analytical partial derivatives ('[x] water, '[z] water) compiled directly from hair_trigger_ballistics.sel!
           dhdx = sel_water_grad_x(v_worldPos.x, v_worldPos.z, u_time, u_wind.x, u_wind.y) * gradAtten;
           dhdz = sel_water_grad_z(v_worldPos.x, v_worldPos.z, u_time, u_wind.x, u_wind.y) * gradAtten;
@@ -6563,51 +7124,103 @@ function ensureHeightMap3DRoomMounted() {
           float cellSpan = 2.0 * (3400.0 * u_pdeTexel);
           float pdeGx = ((pE - pW) / cellSpan) * gradAtten + dhdx * 0.22;
           float pdeGz = ((pN - pS) / cellSpan) * gradAtten + dhdz * 0.22;
-          waveH = mix(waveH, baseSea + pC, pdeBlend);
+          waveH = mix(waveH, baseSea + pC + ff.x, pdeBlend);
           dhdx = mix(dhdx, pdeGx, pdeBlend);
           dhdz = mix(dhdz, pdeGz, pdeBlend);
         }
-        float sweSpeed = 0.0;
+        // One 2-D velocity field over the whole sea: the solver's inside the box, the far field outside.
+        vec2 flow = ff.yz;
         float sweEtaRel = 0.0;
         float sweBlend = 0.0;
+        float foamTracer = 0.0;
+        float vort = 0.0;
         if (u_useSwe > 0.5 && boxR < 1700.0) {
           vec2 suv = (v_worldPos.xz / 3400.0) + 0.5;
-          sweBlend = 1.0 - smoothstep(1520.0, 1690.0, boxR);
+          sweBlend = htSweWeight(v_worldPos.xz);
           vec4 sC = texture2D(u_sweSurf, suv);
-          float sE = texture2D(u_sweSurf, suv + vec2(u_sweTexel, 0.0)).r;
-          float sW = texture2D(u_sweSurf, suv - vec2(u_sweTexel, 0.0)).r;
-          float sN = texture2D(u_sweSurf, suv + vec2(0.0, u_sweTexel)).r;
-          float sS = texture2D(u_sweSurf, suv - vec2(0.0, u_sweTexel)).r;
+          vec4 sE = texture2D(u_sweSurf, suv + vec2(u_sweTexel, 0.0));
+          vec4 sW = texture2D(u_sweSurf, suv - vec2(u_sweTexel, 0.0));
+          vec4 sN = texture2D(u_sweSurf, suv + vec2(0.0, u_sweTexel));
+          vec4 sS = texture2D(u_sweSurf, suv - vec2(0.0, u_sweTexel));
           float cellSpan = 2.0 * (3400.0 * u_sweTexel);
           // Solver slope plus a small share of the analytic slope for sub-cell sparkle (normals only, not height).
-          float sGx = ((sE - sW) / cellSpan) * gradAtten + dhdx * 0.22;
-          float sGz = ((sN - sS) / cellSpan) * gradAtten + dhdz * 0.22;
+          float sGx = ((sE.r - sW.r) / cellSpan) * gradAtten + dhdx * 0.22;
+          float sGz = ((sN.r - sS.r) / cellSpan) * gradAtten + dhdz * 0.22;
           waveH = mix(waveH, baseSea + sC.r, sweBlend);
           dhdx = mix(dhdx, sGx, sweBlend);
           dhdz = mix(dhdz, sGz, sweBlend);
-          sweSpeed = length(sC.gb) * sweBlend;
+          // Guard the drawing against a bad state: non-finite values read as still water, speed capped at 4 m/s
+          // (it only moves textures; measured healthy maxima are 4-8 m/s in a few shallow cells).
+          vec2 sFlow = (sC.g == sC.g && sC.b == sC.b && abs(sC.g) < 1e4 && abs(sC.b) < 1e4) ? sC.gb : vec2(0.0);
+          float sFlowLen = length(sFlow);
+          if (sFlowLen > 4.0) sFlow *= 4.0 / sFlowLen;
+          flow = mix(flow, sFlow, sweBlend);
           sweEtaRel = sC.r * sweBlend;
+          vort = ((sE.b - sW.b) - (sN.g - sS.g)) / cellSpan * sweBlend;
+          foamTracer = texture2D(u_sweFoam, suv).r * sweBlend;
         }
+        // Flow-mapped detail: two phases of a small-scale ripple pattern carried along the velocity field (8 s
+        // cycle), cross-faded, so the chop drifts with the currents everywhere (analytic, PDE and solver modes).
+        float T = 8.0;
+        float ph1 = fract(u_flowTime / T), ph2 = fract(u_flowTime / T + 0.5);
+        float wt1 = 1.0 - abs(2.0 * ph1 - 1.0);
+        vec2 p1 = v_worldPos.xz - flow * (ph1 * T), p2 = v_worldPos.xz - flow * (ph2 * T) + vec2(37.0, 11.0);
+        vec3 n1 = htNoiseG(p1 * 0.11) * vec3(1.0, 0.11, 0.11) + htNoiseG(p1 * 0.29 + 5.3) * vec3(0.5, 0.145, 0.145);
+        vec3 n2 = htNoiseG(p2 * 0.11) * vec3(1.0, 0.11, 0.11) + htNoiseG(p2 * 0.29 + 5.3) * vec3(0.5, 0.145, 0.145);
+        vec3 nd = n1 * wt1 + n2 * (1.0 - wt1);
+        float detailAtten = 1.0 / (1.0 + dist * 0.004);
+        dhdx += nd.y * 0.55 * detailAtten;
+        dhdz += nd.z * 0.55 * detailAtten;
         vec3 nrm = normalize(vec3(-dhdx * 1.45, 1.0, -dhdz * 1.45));
         vec3 viewDir = normalize(cameraPosition - v_worldPos);
         float fresnel = pow(1.0 - max(0.0, dot(nrm, viewDir)), 3.2);
         float waterDepth = max(0.0, waveH - landH);
-        float depthM = clamp(waterDepth / 15.0, 0.0, 1.0);
+        float depthM = smoothstep(0.0, 22.0, max(0.0, waveH - landHSmooth));
         vec3 col = mix(u_shallowCol, u_deepCol, depthM);
         col = mix(col, u_skyReflect, clamp(fresnel * 0.72, 0.0, 0.78));
         vec3 sunDir = u_sunDir;
         float spec = pow(max(0.0, dot(reflect(-sunDir, nrm), viewDir)), 48.0);
         col += u_sunCol * spec * 0.48 * gradAtten;
-        float surfPhase = waterDepth * 2.8 - u_time * 2.7 + 0.018 * (v_worldPos.x * 0.78 + v_worldPos.z * 0.62) + 0.6 * sin(v_worldPos.z * 0.013 - v_worldPos.x * 0.009);
-        float surfWave = 0.5 + 0.5 * sin(surfPhase);
-        float shoreFoam = (u_noGroundDiscard < 0.5) ? (smoothstep(3.4, 0.08, waterDepth) * (0.46 + 0.54 * surfWave)) : 0.0;
-        float crestFoam = smoothstep(-7.68 + u_waterOffset, -7.08 + u_waterOffset, waveH) * 0.24 * gradAtten;
-        // Simulated ocean: white water where the solver's depth-averaged current is fast (wakes, run-up, ring waves).
-        float flowFoam = smoothstep(0.7, 2.6, sweSpeed) * 0.75;
+        // Foam texture: the same flow-mapped noise, stretched along the flow (streaks follow the current).
+        float sp = length(flow);
+        // Isotropic, flow-advected noise (2 octaves). It used to be sampled in a frame rotated by the local flow
+        // direction; with world coordinates of ~1 km that lever arm turned small changes of direction into wild
+        // contour bands (the "marbled" glitch). The pattern's drift along the flow now comes from the advection.
+        // (octaves on rotated lattices, so the value-noise cells do not line up into squares)
+        const mat2 R1 = mat2(0.8, -0.6, 0.6, 0.8), R2 = mat2(0.28, 0.96, -0.96, 0.28);
+        float streak = (htNoiseG(R1 * p1 * 0.07).x * 0.65 + htNoiseG(R2 * p1 * 0.17 + 3.1).x * 0.35) * wt1
+                     + (htNoiseG(R1 * p2 * 0.07).x * 0.65 + htNoiseG(R2 * p2 * 0.17 + 3.1).x * 0.35) * (1.0 - wt1);
+        // Fade the pattern's contrast to its mean where a pixel covers several noise cells (far away, grazing).
+        float footprint = length(fwidth(v_worldPos.xz)) * 0.17;
+        streak = mix(streak, 0.5, smoothstep(0.35, 1.2, footprint));
+        float aa = max(fwidth(streak), 0.02);
+        // Shore foam from the low-passed depth: the raw bed texture (13 m texels, bilinear) has kinks on its texel
+        // grid, and a 2 m depth band on it drew the coastline as a staircase of pale wedges.
+        float shoreDepth = max(0.0, waveH - landHSmooth);
+        float surfWave = 0.5 + 0.5 * sin(shoreDepth * 1.6 - u_time * 2.7 + 2.0 * streak);
+        surfWave = mix(surfWave, 0.5, smoothstep(0.35, 1.2, footprint));
+        float shoreFoam = (u_noGroundDiscard < 0.5) ? (smoothstep(3.2, 0.2, shoreDepth) * (0.30 + 0.40 * surfWave)) : 0.0;
+        // Whitecaps on the swell crests: the same rule in every mode and on both sides of the box.
+        float crestFoam = smoothstep(-7.68 + u_waterOffset, -7.08 + u_waterOffset, swellH) * 0.24 * gradAtten * (0.6 + 0.8 * streak);
+        // Simulated ocean: the foam tracer the solver's flow carries (sources: fast current, shear, steep fronts,
+        // swash, rule-resolved impacts), drawn with the streak texture.
+        // More tracer -> more of the streak pattern is white; never a flat sheet.
+        float fT = clamp(foamTracer, 0.0, 1.0);
+        float edge0 = 0.72 - 0.45 * fT;
+        float flowFoam = smoothstep(edge0 - 0.12 - aa, edge0 + 0.22 + aa, streak) * smoothstep(0.03, 0.45, fT) * (0.30 + 0.25 * streak);
         col = mix(col, vec3(0.88, 0.93, 0.97), clamp(shoreFoam + crestFoam + flowFoam, 0.0, 0.88));
-        if (u_sweDebug > 0.5 && sweBlend > 0.0) {
-          // Debug view (?swe_debug=1): red = current speed (0..3 m/s), green/blue = surface above/below the mean level.
-          col = vec3(clamp(sweSpeed / 3.0, 0.0, 1.0), clamp(0.35 + sweEtaRel * 0.5, 0.0, 1.0), clamp(0.35 - sweEtaRel * 0.5, 0.0, 1.0));
+        if (u_sweDebug > 0.5) {
+          if (u_sweDebug < 1.5) {
+            // speed of the velocity field (red, 0..3 m/s) everywhere; solver surface above/below the mean level.
+            float etaD = mix(ff.x, sweEtaRel / max(sweBlend, 1e-3), sweBlend); // far-field tidal wave outside
+            col = vec3(clamp(sp / 3.0, 0.0, 1.0), clamp(0.35 + etaD * 0.5, 0.0, 1.0), clamp(0.35 - etaD * 0.5, 0.0, 1.0));
+          } else if (u_sweDebug < 2.5) {
+            // vorticity dv/dx - du/dz: red counter-clockwise (seen from above), blue clockwise; 0.03 1/s = full.
+            float vv = clamp(vort / 0.03, -1.0, 1.0);
+            col = vec3(0.12 + max(vv, 0.0) * 0.88, 0.12 + 0.25 * (1.0 - abs(vv)), 0.12 + max(-vv, 0.0) * 0.88);
+          } else {
+            col = vec3(foamTracer, foamTracer, 0.25 + 0.75 * foamTracer);
+          }
         }
         float distFog = 1.0 - exp(-pow(dist * 0.000085, 2.0));
         col = mix(col, u_skyReflect * 0.82, clamp(distFog, 0.0, 0.80));
@@ -6687,11 +7300,8 @@ function ensureHeightMap3DRoomMounted() {
   hmCityState.west = makeCitySlots("west", -580.0);
   hmCityState.east = makeCitySlots("east", 580.0);
 
-  // 2d. High-Speed Cyan ABM Missile Defense Interceptor Rocket + Plasma Trail!
-  hmAbmState.mesh = new THREE.Mesh(
-    new THREE.SphereGeometry(0.46, 12, 12),
-    new THREE.MeshBasicMaterial({ color: 0x67e8f9, fog: false })
-  );
+  // 2d. ABM interceptor (slender pointed kill vehicle, see htMissileKit) + cyan glow and trail.
+  hmAbmState.mesh = htMakeInterceptorMesh();
   hmAbmState.mesh.visible = false;
   const abmGlow = new THREE.PointLight(0x22d3ee, 16.0, 38.0);
   hmAbmState.mesh.add(abmGlow);
@@ -6946,10 +7556,8 @@ function ensureHeightMap3DRoomMounted() {
   window._hmWindLines = hmWindLines;
 
   // 4. Slow-Burn Ballistic Missile Warhead + Plume Light + Thermobaric Detonation Sphere & Shockwave Ring
-  hmShellMesh = new THREE.Mesh(
-    new THREE.SphereGeometry(0.58, 14, 14),
-    new THREE.MeshBasicMaterial({ color: 0xfff1dc, fog: false })
-  );
+  // Booster on ascent, blunted sphere-cone RV on descent (htMissileKit); posed on the rules' arc each frame.
+  hmShellMesh = htMakeMissileRig();
   hmShellMesh.visible = false;
   const shGlow = new THREE.PointLight(0xff5522, 18.0, 42.0);
   hmShellMesh.add(shGlow);
@@ -7146,7 +7754,8 @@ function ensureHeightMap3DRoomMounted() {
 let htCamPresetCurrent = "auto";
 // Spacebar cycles the camera modes in the order of the .ht-cam-btn buttons (auto, wide, drone, rocket, west, east).
 function htCameraPresetCycle() {
-  return [...document.querySelectorAll(".ht-cam-btn")].map((b) => b.getAttribute("data-htcam")).filter(Boolean);
+  // hidden buttons (the 👣 commander view without a human commander) are not in the cycle
+  return [...document.querySelectorAll(".ht-cam-btn")].filter((b) => b.style.display !== "none").map((b) => b.getAttribute("data-htcam")).filter(Boolean);
 }
 function htNextCameraPreset(current, cycle = htCameraPresetCycle()) {
   if (!cycle.length) return current;
@@ -7169,7 +7778,28 @@ function htShowCameraModeLabel(preset) {
 }
 window.htNextCameraPreset = htNextCameraPreset;
 function setHairTriggerCameraPreset(preset = "wide") {
+  // A human commander's recon drone that the rules shot down cannot be flown until its replacement launches.
+  const myRecon = htCmdr.mySide && htCmdr.board ? htCmdr.board[`${htCmdr.mySide}_recon`] : null;
+  if (preset === "drone" && myRecon && myRecon.alive === false) {
+    htCmdrToast(`🛩️ Recon drone lost (${myRecon.lost?.cause || "shot down"}): replacement at round ${myRecon.relaunch_round}`);
+    preset = "walk";
+  }
   htCamPresetCurrent = preset;
+  htCmdr.walkEnabled = preset === "walk";
+  if (preset === "walk") {
+    htDroneFpvEnabled = false;
+    htRocketPovEnabled = false;
+    htAutoCamEnabled = false;
+    htManualCamHoldUntil = performance.now() + 600000;
+    htDirectorTweenLeft = 0;
+    htDroneLookRecenter();
+    camera.fov = 70;
+    camera.updateProjectionMatrix();
+    const osdW = document.getElementById("ht-drone-osd");
+    if (osdW) osdW.style.display = "none";
+    for (const b of document.querySelectorAll(".ht-cam-btn")) b.style.outline = (b.getAttribute("data-htcam") || "") === "walk" ? "1.5px solid #fde68a" : "none";
+    return;
+  }
   for (const b of document.querySelectorAll(".ht-cam-btn")) {
     const isAct = (b.getAttribute("data-htcam") || "") === preset;
     b.style.outline = isAct ? "1.5px solid #fde68a" : "none";
@@ -7558,6 +8188,246 @@ function animateHairTriggerPowerStructures(t, dt) {
 
 
 // ---------------------------------------------------------------------------------------------
+// 🚀 Missile meshes (view only). Every missile is posed on the arc the rules integrated (`last_arc` / `last_arcs`)
+// and pointed along that arc's tangent; nothing here changes a path, a time, a hit or an intercept.
+//   * Ascent (arc points before the highest one): a booster with an ogive (pointed) fairing, the shape real boosters
+//     use to cut drag while climbing through dense air. Body length-to-diameter ~11.7:1, between Minuteman III
+//     (~18.2 m x 1.67 m, ~11:1) and Peacekeeper (~21.8 m x 2.34 m, ~9:1) style proportions; approximate.
+//   * Descent (from the highest arc point on): a separated re-entry vehicle, a blunted sphere-cone (8 deg half-angle,
+//     nose radius 0.2 x base radius, length ~2.9 x base diameter, roughly a Mk21-class RV; approximate). Allen &
+//     Eggers' blunt-body result: a blunt nose holds the bow shock off the surface so most of the heat stays in the
+//     shocked air instead of reaching the vehicle. So the nose is blunted, not a needle, and not a literal flat disc.
+//     The dark aeroshell stands for an ablative heat shield.
+//   * The glow at the RV nose (a bow-shock shell) is decorative: it brightens with the square root of the descent
+//     fraction times the cube of the arc's own point spacing (speed). The game's speeds are tens of m/s, far below
+//     real re-entry speeds, so it is a stylisation.
+//   * The rules' arc is unpowered (a launch speed, then gravity, drag and wind), so the booster shows no exhaust flame.
+//     The staging point (the arc's highest point) is a visual choice; real RVs separate before apogee.
+//   * Interceptors (ABM): a slender pointed kill vehicle (endo-atmospheric, so a sharp nose is right), body ~13:1,
+//     PAC-3-like in spirit (~5.2 m x 0.255 m, ~20:1); approximate.
+// All geometry is built once and shared by every missile, salvo slot, interceptor and decoy. Materials: one
+// MeshStandardMaterial with vertex colours for all bodies (one more shader program, compiled the first time a missile
+// is drawn) and additive, double-sided MeshBasicMaterials for the glow (per rig, since their opacity varies).
+// ---------------------------------------------------------------------------------------------
+function htMissileKit() {
+  if (htMissileKit.cache) return htMissileKit.cache;
+  const Z = (a, b, t) => a + (b - a) * t;
+  // Lathe a profile [[r, axial], ...] (axial increasing tail -> nose) about the axis, nose toward +Z.
+  // colorAt(axial, angle) -> [r, g, b].
+  const lathe = (prof, seg, colorAt) => {
+    const g = new THREE.LatheGeometry(prof.map(([r, a]) => new THREE.Vector2(r, a)), seg);
+    const p = g.attributes.position;
+    const col = new Float32Array(p.count * 3);
+    for (let i = 0; i < p.count; i++) {
+      const c = colorAt(p.getY(i), Math.atan2(p.getZ(i), p.getX(i)));
+      col[i * 3] = c[0]; col[i * 3 + 1] = c[1]; col[i * 3 + 2] = c[2];
+    }
+    g.setAttribute("color", new THREE.BufferAttribute(col, 3));
+    g.deleteAttribute("uv");
+    g.rotateX(Math.PI / 2); // lathe axis +Y -> +Z
+    return g.toNonIndexed();
+  };
+  // `count` thin trapezoid fins (root at radius r0, from axial z0 aft edge), one colour.
+  const fins = (r0, z0, rootLen, tipLen, span, thick, rgb, count = 4, roll = Math.PI / 4) => {
+    const s = new THREE.Shape();
+    s.moveTo(0, z0);
+    s.lineTo(0, z0 + rootLen);
+    s.lineTo(span, z0 + tipLen);
+    s.lineTo(span, z0);
+    s.closePath();
+    const out = [];
+    for (let k = 0; k < count; k++) {
+      const g = new THREE.ExtrudeGeometry(s, { depth: thick, bevelEnabled: false });
+      g.deleteAttribute("uv");
+      g.translate(r0 - 0.01, 0, -thick / 2);
+      g.rotateX(Math.PI / 2); // (radial x, axial y, thickness z) -> (x, -thick, axial z)
+      g.rotateZ(roll + (k * Math.PI * 2) / count);
+      const ng = g.index ? g.toNonIndexed() : g;
+      const n = ng.attributes.position.count;
+      const col = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) { col[i * 3] = rgb[0]; col[i * 3 + 1] = rgb[1]; col[i * 3 + 2] = rgb[2]; }
+      ng.setAttribute("color", new THREE.BufferAttribute(col, 3));
+      out.push(ng);
+    }
+    return out;
+  };
+  const merge = (geos) => {
+    let n = 0;
+    for (const g of geos) n += g.attributes.position.count;
+    const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), col = new Float32Array(n * 3);
+    let o = 0;
+    for (const g of geos) {
+      pos.set(g.attributes.position.array, o);
+      nor.set(g.attributes.normal.array, o);
+      col.set(g.attributes.color.array, o);
+      o += g.attributes.position.count * 3;
+      g.dispose();
+    }
+    const m = new THREE.BufferGeometry();
+    m.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    m.setAttribute("normal", new THREE.BufferAttribute(nor, 3));
+    m.setAttribute("color", new THREE.BufferAttribute(col, 3));
+    m.computeBoundingSphere();
+    return m;
+  };
+  // Tangent ogive from radius R at axial a0 to a point at a0 + len (r(d) = sqrt(rho^2 - (len - d)^2) + R - rho,
+  // d measured from the tip).
+  const ogive = (R, a0, len, steps) => {
+    const rho = (R * R + len * len) / (2 * R);
+    const pts = [];
+    for (let i = 1; i <= steps; i++) {
+      const d = len - (len * i) / steps; // distance from the tip
+      pts.push([Math.max(0, Math.sqrt(rho * rho - (len - d) * (len - d)) + R - rho), a0 + len - d]);
+    }
+    pts[pts.length - 1][0] = 0;
+    return pts;
+  };
+
+  // Booster: length 5.4, diameter 0.46 (11.7:1), centred on the origin, nose at +2.7.
+  const BR = 0.23, BT = -2.7, BBODY = 1.25, BN = 2.7;
+  // Vertex colours are linear (three.js colour management): 0.05 linear is a dark grey on screen.
+  const white = [0.8, 0.81, 0.82], grey = [0.22, 0.23, 0.25], dark = [0.035, 0.037, 0.04];
+  const boosterProf = [
+    [0.001, BT], [0.15, BT], [0.17, BT + 0.06], [0.2, BT + 0.12], [BR, BT + 0.2],
+    [BR, -0.75], [BR, -0.7], [BR, BBODY], ...ogive(BR, BBODY, BN - BBODY, 10),
+  ];
+  const boosterCol = (a) => {
+    if (a < BT + 0.2) return dark; // nozzle skirt
+    if (a > -0.78 && a < -0.62) return grey; // interstage band
+    return white;
+  };
+  const booster = merge([
+    lathe(boosterProf, 18, boosterCol),
+    ...fins(BR, BT + 0.22, 0.62, 0.3, 0.26, 0.025, grey),
+  ]);
+
+  // Re-entry vehicle: sphere-cone, half-angle 8 deg, base radius 0.34, nose radius 0.068.
+  const th = (8 * Math.PI) / 180, rb = 0.34, rn = 0.2 * rb;
+  const coneLen = (rb - rn * Math.cos(th)) / Math.tan(th);
+  const capLen = rn * (1 - Math.sin(th));
+  const rvL = 0.03 + coneLen + capLen;
+  const ra = -rvL * 0.55; // aft plate (centre of the group a little ahead of mid-length)
+  const rvProf = [[0.001, ra], [rb * 0.82, ra], [rb * 0.97, ra + 0.01], [rb, ra + 0.03]];
+  for (let i = 1; i <= 6; i++) {
+    const r = Z(rb, rn * Math.cos(th), i / 6);
+    rvProf.push([r, ra + 0.03 + (coneLen * i) / 6]);
+  }
+  const zc = ra + 0.03 + coneLen - rn * Math.sin(th); // nose-cap sphere centre
+  for (let i = 1; i <= 6; i++) {
+    const phi = (Math.PI / 2 - th) * (1 - i / 6);
+    rvProf.push([Math.max(0.0005, rn * Math.sin(phi)), zc + rn * Math.cos(phi)]);
+  }
+  const rvTip = zc + rn;
+  const rvCol = (a, ang) => {
+    if (a < ra + 0.035) return [0.13, 0.13, 0.14]; // aft cover, metal
+    const u = (a - ra) / (rvTip - ra); // 0 aft .. 1 nose
+    const streak = 0.86 + 0.14 * Math.sin(ang * 9.0 + u * 5.0) * Math.sin(ang * 4.0);
+    const k = Z(0.05, 0.012, Math.pow(u, 1.5)) * streak; // ablative shell, charred toward the nose
+    return [k * 1.2, k * 0.95, k * 0.8];
+  };
+  const rv = merge([lathe(rvProf, 18, rvCol)]);
+
+  // Bow-shock glow: paraboloid shells standing off the blunt nose. A short bright cap close to the nose (the hottest
+  // shock layer) and a longer faint sheath wrapping back past the base.
+  const shock = (rimR, back, standoff) => {
+    const prof = [];
+    for (let i = 0; i <= 8; i++) {
+      const u = i / 8; // 0 = rear rim, 1 = apex
+      prof.push(new THREE.Vector2(Math.max(0.0005, rimR * Math.sqrt(1 - u)), Z(rvTip - back, rvTip + standoff, u)));
+    }
+    const g = new THREE.LatheGeometry(prof, 14);
+    g.deleteAttribute("uv");
+    g.rotateX(Math.PI / 2);
+    return g;
+  };
+  const plasma = shock(rb * 0.55, 0.32, 0.05);
+  const sheath = shock(rb * 1.25, rvL + 0.5, 0.1);
+
+  // Interceptor: length 3.2, diameter 0.24 (13:1), pointed ogive nose, small tail fins.
+  const IR = 0.12, IT = -1.6, IB = 0.95, IN = 1.6;
+  const abmProf = [[0.001, IT], [0.09, IT], [IR, IT + 0.08], [IR, IB], ...ogive(IR, IB, IN - IB, 8)];
+  const abmCol = (a) => (a > IB + 0.15 ? [0.05, 0.055, 0.06] : a < IT + 0.08 ? dark : [0.8, 0.81, 0.82]);
+  const abm = merge([
+    lathe(abmProf, 12, abmCol),
+    ...fins(IR, IT + 0.04, 0.34, 0.16, 0.16, 0.018, grey),
+  ]);
+
+  const bodyMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.25 });
+  const plasmaMat = new THREE.MeshBasicMaterial({
+    color: 0xffe2b0, side: THREE.DoubleSide, transparent: true, opacity: 0, fog: false,
+    blending: THREE.AdditiveBlending, depthWrite: false,
+  });
+  const sheathMat = plasmaMat.clone();
+  sheathMat.color.setHex(0xff6a2a);
+  htMissileKit.cache = { booster, rv, plasma, sheath, abm, bodyMat, plasmaMat, sheathMat, rvLen: rvL };
+  return htMissileKit.cache;
+}
+
+// A missile rig: booster (ascent), RV + bow-shock glow (descent). The glow materials are per rig (opacity varies).
+function htMakeMissileRig() {
+  const kit = htMissileKit();
+  const g = new THREE.Group();
+  const booster = new THREE.Mesh(kit.booster, kit.bodyMat);
+  const rv = new THREE.Mesh(kit.rv, kit.bodyMat);
+  const plasma = new THREE.Mesh(kit.plasma, kit.plasmaMat.clone());
+  const sheath = new THREE.Mesh(kit.sheath, kit.sheathMat.clone());
+  rv.visible = false;
+  plasma.visible = sheath.visible = false;
+  g.add(booster, rv, plasma, sheath);
+  g.userData.htRig = { booster, rv, plasma, sheath, arcKey: null, apex: 0, maxSeg: 1 };
+  return g;
+}
+
+function htMakeInterceptorMesh() {
+  const kit = htMissileKit();
+  return new THREE.Mesh(kit.abm, kit.bodyMat);
+}
+
+const htRigTmp = { a: null, b: null, z: null };
+// Pose a rig on segment (x0..x1) of an arc with `n` points; getY(i) / segLen(i) read the arc (stats cached per arcKey).
+// `fIdx` is the fractional arc index the flight code already uses.
+function htPoseMissileRig(g, arcKey, n, getY, segLen, fIdx, x0, y0, z0, x1, y1, z1) {
+  const r = g.userData.htRig;
+  if (!r) return;
+  if (r.arcKey !== arcKey) {
+    r.arcKey = arcKey;
+    let apex = 0, best = -Infinity, maxSeg = 1e-6;
+    for (let i = 0; i < n; i++) {
+      const y = getY(i);
+      if (y > best) { best = y; apex = i; }
+      if (i < n - 1) maxSeg = Math.max(maxSeg, segLen(i));
+    }
+    r.apex = apex;
+    r.maxSeg = maxSeg;
+  }
+  if (!htRigTmp.a) { htRigTmp.a = new THREE.Vector3(); htRigTmp.z = new THREE.Vector3(0, 0, 1); }
+  const d = htRigTmp.a.set(x1 - x0, y1 - y0, z1 - z0);
+  const len = d.length();
+  if (len > 1e-5) g.quaternion.setFromUnitVectors(htRigTmp.z, d.multiplyScalar(1 / len));
+  const descending = fIdx >= r.apex && r.apex < n - 1;
+  r.booster.visible = !descending;
+  r.rv.visible = descending;
+  if (descending) {
+    const u = Math.min(1, (fIdx - r.apex) / Math.max(1, n - 1 - r.apex));
+    const s = Math.min(1, len / r.maxSeg);
+    const heat = Math.sqrt(u) * s * s * s;
+    r.plasma.visible = r.sheath.visible = heat > 0.02;
+    r.plasma.material.opacity = Math.min(0.95, heat * 1.6);
+    r.sheath.material.opacity = Math.min(0.35, heat * 0.45);
+  } else {
+    r.plasma.visible = r.sheath.visible = false;
+  }
+}
+
+// Point a mesh (nose = +Z) along the direction from (px,py,pz) to its current position.
+function htPointAlong(m, px, py, pz) {
+  if (!htRigTmp.b) { htRigTmp.b = new THREE.Vector3(); htRigTmp.z = htRigTmp.z || new THREE.Vector3(0, 0, 1); }
+  const d = htRigTmp.b.set(m.position.x - px, m.position.y - py, m.position.z - pz);
+  const len = d.length();
+  if (len > 1e-5) m.quaternion.setFromUnitVectors(htRigTmp.z, d.multiplyScalar(1 / len));
+}
+
+// ---------------------------------------------------------------------------------------------
 // 🚀🚀 Salvo. `board.last_arcs` carries every warhead of the last salvo: arc points from its own silo, the rules'
 // result (hit / miss / intercepted) and a stagger `delay`. Missile 0 uses the single-shot path above (camera,
 // ABM and ticker as usual); missiles 1..23 use the preallocated pool below (no allocation per frame).
@@ -7569,11 +8439,6 @@ const htSalvo = { init: false, active: false, slots: [], blasts: [], abms: [], l
 function ensureHtSalvoPool() {
   if (htSalvo.init || !hmRoomGroup) return htSalvo.init;
   htSalvo.init = true;
-  const geo = new THREE.SphereGeometry(0.55, 8, 8);
-  const mats = {
-    twin: new THREE.MeshBasicMaterial({ color: 0xffd2a8, fog: false }),
-    lily: new THREE.MeshBasicMaterial({ color: 0xbafcf0, fog: false }),
-  };
   const trailMats = {
     twin: new THREE.LineBasicMaterial({ color: 0xff5a36, fog: false }),
     lily: new THREE.LineBasicMaterial({ color: 0x5eead4, fog: false }),
@@ -7582,11 +8447,10 @@ function ensureHtSalvoPool() {
     twin: new THREE.LineDashedMaterial({ color: 0xff5a36, dashSize: 4, gapSize: 4, transparent: true, opacity: 0.6, fog: false }),
     lily: new THREE.LineDashedMaterial({ color: 0x5eead4, dashSize: 4, gapSize: 4, transparent: true, opacity: 0.6, fog: false }),
   };
-  htSalvo.mats = mats;
   htSalvo.trailMats = trailMats;
   htSalvo.rayMats = rayMats;
   for (let i = 0; i < HT_SALVO_POOL; i++) {
-    const mesh = new THREE.Mesh(geo, mats.twin);
+    const mesh = htMakeMissileRig(); // shared geometry (htMissileKit); side colour is on the trail
     mesh.visible = false;
     const trailPos = new Float32Array(HT_SALVO_PTS * 3);
     const tg = new THREE.BufferGeometry();
@@ -7611,7 +8475,7 @@ function ensureHtSalvoPool() {
     htSalvo.blasts.push({ mesh: m, age: -1 });
   }
   for (let i = 0; i < 4; i++) {
-    const m = new THREE.Mesh(new THREE.SphereGeometry(0.4, 8, 8), new THREE.MeshBasicMaterial({ color: 0x67e8f9, fog: false }));
+    const m = htMakeInterceptorMesh();
     m.visible = false;
     hmRoomGroup.add(m);
     htSalvo.abms.push({ mesh: m, slot: -1 });
@@ -7646,7 +8510,7 @@ function startHtSalvo(arcs) {
     const pts = a.arc;
     const side = String(a.shooter) === "lily" ? "lily" : "twin";
     sl.side = side;
-    sl.mesh.material = htSalvo.mats[side];
+    sl.arcKey = {}; // new arc: htPoseMissileRig recomputes apex and speed scale
     sl.trail.material = htSalvo.trailMats[side];
     sl.ray.material = htSalvo.rayMats[side];
     const stride = pts.length > HT_SALVO_PTS ? Math.ceil(pts.length / HT_SALVO_PTS) : 1;
@@ -7722,7 +8586,7 @@ function animateHtSalvo(dt) {
       if (!sl.intercepted) {
         htSalvoBlast(sl.hit[0], sl.hit[1] + 0.3, sl.hit[2], 0xff6b2b);
         // Simulated ocean: salvo warhead impact point from the rules (board.last_arcs[i].hit).
-        if (typeof window.htSweImpact === "function") window.htSweImpact(sl.hit[0], sl.hit[2]);
+        if (typeof window.htSweImpact === "function") window.htSweImpact(sl.hit[0], sl.hit[2], "salvo");
         hmCamShake = Math.max(hmCamShake || 0, 1.4);
         const nowMs = performance.now();
         if (nowMs - htSalvo.lastBoomMs > 140) {
@@ -7748,6 +8612,12 @@ function animateHtSalvo(dt) {
     const y = sl.trailPos[i0 * 3 + 1] + (sl.trailPos[i1 * 3 + 1] - sl.trailPos[i0 * 3 + 1]) * f;
     const z = sl.trailPos[i0 * 3 + 2] + (sl.trailPos[i1 * 3 + 2] - sl.trailPos[i0 * 3 + 2]) * f;
     sl.mesh.position.set(x, y, z);
+    {
+      const tp = sl.trailPos, j0 = i1 > i0 ? i0 : Math.max(0, i0 - 1), j1 = i1 > i0 ? i1 : i0;
+      htPoseMissileRig(sl.mesh, sl.arcKey, sl.n, (k) => tp[k * 3 + 1],
+        (k) => Math.hypot(tp[k * 3 + 3] - tp[k * 3], tp[k * 3 + 4] - tp[k * 3 + 1], tp[k * 3 + 5] - tp[k * 3 + 2]), fIdx,
+        tp[j0 * 3], tp[j0 * 3 + 1], tp[j0 * 3 + 2], tp[j1 * 3], tp[j1 * 3 + 1], tp[j1 * 3 + 2]);
+    }
     sl.trail.geometry.setDrawRange(0, Math.max(2, i1 + 1));
     if (sl.intercepted && !sl.interceptDone) {
       // Same arc fraction (0.64) the rules use for the shrapnel fallout; the interceptor launches at 0.24.
@@ -7759,11 +8629,14 @@ function animateHtSalvo(dt) {
         const mi = Math.min(last, Math.floor(0.64 * last));
         const mx = sl.trailPos[mi * 3], my = sl.trailPos[mi * 3 + 1], mz = sl.trailPos[mi * 3 + 2];
         const uu = Math.pow(u, 0.85);
+        const ppx = ab.mesh.position.x, ppy = ab.mesh.position.y, ppz = ab.mesh.position.z, wasOn = ab.mesh.visible;
         ab.mesh.position.set(
           htSalvo.abmOrigin.x + (mx - htSalvo.abmOrigin.x) * uu,
           htSalvo.abmOrigin.y + (my - htSalvo.abmOrigin.y) * uu + Math.sin(uu * Math.PI) * 6.5,
           htSalvo.abmOrigin.z + (mz - htSalvo.abmOrigin.z) * uu,
         );
+        if (wasOn) htPointAlong(ab.mesh, ppx, ppy, ppz);
+        else ab.mesh.lookAt(mx, my, mz);
         ab.mesh.visible = true;
       }
       if (sl.t >= 0.64) {
@@ -8014,7 +8887,7 @@ function ensureHtFactionPool() {
   htFac.init = true;
   const dGeo = new THREE.OctahedronGeometry(0.95, 0);
   const rGeo = new THREE.TorusGeometry(1.4, 0.13, 4, 10);
-  const kGeo = new THREE.SphereGeometry(1.5, 10, 8);
+  const kGeo = htMissileKit().rv; // decoys mimic the re-entry vehicle (shared geometry)
   for (const side of ["west", "east"]) {
     const col = side === "west" ? 0x60a5fa : 0xf87171;
     const bodyMat = new THREE.MeshStandardMaterial({ color: 0x1f2937, emissive: col, emissiveIntensity: 0.55, roughness: 0.6 });
@@ -8041,6 +8914,8 @@ function ensureHtFactionPool() {
     const decoys = [];
     for (let i = 0; i < HT_DECOY_POOL; i++) {
       const m = new THREE.Mesh(kGeo, decoyMat);
+      m.scale.setScalar(2.2);
+      m.rotation.x = -Math.PI / 2; // nose up
       m.visible = false;
       hmRoomGroup.add(m);
       decoys.push(m);
@@ -8224,6 +9099,273 @@ function animateHtFactions(t, dt) {
   }
 }
 
+// ---------------------------------------------------------------------------------------------
+// 🪦 Destroyed units stay on the field (Settings, opt-in, off by default). A remnant appears only when the rules
+// lowered a unit count between two boards of the same match: a tank count that fell leaves a burnt-out hull, a
+// troop count that fell leaves a figure lying in a red circle. In the rules (src/web/browser-arena.mjs) troop
+// counts fall only through casualties: ground_offensive (defender -2), ground_offensive_repulsed (attacker -1),
+// fire_abm_intercepted (defender -0/1 from shrapnel) and dehydration in the economy tick (-1); no order spends or
+// converts troops. No rule removes tanks today, so tank wrecks only appear if a future rule does. The rules track
+// counts, not individual positions: the remnant goes where the view was drawing the lost unit (the drawn unit of
+// that side and kind nearest the enemy base), and that unit stops being drawn. Units the view's own skirmish
+// animation removes leave nothing. Instanced: 9 draw calls in all, whatever the number of remnants.
+// ---------------------------------------------------------------------------------------------
+const HT_REMNANT_CAP = Object.freeze({ wreck: 200, casualty: 400 });
+const HT_REMNANT_SMOKE_LIFE = 24.0; // s: wreck smoke fades out, the hull stays for the match
+const HT_REMNANT_SMOKE_PUFFS = 3;
+let htKeepRemnants = (() => { try { return localStorage.getItem("ht_keep_remnants") === "1"; } catch { return false; } })();
+
+/** The board fields the loss check reads (boards can be mutated in place, so the previous one is copied). */
+function htRemnantSnapshot(board) {
+  if (!board) return null;
+  const s = { terrain_seed: board.terrain_seed, round: Number(board.round ?? 0), done: Boolean(board.done), action_count: Number(board.action_count ?? 0) };
+  for (const k of ["twin", "lily"]) {
+    for (const f of ["troops", "tanks", "water"]) s[`${k}_${f}`] = board[`${k}_${f}`];
+  }
+  s.order_log = Array.isArray(board.order_log) ? board.order_log.slice(-8).map((o) => ({ s: o.s, k: o.k })) : [];
+  return s;
+}
+
+/**
+ * Why the rules lowered side `key`'s troops between two boards: the orders resolved in between (the rules' order_log,
+ * counted by action_count) whose outcome kind removes troops, plus dehydration when an economy tick ran with no water.
+ */
+function htLossCause(prev, next, key, kind) {
+  if (kind !== "troop") return "count fell (cause not identified)";
+  const me = key === "twin" ? "west" : "east";
+  const n = Number(next.action_count ?? 0) - Number(prev.action_count ?? 0);
+  const orders = n > 0 ? (next.order_log || []).slice(-n) : [];
+  const c = [];
+  for (const o of orders) {
+    if ((o.s === me && o.k === "ground_offensive_repulsed") || (o.s !== me && (o.k === "ground_offensive" || o.k === "fire_abm_intercepted"))) c.push(o.k);
+  }
+  if (Number(next.round) > Number(prev.round) && Number(next[`${key}_water`] ?? 1) <= 0) c.push("dehydration");
+  return c.length ? c.join(" + ") : "count fell (cause not identified)";
+}
+
+/**
+ * Units the rules removed between two boards. Pure. A new match (other terrain seed, the round counter went back,
+ * or the previous board was final) is never a loss. Rising or equal counts are never a loss.
+ * @returns {{ newMatch: boolean, losses: Array<{ side: "west"|"east", kind: "troop"|"tank", n: number, cause: string }> }}
+ */
+function htRulesUnitLosses(prev, next) {
+  if (!next) return { newMatch: false, losses: [] };
+  if (!prev) return { newMatch: true, losses: [] };
+  if (String(prev.terrain_seed) !== String(next.terrain_seed) || Number(next.round ?? 0) < Number(prev.round ?? 0) || (prev.done && !next.done)) {
+    return { newMatch: true, losses: [] };
+  }
+  const losses = [];
+  for (const [side, key] of [["west", "twin"], ["east", "lily"]]) {
+    for (const [kind, field] of [["troop", "troops"], ["tank", "tanks"]]) {
+      const a = Number(prev[`${key}_${field}`]), b = Number(next[`${key}_${field}`]);
+      if (!Number.isFinite(a) || !Number.isFinite(b) || b >= a) continue;
+      losses.push({ side, kind, n: a - b, cause: htLossCause(prev, next, key, kind) });
+    }
+  }
+  return { newMatch: false, losses };
+}
+
+/** Which drawn units stand in for `n` lost ones: drawn units first (nearest the enemy base), then ones already gone from view. */
+function htPickRemnantUnits(units, side, kind, n, ex, ez) {
+  const mine = (units || []).filter((u) => u && u.side === side && u.kind === kind && u.group && !u.remnant);
+  const d = (u) => Math.hypot(u.group.position.x - ex, u.group.position.z - ez);
+  const drawn = mine.filter((u) => u.alive).sort((a, b) => d(a) - d(b));
+  const gone = mine.filter((u) => !u.alive).sort((a, b) => d(a) - d(b));
+  return drawn.concat(gone).slice(0, Math.max(0, n));
+}
+
+/** Drop the oldest entries beyond `cap`; returns how many were dropped. */
+function htCapRemnants(list, cap) {
+  const drop = Math.max(0, list.length - cap);
+  if (drop) list.splice(0, drop);
+  return drop;
+}
+
+const htRem = { prev: null, wrecks: [], casualties: [], meshes: null, parent: null, dirty: false, unplaced: 0 };
+window.htRemnants = htRem;
+
+function htClearRemnants() {
+  htRem.wrecks.length = 0;
+  htRem.casualties.length = 0;
+  htRem.unplaced = 0;
+  htRem.dirty = true;
+}
+
+/** Called with every board (before units are spawned to match its counts). */
+function syncHairTriggerRemnants(board) {
+  const snap = htRemnantSnapshot(board);
+  const { newMatch, losses } = htRulesUnitLosses(htRem.prev, snap);
+  htRem.prev = snap;
+  if (newMatch) { htClearRemnants(); return; }
+  if (!htKeepRemnants || !losses.length || !Array.isArray(window._htCombatUnits)) return;
+  const now = performance.now() * 0.001;
+  for (const L of losses) {
+    const enemy = L.side === "west" ? hmWorldAgentTarget.lily : hmWorldAgentTarget.twin;
+    const picks = htPickRemnantUnits(window._htCombatUnits, L.side, L.kind, L.n, enemy?.x ?? 0, enemy?.z ?? 0);
+    htRem.unplaced += L.n - picks.length;
+    for (const u of picks) {
+      const p = u.group.position;
+      const rec = { side: L.side, x: p.x, y: p.y, z: p.z, yaw: u.group.rotation.y, scale: u.group.scale.x || 1, born: now, cause: L.cause, round: Number(board.round ?? 0), seed: Math.random() };
+      (L.kind === "tank" ? htRem.wrecks : htRem.casualties).push(rec);
+      u.remnant = true;
+      u.alive = false;
+      u.group.visible = false;
+      if (u.selRing) u.selRing.visible = false;
+    }
+  }
+  htCapRemnants(htRem.wrecks, HT_REMNANT_CAP.wreck);
+  htCapRemnants(htRem.casualties, HT_REMNANT_CAP.casualty);
+  htRem.dirty = true;
+}
+
+function ensureHtRemnantMeshes() {
+  if (!hmRoomGroup) return null;
+  if (htRem.meshes && htRem.parent === hmRoomGroup) return htRem.meshes;
+  const C = HT_REMNANT_CAP;
+  const inst = (geo, mat, n, shadow) => {
+    const m = new THREE.InstancedMesh(geo, mat, n);
+    m.count = 0;
+    m.frustumCulled = false; // spread over the whole map
+    m.castShadow = shadow;
+    m.receiveShadow = shadow;
+    hmRoomGroup.add(m);
+    return m;
+  };
+  const charred = new THREE.MeshStandardMaterial({ color: 0x1c1917, emissive: 0x431407, emissiveIntensity: 0.22, roughness: 0.95, metalness: 0.2 });
+  const decalMat = new THREE.MeshBasicMaterial({ color: 0xb91c1c, transparent: true, opacity: 0.62, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  const bodyMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8 });
+  const decalGeo = new THREE.CircleGeometry(2.1, 28);
+  decalGeo.rotateX(-Math.PI / 2);
+  htRem.meshes = {
+    tread: inst(new THREE.BoxGeometry(5.2, 1.0, 0.92), charred, C.wreck * 2, true),
+    hull: inst(new THREE.BoxGeometry(4.6, 0.95, 2.35), charred, C.wreck, true),
+    turret: inst(new THREE.BoxGeometry(2.35, 0.85, 1.95), charred, C.wreck, true),
+    barrel: inst(new THREE.CylinderGeometry(0.18, 0.22, 3.6, 8).rotateZ(-Math.PI / 2).translate(1.8, 0, 0), charred, C.wreck, true),
+    smoke: inst(new THREE.IcosahedronGeometry(1, 0), new THREE.MeshBasicMaterial({ color: 0x3f3f46, transparent: true, opacity: 0.42, depthWrite: false }), C.wreck * HT_REMNANT_SMOKE_PUFFS, false),
+    decal: inst(decalGeo, decalMat, C.casualty, false),
+    body: inst(new THREE.BoxGeometry(1.15, 0.4, 0.9), bodyMat, C.casualty, false),
+    limb: inst(new THREE.BoxGeometry(1.0, 0.28, 0.3), new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 }), C.casualty * 4, false),
+    head: inst(new THREE.SphereGeometry(0.42, 10, 8), bodyMat, C.casualty, false),
+  };
+  htRem.meshes.decal.renderOrder = 2;
+  htRem.parent = hmRoomGroup;
+  htRem.dirty = true;
+  return htRem.meshes;
+}
+
+const _htRemM = new THREE.Matrix4();
+const _htRemB = new THREE.Matrix4();
+const _htRemL = new THREE.Matrix4();
+const _htRemQ = new THREE.Quaternion();
+const _htRemQ2 = new THREE.Quaternion();
+const _htRemV = new THREE.Vector3();
+const _htRemS = new THREE.Vector3();
+const _htRemE = new THREE.Euler();
+const _htRemUp = new THREE.Vector3(0, 1, 0);
+const _htRemCol = new THREE.Color();
+
+/** Base matrix of a remnant: on its drawn spot, tilted to the ground slope, turned to its last heading. */
+function htRemnantBase(r, out) {
+  const g = evalHairTriggerGradient(r.x, r.z);
+  _htRemV.set(-g.gx, 1, -g.gz).normalize();
+  _htRemQ.setFromUnitVectors(_htRemUp, _htRemV);
+  _htRemQ2.setFromAxisAngle(_htRemUp, r.yaw);
+  _htRemQ.multiply(_htRemQ2);
+  _htRemS.setScalar(r.scale);
+  return out.compose(_htRemV.set(r.x, r.y, r.z), _htRemQ, _htRemS);
+}
+function htRemPart(mesh, i, base, x, y, z, rx, ry, rz) {
+  _htRemE.set(rx, ry, rz);
+  _htRemQ2.setFromEuler(_htRemE);
+  _htRemL.compose(_htRemV.set(x, y, z), _htRemQ2, _htRemS.setScalar(1));
+  mesh.setMatrixAt(i, _htRemM.multiplyMatrices(base, _htRemL));
+}
+
+function rebuildHtRemnantInstances() {
+  const M = htRem.meshes;
+  htRem.dirty = false;
+  M.hull.count = M.turret.count = M.barrel.count = htRem.wrecks.length;
+  M.tread.count = htRem.wrecks.length * 2;
+  htRem.wrecks.forEach((r, i) => {
+    const s = r.seed;
+    const base = htRemnantBase(r, _htRemB);
+    htRemPart(M.tread, i * 2, base, 0, 0.42, -1.55, 0, 0, 0.04);
+    htRemPart(M.tread, i * 2 + 1, base, 0.3 * (s - 0.5), 0.38, 1.7, 0, 0.12 * (s - 0.5), -0.05); // one track thrown
+    htRemPart(M.hull, i, base, 0, 0.95, 0, 0.07 * (s - 0.5), 0, 0.09 * (0.5 - s));
+    if (s < 0.5) {
+      // turret knocked askew on the hull, barrel drooping
+      const ty = (s - 0.25) * 2.4;
+      htRemPart(M.turret, i, base, -0.5, 1.82, 0.35, 0.2, ty, -0.18);
+      htRemPart(M.barrel, i, base, 0.6, 1.75, 0.35, 0, ty, -0.32);
+    } else {
+      // turret blown off, lying upturned beside the hull
+      const side = s < 0.75 ? 1 : -1;
+      htRemPart(M.turret, i, base, -1.2, 0.48, side * 3.4, 0.55 * side, 1.1 * (s - 0.5), 0.3);
+      htRemPart(M.barrel, i, base, -0.4, 0.25, side * 5.1, 0, side * 2.3, 0.08);
+    }
+  });
+  M.decal.count = M.body.count = M.head.count = htRem.casualties.length;
+  M.limb.count = htRem.casualties.length * 4;
+  htRem.casualties.forEach((r, i) => {
+    const base = htRemnantBase({ ...r, scale: 1 }, _htRemB);
+    htRemPart(M.decal, i, base, 0, 0.1, 0, 0, 0, 0);
+    // a figure lying on its back, arms and legs splayed (stylised, no gore)
+    const sp = 0.25 * (r.seed - 0.5);
+    htRemPart(M.body, i, base, 0.2, 0.26, 0, 0, 0, 0);
+    htRemPart(M.head, i, base, 1.2, 0.34, 0.05, 0, 0, 0);
+    htRemPart(M.limb, i * 4, base, -0.85, 0.2, 0.26, 0, 0.18 + sp, 0);
+    htRemPart(M.limb, i * 4 + 1, base, -0.85, 0.2, -0.26, 0, -0.22 + sp, 0);
+    htRemPart(M.limb, i * 4 + 2, base, 0.55, 0.2, 0.82, 0, -0.75 - sp, 0);
+    htRemPart(M.limb, i * 4 + 3, base, 0.5, 0.2, -0.8, 0, 0.6 - sp, 0);
+    _htRemCol.setHex(r.side === "west" ? 0x991b1b : 0x0e7490).multiplyScalar(0.8);
+    M.body.setColorAt(i, _htRemCol);
+    M.head.setColorAt(i, _htRemCol);
+  });
+  for (const m of Object.values(M)) {
+    m.instanceMatrix.needsUpdate = true;
+    if (m.instanceColor) m.instanceColor.needsUpdate = true;
+  }
+}
+
+function animateHtRemnants(t, dt) {
+  const show = htKeepRemnants && _htGovShedStage < 2; // the governor's stage 2 hides remnants for this session
+  if (!show) {
+    if (htRem.meshes) for (const m of Object.values(htRem.meshes)) m.visible = false;
+    return;
+  }
+  if (!htRem.wrecks.length && !htRem.casualties.length && !htRem.meshes) return;
+  const M = ensureHtRemnantMeshes();
+  if (!M) return;
+  for (const m of Object.values(M)) m.visible = true;
+  if (htRem.dirty) rebuildHtRemnantInstances();
+  // Smoke: a few puffs per fresh wreck that rise, grow and fade out; shed at governor stage 1.
+  let n = 0;
+  if (_htGovShedStage < 1) {
+    const now = performance.now() * 0.001;
+    for (const r of htRem.wrecks) {
+      const age = now - r.born;
+      if (age >= HT_REMNANT_SMOKE_LIFE || age < 0) continue;
+      const fade = 1 - age / HT_REMNANT_SMOKE_LIFE;
+      for (let k = 0; k < HT_REMNANT_SMOKE_PUFFS; k++) {
+        const ph = (age * 0.22 + k / HT_REMNANT_SMOKE_PUFFS + r.seed) % 1;
+        const sc = (0.7 + ph * 2.6) * fade * r.scale;
+        _htRemQ.identity();
+        _htRemS.setScalar(sc);
+        _htRemV.set(r.x + hmWindParams[0] * ph * 1.6, r.y + 2.2 * r.scale + ph * 11, r.z + hmWindParams[1] * ph * 1.6);
+        M.smoke.setMatrixAt(n++, _htRemM.compose(_htRemV, _htRemQ, _htRemS));
+      }
+    }
+    if (n || M.smoke.count) M.smoke.instanceMatrix.needsUpdate = true;
+  }
+  M.smoke.count = n;
+}
+
+window.htSetKeepRemnants = (on) => {
+  htKeepRemnants = Boolean(on);
+  try { localStorage.setItem("ht_keep_remnants", htKeepRemnants ? "1" : "0"); } catch {}
+  return htKeepRemnants;
+};
+
 function applyHairTriggerBoard(board, curPlayer = "sam") {
   if (!board) return;
   htCurrentTurnPlayer = curPlayer || "sam";
@@ -8271,6 +9413,7 @@ function applyHairTriggerBoard(board, curPlayer = "sam") {
   hmWorldAgentTarget.twinAbmAmmo = Number(board.twin_abm_ammo ?? hmWorldAgentTarget.twinAbmAmmo ?? 2);
   hmWorldAgentTarget.lilyDoctrine = String(board.lily_doctrine || hmWorldAgentTarget.lilyDoctrine || "advance");
   hmWorldAgentTarget.twinDoctrine = String(board.twin_doctrine || hmWorldAgentTarget.twinDoctrine || "advance");
+  syncHairTriggerRemnants(board); // before spawning: a lost unit stops being drawn and is not respawned
   if (hmRoomGroup && Array.isArray(window._htHarvesters) && Array.isArray(window._htCombatUnits)) {
     for (const [side, hKey, trKey, tkKey] of [
       ["west", "twin_harvesters", "twin_troops", "twin_tanks"],
@@ -8317,6 +9460,8 @@ function applyHairTriggerBoard(board, curPlayer = "sam") {
     rebuildSeededHairTriggerTerrain(craters);
   }
   syncHairTriggerSkyline(board);
+  syncHairTriggerCityRings(board);
+  hmWorldAgentTarget.population = board.population || null;
   syncHairTriggerPowerStructures(board);
   syncHairTriggerSilos(board);
   syncHairTriggerFactions(board);
@@ -11810,13 +12955,20 @@ function setWorkspaceView(view) {
     buildingTexChk.checked = htUseBuildingTextures;
     buildingTexChk.addEventListener("change", () => { window.htSetBuildingTextures(buildingTexChk.checked); });
   }
+  const keepRemnantsChk = document.getElementById("ht-keep-remnants-chk");
+  if (keepRemnantsChk) {
+    keepRemnantsChk.checked = htKeepRemnants;
+    keepRemnantsChk.addEventListener("change", () => { window.htSetKeepRemnants(keepRemnantsChk.checked); });
+  }
   const oceanModeSel = document.getElementById("ht-ocean-mode-select");
   if (oceanModeSel) {
-    oceanModeSel.value = htUseOceanSwe ? "swe" : (htUseOceanPde ? "pde" : "analytic");
+    const sweOpt = () => (typeof window.htGetSweGrid === "function" && window.htGetSweGrid() === 512 ? "swe512" : "swe");
+    oceanModeSel.value = htUseOceanSwe ? sweOpt() : (htUseOceanPde ? "pde" : "analytic");
     oceanModeSel.addEventListener("change", () => {
       const mode = oceanModeSel.value;
       htUseOceanPde = mode === "pde";
-      htUseOceanSwe = mode === "swe";
+      htUseOceanSwe = mode === "swe" || mode === "swe512";
+      if (htUseOceanSwe && typeof window.htSetSweGrid === "function") window.htSetSweGrid(mode === "swe512" ? 512 : 256);
       _htSlowFrameStreak = 0;
       _htGovShedStage = 0;
       try {
@@ -13906,6 +15058,7 @@ function renderArenaState(st) {
     zHint.placeholder = String(b.human_partner_prompt || "👤 Your Turn (Human Partner): Type your prompt or move for Lily and press Send…");
   }
   if (isHairTriggerMode(gk)) {
+    htCmdrApplyBoard(b);
     applyHairTriggerBoard(b, st.currentPlayer || "sam");
     const westRet = document.getElementById("ht-west-reticle");
     if (westRet) westRet.textContent = `⌖ WEST · ${htSideLabels.west.tag} ${Math.round(b.twin_hp ?? 100)}%`;
@@ -14008,7 +15161,7 @@ function renderArenaState(st) {
       if (wThoughtEl) {
         wThoughtEl.textContent = lastWest?.thought
           ? String(lastWest.thought)
-          : (westThinkingNow ? "Generating raw tactical thought…" : (lastWest?.human ? "(order entered by a human, no model thought)" : (lastWest?.scripted ? "(scripted reference player: no West model loaded)" : "(no separate scratchpad emitted on last turn)")));
+          : (westThinkingNow ? "Generating raw tactical thought…" : (lastWest?.human ? "(order entered by a human, no model thought)" : (lastWest?.scripted ? "(scripted reference player: no West model loaded)" : (st.modelLoading ? `(waiting for ${st.modelLoading} to load)` : "(no separate scratchpad emitted on last turn)"))));
       }
       if (wSpeechEl) {
         wSpeechEl.textContent = wSp.clean
@@ -14023,7 +15176,7 @@ function renderArenaState(st) {
       if (eThoughtEl) {
         eThoughtEl.textContent = lastEast?.thought
           ? String(lastEast.thought)
-          : (eastThinkingNow ? "Generating raw tactical thought…" : (lastEast?.human ? "(order entered by a human, no model thought)" : "(no separate scratchpad emitted on last turn)"));
+          : (eastThinkingNow ? "Generating raw tactical thought…" : (lastEast?.human ? "(order entered by a human, no model thought)" : (lastEast?.placeholder ? "(placeholder: bootstrap Mini-Lily 1.9M ranked canned lines; Hair Trigger Lily 85M not loaded)" : (st.modelLoading ? `(waiting for ${st.modelLoading} to load)` : "(no separate scratchpad emitted on last turn)"))));
       }
       if (eSpeechEl) {
         eSpeechEl.textContent = eSp.clean
@@ -14761,7 +15914,8 @@ const htDroneOsdEl = (() => {
 // Desktop drone mouse-look input: click the 3D view to capture the mouse (Pointer Lock; Esc releases it). Where pointer
 // lock is unavailable or refused, holding the left button and dragging looks around instead.
 function htDroneLookActive() {
-  return htDroneFpvEnabled && hmRoomVisible && !renderer.xr?.isPresenting;
+  // the FPV drone, or the commander's first-person walk view (HT_CMDR)
+  return (htDroneFpvEnabled && hmRoomVisible && !renderer.xr?.isPresenting) || (htCmdr.walkEnabled && hmRoomVisible && !renderer.xr?.isPresenting);
 }
 renderer.domElement.addEventListener("pointerdown", (ev) => {
   if (!htDroneLookActive() || ev.button !== 0) return;
@@ -15258,6 +16412,342 @@ window.toggleMetaQuestVR = toggleMetaQuestVR;
 const hudState = document.getElementById("hud-state");
 const clock = new THREE.Clock();
 let tPrev = 0;
+// =========================================================================================================
+// 👣 HUMAN COMMANDER AVATAR + RECON DRONE (Hair Trigger, human-commanded sides only; rules: HT_CMDR and HT_DRONE in
+// browser-arena.mjs). The view never moves the avatar or the recon drone itself: it sends the human's input to
+// `/game/ht_input` and draws the positions the rules return (and a recon drone shot down where the rules put it).
+// No fog of war: the human sees the whole board.
+// =========================================================================================================
+// ONE hook for the human commander's body model: a dedicated commander VRM (models/commander.vrm, a general in an olive
+// service uniform, generated by avatar/models/pipeline --variant commander; see avatar/models/README.md). Loaded once
+// per side by htCmdrLoadModel; set null, or on a load error, the body is that side's general figure (East Lily's VRM,
+// West the Twin's VRM). The model is drawn at 1:1 scale (about 1.75 m); it is posed once (arms down) and not animated.
+const HT_COMMANDER_MODEL_URL = "./models/commander.vrm";
+// Side colour of the model's trim material (cap band, shoulder-board piping): West red-orange, East teal.
+const HT_COMMANDER_TRIM = { west: 0xe2552a, east: 0x14b8a6 };
+/** Load HT_COMMANDER_MODEL_URL for a side into its commander marker (once); falls back silently to the general figure. */
+function htCmdrLoadModel(side) {
+  if (!HT_COMMANDER_MODEL_URL || htCmdr.model[side] !== undefined) return;
+  htCmdr.model[side] = null; // loading
+  gltfLoader.load(HT_COMMANDER_MODEL_URL, (gltf) => {
+    const v = gltf.userData && gltf.userData.vrm;
+    const obj = v ? v.scene : gltf.scene;
+    if (v) { try { VRMUtils.rotateVRM0(v); } catch (_) {} }
+    // the VRM rest pose is a T-pose: hang the arms with the same rest pose the generals use
+    if (v) { try { configureVrmHumanoidRig(v, false); } catch (_) {} }
+    obj.traverse((o) => {
+      if (!o.isMesh) return;
+      o.frustumCulled = false; // skinned bounds come from the rest pose
+      for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+        if (m && m.name === "cmdr_gear_trim" && m.color) m.color.setHex(HT_COMMANDER_TRIM[side]);
+      }
+    });
+    obj.name = `ht-cmdr-model-${side}`;
+    htCmdr.meshes[side]?.add(obj);
+    htCmdr.model[side] = { obj, vrm: v || null };
+  }, undefined, (err) => {
+    console.warn(`[hair-trigger] commander model ${HT_COMMANDER_MODEL_URL} failed to load; using the general figure`, err);
+    htCmdr.model[side] = false;
+  });
+}
+// The body follows the rules position with this smoothing; the walk camera uses the same rate, so they stay together.
+// It follows the rules position with this smoothing; the walk camera uses the same rate, so they stay together.
+function HT_CMDR_FOLLOW(dt) { return 1 - Math.exp(-dt * 10.0); }
+/** The rules commander of a side when it has one (a human plays it), else null. */
+function htCmdrBody(side) {
+  const b = htCmdr.board;
+  if (!b) return null;
+  const c = b[`${side}_cmdr`];
+  return c && Number.isFinite(c.x) && Number.isFinite(c.z) ? c : null;
+}
+/** Facing of the commander body (VRM convention, yaw = atan2(fx, fz)): where you look in the walk view, else where it walks. */
+function htCmdrFacing(side, dx, dz, speed) {
+  if (htCmdr.walkEnabled && htCmdr.mySide === side) {
+    const ld = htDroneLookDir(0, 0, htDroneLook);
+    htCmdr.yaw[side] = Math.atan2(ld[0], ld[2]);
+  } else if (speed > 0.5) htCmdr.yaw[side] = Math.atan2(dx, dz);
+  return htCmdr.yaw[side] ?? (side === "east" ? hmWorldAgentTarget.lily.yaw : hmWorldAgentTarget.twin.yaw);
+}
+/**
+ * Commander marker at the rules position: a ring on the ground (side colour) and, only if that side's VRM is not
+ * loaded, a simple stylised female figure (long dress, hair) as a stand-in body.
+ */
+function htCmdrMakeMesh(side) {
+  const g = new THREE.Group();
+  const col = side === "west" ? 0xf87171 : 0x5eead4;
+  const dressMat = new THREE.MeshStandardMaterial({ color: side === "west" ? 0x7f1d1d : 0x115e59, emissive: col, emissiveIntensity: 0.25, roughness: 0.7 });
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0xe8c4a8, roughness: 0.8 });
+  const hairMat = new THREE.MeshStandardMaterial({ color: 0x2b1b12, roughness: 0.9 });
+  const fig = new THREE.Group();
+  fig.name = "ht-cmdr-fallback-body";
+  const dress = new THREE.Mesh(new THREE.ConeGeometry(0.55, 1.15, 14), dressMat);
+  dress.position.y = 0.62;
+  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.26, 0.45, 12), dressMat);
+  torso.position.y = 1.32;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.17, 14, 12), skinMat);
+  head.position.y = 1.7;
+  const hair = new THREE.Mesh(new THREE.SphereGeometry(0.19, 14, 12, 0, Math.PI * 2, 0, Math.PI * 0.62), hairMat);
+  hair.position.y = 1.73;
+  const hairBack = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.12, 0.42, 12), hairMat);
+  hairBack.position.set(0, 1.5, -0.1);
+  fig.add(dress, torso, head, hair, hairBack);
+  const ring = new THREE.Mesh(new THREE.RingGeometry(1.6, 2.0, 24), new THREE.MeshBasicMaterial({ color: col, side: THREE.DoubleSide, transparent: true, opacity: 0.8 }));
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = 0.08;
+  g.add(fig, ring);
+  g.visible = false;
+  g.userData.htCmdrSide = side;
+  g.userData.fig = fig;
+  return g;
+}
+function htCmdrEnsureObjects() {
+  if (!hmRoomGroup) return false;
+  for (const side of ["west", "east"]) {
+    if (!htCmdr.meshes[side]) { htCmdr.meshes[side] = htCmdrMakeMesh(side); hmRoomGroup.add(htCmdr.meshes[side]); }
+  }
+  if (!htCmdr.wreck) { htCmdr.wreck = htCmdrMakeWreck(); hmRoomGroup.add(htCmdr.wreck); }
+  return true;
+}
+/**
+ * A recon drone the rules shot down: a dark quadcopter body with a flame and smoke, falling from flight altitude to the
+ * ground at the rules' loss point (view only: where and when come from `<side>_recon.lost`).
+ */
+function htCmdrMakeWreck() {
+  const g = new THREE.Group();
+  g.name = "ht-recon-wreck";
+  const dark = new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.8, emissive: 0x220800, emissiveIntensity: 0.4 });
+  const body = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.6, 2.4), dark);
+  g.add(body);
+  for (const [ax, az] of [[1.6, 1.6], [-1.6, 1.6], [1.6, -1.6], [-1.6, -1.6]]) {
+    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.12, 10), dark);
+    arm.position.set(ax, 0.1, az);
+    g.add(arm);
+  }
+  const flame = new THREE.Mesh(new THREE.SphereGeometry(1.6, 12, 10), new THREE.MeshBasicMaterial({ color: 0xff7a18, transparent: true, opacity: 0.85, depthWrite: false }));
+  flame.name = "flame";
+  g.add(flame);
+  const smoke = new THREE.Mesh(new THREE.SphereGeometry(3.2, 12, 10), new THREE.MeshBasicMaterial({ color: 0x3f3f46, transparent: true, opacity: 0.45, depthWrite: false }));
+  smoke.name = "smoke";
+  smoke.position.y = 4;
+  g.add(smoke);
+  g.visible = false;
+  g.userData.sig = "";
+  g.userData.t = 0;
+  return g;
+}
+/** Apply a board (full snapshot or the compact /game/ht_input reply) to the commander/fog state. */
+function htCmdrApplyBoard(b) {
+  if (!b) return;
+  const prev = htCmdr.board || {};
+  htCmdr.board = { ...prev, ...b };
+  htCmdr.humanSide = htCmdr.board.ht_human_side || null;
+  const humans = ["west", "east"].filter((s) => htCmdr.board[`${s}_cmdr`]);
+  htCmdr.mySide = htCmdr.humanSide || (humans.includes(htCmdr.board.awaiting_human_side) ? htCmdr.board.awaiting_human_side : (humans[0] || null));
+  const walkBtn = document.querySelector('.ht-cam-btn[data-htcam="walk"]');
+  if (walkBtn) walkBtn.style.display = humans.length ? "" : "none";
+  if (!humans.length && htCmdr.walkEnabled) setHairTriggerCameraPreset("wide");
+  // First board with a human commander: start in the commander's eyes (you are on the battlefield).
+  if (htCmdr.humanSide && !prev.ht_human_side && !htCmdr.walkEnabled && !htDroneFpvEnabled) setHairTriggerCameraPreset("walk");
+  const note = document.getElementById("ht-cmdr-note");
+  if (note) {
+    const mine = htCmdr.mySide ? htCmdr.board[`${htCmdr.mySide}_cmdr`] : null;
+    const left = htCmdr.mySide && htCmdr.board.ht_cmdr_walk_left ? htCmdr.board.ht_cmdr_walk_left[htCmdr.mySide] : null;
+    const U = htCmdr.mySide ? htCmdr.mySide.toUpperCase() : "";
+    const over = Boolean(htCmdr.board.done || htCmdr.board.end_reason);
+    // Read the rules' alive flag and end state; never offer walking once the commander is dead or the match is over.
+    let status = "";
+    if (mine && !mine.alive) status = `💀 ${U} commander killed (decapitated: ${mine.cause || "unknown cause"}, round ${mine.round ?? htCmdr.board.round ?? "?"})`;
+    else if (mine && over) status = `🏁 match over (${htCmdr.board.end_reason || "ended"}) · ${U} commander alive`;
+    else if (mine) status = `👣 ${U} commander alive · walk left this round ${Math.round(left ?? 0)} m (rules: ${HT_WALK_RULE})`;
+    // recon drone, from the rules: integrity, or shot down and when the replacement launches
+    const rc = htCmdr.mySide ? htCmdr.board[`${htCmdr.mySide}_recon`] : null;
+    if (rc && rc.alive === false && rc.lost) status += ` · 🛩️ recon drone shot down (${rc.lost.cause}, round ${rc.lost.round}); replacement at round ${rc.relaunch_round}`;
+    else if (rc) status += ` · 🛩️ recon drone ${Math.round(100 * (rc.integrity ?? 1))}% (air defence near the enemy base can shoot it down)`;
+    // The coordinator opens the next match right after a decapitation; say what ended the last one until the new
+    // match's second round, so the fresh "alive" status is not mistaken for the old commander surviving.
+    if (htCmdr.lastResult && !over && Number(htCmdr.board.round ?? 0) <= 1) {
+      status += ` · previous match: ${htCmdr.lastResult.text}`;
+    } else if (!over && Number(htCmdr.board.round ?? 0) > 1) htCmdr.lastResult = null;
+    note.style.display = humans.length ? "block" : "none";
+    note.textContent = `${htCmdr.humanSide ? "You are on the battlefield" : "👥 Hot seat: both commanders can be killed"}${status ? ` · ${status}` : ""}`;
+  }
+  const dec = htCmdr.board.end_reason === "decapitated" ? (htCmdr.board.decapitations || []).slice(-1)[0] : null;
+  const decSig = dec ? `${dec.side}:${dec.round}:${dec.x}` : "";
+  if (dec && decSig !== htCmdr.decapShown) {
+    htCmdr.decapShown = decSig;
+    htCmdr.lastResult = { text: `${dec.side.toUpperCase()} commander killed (decapitated: ${dec.cause}, round ${dec.round}), ${dec.side.toUpperCase()} lost` };
+    htCmdrToast(`💀 DECAPITATED · ${dec.side.toUpperCase()} commander killed (${dec.cause}) · ${dec.side.toUpperCase()} loses`);
+  } else if (!dec && !htCmdr.board.done && htCmdr.decapShown) {
+    // a new match is open: the old toast must not hang over it
+    const el = document.getElementById("ht-decap-toast");
+    if (el) { el.style.display = "none"; clearTimeout(el._t); }
+    htCmdr.decapShown = "";
+  }
+  // recon drone shot down (rules): leave the drone view, say so once
+  const rcm = htCmdr.mySide ? htCmdr.board[`${htCmdr.mySide}_recon`] : null;
+  const lossSig = rcm && rcm.alive === false && rcm.lost ? `${rcm.lost.round}:${rcm.lost.x}:${rcm.lost.z}` : "";
+  if (lossSig && lossSig !== htCmdr.lossShown) {
+    htCmdr.lossShown = lossSig;
+    if (htDroneFpvEnabled) setHairTriggerCameraPreset("wide");
+    htCmdrToast(`🛩️ RECON DRONE SHOT DOWN (${rcm.lost.cause}) · replacement at round ${rcm.relaunch_round}`);
+  }
+}
+function htCmdrToast(text) {
+  let el = document.getElementById("ht-decap-toast");
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "ht-decap-toast";
+    el.style.cssText = "position:fixed;top:42%;left:50%;transform:translate(-50%,-50%);z-index:140;padding:14px 22px;border-radius:12px;background:rgba(30,6,8,.92);border:2px solid rgba(248,113,113,.85);color:#fecaca;font:800 18px/1.3 ui-monospace,Menlo,monospace;pointer-events:none;text-align:center;max-width:80vw";
+    document.body.appendChild(el);
+  }
+  el.textContent = text;
+  el.style.display = "block";
+  clearTimeout(el._t);
+  el._t = setTimeout(() => { el.style.display = "none"; }, 9000);
+}
+async function htCmdrSend(body) {
+  htCmdr.inflight = true;
+  try {
+    const r = await fetch("/game/ht_input", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    if (r.ok) {
+      const out = await r.json();
+      if (out && out.ok) htCmdrApplyBoard(out);
+      if (out && out.done && out.end_reason === "decapitated") fetch("/game/state").then((s) => s.json()).then((st) => renderGameState(st)).catch(() => {});
+    }
+  } catch (e) {
+    console.warn("ht_input:", e);
+  } finally {
+    htCmdr.inflight = false;
+  }
+}
+/** Per frame: collect walk input, send it (and the recon drone target) to the rules ~8x/s, place camera and markers. */
+function htCmdrFrame(dt) {
+  if (!htCmdrEnsureObjects()) return;
+  const b = htCmdr.board;
+  const ht = isHairTriggerMode(currentMode) && hmRoomVisible && b;
+  const side = htCmdr.mySide;
+  const me = ht && side ? b[`${side}_cmdr`] : null;
+  // Walk input (W/S forward/back, A/D strafe) relative to where the commander looks.
+  if (htCmdr.walkEnabled && me && me.alive && !b.done) {
+    const dir = htDroneLookDir(0, 0, htDroneLook);
+    let fx = dir[0], fz = dir[2];
+    const fl = Math.hypot(fx, fz) || 1;
+    fx /= fl; fz /= fl;
+    let mx = 0, mz = 0;
+    if (htKeysDown.has("w") || htKeysDown.has("arrowup")) { mx += fx; mz += fz; }
+    if (htKeysDown.has("s") || htKeysDown.has("arrowdown")) { mx -= fx; mz -= fz; }
+    if (htKeysDown.has("d") || htKeysDown.has("arrowright")) { mx += -fz; mz += fx; }
+    if (htKeysDown.has("a") || htKeysDown.has("arrowleft")) { mx -= -fz; mz -= fx; }
+    if (mx || mz) {
+      htCmdr.pendDir = [mx, mz];
+      htCmdr.pendDt += dt;
+    }
+  }
+  if (ht && side && htDroneFpvEnabled && b[`${side}_recon`] && b[`${side}_recon`].alive !== false) htCmdr.reconDt += dt;
+  const now = performance.now();
+  if (ht && side && !htCmdr.inflight && now - htCmdr.lastSendMs > 120 && (htCmdr.pendDt > 0 || htCmdr.reconDt > 0)) {
+    const body = { side };
+    if (htCmdr.pendDt > 0) body.walk = { dx: htCmdr.pendDir[0], dz: htCmdr.pendDir[1], dt: Math.min(0.5, htCmdr.pendDt) };
+    if (htCmdr.reconDt > 0) {
+      const dp = htPlayerDrone.root.position;
+      body.recon = { x: dp.x, z: dp.z, dt: Math.min(0.5, htCmdr.reconDt) };
+    }
+    htCmdr.pendDt = 0;
+    htCmdr.reconDt = 0;
+    htCmdr.lastSendMs = now;
+    htCmdrSend(body);
+  }
+  // Recon drone: the piloted drone may not outrun the rules' recon drone; when not piloted it hovers at the rules position.
+  const rc = ht && side ? b[`${side}_recon`] : null;
+  if (rc && rc.alive !== false) {
+    const dp = htPlayerDrone.root.position;
+    const dx = dp.x - rc.x, dz = dp.z - rc.z;
+    const lag = Math.hypot(dx, dz);
+    if (!htDroneFpvEnabled) {
+      dp.x = rc.x; dp.z = rc.z;
+      dp.y = Math.max(evalHairTriggerMeters(rc.x, rc.z), getActiveBiomeSeaLevel()) + 60;
+    } else if (lag > 40) {
+      dp.x = rc.x + (dx / lag) * 40;
+      dp.z = rc.z + (dz / lag) * 40;
+    }
+  }
+  // Commander markers: rules positions only.
+  for (const s of ["west", "east"]) {
+    const m = htCmdr.meshes[s];
+    const c = ht ? b[`${s}_cmdr`] : null;
+    if (!c) { m.visible = false; continue; }
+    const y = evalHairTriggerMeters(c.x, c.z);
+    m.position.set(c.x, y, c.z);
+    // the stand-in figure only when this side's VRM is missing (the VRM is the body otherwise); lies down when dead
+    htCmdrLoadModel(s);
+    const sideVrm = s === "east" ? vrm : vrmTwin;
+    const custom = htCmdr.model[s];
+    m.userData.fig.visible = !custom && !(sideVrm && sideVrm.scene);
+    m.userData.fig.rotation.set(c.alive ? 0 : Math.PI / 2, 0, 0);
+    if (custom) {
+      custom.obj.rotation.set(c.alive ? 0 : -Math.PI * 0.48, htCmdr.yaw[s] ?? 0, 0);
+      if (custom.vrm) custom.vrm.update(dt);
+    }
+    // hide your own body while looking through its eyes
+    m.visible = !(htCmdr.walkEnabled && s === side);
+  }
+  // Recon drone shot down by the rules: it falls from flight altitude to the loss point and burns there until replaced.
+  const wr = htCmdr.wreck;
+  const lost = rc && rc.alive === false && rc.lost ? rc.lost : null;
+  wr.visible = Boolean(lost);
+  if (lost) {
+    const sig = `${lost.round}:${lost.x}:${lost.z}`;
+    if (sig !== wr.userData.sig) { wr.userData.sig = sig; wr.userData.t = 0; }
+    wr.userData.t += dt;
+    const gy = Math.max(evalHairTriggerMeters(lost.x, lost.z), getActiveBiomeSeaLevel());
+    const fall = Math.min(1, wr.userData.t / 2.5);
+    wr.position.set(lost.x, gy + 0.4 + 60 * (1 - fall * fall), lost.z);
+    wr.rotation.set(fall * 1.1, wr.userData.t * (fall < 1 ? 6 : 0), fall * 0.5);
+    const fl = wr.getObjectByName("flame");
+    fl.scale.setScalar(0.7 + 0.3 * Math.sin(wr.userData.t * 17));
+    const sm = wr.getObjectByName("smoke");
+    sm.position.y = 4 + (wr.userData.t % 3) * 2;
+  }
+  // Walk camera: the commander's eyes, looking where the mouse points.
+  if (htCmdr.walkEnabled && me) {
+    // Eye height of the drawn body: the VRM is drawn at HT_AVATAR_TINY_SCALE (the view's exaggerated unit scale, as
+    // troopers are 2.9 m), eyes at about 1.45 m of model height; the stand-in figure's eyes are at 1.7 m.
+    const ownVrm = side === "east" ? vrm : vrmTwin;
+    const eyeH = htCmdr.model[side] ? 1.6 : (ownVrm && ownVrm.scene ? 1.45 * HT_AVATAR_TINY_SCALE : 1.7);
+    const eyeY = evalHairTriggerMeters(me.x, me.z) + (me.alive ? eyeH : 0.3);
+    const target = new THREE.Vector3(me.x, eyeY, me.z);
+    camera.position.lerp(target, HT_CMDR_FOLLOW(dt));
+    const ld = htDroneLookDir(0, 0, htDroneLook);
+    orbitControls.target.set(camera.position.x + ld[0] * 30, camera.position.y + ld[1] * 30, camera.position.z + ld[2] * 30);
+  }
+}
+/** First person: the camera IS your commander, so your own body is not drawn in your view (main render only). */
+function htCmdrHideOwnBody() {
+  htCmdr.hidden.length = 0;
+  if (htCmdr.walkEnabled && htCmdr.mySide && htCmdrBody(htCmdr.mySide)) {
+    const own = htCmdr.mySide === "east" ? vrm : vrmTwin;
+    if (own && own.scene && own.scene.visible) { own.scene.visible = false; htCmdr.hidden.push(own.scene); }
+  }
+  // A recon drone the rules shot down is drawn only as the wreck, not as a flying drone.
+  const myRc = htCmdr.mySide && htCmdr.board ? htCmdr.board[`${htCmdr.mySide}_recon`] : null;
+  if (myRc && myRc.alive === false && htPlayerDrone.root.visible) { htPlayerDrone.root.visible = false; htCmdr.hidden.push(htPlayerDrone.root); }
+  // With HT_COMMANDER_MODEL_URL loaded, that model (in the commander marker) is the body; the general figure is not drawn.
+  for (const s of ["west", "east"]) {
+    const gen = s === "east" ? vrm : vrmTwin;
+    if (htCmdr.model[s] && htCmdrBody(s) && gen && gen.scene && gen.scene.visible) { gen.scene.visible = false; htCmdr.hidden.push(gen.scene); }
+  }
+}
+function htCmdrRestoreHidden() {
+  for (const o of htCmdr.hidden) o.visible = true;
+  htCmdr.hidden.length = 0;
+}
+// diagnostics (browser checks): where each side's general/commander figure is drawn, and a camera pointed at a spot
+window._htCmdrDiag = {
+  body: (side) => { const v = side === "west" ? vrmTwin : vrm; return v && v.scene ? { x: v.scene.position.x, y: v.scene.position.y, z: v.scene.position.z, visible: v.scene.visible, rx: v.scene.rotation.x } : null; },
+  camera: () => ({ x: camera.position.x, y: camera.position.y, z: camera.position.z }),
+  lookAt: (x, y, z, dx, dy, dz) => { camera.position.set(x + dx, y + dy, z + dz); orbitControls.target.set(x, y, z); orbitControls.update(); },
+};
+
 function frame() {
   const nowPerfMs = performance.now();
   if (_htGovLastFramePerfMs > 0 && hmRoomVisible) {
@@ -15456,12 +16946,15 @@ function frame() {
     // Embodied 3D Hair Trigger Locomotion (5m Commander Silhouette on East Ridge!) + Continuous Ridge Patrol & Bipedal Walking Gait!
     vrm.scene.scale.setScalar(hmRoomVisible ? HT_AVATAR_TINY_SCALE : 1.0);
     const baseStageX = (!hmRoomVisible && twinOnStage) ? -0.27 : 0.0;
-    const lilyPatrolX = hmRoomVisible ? (Math.sin(t * 0.24) * 6.5) : 0.0;
-    const lilyPatrolZ = hmRoomVisible ? (Math.sin(t * 0.16) * 14.0) : 0.0;
-    const targetLilyX = hmRoomVisible ? (hmWorldAgentTarget.lily.x + lilyPatrolX) : baseStageX;
-    const targetLilyZ = hmRoomVisible ? (hmWorldAgentTarget.lily.z + lilyPatrolZ) : 0;
+    // A human-commanded East: this figure IS the human's commander (HT_CMDR). It stands at the rules position (no
+    // patrol, no wander), so it moves only when the human walks and stands still otherwise.
+    const lilyCmdr = hmRoomVisible ? htCmdrBody("east") : null;
+    const lilyPatrolX = hmRoomVisible && !lilyCmdr ? (Math.sin(t * 0.24) * 6.5) : 0.0;
+    const lilyPatrolZ = hmRoomVisible && !lilyCmdr ? (Math.sin(t * 0.16) * 14.0) : 0.0;
+    const targetLilyX = lilyCmdr ? lilyCmdr.x : (hmRoomVisible ? (hmWorldAgentTarget.lily.x + lilyPatrolX) : baseStageX);
+    const targetLilyZ = lilyCmdr ? lilyCmdr.z : (hmRoomVisible ? (hmWorldAgentTarget.lily.z + lilyPatrolZ) : 0);
     const prevLx = vrm.scene.position.x, prevLz = vrm.scene.position.z;
-    const kLoc = hmRoomVisible ? (1 - Math.exp(-dt * 1.6)) : (1 - Math.exp(-dt * 2.6));
+    const kLoc = lilyCmdr ? HT_CMDR_FOLLOW(dt) : (hmRoomVisible ? (1 - Math.exp(-dt * 1.6)) : (1 - Math.exp(-dt * 2.6)));
     vrm.scene.position.x = lerp(vrm.scene.position.x, targetLilyX, kLoc);
     vrm.scene.position.z = lerp(vrm.scene.position.z, targetLilyZ, kLoc);
     const targetLilyY = hmRoomVisible ? evalHairTriggerMeters(vrm.scene.position.x, vrm.scene.position.z) : 0;
@@ -15469,9 +16962,10 @@ function frame() {
     const lilySpeed = Math.hypot(stepDx, stepDz) / Math.max(1e-4, dt);
     const lilyWalkBlend = clamp(lilySpeed * (hmRoomVisible ? 0.36 : 2.6), 0, 1);
     if (lilyWalkBlend > 0.02) lilyWalkCycle += dt * (4.2 + Math.min(7.5, lilySpeed * 0.75));
-    const walkYaw = (hmRoomVisible && !speaking && lilySpeed > 0.85)
-      ? Math.atan2(stepDx, stepDz)
-      : hmWorldAgentTarget.lily.yaw;
+    const walkYaw = lilyCmdr ? htCmdrFacing("east", stepDx, stepDz, lilySpeed)
+      : (hmRoomVisible && !speaking && lilySpeed > 0.85)
+        ? Math.atan2(stepDx, stepDz)
+        : hmWorldAgentTarget.lily.yaw;
     const targetLilyRotY = hmRoomVisible ? walkYaw : (twinOnStage ? 0.16 : 0.0);
     vrm.scene.rotation.y = lerp(vrm.scene.rotation.y, targetLilyRotY, 1 - Math.exp(-dt * 2.4));
 
@@ -15635,7 +17129,7 @@ function frame() {
           window.triggerHairTriggerOceanPdeSplash(impactPt.x, impactPt.z, -24.0, 52.0);
         }
         // Simulated ocean: the impact point is the end of the arc the rules integrated (board.last_arc).
-        if (typeof window.htSweImpact === "function") window.htSweImpact(impactPt.x, impactPt.z);
+        if (typeof window.htSweImpact === "function") window.htSweImpact(impactPt.x, impactPt.z, "main");
         // Sever any nearby Water Pumping Stations (< 54m) inside the blast shockwave to cut off enemy freshwater!
         if (Array.isArray(window._htResourceNodes)) {
           for (const rn of window._htResourceNodes) {
@@ -15747,6 +17241,11 @@ function frame() {
         const fIdx = hmActiveArcT * (hmActiveArc.length - 1);
         const i0 = Math.floor(fIdx), i1 = Math.min(hmActiveArc.length - 1, i0 + 1);
         hmShellMesh.position.lerpVectors(hmActiveArc[i0], hmActiveArc[i1], fIdx - i0);
+        {
+          const arc = hmActiveArc, a0 = arc[i1 > i0 ? i0 : Math.max(0, i0 - 1)], a1 = arc[i1 > i0 ? i1 : i0];
+          htPoseMissileRig(hmShellMesh, arc, arc.length, (k) => arc[k].y, (k) => arc[k].distanceTo(arc[k + 1]), fIdx,
+            a0.x, a0.y, a0.z, a1.x, a1.y, a1.z);
+        }
         if (hmArcLine) hmArcLine.geometry.setDrawRange(0, Math.max(2, i1 + 1));
 
         // Proportional-Navigation Mid-Air ABM Missile Defense Interceptor!
@@ -15757,7 +17256,9 @@ function frame() {
           const meetPt = hmActiveArc[intIdx];
           hmAbmState.pos.lerpVectors(hmAbmState.origin, meetPt, Math.pow(uAbm, 0.85));
           hmAbmState.pos.y += Math.sin(uAbm * Math.PI) * 6.5;
+          const abmPrev = hmAbmState.trailPts[hmAbmState.trailPts.length - 1] || hmAbmState.origin;
           hmAbmState.mesh.position.copy(hmAbmState.pos);
+          htPointAlong(hmAbmState.mesh, abmPrev.x, abmPrev.y, abmPrev.z);
           hmAbmState.mesh.visible = true;
           hmAbmState.trailPts.push(hmAbmState.pos.clone());
           if (hmAbmState.trailPts.length > 88) hmAbmState.trailPts.shift();
@@ -15939,6 +17440,17 @@ function frame() {
     if (hmRoomVisible && window._htRagdoll) {
       for (const [who, avatarObj, hpVal] of [["lily", vrm?.scene, hmWorldAgentTarget.lilyHp], ["twin", vrmTwin?.scene, hmWorldAgentTarget.twinHp]]) {
         const rg = window._htRagdoll[who];
+        // A human's commander body is never thrown by this view-only blast effect: it stays at the rules position and
+        // lies down only when the rules say it was killed.
+        const cmdrBody = htCmdrBody(who === "lily" ? "east" : "west");
+        if (cmdrBody) {
+          rg.active = false;
+          if (avatarObj) {
+            avatarObj.rotation.x = lerp(avatarObj.rotation.x || 0, cmdrBody.alive ? 0 : -Math.PI * 0.48, 1 - Math.exp(-dt * 5));
+            avatarObj.rotation.z = lerp(avatarObj.rotation.z || 0, 0, 1 - Math.exp(-dt * 5));
+          }
+          continue;
+        }
         const tgt = hmWorldAgentTarget[who];
         if (hpVal === 100 && !rg.active) {
           rg.rx = lerp(rg.rx || 0, 0, 1 - Math.exp(-dt * 5));
@@ -16396,7 +17908,7 @@ function frame() {
       }
 
       // Smooth WASD / Arrow-Key / Q-E Free-Flight Camera Navigation + Non-Intrusive Turn Transition Director!
-      if (!htDroneFpvEnabled && htKeysDown.size > 0) {
+      if (!htDroneFpvEnabled && !htCmdr.walkEnabled && htKeysDown.size > 0) {
         const fwd = new THREE.Vector3();
         camera.getWorldDirection(fwd);
         fwd.y = 0;
@@ -16427,8 +17939,12 @@ function frame() {
           if (tang.lengthSq() < 1e-5) tang.set(1, 0, 0);
           tang.normalize();
           // Mount camera just behind & slightly above the glowing warhead nose-cone looking straight down the trajectory!
-          const chasePos = hmShellMesh.position.clone().addScaledVector(tang, -4.2);
-          chasePos.y = Math.max(evalHairTriggerMeters(chasePos.x, chasePos.z) + 1.2, chasePos.y + 1.35);
+          // The booster (ascent) is 5.4 long, so sit further back than behind the short re-entry vehicle; in a steep
+          // dive lift the camera a little more so the re-entry vehicle stays in view below the aim point.
+          const rigPov = hmShellMesh.userData.htRig;
+          const onBooster = Boolean(rigPov && rigPov.booster.visible);
+          const chasePos = hmShellMesh.position.clone().addScaledVector(tang, onBooster ? -7.5 : -5.0);
+          chasePos.y = Math.max(evalHairTriggerMeters(chasePos.x, chasePos.z) + 1.2, chasePos.y + 1.35 + (onBooster ? 0 : 1.4 * Math.abs(tang.y)));
           const lookAhead = hmShellMesh.position.clone().addScaledVector(tang, 28.0);
           camera.position.lerp(chasePos, 1 - Math.exp(-dt * 14.0));
           orbitControls.target.lerp(lookAhead, 1 - Math.exp(-dt * 16.0));
@@ -16612,12 +18128,14 @@ function frame() {
       const gT = Math.sin(t * 1.12 + 0.7) * twinGestureEnv;
 
       vrmTwin.scene.scale.setScalar(hmRoomVisible ? HT_AVATAR_TINY_SCALE : 1.0);
-      const twinPatrolX = hmRoomVisible ? (Math.cos(t * 0.22 + 1.4) * 6.5) : 0.0;
-      const twinPatrolZ = hmRoomVisible ? (Math.sin(t * 0.15 + 0.9) * 14.0) : 0.0;
-      const tgtTx = hmRoomVisible ? (hmWorldAgentTarget.twin.x + twinPatrolX) : 0.25;
-      const tgtTz = hmRoomVisible ? (hmWorldAgentTarget.twin.z + twinPatrolZ) : -0.04;
+      // A human-commanded West: this figure IS the human's commander (HT_CMDR), at the rules position, no patrol.
+      const twinCmdr = hmRoomVisible ? htCmdrBody("west") : null;
+      const twinPatrolX = hmRoomVisible && !twinCmdr ? (Math.cos(t * 0.22 + 1.4) * 6.5) : 0.0;
+      const twinPatrolZ = hmRoomVisible && !twinCmdr ? (Math.sin(t * 0.15 + 0.9) * 14.0) : 0.0;
+      const tgtTx = twinCmdr ? twinCmdr.x : (hmRoomVisible ? (hmWorldAgentTarget.twin.x + twinPatrolX) : 0.25);
+      const tgtTz = twinCmdr ? twinCmdr.z : (hmRoomVisible ? (hmWorldAgentTarget.twin.z + twinPatrolZ) : -0.04);
       const prevTx = vrmTwin.scene.position.x, prevTz = vrmTwin.scene.position.z;
-      const kTwinLoc = hmRoomVisible ? (1 - Math.exp(-dt * 1.6)) : (1 - Math.exp(-dt * 2.2));
+      const kTwinLoc = twinCmdr ? HT_CMDR_FOLLOW(dt) : (hmRoomVisible ? (1 - Math.exp(-dt * 1.6)) : (1 - Math.exp(-dt * 2.2)));
       vrmTwin.scene.position.x = lerp(vrmTwin.scene.position.x, tgtTx, kTwinLoc);
       vrmTwin.scene.position.z = lerp(vrmTwin.scene.position.z, tgtTz, kTwinLoc);
       const tgtTy = hmRoomVisible ? evalHairTriggerMeters(vrmTwin.scene.position.x, vrmTwin.scene.position.z) : 0.0;
@@ -16625,9 +18143,10 @@ function frame() {
       const twinSpd = Math.hypot(tStepDx, tStepDz) / Math.max(1e-4, dt);
       const twinWalkBlend = clamp(twinSpd * (hmRoomVisible ? 0.36 : 2.2), 0, 1);
       if (twinWalkBlend > 0.02) twinWalkCycle += dt * (4.2 + Math.min(7.5, twinSpd * 0.75));
-      const twinWalkYaw = (hmRoomVisible && !twinSpeaking && twinSpd > 0.85)
-        ? Math.atan2(tStepDx, tStepDz)
-        : hmWorldAgentTarget.twin.yaw;
+      const twinWalkYaw = twinCmdr ? htCmdrFacing("west", tStepDx, tStepDz, twinSpd)
+        : (hmRoomVisible && !twinSpeaking && twinSpd > 0.85)
+          ? Math.atan2(tStepDx, tStepDz)
+          : hmWorldAgentTarget.twin.yaw;
       const tgtTRot = hmRoomVisible ? twinWalkYaw : -0.18;
       vrmTwin.scene.position.y = lerp(vrmTwin.scene.position.y || 0, tgtTy + Math.abs(Math.sin(twinWalkCycle)) * 0.06 * twinWalkBlend, 1 - Math.exp(-dt * 6.0));
       vrmTwin.scene.rotation.y = lerp(vrmTwin.scene.rotation.y, tgtTRot, 1 - Math.exp(-dt * 2.2));
@@ -16701,6 +18220,10 @@ function frame() {
     if (hmOceanUniforms) {
       hmOceanUniforms.u_time.value = t;
       hmOceanUniforms.u_wind.value.set(w0, wz0);
+      // Far-field flow (visual forcing) for every ocean mode; the shallow-water solver overrides the clock below.
+      hmOceanUniforms.u_flowTime.value = t;
+      htOceanTideUniform(hmOceanUniforms.u_tide.value, t);
+      htOceanDriftUniform(hmOceanUniforms.u_drift.value, w0, wz0);
       if (typeof window.stepHairTriggerOceanPde === "function") {
         window.stepHairTriggerOceanPde(t, w0, wz0);
       }
@@ -16742,7 +18265,9 @@ function frame() {
     animateHairTriggerPowerStructures(t, dt);
     animateHtSalvo(dt);
     animateHtFactions(t, dt);
+    animateHtRemnants(t, dt);
   }
+  htCmdrFrame(dt);
   htDnUpdate(dt, t);
   // Drone mouse-look owns the mouse on desktop: orbit controls are off while it is active and back on otherwise.
   const htDroneLookOn = htDroneLookActive();
@@ -16755,7 +18280,9 @@ function frame() {
   } else {
     updateMetaQuestWebXR(dt, performance.now());
   }
+  htCmdrHideOwnBody();
   renderer.render(scene, camera);
+  htCmdrRestoreHidden();
   captureEyeViewfinderAfterRender(performance.now());
 }
 renderer.setAnimationLoop(frame);

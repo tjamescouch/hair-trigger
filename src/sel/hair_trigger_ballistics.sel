@@ -62,6 +62,43 @@ swe_step_qz(hc, qxc, qzc, bc, hw, qxw, qzw, bw, he, qxe, qze, be, hs, qxs, qzs, 
 -- Fastest signal speed in a cell, max(|u|, |v|) + sqrt(g h), for the CFL time step dt <= C dx / speed.
 swe_wave_speed(h, qx, qz) = max(abs(swe_vel(h, qx)), abs(swe_vel(h, qz))) + sqrt(g * max(h, 0.0))
 
+-- Second order (M2 of SHALLOW_WATER_PLAN.md): MUSCL reconstruction on the same Audusse hydrostatic reconstruction, used
+-- with an SSP-RK2 (Heun) time step. Per direction, a cell reconstructs h, eta = h + b and u = q / h linearly with the
+-- generalised minmod limiter (theta = swe_theta; theta = 1 is plain minmod, theta <= 2 keeps face values between the
+-- neighbours, so h >= 0 at faces); the face bed is eta - h (Audusse et al. 2004, section 4). A lake at rest stays at
+-- rest: eta has no slope, the face fluxes reduce to g/2 h_face^2 and the cell source g h_c (b_e - b_w) cancels them.
+-- swe_lim(dm, dp): limited slope of a cell from its backward and forward differences. swe_on(hm, hc, hp) turns the
+-- reconstruction off (first order, flat in the cell) unless the cell and both neighbours along that direction hold at
+-- least swe_wet2 of water. Without it a thin film beside a dry, steep bed gets the full bed-slope source g h db/dx and,
+-- with no friction, accelerates without bound (measured: 262 m/s in a 7.5 cm film after 500 steps, 64x64 hump run);
+-- the first-order hydrostatic reconstruction there exerts no such force. Lake at rest holds in either mode.
+swe_theta = 1.3
+swe_wet2 = 0.01
+swe_on(hm, hc, hp) = select(hm < swe_wet2, 0.0, select(hc < swe_wet2, 0.0, select(hp < swe_wet2, 0.0, 1.0)))
+swe_lim(dm, dp) = select(dm * dp < 0.0, 0.0, select(dm + dp < 0.0, -1.0, 1.0) * (0.0 - max(max(0.0 - swe_theta * abs(dm), 0.0 - swe_theta * abs(dp)), 0.0 - 0.5 * abs(dm + dp))))
+-- Face values of cell c (neighbours m on the low side, p on the high side): high face (+) and low face (-).
+swe_rec_h(hm, hc, hp, s) = hc + s * 0.5 * swe_on(hm, hc, hp) * swe_lim(hc - hm, hp - hc)
+swe_rec_b(hm, bm, hc, bc, hp, bp, s) = hc + bc + s * 0.5 * swe_on(hm, hc, hp) * swe_lim(hc + bc - hm - bm, hp + bp - hc - bc) - swe_rec_h(hm, hc, hp, s)
+swe_rec_q(hm, qm, hc, qc, hp, qp, s) = swe_rec_h(hm, hc, hp, s) * (swe_vel(hc, qc) + s * 0.5 * swe_on(hm, hc, hp) * swe_lim(swe_vel(hc, qc) - swe_vel(hm, qm), swe_vel(hp, qp) - swe_vel(hc, qc)))
+-- Face fluxes of the face between cell L and cell R (LL below L, RR above R; qn normal, qt tangential momentum):
+-- mass, normal momentum as seen by L and by R (with the hydrostatic correction), and tangential momentum.
+swe2_face_h(hLL, qnLL, qtLL, bLL, hL, qnL, qtL, bL, hR, qnR, qtR, bR, hRR, qnRR, qtRR, bRR) = swe_flux_h(swe_rec_h(hLL, hL, hR, 1.0), swe_rec_q(hLL, qnLL, hL, qnL, hR, qnR, 1.0), swe_rec_b(hLL, bLL, hL, bL, hR, bR, 1.0), swe_rec_h(hL, hR, hRR, -1.0), swe_rec_q(hL, qnL, hR, qnR, hRR, qnRR, -1.0), swe_rec_b(hL, bL, hR, bR, hRR, bRR, -1.0))
+swe2_face_qn_l(hLL, qnLL, qtLL, bLL, hL, qnL, qtL, bL, hR, qnR, qtR, bR, hRR, qnRR, qtRR, bRR) = swe_flux_qn_l(swe_rec_h(hLL, hL, hR, 1.0), swe_rec_q(hLL, qnLL, hL, qnL, hR, qnR, 1.0), swe_rec_b(hLL, bLL, hL, bL, hR, bR, 1.0), swe_rec_h(hL, hR, hRR, -1.0), swe_rec_q(hL, qnL, hR, qnR, hRR, qnRR, -1.0), swe_rec_b(hL, bL, hR, bR, hRR, bRR, -1.0))
+swe2_face_qn_r(hLL, qnLL, qtLL, bLL, hL, qnL, qtL, bL, hR, qnR, qtR, bR, hRR, qnRR, qtRR, bRR) = swe_flux_qn_r(swe_rec_h(hLL, hL, hR, 1.0), swe_rec_q(hLL, qnLL, hL, qnL, hR, qnR, 1.0), swe_rec_b(hLL, bLL, hL, bL, hR, bR, 1.0), swe_rec_h(hL, hR, hRR, -1.0), swe_rec_q(hL, qnL, hR, qnR, hRR, qnRR, -1.0), swe_rec_b(hL, bL, hR, bR, hRR, bRR, -1.0))
+swe2_face_qt(hLL, qnLL, qtLL, bLL, hL, qnL, qtL, bL, hR, qnR, qtR, bR, hRR, qnRR, qtRR, bRR) = swe_flux_qt(swe_rec_h(hLL, hL, hR, 1.0), swe_rec_q(hLL, qnLL, hL, qnL, hR, qnR, 1.0), swe_rec_q(hLL, qtLL, hL, qtL, hR, qtR, 1.0), swe_rec_b(hLL, bLL, hL, bL, hR, bR, 1.0), swe_rec_h(hL, hR, hRR, -1.0), swe_rec_q(hL, qnL, hR, qnR, hRR, qnRR, -1.0), swe_rec_q(hL, qtL, hR, qtR, hRR, qtRR, -1.0), swe_rec_b(hL, bL, hR, bR, hRR, bRR, -1.0))
+-- Bed-slope source of cell c along one direction, g h_c (b_high_face - b_low_face), from the same limited slopes.
+swe2_src(hm, bm, hc, bc, hp, bp) = g * hc * swe_on(hm, hc, hp) * (swe_lim(hc + bc - hm - bm, hp + bp - hc - bc) - swe_lim(hc - hm, hp - hc))
+-- One SSP-RK2 stage of a cell: w = 0 for the first stage (U1 = U + dt L(U)), w = 0.5 for the second
+-- (U = 0.5 U0 + 0.5 (U1 + dt L(U1))). f_e/f_w/f_n/f_s: the fluxes through the east/west/north/south faces as seen by
+-- this cell (for qx: qn_l on the east face, qn_r on the west face, qt on the z faces; for qz the other way round).
+swe2_stage_h(h0, hc, fe, fw, fn, fs, dt_dx, w) = w * h0 + (1.0 - w) * (hc - dt_dx * (fe - fw + fn - fs))
+swe2_stage_q(q0, qc, fe, fw, fn, fs, src, dt_dx, w) = w * q0 + (1.0 - w) * (qc - dt_dx * (fe - fw + fn - fs + src))
+-- Quadratic bottom drag (coefficient swe_cd) and a surface stress tau (m^2/s^2), applied once per step, implicitly in
+-- the drag so it cannot reverse the flow; dry cells keep no momentum. The page applies it after each RK2 step; the
+-- CPU accuracy checks (lake at rest, mass, dam break) run the inviscid step without it.
+swe_cd = 0.0025
+swe2_drag_q(q, h, speed, tau, dt) = select(h < swe_dry, 0.0, (q + dt * tau) / (1.0 + dt * swe_cd * speed / max(h, swe_dry)))
+
 -- 3D atmospheric wind vector field W(x, y, z) -> R^3 across the 2.8km sub-continent & 1.16km central valley
 wx(x, y, z, w0, wz0, swirl) = w0 * (0.52 + 0.018 * y) + swirl * sin(0.016 * z + 0.022 * y) * cos(0.012 * x) + 0.45 * swirl * cos(0.009 * z - 0.034 * y)
 wy(x, y, z, w0, wz0, swirl) = 0.36 * swirl * cos(0.018 * x) * sin(0.017 * z) + 0.24 * sin(0.024 * x - 0.015 * z)

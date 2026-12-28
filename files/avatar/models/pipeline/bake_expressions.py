@@ -1,7 +1,9 @@
 """Stage B: bake VRM expression shape keys onto basemesh + follower assets, clean helpers, green eyes."""
-import os
-WORK = os.environ.get("KALDERA_AVATAR_WORK", "/tmp/kaldera-avatar-work")
-os.makedirs(WORK, exist_ok=True)
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from variants import KALDERA, work_dir
+from common import delete_masked_verts
+WORK = work_dir(KALDERA)  # kaldera only: the commander variant uses build_uniform.py
 
 import bpy, sys, traceback
 import numpy as np
@@ -136,33 +138,7 @@ try:
     basemesh.data.update()
 
     # ---- 4. delete masked (helper / hidden-under-clothes) vertices for real ----
-    mask_keep = None
-    for mod in list(basemesh.modifiers):
-        if mod.type == 'MASK':
-            vg = basemesh.vertex_groups.get(mod.vertex_group)
-            if vg is None:
-                basemesh.modifiers.remove(mod)
-                continue
-            in_group = np.zeros(n_bm, dtype=bool)
-            for v in basemesh.data.vertices:
-                for g in v.groups:
-                    if g.group == vg.index and g.weight > 0:
-                        in_group[v.index] = True
-                        break
-            keep = ~in_group if mod.invert_vertex_group else in_group
-            mask_keep = keep if mask_keep is None else (mask_keep & keep)
-            basemesh.modifiers.remove(mod)
-    if mask_keep is not None:
-        delete_idx = [i for i in range(n_bm) if not mask_keep[i]]
-        print("deleting", len(delete_idx), "masked verts of", n_bm)
-        bpy.ops.object.mode_set(mode='EDIT')
-        bpy.ops.mesh.select_all(action='DESELECT')
-        bpy.ops.object.mode_set(mode='OBJECT')
-        for i in delete_idx:
-            basemesh.data.vertices[i].select = True
-        bpy.ops.object.mode_set(mode='EDIT')
-        bpy.ops.mesh.delete(type='VERT')
-        bpy.ops.object.mode_set(mode='OBJECT')
+    delete_masked_verts(basemesh)
 
     # ---- 5. follower shape keys ----
     for f in followers:
