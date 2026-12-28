@@ -4,6 +4,21 @@ Goal: upgrade the opt-in SEL wave-PDE ocean to depth-averaged 2D Navier–Stokes
 
 ## Status (2026-12-28)
 
+**Post-M2 look fixes (after #91; the owner reported marbled bands, white sheets and the box outline on merged main).**
+Not reproduced on this machine at float32 (four 10-15 min headless runs on two maps, including a desert map); the
+mechanisms below were found in the code and fixed, and a half-float emulation of the solver state was measured to blow
+up within a minute:
+* Foam was `f*a + dt*src` with a 5 s decay and sources up to ~1.6 1/s: equilibrium far above 1, so it could saturate
+  into flat white. It now relaxes toward a target capped at 0.55 (a convex update: bounded for any run length), with no
+  sources in the sponge/blend band (the box outline).
+* The foam/whitecap texture was sampled in a frame rotated by the local flow direction about the world origin (~1 km
+  lever arm): marbled contour bands wherever the direction varies. It is now isotropic noise carried by the flow map.
+* The ocean colour used the 8-bit bed (1.25 m steps) with a 15 m tint ramp: a stippled ring on shelves. It now uses a
+  half-float bed in metres, low-passed for the tint and shore foam.
+* Safety: a health check every 10 s (NaN, max speed > 15 m/s, > 2% of wet cells > 3 m/s) re-seeds; three failures in
+  10 min turn the solver off (analytic ocean, reason in the HUD). No float32 render targets: solver off.
+* Still open: the polygonal coastline at the default 129² terrain mesh (smooth at 385²).
+
 **M2 done (second order, forcing, one continuous ocean with one velocity field, advected foam; opt-in).** Measured
 2026-12-28 on one machine (Apple M3 Ultra, Chrome 159 headless, ANGLE Metal). Each page load draws a new random map, so
 the GPU numbers below come from one map per run.
