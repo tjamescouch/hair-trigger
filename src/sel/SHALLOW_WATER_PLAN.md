@@ -4,7 +4,63 @@ Goal: upgrade the opt-in SEL wave-PDE ocean to depth-averaged 2D Navier–Stokes
 
 ## Status (2026-12-28)
 
-**M0 done (SEL kernels + CPU checks, no rendering).** Nothing in the game uses it yet.
+**M1 done (GPU solver in the page drives the sea surface, opt-in).** Settings → 🌊 Ocean (visual only) → "Shallow-water
+sim (opt-in)" (or `?swe=1`; `?swe_n=512` for a finer grid, `?swe_debug=1` colours speed and height). One selector
+replaces the old Wave PDE checkbox: Analytic (default) / Wave PDE / Shallow-water. Measured 2026-12-28 on one machine
+(Apple M3 Ultra, Chrome 159 headless, ANGLE Metal), with `src/scripts/swe-gpu-check.mjs`:
+
+* **What runs:** `files/avatar/index.html` (`ensureHairTriggerOceanSwe`, `stepHairTriggerOceanSwe`). The fragment
+  shader calls `sel_swe_step_h/qx/qz` from the generated `SEL_SWE_GLSL`. State (h, qx, qz) is in RGBA32F ping-pong
+  targets (half float only if `EXT_color_buffer_float` is missing, not tested), 256² over 3400 m (dx 13.3 m),
+  closed walls as in `swe_checks.mjs`. The bed is the mesher's bathymetry (terrain plus the rules' craters), resampled
+  to cell centres. A crater keeps the free surface of wet cells (a "rebed" pass); a new map or mean level re-seeds a
+  lake at rest. A half-float surface texture (η − η₀, u, v, h) feeds the ocean mesh: the vertex height inside the box
+  is the solver's η; the normals are the solver's slope plus 0.22× the analytic slope (sparkle only); and foam is drawn
+  where |u| > 0.7 m/s.
+* **Time step:** dt = 0.2·dx / (√(g·h_max) + 4 m/s), from the deepest water (≈ 157 m, so dt ≈ 0.061 s), recomputed
+  when the bed or level changes. It runs in real time, so at 60 fps about 1 substep every 4 frames, with at most 4 per
+  frame. The CFL number measured by readback (max `swe_wave_speed`·dt/dx) was 0.180 at all 5 checkpoints of the
+  hump run (bound 0.25).
+* **Sources of motion:**
+  * A sponge band (1450–1700 m from the centre) relaxes the water toward the analytic surface (`sel_water` swell plus
+    the regional sea level plus the visual tide), with the same attenuation the old ocean draws there.
+  * Missile impacts the rules resolved (the end of `board.last_arc`, and the `hit` of each salvo warhead that was not
+    intercepted) that land in water displace it by a zero-net-volume A(1 − r²/R²)e^{−r²/R²}, with A = −6 m and
+    R = 45 m. These are visual choices: the rules' craters are 3–16 m, below one cell.
+* **GPU = generated JS (float64), closed walls, from a live state, 256²:** max |Δh| 7.6e-6 / 3.2e-5 / 5.7e-5 m after
+  1 / 10 / 50 steps; max |Δq| 1.9e-3 m²/s; relative mass difference ≤ 6.7e-10. At 512² the max |Δh| was ≤ 9.8e-5 m.
+* **Mass, closed walls, 4 m hump at a coast, 2000 steps:** |ΔV|/V ≤ 2.8e-9 (256²) and ≤ 1.2e-11 (512²), measured at
+  5 checkpoints. min h = 0.
+* **Lake at rest on the GPU, 2000 steps:** max |u| 5.7e-5 m/s, max |η − η₀| 2.0e-5 m (256²). For comparison the
+  float64 CPU gave ~1e-13 m/s: this is float32 rounding.
+* **Cost:**
+  * Wall time of 400 substeps plus 2 full readbacks was 15–24 ms at 256² (3 page loads × 3 timings) and 17–19 ms at 512², about 0.04 ms per
+    substep. The same at both sizes, so this is per-pass overhead: GPU time per substep was **not** isolated (there
+    is no timer query) and is below that.
+  * A synchronous compile and first draw of a fresh copy of the step program took 14–16 ms (3 probes); ANGLE/Metal
+    may cache. `compileAsync` of both programs resolved 370–500 ms after enabling.
+  * **Not measured on a laptop iGPU or Quest.**
+* **Frame gaps, game self-playing:**
+  * 5 minutes with the solver on: median 16.7 ms; ≤ 6 hitches > 100 ms per 30 s window; one 3.27 s frame in minute 2,
+    cause not identified.
+  * 5 minutes with it off: no frame over 175 ms.
+  * A second 3-minute run with it on, with `stepHairTriggerOceanSwe` timed: the call never took over 15.6 ms; worst
+    frame 287 ms; no multi-second frame.
+  * 2 × 20 s start-ups each way: worst frame 354–396 ms on vs 389–402 ms off.
+* **Negative results:**
+  * **First-order smearing is strong.** A strike in 17 m deep water: |Δη| at r > 100 m was 0.28–0.6 m during the first
+    16 s (256²) and 0.3–1.1 m (512²); the disturbance (|Δη| > 5 cm) only reached 225 m. On screen it reads as a foam
+    patch and a short run-up at the nearby shore for about 5 s, not a crisp ring. MUSCL (M3) is the fix to try.
+  * **The swell from the edges barely reaches the island:** after 40 s, η − η₀ inside 1400 m stayed within
+    −0.28…+0.09 m and |u| < 0.3 m/s. The simulated sea is calmer than the analytic one.
+  * **Real strikes rarely land in water:** in 5 minutes of self-play, 35 rule-resolved impacts, 0 in water. In
+    3 minutes, 22, 0 in water. So in normal play the solver mostly shows the boundary swell and tide.
+  * No wakes: nothing the rules move travels on water.
+* Bugs found and fixed while measuring:
+  * The rebed pass left its render target bound, so the main scene drew into the state texture.
+  * Re-seeding from a stale `u_waterOffset` reset the sea every ~6.5 s.
+
+**M0 done (SEL kernels + CPU checks, no rendering).**
 
 * SEL, in `hair_trigger_ballistics.sel`: `swe_step_h`, `swe_step_qx`, `swe_step_qz` (one explicit step of a cell from
   its 4 neighbours, 21 scalar arguments, one function per component) and `swe_wave_speed` (for the CFL time step),

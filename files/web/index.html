@@ -43964,10 +43964,15 @@ await window.__KINDERA_BOOT_PROMISE__;
       <span style="font-size:10.5px;font-weight:600;color:#e2e8f0">🧱 Building Textures (SEL Concrete &amp; Steel)</span>
       <input id="ht-building-tex-chk" type="checkbox" checked aria-label="Procedural SEL building textures" style="accent-color:#a3a3a3;cursor:pointer;margin:0;width:15px;height:15px" />
     </label>
-    <label title="Solve 2D depth-varying Shallow-Water Wave PDE (∂tt η = ∇·(gh∇η) − γ∂t η + F) compiled directly from hair_trigger_ballistics.sel on a 256×256 WebGL2 GPU ping-pong grid with coastal shoaling, headland refraction, and warhead splash waves" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 8px;margin-bottom:6px;border-radius:7px;background:rgba(14,34,52,.65);border:1px solid rgba(56,189,248,.42);cursor:pointer;user-select:none">
-      <span style="font-size:10.5px;font-weight:700;color:#e0f2fe">🌊 Opt-In SEL 2D Wave PDE</span>
-      <input id="ht-pde-ocean-chk" type="checkbox" aria-label="Enable Pure-SEL 2D Shallow-Water Wave PDE Solver" style="accent-color:#38bdf8;cursor:pointer;margin:0;width:15px;height:15px" />
-    </label>
+    <div title="Which model draws the sea surface. All three are visual only: the rules never read the water. Analytic: the SEL formula sel_water (a sum of travelling waves). Wave PDE: a linear wave equation (∂tt η = ∇·(c²∇η) − γ∂t η + F) on a 256x256 grid, forced by wind, with missile splashes. Shallow-water: the shallow-water equations (depth-averaged 2-D Navier-Stokes, no viscosity or bottom friction yet) stepped with the SEL kernels swe_step_h/qx/qz (first-order Rusanov flux, hydrostatic reconstruction) on a 256x256 grid over 3.4 km (13 m cells), in real time; the bed is the game's terrain with the rules' craters; the edges are relaxed to the analytic swell plus the visual tide, and missile impacts the rules resolved that land in water displace it (the displacement size is a visual choice). First order, so waves smear and lose height with distance." style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:5px 8px;margin-bottom:4px;border-radius:7px;background:rgba(14,34,52,.65);border:1px solid rgba(56,189,248,.42)">
+      <label for="ht-ocean-mode-select" style="font-size:10.5px;font-weight:700;color:#e0f2fe">🌊 Ocean (visual only):</label>
+      <select id="ht-ocean-mode-select" aria-label="Ocean surface model (visual only)" style="background:rgba(15,23,36,.95);color:#e2e8f0;border:1px solid rgba(56,189,248,.42);border-radius:5px;padding:2px 6px;font:600 10px ui-monospace,Menlo,monospace;cursor:pointer">
+        <option value="analytic" selected>Analytic waves (default)</option>
+        <option value="pde">Wave PDE (linear, opt-in)</option>
+        <option value="swe">Shallow-water sim (opt-in)</option>
+      </select>
+    </div>
+    <div style="font-size:9.5px;color:#94a3b8;margin:0 2px 6px">Shallow-water sim: water height and currents come from the solver; swell and tide enter at the edges; rule-resolved strikes in water make waves.</div>
     <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px">
       <label for="ht-prog-mesh-select" style="font-size:10px;color:#cbd5e1;font-weight:600">🏔️ Progressive Heightmap:</label>
       <select id="ht-prog-mesh-select" aria-label="Select Progressive Heightmap Refinement Target" style="background:rgba(15,23,36,.95);color:#e2e8f0;border:1px solid rgba(94,234,212,.36);border-radius:5px;padding:2px 6px;font:600 10px ui-monospace,Menlo,monospace;cursor:pointer">
@@ -44116,7 +44121,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { VRMLoaderPlugin, VRMUtils } from "@pixiv/three-vrm";
-import { SelWebGLBallisticsEngine, SEL_GLSL_COMMON, SEL_WATER_GLSL, SEL_WATER_PDE_GLSL, SEL_MAX_GRAD_TANK, SEL_MAX_GRAD_HARVESTER, SEL_MAX_GRAD_TROOP, sel_terrain_seeded_js, sel_terrain_grad_x_js, sel_terrain_grad_z_js, sel_terrain_js, sel_water_js, sel_wx_js, sel_wy_js, sel_wz_js } from "./sel_ballistics_webgl.js";
+import { SelWebGLBallisticsEngine, SEL_GLSL_COMMON, SEL_WATER_GLSL, SEL_WATER_PDE_GLSL, SEL_SWE_GLSL, SEL_MAX_GRAD_TANK, SEL_MAX_GRAD_HARVESTER, SEL_MAX_GRAD_TROOP, sel_terrain_seeded_js, sel_terrain_grad_x_js, sel_terrain_grad_z_js, sel_terrain_js, sel_water_js, sel_wx_js, sel_wy_js, sel_wz_js } from "./sel_ballistics_webgl.js";
 import { ProgressiveHeightmapMesher } from "./progressive_heightmap.js";
 import { STRATAWEAVE_BUILDING_SURFACES, STRATAWEAVE_BUILDING_GLSL } from "./strataweave_buildings.js";
 
@@ -45601,6 +45606,16 @@ let hmOceanPdeState = null;
 let htShowDualEyes = localStorage.getItem("ht_show_dual_eyes") !== "0";
 let htShowEconomyPill = localStorage.getItem("ht_show_econ_pill") !== "0";
 let htUseOceanPde = localStorage.getItem("ht_use_pde_ocean") === "1";
+// Simulated ocean (shallow-water equations, SEL swe_step_* on the GPU). Visual only: nothing in the rules reads it.
+// Opt-in from Settings (or ?swe=1 / ?swe=0 for one page load). Exclusive with the older linear Wave PDE.
+let hmOceanSweState = null;
+let htSweBathy = null; // latest bathymetry (node grid, metres) from the progressive mesher, for the solver's bed
+let htUseOceanSwe = (() => {
+  const q = new URLSearchParams(location.search).get("swe");
+  if (q === "1" || q === "0") return q === "1";
+  try { return localStorage.getItem("ht_use_swe_ocean") === "1"; } catch { return false; }
+})();
+if (htUseOceanSwe) htUseOceanPde = false;
 let htUseNicePhysics = localStorage.getItem("ht_use_nice_physics") === "1";
 let htUseUltraGfx = localStorage.getItem("ht_use_ultra_gfx") === "1";
 let htAutoPhysicsGovernor = localStorage.getItem("ht_auto_phys_gov") !== "0";
@@ -45633,6 +45648,9 @@ function applyHairTriggerPerfProfile({ fromGovernor = false, reasonText = "" } =
   if (!htUseOceanPde && hmOceanUniforms?.u_usePde) {
     hmOceanUniforms.u_usePde.value = 0.0;
   }
+  if (!htUseOceanSwe && hmOceanUniforms?.u_useSwe) {
+    hmOceanUniforms.u_useSwe.value = 0.0;
+  }
   if (!htUseNicePhysics && Array.isArray(window._htDebrisPool)) {
     for (const db of window._htDebrisPool) {
       db.active = false;
@@ -45643,8 +45661,8 @@ function applyHairTriggerPerfProfile({ fromGovernor = false, reasonText = "" } =
   if (niceChk) niceChk.checked = Boolean(htUseNicePhysics);
   const ultraChk = document.getElementById("ht-ultra-gfx-chk");
   if (ultraChk) ultraChk.checked = Boolean(htUseUltraGfx);
-  const pdeChk = document.getElementById("ht-pde-ocean-chk");
-  if (pdeChk) pdeChk.checked = Boolean(htUseOceanPde);
+  const oceanSel = document.getElementById("ht-ocean-mode-select");
+  if (oceanSel) oceanSel.value = htUseOceanSwe ? "swe" : (htUseOceanPde ? "pde" : "analytic");
   const buildingTexChk = document.getElementById("ht-building-tex-chk");
   if (buildingTexChk) buildingTexChk.checked = Boolean(htUseBuildingTextures);
   const progSel = document.getElementById("ht-prog-mesh-select");
@@ -45655,9 +45673,9 @@ function applyHairTriggerPerfProfile({ fromGovernor = false, reasonText = "" } =
       govSt.textContent = reasonText;
       govSt.style.color = fromGovernor ? "#fbbf24" : "#5eead4";
     } else {
-      const anyHeavy = htUseNicePhysics || htUseUltraGfx || htUseOceanPde || htProgMeshCap > 129;
+      const anyHeavy = htUseNicePhysics || htUseUltraGfx || htUseOceanPde || htUseOceanSwe || htProgMeshCap > 129;
       govSt.textContent = anyHeavy
-        ? `Opt-in physics active (${htProgMeshCap} mesh${htUseOceanPde ? " · Wave PDE" : ""}${htUseNicePhysics ? " · Wind/Grass" : ""})`
+        ? `Opt-in physics active (${htProgMeshCap} mesh${htUseOceanPde ? " · Wave PDE" : ""}${htUseOceanSwe ? " · Simulated ocean" : ""}${htUseNicePhysics ? " · Wind/Grass" : ""})`
         : "Lean 60 FPS mode active — heavy physics opt-in";
       govSt.style.color = "#5eead4";
     }
@@ -45708,9 +45726,10 @@ function stepHairTriggerPhysicsGovernor(frameMs) {
   }
   _htSlowFrameStreak = 0;
   const approxFps = Math.max(1, Math.round(1000 / _htEmaFrameMs));
-  const hadOptInHeavy = htUseOceanPde || htUseNicePhysics || htUseUltraGfx || htProgMeshCap > 129;
+  const hadOptInHeavy = htUseOceanPde || htUseOceanSwe || htUseNicePhysics || htUseUltraGfx || htProgMeshCap > 129;
   if (hadOptInHeavy) {
     htUseOceanPde = false;
+    htUseOceanSwe = false;
     htUseNicePhysics = false;
     htUseUltraGfx = false;
     if (htProgMeshCap > 129) {
@@ -47549,6 +47568,7 @@ function applyActiveBiomeAtmosphere() {
     if (hmOceanUniforms.u_skyReflect) hmOceanUniforms.u_skyReflect.value.set(...bStyle.skyReflect);
   }
   if (hmOceanPdeState) hmOceanPdeState.needsSeed = true;
+  // (The simulated ocean re-seeds by itself when the bed or the mean water level changes.)
   // Sync distant wispy horizon mountain ranges & atmospheric mist colors to active biome palette!
   const fogCol = new THREE.Color(bStyle.fogHex);
   const horCol = new THREE.Color(...(bStyle.skyHorizon || [0.42, 0.56, 0.68]));
@@ -48060,6 +48080,11 @@ function ensureHeightMap3DRoomMounted() {
       if (!provisional && hmOceanPdeState) {
         hmOceanPdeState.needsSeed = true;
       }
+      htSweBathy = {
+        heights: Float32Array.from(heightsFloat32), gridN,
+        sig: `${htTerrainParams.seed}:${htTerrainParams.c0}:${htTerrainParams.c1}:${htTerrainParams.c2}:${htTerrainParams.biome}`,
+      };
+      if (hmOceanSweState) hmOceanSweState.bedPending = htSweBathy;
     },
   });
   hmProgressiveMesher.maxGridCap = htProgMeshCap;
@@ -48073,19 +48098,32 @@ function ensureHeightMap3DRoomMounted() {
 
   // 2b. Vast 26,000m x 26,000m Horizon-to-Horizon Pure-SEL Dispersive Gravity-Wave PDE Ocean!
   // Default to lean 112x112 radially graded ocean mesh (72x72 on Quest stereo VR; 256x256 when Wave PDE is active).
-  const oceanSegs = IS_QUEST_OR_XR_HEADSET ? 72 : ((htUseNicePhysics || htUseOceanPde) ? 256 : 112);
-  const oceanGeo = new THREE.PlaneGeometry(26000.0, 26000.0, oceanSegs, oceanSegs);
-  oceanGeo.rotateX(-Math.PI / 2);
-  const oPosAttr = oceanGeo.attributes.position;
-  for (let i = 0; i < oPosAttr.count; i++) {
-    const ux = oPosAttr.getX(i) / 13000.0;
-    const uz = oPosAttr.getZ(i) / 13000.0;
-    const gx = Math.sign(ux) * (0.08 * Math.abs(ux) + 0.92 * ux * ux * Math.abs(ux)) * 13000.0;
-    const gz = Math.sign(uz) * (0.08 * Math.abs(uz) + 0.92 * uz * uz * Math.abs(uz)) * 13000.0;
-    oPosAttr.setX(i, gx);
-    oPosAttr.setZ(i, gz);
-  }
-  oPosAttr.needsUpdate = true;
+  const oceanSegs = IS_QUEST_OR_XR_HEADSET ? 72 : ((htUseNicePhysics || htUseOceanPde || htUseOceanSwe) ? 256 : 112);
+  const buildOceanGeo = (segs) => {
+    const geo = new THREE.PlaneGeometry(26000.0, 26000.0, segs, segs);
+    geo.rotateX(-Math.PI / 2);
+    const oPosAttr = geo.attributes.position;
+    for (let i = 0; i < oPosAttr.count; i++) {
+      const ux = oPosAttr.getX(i) / 13000.0;
+      const uz = oPosAttr.getZ(i) / 13000.0;
+      const gx = Math.sign(ux) * (0.08 * Math.abs(ux) + 0.92 * ux * ux * Math.abs(ux)) * 13000.0;
+      const gz = Math.sign(uz) * (0.08 * Math.abs(uz) + 0.92 * uz * uz * Math.abs(uz)) * 13000.0;
+      oPosAttr.setX(i, gx);
+      oPosAttr.setZ(i, gz);
+    }
+    oPosAttr.needsUpdate = true;
+    geo.userData.segs = segs;
+    return geo;
+  };
+  const oceanGeo = buildOceanGeo(oceanSegs);
+  // The simulated ocean needs the finer surface mesh (about 8-13 m spacing inside the solver box).
+  window.htEnsureOceanMeshSegs = (segs) => {
+    if (!hmOceanMesh || IS_QUEST_OR_XR_HEADSET) return;
+    if ((hmOceanMesh.geometry.userData.segs || 0) >= segs) return;
+    const old = hmOceanMesh.geometry;
+    hmOceanMesh.geometry = buildOceanGeo(segs);
+    old.dispose();
+  };
   const initB = HT_BIOME_STYLES[htTerrainParams.biome] || HT_BIOME_STYLES.volcanic;
 
   // Opt-In Pure-SEL 2D Depth-Varying Shallow-Water Wave PDE GPU Ping-Pong FBO Solver (256x256 over 3400m coastal domain)
@@ -48251,6 +48289,453 @@ function ensureHeightMap3DRoomMounted() {
     hmOceanUniforms.u_usePde.value = 1.0;
   };
 
+  // Simulated ocean: the shallow-water equations (depth-averaged 2-D Navier–Stokes, inviscid, no friction yet),
+  // stepped on the GPU with the SEL kernels swe_step_h / swe_step_qx / swe_step_qz from hair_trigger_ballistics.sel
+  // (generated GLSL in SEL_SWE_GLSL: first-order Rusanov flux on the Audusse hydrostatic reconstruction).
+  // State (h, qx, qz) per cell in RGBA32F ping-pong targets; bed b from the game's bathymetry (terrain + rule craters).
+  // VISUAL ONLY: nothing in the rules reads this state. Sources of motion:
+  //   * open edges: a sponge band relaxes the water toward the analytic surface (sel_water swell + regional sea level
+  //     + the visual tide), so swell and tide enter from the boundary (wind-driven forcing, not a rules event);
+  //   * missile impacts the rules resolved (board.last_arc / last_arcs end points) that land in water displace it.
+  const HT_SWE_N = (() => {
+    const q = Number(new URLSearchParams(location.search).get("swe_n"));
+    return q === 128 || q === 256 || q === 512 ? q : 256;
+  })();
+  const HT_SWE_DX = HT_WORLD_SPAN / HT_SWE_N;
+  const HT_SWE_CFL = 0.2; // the 2-D unsplit first-order step needs <= 0.25 for h >= 0 (see SHALLOW_WATER_PLAN.md)
+  const HT_SWE_MAX_SUBSTEPS = 4; // per frame; if a frame needs more, simulated time runs slower than real time
+  const HT_SWE_SPONGE = [1450.0, 1700.0]; // metres from the centre (box distance) where edge relaxation ramps in
+  const htSweFloatOk = () => Boolean(renderer?.capabilities?.isWebGL2 && renderer.extensions?.has?.("EXT_color_buffer_float"));
+  // Bed at cell centres, bilinear from the mesher's node-centred bathymetry (gridN nodes over the same span).
+  const htSweBedFromBathymetry = (heights, gridN, out) => {
+    const N = HT_SWE_N;
+    for (let j = 0; j < N; j++) {
+      const fz = (((j + 0.5) / N)) * (gridN - 1);
+      const z0 = Math.min(gridN - 2, Math.max(0, Math.floor(fz)));
+      const tz = Math.min(1, Math.max(0, fz - z0));
+      for (let i = 0; i < N; i++) {
+        const fx = (((i + 0.5) / N)) * (gridN - 1);
+        const x0 = Math.min(gridN - 2, Math.max(0, Math.floor(fx)));
+        const tx = Math.min(1, Math.max(0, fx - x0));
+        const a = heights[z0 * gridN + x0], b = heights[z0 * gridN + x0 + 1];
+        const c = heights[(z0 + 1) * gridN + x0], d = heights[(z0 + 1) * gridN + x0 + 1];
+        out[j * N + i] = (1 - tz) * ((1 - tx) * a + tx * b) + tz * ((1 - tx) * c + tx * d);
+      }
+    }
+    return out;
+  };
+  const ensureHairTriggerOceanSwe = () => {
+    if (hmOceanSweState) return hmOceanSweState;
+    const N = HT_SWE_N;
+    const floatOk = htSweFloatOk();
+    const rtOpts = {
+      type: floatOk ? THREE.FloatType : THREE.HalfFloatType,
+      format: THREE.RGBAFormat,
+      minFilter: THREE.NearestFilter,
+      magFilter: THREE.NearestFilter,
+      wrapS: THREE.ClampToEdgeWrapping,
+      wrapT: THREE.ClampToEdgeWrapping,
+      depthBuffer: false,
+      stencilBuffer: false,
+      generateMipmaps: false,
+    };
+    const rtA = new THREE.WebGLRenderTarget(N, N, rtOpts);
+    const rtB = new THREE.WebGLRenderTarget(N, N, rtOpts);
+    // Surface for the ocean mesh: (eta - eta0, u, v, h) in half float, linearly filtered (filterable in WebGL2).
+    const rtSurf = new THREE.WebGLRenderTarget(N, N, {
+      ...rtOpts, type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter,
+    });
+    const mkBed = () => {
+      const t = new THREE.DataTexture(new Float32Array(N * N), N, N, THREE.RedFormat, THREE.FloatType);
+      t.minFilter = THREE.NearestFilter;
+      t.magFilter = THREE.NearestFilter;
+      t.needsUpdate = true;
+      return t;
+    };
+    const bedTex = [mkBed(), mkBed()];
+    const quadVert = `
+      varying vec2 v_uv;
+      void main() { v_uv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }
+    `;
+    const stepUniforms = {
+      u_state: { value: rtA.texture },
+      u_bed: { value: bedTex[0] },
+      u_bedOld: { value: bedTex[1] },
+      u_n: { value: N },
+      u_dx: { value: HT_SWE_DX },
+      u_dt: { value: 0.05 },
+      u_mode: { value: 1 },
+      u_eta0: { value: -8.5 },
+      u_open: { value: 1.0 },
+      u_swellAmp: { value: 1.0 },
+      u_time: { value: 0.0 },
+      u_wind: { value: new THREE.Vector2(hmWindParams[0], hmWindParams[1]) },
+      u_imp: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] },
+      u_impN: { value: 0 },
+    };
+    const stepMat = new THREE.ShaderMaterial({
+      uniforms: stepUniforms,
+      depthTest: false,
+      depthWrite: false,
+      vertexShader: quadVert,
+      fragmentShader: `
+        precision highp float;
+        precision highp int;
+        precision highp sampler2D;
+        uniform sampler2D u_state;
+        uniform sampler2D u_bed;
+        uniform sampler2D u_bedOld;
+        uniform int u_n;
+        uniform float u_dx;
+        uniform float u_dt;
+        uniform int u_mode;
+        uniform float u_eta0;
+        uniform float u_open;
+        uniform float u_swellAmp;
+        uniform float u_time;
+        uniform vec2 u_wind;
+        uniform vec4 u_imp[4];
+        uniform int u_impN;
+        varying vec2 v_uv;
+        ${SEL_WATER_GLSL}
+        ${SEL_SWE_GLSL}
+        // Boundary level of the open edges: the analytic surface the old ocean draws there (same attenuation).
+        float boundaryEta(vec2 wp) {
+          float atten = 1.0 / (1.0 + 0.00045 * length(wp));
+          return u_eta0 + u_swellAmp * atten * (sel_water(wp.x, wp.y, u_time, u_wind.x, u_wind.y) + 8.5);
+        }
+        void main() {
+          ivec2 p = ivec2(gl_FragCoord.xy);
+          float span = u_dx * float(u_n);
+          vec2 wp = (vec2(p) + 0.5) * u_dx - 0.5 * span; // (x, z): texture x -> world x, texture y -> world z
+          float bc = texelFetch(u_bed, p, 0).r;
+          if (u_mode == 1) { // seed: lake at rest at eta0
+            gl_FragColor = vec4(max(0.0, u_eta0 - bc), 0.0, 0.0, 1.0);
+            return;
+          }
+          vec4 c = texelFetch(u_state, p, 0);
+          if (u_mode == 2) { // bed changed (crater, mesh refinement): wet cells keep their free surface; dry cells
+            // that are now below the mean level start at rest at it (else they would flood in as a dam break)
+            float bo = texelFetch(u_bedOld, p, 0).r;
+            bool wet = c.r >= 0.001 && abs(bc - bo) <= 6.0;
+            gl_FragColor = wet ? vec4(max(0.0, c.r + bo - bc), c.g, c.b, 1.0) : vec4(max(0.0, u_eta0 - bc), 0.0, 0.0, 1.0);
+            return;
+          }
+          // Neighbours; outside the grid a closed wall = mirror of the cell (normal momentum negated), as in swe_checks.mjs.
+          int last = u_n - 1;
+          vec4 w = p.x > 0 ? texelFetch(u_state, p + ivec2(-1, 0), 0) : vec4(c.r, -c.g, c.b, 0.0);
+          vec4 e = p.x < last ? texelFetch(u_state, p + ivec2(1, 0), 0) : vec4(c.r, -c.g, c.b, 0.0);
+          vec4 s = p.y > 0 ? texelFetch(u_state, p + ivec2(0, -1), 0) : vec4(c.r, c.g, -c.b, 0.0);
+          vec4 n = p.y < last ? texelFetch(u_state, p + ivec2(0, 1), 0) : vec4(c.r, c.g, -c.b, 0.0);
+          float bw = p.x > 0 ? texelFetch(u_bed, p + ivec2(-1, 0), 0).r : bc;
+          float be = p.x < last ? texelFetch(u_bed, p + ivec2(1, 0), 0).r : bc;
+          float bs = p.y > 0 ? texelFetch(u_bed, p + ivec2(0, -1), 0).r : bc;
+          float bn = p.y < last ? texelFetch(u_bed, p + ivec2(0, 1), 0).r : bc;
+          float dtDx = u_dt / u_dx;
+          float hN = sel_swe_step_h(c.r, c.g, c.b, bc, w.r, w.g, w.b, bw, e.r, e.g, e.b, be, s.r, s.g, s.b, bs, n.r, n.g, n.b, bn, dtDx);
+          float qxN = sel_swe_step_qx(c.r, c.g, c.b, bc, w.r, w.g, w.b, bw, e.r, e.g, e.b, be, s.r, s.g, s.b, bs, n.r, n.g, n.b, bn, dtDx);
+          float qzN = sel_swe_step_qz(c.r, c.g, c.b, bc, w.r, w.g, w.b, bw, e.r, e.g, e.b, be, s.r, s.g, s.b, bs, n.r, n.g, n.b, bn, dtDx);
+          // Rule-resolved impacts: a zero-net-volume displacement A (1 - r^2/R^2) exp(-r^2/R^2) of wet cells.
+          for (int k = 0; k < 4; k++) {
+            if (k >= u_impN) break;
+            vec4 im = u_imp[k];
+            vec2 d = wp - im.xy;
+            float r2 = dot(d, d) / (im.w * im.w);
+            if (r2 < 9.0 && hN >= 0.001) hN = max(0.0, hN + im.z * (1.0 - r2) * exp(-r2));
+          }
+          if (u_open > 0.5) {
+            float edgeR = max(abs(wp.x), abs(wp.y));
+            float sig = 1.5 * smoothstep(${HT_SWE_SPONGE[0].toFixed(1)}, ${HT_SWE_SPONGE[1].toFixed(1)}, edgeR);
+            if (sig > 0.0) {
+              float a = 1.0 - exp(-sig * u_dt);
+              hN = mix(hN, max(0.0, boundaryEta(wp) - bc), a);
+              qxN *= 1.0 - a;
+              qzN *= 1.0 - a;
+            }
+          }
+          gl_FragColor = vec4(hN, qxN, qzN, 1.0);
+        }
+      `,
+    });
+    const surfUniforms = {
+      u_state: { value: rtA.texture },
+      u_bed: { value: bedTex[0] },
+      u_eta0: { value: -8.5 },
+    };
+    const surfMat = new THREE.ShaderMaterial({
+      uniforms: surfUniforms,
+      depthTest: false,
+      depthWrite: false,
+      vertexShader: quadVert,
+      fragmentShader: `
+        precision highp float;
+        precision highp sampler2D;
+        uniform sampler2D u_state;
+        uniform sampler2D u_bed;
+        uniform float u_eta0;
+        varying vec2 v_uv;
+        void main() {
+          ivec2 p = ivec2(gl_FragCoord.xy);
+          vec4 c = texelFetch(u_state, p, 0);
+          float b = texelFetch(u_bed, p, 0).r;
+          bool wet = c.r >= 0.05;
+          // Dry cells: put the surface 0.6 m under the mean level so the terrain (above it there) hides it.
+          float etaRel = wet ? (b + c.r - u_eta0) : -0.6;
+          vec2 u = wet ? c.gb / c.r : vec2(0.0);
+          gl_FragColor = vec4(etaRel, u, wet ? c.r : 0.0);
+        }
+      `,
+    });
+    const scene = new THREE.Scene();
+    const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), stepMat);
+    quad.frustumCulled = false;
+    scene.add(quad);
+    hmOceanSweState = {
+      N, dx: HT_SWE_DX, floatOk, rtA, rtB, rtSurf, bedTex, bedCur: 0, scene, cam, quad, stepMat, surfMat,
+      stepUniforms, surfUniforms,
+      bedHost: new Float32Array(N * N), bedReady: false, bedPending: null, needsSeed: true, seedSig: "",
+      dt: 0.05, hMax: 0, simAccum: 0, lastMs: 0, simTime: 0,
+      impulses: [], stats: { steps: 0, impulses: 0, droppedSimMs: 0, compileMs: null, lastStepMs: 0, seeds: 0, rebeds: 0 },
+      closed: false, paused: false,
+    };
+    if (htSweBathy) hmOceanSweState.bedPending = htSweBathy;
+    // Compile both programs off the main thread where KHR_parallel_shader_compile exists: the step shader inlines
+    // three ~500-line SEL kernels and a synchronous first compile stalled the page.
+    const st0 = hmOceanSweState;
+    st0.ready = false;
+    const t0 = performance.now();
+    const compileScene = new THREE.Scene();
+    for (const m of [stepMat, surfMat]) {
+      const q = new THREE.Mesh(quad.geometry, m);
+      q.frustumCulled = false;
+      compileScene.add(q);
+    }
+    const done = () => { st0.ready = true; st0.stats.compileMs = Math.round(performance.now() - t0); };
+    if (typeof renderer.compileAsync === "function") {
+      renderer.compileAsync(compileScene, cam).then(done, (err) => { console.warn("[swe] compileAsync failed", err); done(); });
+    } else {
+      done();
+    }
+    return hmOceanSweState;
+  };
+  const htSweRender = (st, mat, target) => {
+    st.quad.material = mat;
+    renderer.setRenderTarget(target);
+    renderer.render(st.scene, st.cam);
+  };
+  // Mean level the solver is seeded to and relaxed toward: regional sea level + biome offset + visual tide.
+  const htSweEta0 = () => -8.5 + htWaterOffsetTotal();
+  // dt from the CFL bound: the deepest water (mean level + tide + swell head-room - lowest bed) and a 4 m/s current
+  // margin; CFL 0.2 < 0.25. Recomputed whenever the bed or the mean level changes. Checked by readback in tests.
+  const htSweUpdateDt = (st) => {
+    let bMin = Infinity;
+    for (let k = 0; k < st.bedHost.length; k++) if (st.bedHost[k] < bMin) bMin = st.bedHost[k];
+    st.hMax = Math.max(0.5, htSweEta0() + HT_TIDE_AMPLITUDE + 2.5 - bMin);
+    st.dt = (HT_SWE_CFL * st.dx) / (Math.sqrt(9.81 * st.hMax) + 4.0);
+    st.stepUniforms.u_dt.value = st.dt;
+  };
+  const htSweApplyBed = (st) => {
+    const pend = st.bedPending;
+    st.bedPending = null;
+    const next = 1 - st.bedCur;
+    const nb = st.bedTex[next].image.data;
+    htSweBedFromBathymetry(pend.heights, pend.gridN, nb);
+    // Same map if the bed moved by more than a crater depth (6 m) in under 0.2 % of the cells; else a new map.
+    let moved = 0;
+    for (let k = 0; k < nb.length; k++) if (Math.abs(nb[k] - st.bedHost[k]) > 6.0) moved++;
+    const sameMap = st.bedReady && pend.sig === st.seedSig && moved <= nb.length * 0.002;
+    st.lastBed = { moved, sameMap, sig: pend.sig, at: performance.now() };
+    st.bedHost.set(nb);
+    st.bedTex[next].needsUpdate = true;
+    st.bedReady = true;
+    if (sameMap && !st.needsSeed) {
+      // Crater (or refinement) on the same map: keep the free surface.
+      st.stepUniforms.u_mode.value = 2;
+      st.stepUniforms.u_bed.value = st.bedTex[next];
+      st.stepUniforms.u_bedOld.value = st.bedTex[st.bedCur];
+      st.stepUniforms.u_state.value = st.rtA.texture;
+      htSweRender(st, st.stepMat, st.rtB);
+      [st.rtA, st.rtB] = [st.rtB, st.rtA];
+      st.stats.rebeds += 1;
+    } else {
+      st.needsSeed = true;
+    }
+    st.seedSig = pend.sig;
+    st.bedCur = next;
+    st.stepUniforms.u_bed.value = st.bedTex[next];
+    st.surfUniforms.u_bed.value = st.bedTex[next];
+    htSweUpdateDt(st);
+  };
+  // Called where the rules' resolved missile impacts are animated (main arc end, salvo warheads not intercepted).
+  // Amplitude and radius are visual choices (the rules' craters are 3-16 m, below one 13 m cell), not a yield model.
+  window.htSweImpact = (x, z, amp = -6.0, radius = 45.0) => {
+    if (!htUseOceanSwe || !hmOceanSweState || hmOceanSweState.paused) return false;
+    const st = hmOceanSweState;
+    st.stats.impactsSeen = (st.stats.impactsSeen || 0) + 1;
+    const seaNow = htSweEta0();
+    if (!(evalHairTriggerMeters(x, z) < seaNow) || Math.max(Math.abs(x), Math.abs(z)) > HT_WORLD_SPAN * 0.5) return false;
+    st.impulses.push([x, z, amp, radius]);
+    if (st.impulses.length > 8) st.impulses.shift();
+    st.stats.impulses += 1;
+    return true;
+  };
+  const htSweStepOnce = (st) => {
+    const u = st.stepUniforms;
+    u.u_mode.value = 0;
+    const take = st.impulses.splice(0, 4);
+    u.u_impN.value = take.length;
+    for (let k = 0; k < take.length; k++) u.u_imp.value[k].set(...take[k]);
+    u.u_open.value = st.closed ? 0.0 : 1.0;
+    u.u_state.value = st.rtA.texture;
+    htSweRender(st, st.stepMat, st.rtB);
+    [st.rtA, st.rtB] = [st.rtB, st.rtA];
+    st.simTime += st.dt;
+    u.u_time.value += st.dt;
+    st.stats.steps += 1;
+  };
+  const htSweSeed = (st) => {
+    const u = st.stepUniforms;
+    u.u_mode.value = 1;
+    htSweRender(st, st.stepMat, st.rtA);
+    st.needsSeed = false;
+    st.stats.seeds += 1;
+    st.seedMean = u.u_eta0.value - htTideOffset();
+  };
+  const htSweWriteSurface = (st) => {
+    st.surfUniforms.u_state.value = st.rtA.texture;
+    st.surfUniforms.u_eta0.value = st.stepUniforms.u_eta0.value;
+    htSweRender(st, st.surfMat, st.rtSurf);
+  };
+
+  window.stepHairTriggerOceanSwe = (timeSec, w0, wz0) => {
+    const c0 = performance.now();
+    htSweStepFrame(timeSec, w0, wz0);
+    const ms = performance.now() - c0;
+    if (hmOceanSweState && ms > (hmOceanSweState.stats.maxCallMs || 0)) hmOceanSweState.stats.maxCallMs = Math.round(ms * 10) / 10;
+  };
+  const htSweStepFrame = (timeSec, w0, wz0) => {
+    if (!htUseOceanSwe || !hmOceanUniforms || renderer?.xr?.isPresenting) {
+      if (hmOceanUniforms?.u_useSwe) hmOceanUniforms.u_useSwe.value = 0.0;
+      return;
+    }
+    const st = ensureHairTriggerOceanSwe();
+    if (!st.ready) return; // programs still compiling: the analytic ocean keeps drawing
+    if (st.paused) { // test hook: the checks step the solver themselves
+      hmOceanUniforms.u_sweSurf.value = st.rtSurf.texture;
+      hmOceanUniforms.u_useSwe.value = 1.0;
+      return;
+    }
+    const prevTarget = renderer.getRenderTarget(); // before any pass (the bed update renders too)
+    if (st.bedPending) htSweApplyBed(st);
+    if (!st.bedReady) { renderer.setRenderTarget(prevTarget); return; }
+    const u = st.stepUniforms;
+    const eta0 = htSweEta0();
+    // A new regional sea level or biome offset (not the tide) re-seeds; the tide enters through the open edges.
+    const meanNow = eta0 - htTideOffset();
+    if (st.seedMean !== undefined && Math.abs(meanNow - st.seedMean) > 0.05) st.needsSeed = true;
+    u.u_eta0.value = eta0;
+    u.u_wind.value.set(w0, wz0);
+    const nowMs = performance.now();
+    if (st.needsSeed) {
+      htSweUpdateDt(st);
+      u.u_time.value = timeSec;
+      htSweSeed(st);
+      st.lastMs = nowMs;
+      st.simAccum = 0;
+    } else {
+      const frameS = Math.min(0.25, Math.max(0, (nowMs - (st.lastMs || nowMs)) / 1000));
+      st.lastMs = nowMs;
+      st.simAccum += frameS;
+      let n = Math.floor(st.simAccum / st.dt);
+      if (n > HT_SWE_MAX_SUBSTEPS) {
+        st.stats.droppedSimMs += (n - HT_SWE_MAX_SUBSTEPS) * st.dt * 1000;
+        n = HT_SWE_MAX_SUBSTEPS;
+        st.simAccum = 0;
+      } else {
+        st.simAccum -= n * st.dt;
+      }
+      if (n === 0 && st.impulses.length) n = 1;
+      for (let k = 0; k < n; k++) htSweStepOnce(st);
+      st.stats.lastStepCount = n;
+    }
+    htSweWriteSurface(st);
+    renderer.setRenderTarget(prevTarget);
+    hmOceanUniforms.u_sweSurf.value = st.rtSurf.texture;
+    hmOceanUniforms.u_useSwe.value = 1.0;
+  };
+
+  // Test hooks (used by the GPU checks; no effect unless called).
+  window.__htSwe = {
+    state: () => hmOceanSweState,
+    ensure: () => ensureHairTriggerOceanSwe(),
+    // Read the (h, qx, qz) state back as Float32Array RGBA (slow; never called by the game loop).
+    read: () => {
+      const st = hmOceanSweState;
+      if (!st) return null;
+      const out = new Float32Array(st.N * st.N * 4);
+      renderer.readRenderTargetPixels(st.rtA, 0, 0, st.N, st.N, out);
+      return out;
+    },
+    readBed: () => (hmOceanSweState ? Float32Array.from(hmOceanSweState.bedHost) : null),
+    write: (rgba) => {
+      const st = hmOceanSweState;
+      const tex = new THREE.DataTexture(Float32Array.from(rgba), st.N, st.N, THREE.RGBAFormat, THREE.FloatType);
+      tex.needsUpdate = true;
+      const copy = new THREE.ShaderMaterial({
+        uniforms: { u_src: { value: tex } },
+        vertexShader: "varying vec2 v_uv; void main(){ v_uv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }",
+        fragmentShader: "precision highp float; precision highp sampler2D; uniform sampler2D u_src; varying vec2 v_uv; void main(){ gl_FragColor = texelFetch(u_src, ivec2(gl_FragCoord.xy), 0); }",
+      });
+      const prev = renderer.getRenderTarget();
+      htSweRender(st, copy, st.rtA);
+      renderer.setRenderTarget(prev);
+      copy.dispose();
+      tex.dispose();
+    },
+    // Step n times with the current dt (or a given dt), synchronously, outside the frame loop.
+    step: (n = 1, dt = null) => {
+      const st = hmOceanSweState;
+      if (dt) { st.dt = dt; st.stepUniforms.u_dt.value = dt; }
+      const prev = renderer.getRenderTarget();
+      for (let k = 0; k < n; k++) htSweStepOnce(st);
+      htSweWriteSurface(st);
+      renderer.setRenderTarget(prev);
+    },
+    setClosed: (v) => { if (hmOceanSweState) hmOceanSweState.closed = Boolean(v); },
+    setPaused: (v) => { if (hmOceanSweState) hmOceanSweState.paused = Boolean(v); },
+    reseed: () => { if (hmOceanSweState) hmOceanSweState.needsSeed = true; },
+    applyPendingBed: () => { const st = hmOceanSweState; st.bedPending = htSweBathy; const prev = renderer.getRenderTarget(); htSweApplyBed(st); renderer.setRenderTarget(prev); return st.lastBed; },
+    // Synchronous compile + first draw of a fresh copy of the step program (unique define: no program cache hit).
+    compileProbe: () => {
+      const st = hmOceanSweState;
+      const m = st.stepMat.clone();
+      m.defines = { SWE_COMPILE_PROBE: `${Date.now()}_${Math.random()}` };
+      const prev = renderer.getRenderTarget();
+      const px = new Float32Array(4);
+      const t0 = performance.now();
+      st.stepUniforms.u_mode.value = 0;
+      htSweRender(st, m, st.rtB);
+      renderer.readRenderTargetPixels(st.rtB, 0, 0, 1, 1, px);
+      const ms = performance.now() - t0;
+      renderer.setRenderTarget(prev);
+      m.dispose();
+      return ms;
+    },
+    // Point the camera like a manual orbit (manual-camera hold, as the W/E presets do), for screenshots.
+    view: (ex, ey, ez, tx, ty, tz) => {
+      setHairTriggerCameraPreset("wide");
+      camera.position.set(ex, ey, ez);
+      orbitControls.target.set(tx, ty, tz);
+      orbitControls.update();
+    },
+    // Screen position (CSS px) of a world point, to place test impacts inside the current view.
+    project: (x, y, z) => {
+      const v = new THREE.Vector3(x, y, z).project(camera);
+      return { x: (v.x * 0.5 + 0.5) * innerWidth, y: (-v.y * 0.5 + 0.5) * innerHeight, inFront: v.z < 1 };
+    },
+  };
+
   hmOceanUniforms = {
     u_time: { value: 0.0 },
     u_wind: { value: new THREE.Vector2(hmWindParams[0], hmWindParams[1]) },
@@ -48264,6 +48749,10 @@ function ensureHeightMap3DRoomMounted() {
     u_highFidelityOcean: { value: htUseNicePhysics ? 1.0 : 0.0 },
     u_pdeTex: { value: oceanHeightTex },
     u_pdeTexel: { value: 1.0 / HT_PDE_N },
+    u_useSwe: { value: 0.0 },
+    u_sweSurf: { value: oceanHeightTex },
+    u_sweTexel: { value: 1.0 / HT_SWE_N },
+    u_sweDebug: { value: new URLSearchParams(location.search).get("swe_debug") === "1" ? 1.0 : 0.0 },
     u_sunDir: { value: new THREE.Vector3(-0.68, 0.52, -0.42).normalize() },
     u_sunCol: { value: new THREE.Vector3(0.96, 0.84, 0.66) },
   };
@@ -48279,6 +48768,8 @@ function ensureHeightMap3DRoomMounted() {
       uniform float u_waterOffset;
       uniform float u_usePde;
       uniform sampler2D u_pdeTex;
+      uniform float u_useSwe;
+      uniform sampler2D u_sweSurf;
       varying vec3 v_worldPos;
       varying float v_waveH;
       varying vec2 v_waveGrad;
@@ -48301,6 +48792,17 @@ function ensureHeightMap3DRoomMounted() {
           }
         }
         wp.y = mix(baseSea, rawWh, swellAtten);
+        if (u_useSwe > 0.5) {
+          // Simulated ocean: inside the solver's box the height IS the solver's free surface eta = b + h; the
+          // solver's open edges are relaxed to this same analytic surface, so the blend band matches.
+          float boxR = max(abs(wp.x), abs(wp.z));
+          if (boxR < 1700.0) {
+            vec2 suv = (wp.xz / 3400.0) + 0.5;
+            float sweWh = baseSea + texture2D(u_sweSurf, suv).r;
+            wp.y = mix(wp.y, sweWh, 1.0 - smoothstep(1520.0, 1690.0, boxR));
+            rawWh = wp.y;
+          }
+        }
         v_waveH = rawWh;
         v_waveGrad = vec2(gx, gz);
         v_worldPos = wp.xyz;
@@ -48320,6 +48822,10 @@ function ensureHeightMap3DRoomMounted() {
       uniform float u_highFidelityOcean;
       uniform sampler2D u_pdeTex;
       uniform float u_pdeTexel;
+      uniform float u_useSwe;
+      uniform sampler2D u_sweSurf;
+      uniform float u_sweTexel;
+      uniform float u_sweDebug;
       uniform vec3 u_sunDir;
       uniform vec3 u_sunCol;
       varying vec3 v_worldPos;
@@ -48360,6 +48866,27 @@ function ensureHeightMap3DRoomMounted() {
           dhdx = mix(dhdx, pdeGx, pdeBlend);
           dhdz = mix(dhdz, pdeGz, pdeBlend);
         }
+        float sweSpeed = 0.0;
+        float sweEtaRel = 0.0;
+        float sweBlend = 0.0;
+        if (u_useSwe > 0.5 && boxR < 1700.0) {
+          vec2 suv = (v_worldPos.xz / 3400.0) + 0.5;
+          sweBlend = 1.0 - smoothstep(1520.0, 1690.0, boxR);
+          vec4 sC = texture2D(u_sweSurf, suv);
+          float sE = texture2D(u_sweSurf, suv + vec2(u_sweTexel, 0.0)).r;
+          float sW = texture2D(u_sweSurf, suv - vec2(u_sweTexel, 0.0)).r;
+          float sN = texture2D(u_sweSurf, suv + vec2(0.0, u_sweTexel)).r;
+          float sS = texture2D(u_sweSurf, suv - vec2(0.0, u_sweTexel)).r;
+          float cellSpan = 2.0 * (3400.0 * u_sweTexel);
+          // Solver slope plus a small share of the analytic slope for sub-cell sparkle (normals only, not height).
+          float sGx = ((sE - sW) / cellSpan) * gradAtten + dhdx * 0.22;
+          float sGz = ((sN - sS) / cellSpan) * gradAtten + dhdz * 0.22;
+          waveH = mix(waveH, baseSea + sC.r, sweBlend);
+          dhdx = mix(dhdx, sGx, sweBlend);
+          dhdz = mix(dhdz, sGz, sweBlend);
+          sweSpeed = length(sC.gb) * sweBlend;
+          sweEtaRel = sC.r * sweBlend;
+        }
         vec3 nrm = normalize(vec3(-dhdx * 1.45, 1.0, -dhdz * 1.45));
         vec3 viewDir = normalize(cameraPosition - v_worldPos);
         float fresnel = pow(1.0 - max(0.0, dot(nrm, viewDir)), 3.2);
@@ -48374,7 +48901,13 @@ function ensureHeightMap3DRoomMounted() {
         float surfWave = 0.5 + 0.5 * sin(surfPhase);
         float shoreFoam = (u_noGroundDiscard < 0.5) ? (smoothstep(3.4, 0.08, waterDepth) * (0.46 + 0.54 * surfWave)) : 0.0;
         float crestFoam = smoothstep(-7.68 + u_waterOffset, -7.08 + u_waterOffset, waveH) * 0.24 * gradAtten;
-        col = mix(col, vec3(0.88, 0.93, 0.97), clamp(shoreFoam + crestFoam, 0.0, 0.88));
+        // Simulated ocean: white water where the solver's depth-averaged current is fast (wakes, run-up, ring waves).
+        float flowFoam = smoothstep(0.7, 2.6, sweSpeed) * 0.75;
+        col = mix(col, vec3(0.88, 0.93, 0.97), clamp(shoreFoam + crestFoam + flowFoam, 0.0, 0.88));
+        if (u_sweDebug > 0.5 && sweBlend > 0.0) {
+          // Debug view (?swe_debug=1): red = current speed (0..3 m/s), green/blue = surface above/below the mean level.
+          col = vec3(clamp(sweSpeed / 3.0, 0.0, 1.0), clamp(0.35 + sweEtaRel * 0.5, 0.0, 1.0), clamp(0.35 - sweEtaRel * 0.5, 0.0, 1.0));
+        }
         float distFog = 1.0 - exp(-pow(dist * 0.000085, 2.0));
         col = mix(col, u_skyReflect * 0.82, clamp(distFog, 0.0, 0.80));
         gl_FragColor = vec4(col, 1.0);
@@ -49487,6 +50020,8 @@ function animateHtSalvo(dt) {
       sl.trail.geometry.setDrawRange(0, sl.n);
       if (!sl.intercepted) {
         htSalvoBlast(sl.hit[0], sl.hit[1] + 0.3, sl.hit[2], 0xff6b2b);
+        // Simulated ocean: salvo warhead impact point from the rules (board.last_arcs[i].hit).
+        if (typeof window.htSweImpact === "function") window.htSweImpact(sl.hit[0], sl.hit[2]);
         hmCamShake = Math.max(hmCamShake || 0, 1.4);
         const nowMs = performance.now();
         if (nowMs - htSalvo.lastBoomMs > 140) {
@@ -53578,15 +54113,22 @@ function setWorkspaceView(view) {
     buildingTexChk.checked = htUseBuildingTextures;
     buildingTexChk.addEventListener("change", () => { window.htSetBuildingTextures(buildingTexChk.checked); });
   }
-  const pdeChk = document.getElementById("ht-pde-ocean-chk");
-  if (pdeChk) {
-    pdeChk.checked = htUseOceanPde;
-    pdeChk.addEventListener("change", () => {
-      htUseOceanPde = Boolean(pdeChk.checked);
+  const oceanModeSel = document.getElementById("ht-ocean-mode-select");
+  if (oceanModeSel) {
+    oceanModeSel.value = htUseOceanSwe ? "swe" : (htUseOceanPde ? "pde" : "analytic");
+    oceanModeSel.addEventListener("change", () => {
+      const mode = oceanModeSel.value;
+      htUseOceanPde = mode === "pde";
+      htUseOceanSwe = mode === "swe";
       _htSlowFrameStreak = 0;
       _htGovShedStage = 0;
-      try { localStorage.setItem("ht_use_pde_ocean", htUseOceanPde ? "1" : "0"); } catch {}
+      try {
+        localStorage.setItem("ht_use_pde_ocean", htUseOceanPde ? "1" : "0");
+        localStorage.setItem("ht_use_swe_ocean", htUseOceanSwe ? "1" : "0");
+      } catch {}
       if (htUseOceanPde && hmOceanPdeState) hmOceanPdeState.needsSeed = true;
+      if (htUseOceanSwe && hmOceanSweState) hmOceanSweState.needsSeed = true;
+      if ((htUseOceanPde || htUseOceanSwe) && typeof window.htEnsureOceanMeshSegs === "function") window.htEnsureOceanMeshSegs(256);
       applyHairTriggerPerfProfile();
     });
   }
@@ -56917,6 +57459,7 @@ renderer.xr.addEventListener("sessionstart", () => {
   }
   htUseNicePhysics = false;
   htUseOceanPde = false;
+  htUseOceanSwe = false;
   htUseUltraGfx = false;
   if (htProgMeshCap > 65) {
     htProgMeshCap = 65;
@@ -57401,6 +57944,8 @@ function frame() {
         if (typeof window.triggerHairTriggerOceanPdeSplash === "function") {
           window.triggerHairTriggerOceanPdeSplash(impactPt.x, impactPt.z, -24.0, 52.0);
         }
+        // Simulated ocean: the impact point is the end of the arc the rules integrated (board.last_arc).
+        if (typeof window.htSweImpact === "function") window.htSweImpact(impactPt.x, impactPt.z);
         // Sever any nearby Water Pumping Stations (< 54m) inside the blast shockwave to cut off enemy freshwater!
         if (Array.isArray(window._htResourceNodes)) {
           for (const rn of window._htResourceNodes) {
@@ -58468,6 +59013,9 @@ function frame() {
       hmOceanUniforms.u_wind.value.set(w0, wz0);
       if (typeof window.stepHairTriggerOceanPde === "function") {
         window.stepHairTriggerOceanPde(t, w0, wz0);
+      }
+      if (typeof window.stepHairTriggerOceanSwe === "function") {
+        window.stepHairTriggerOceanSwe(t, w0, wz0);
       }
     }
     hmHorizonMistUniforms.u_mistTime.value = t;
