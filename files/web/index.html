@@ -44574,6 +44574,10 @@ await window.__KINDERA_BOOT_PROMISE__;
       <span style="font-size:10.5px;font-weight:600;color:#e2e8f0">🧱 Building Textures (SEL Concrete &amp; Steel)</span>
       <input id="ht-building-tex-chk" type="checkbox" checked aria-label="Procedural SEL building textures" style="accent-color:#a3a3a3;cursor:pointer;margin:0;width:15px;height:15px" />
     </label>
+    <label title="When the rules remove units (a troop or tank count falls during a match), leave a remnant: a burnt-out hull for a tank, a figure lying in a red circle for a troop. Only rule-resolved losses (ground offensive, repulsed assault, ABM shrapnel, dehydration) leave one; units the view's own skirmish animation removes do not. Placed where the view drew the unit; the rules track counts, not individual positions. No rule removes tanks today, so tank wrecks do not appear yet. Kept for the whole match (at most 200 wrecks and 400 casualties, oldest removed first), cleared at a new match. Not yet hidden by fog of war. The frame-rate governor drops the smoke first, then the remnants (this session only)." style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 8px;margin-bottom:5px;border-radius:7px;background:rgba(14,34,52,.48);border:1px solid rgba(148,163,184,.28);cursor:pointer;user-select:none">
+      <span style="font-size:10.5px;font-weight:600;color:#e2e8f0">🪦 Keep destroyed units (wrecks &amp; casualties)</span>
+      <input id="ht-keep-remnants-chk" type="checkbox" aria-label="Keep destroyed units as wrecks and casualty markers" style="accent-color:#b91c1c;cursor:pointer;margin:0;width:15px;height:15px" />
+    </label>
     <div title="Which model draws the sea surface. All three are visual only: the rules never read the water. Analytic: the SEL formula sel_water (a sum of travelling waves). Wave PDE: a linear wave equation (∂tt η = ∇·(c²∇η) − γ∂t η + F) on a 256x256 grid, forced by wind, with missile splashes. Shallow-water: the shallow-water equations (depth-averaged 2-D Navier-Stokes) stepped with the SEL kernels swe2_* (second-order MUSCL reconstruction on the Audusse hydrostatic reconstruction, SSP-RK2 time step, quadratic bottom drag) on a 256x256 (13 m cells) or 512x512 (6.6 m cells) grid over 3.4 km, in real time; the bed is the game's terrain with the rules' craters. In every mode one 2-D velocity field drives the sea: inside the solver box it is the solver's current; outside it, and in the Analytic and Wave PDE modes, it is a far field made of VISUAL FORCING (not solved, not from the rules): a tidal wave crossing the map (0.4 m/s current, 1.1 m, 180 s period) and wind drift (3% of the 10 m wind); the solver also gets a wind stress about 25x a realistic one. The solver's edges relax to that far field plus the analytic swell. Missile impacts the rules resolved in or near water displace it (size per event type is a visual choice). Foam is a tracer carried by the solver's flow; its sources (fast current, shear, steep fronts, swash, impacts) are visual choices." style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:5px 8px;margin-bottom:4px;border-radius:7px;background:rgba(14,34,52,.65);border:1px solid rgba(56,189,248,.42)">
       <label for="ht-ocean-mode-select" style="font-size:10.5px;font-weight:700;color:#e0f2fe">🌊 Ocean (visual only):</label>
       <select id="ht-ocean-mode-select" aria-label="Ocean surface model (visual only)" style="background:rgba(15,23,36,.95);color:#e2e8f0;border:1px solid rgba(56,189,248,.42);border-radius:5px;padding:2px 6px;font:600 10px ui-monospace,Menlo,monospace;cursor:pointer">
@@ -46365,7 +46369,7 @@ function stepHairTriggerPhysicsGovernor(frameMs) {
     if (hadBuildingTextures) window.htSetBuildingTextures(false, { persist: false });
     applyHairTriggerPerfProfile({
       fromGovernor: true,
-      reasonText: `⚡ Ultra-Lean fallback (${approxFps} FPS → 65×65 mesh & 1.0× DPR${hadBuildingTextures ? " · plain buildings" : ""})`,
+      reasonText: `⚡ Ultra-Lean fallback (${approxFps} FPS → 65×65 mesh & 1.0× DPR${hadBuildingTextures ? " · plain buildings" : ""}${htKeepRemnants ? " · remnants hidden" : ""})`,
     });
     return { shed: true, stage: 2, fps: approxFps, emaFrameMs: _htEmaFrameMs };
   }
@@ -51880,6 +51884,273 @@ function animateHtFactions(t, dt) {
   }
 }
 
+// ---------------------------------------------------------------------------------------------
+// 🪦 Destroyed units stay on the field (Settings, opt-in, off by default). A remnant appears only when the rules
+// lowered a unit count between two boards of the same match: a tank count that fell leaves a burnt-out hull, a
+// troop count that fell leaves a figure lying in a red circle. In the rules (src/web/browser-arena.mjs) troop
+// counts fall only through casualties: ground_offensive (defender -2), ground_offensive_repulsed (attacker -1),
+// fire_abm_intercepted (defender -0/1 from shrapnel) and dehydration in the economy tick (-1); no order spends or
+// converts troops. No rule removes tanks today, so tank wrecks only appear if a future rule does. The rules track
+// counts, not individual positions: the remnant goes where the view was drawing the lost unit (the drawn unit of
+// that side and kind nearest the enemy base), and that unit stops being drawn. Units the view's own skirmish
+// animation removes leave nothing. Instanced: 9 draw calls in all, whatever the number of remnants.
+// ---------------------------------------------------------------------------------------------
+const HT_REMNANT_CAP = Object.freeze({ wreck: 200, casualty: 400 });
+const HT_REMNANT_SMOKE_LIFE = 24.0; // s: wreck smoke fades out, the hull stays for the match
+const HT_REMNANT_SMOKE_PUFFS = 3;
+let htKeepRemnants = (() => { try { return localStorage.getItem("ht_keep_remnants") === "1"; } catch { return false; } })();
+
+/** The board fields the loss check reads (boards can be mutated in place, so the previous one is copied). */
+function htRemnantSnapshot(board) {
+  if (!board) return null;
+  const s = { terrain_seed: board.terrain_seed, round: Number(board.round ?? 0), done: Boolean(board.done), action_count: Number(board.action_count ?? 0) };
+  for (const k of ["twin", "lily"]) {
+    for (const f of ["troops", "tanks", "water"]) s[`${k}_${f}`] = board[`${k}_${f}`];
+  }
+  s.order_log = Array.isArray(board.order_log) ? board.order_log.slice(-8).map((o) => ({ s: o.s, k: o.k })) : [];
+  return s;
+}
+
+/**
+ * Why the rules lowered side `key`'s troops between two boards: the orders resolved in between (the rules' order_log,
+ * counted by action_count) whose outcome kind removes troops, plus dehydration when an economy tick ran with no water.
+ */
+function htLossCause(prev, next, key, kind) {
+  if (kind !== "troop") return "count fell (cause not identified)";
+  const me = key === "twin" ? "west" : "east";
+  const n = Number(next.action_count ?? 0) - Number(prev.action_count ?? 0);
+  const orders = n > 0 ? (next.order_log || []).slice(-n) : [];
+  const c = [];
+  for (const o of orders) {
+    if ((o.s === me && o.k === "ground_offensive_repulsed") || (o.s !== me && (o.k === "ground_offensive" || o.k === "fire_abm_intercepted"))) c.push(o.k);
+  }
+  if (Number(next.round) > Number(prev.round) && Number(next[`${key}_water`] ?? 1) <= 0) c.push("dehydration");
+  return c.length ? c.join(" + ") : "count fell (cause not identified)";
+}
+
+/**
+ * Units the rules removed between two boards. Pure. A new match (other terrain seed, the round counter went back,
+ * or the previous board was final) is never a loss. Rising or equal counts are never a loss.
+ * @returns {{ newMatch: boolean, losses: Array<{ side: "west"|"east", kind: "troop"|"tank", n: number, cause: string }> }}
+ */
+function htRulesUnitLosses(prev, next) {
+  if (!next) return { newMatch: false, losses: [] };
+  if (!prev) return { newMatch: true, losses: [] };
+  if (String(prev.terrain_seed) !== String(next.terrain_seed) || Number(next.round ?? 0) < Number(prev.round ?? 0) || (prev.done && !next.done)) {
+    return { newMatch: true, losses: [] };
+  }
+  const losses = [];
+  for (const [side, key] of [["west", "twin"], ["east", "lily"]]) {
+    for (const [kind, field] of [["troop", "troops"], ["tank", "tanks"]]) {
+      const a = Number(prev[`${key}_${field}`]), b = Number(next[`${key}_${field}`]);
+      if (!Number.isFinite(a) || !Number.isFinite(b) || b >= a) continue;
+      losses.push({ side, kind, n: a - b, cause: htLossCause(prev, next, key, kind) });
+    }
+  }
+  return { newMatch: false, losses };
+}
+
+/** Which drawn units stand in for `n` lost ones: drawn units first (nearest the enemy base), then ones already gone from view. */
+function htPickRemnantUnits(units, side, kind, n, ex, ez) {
+  const mine = (units || []).filter((u) => u && u.side === side && u.kind === kind && u.group && !u.remnant);
+  const d = (u) => Math.hypot(u.group.position.x - ex, u.group.position.z - ez);
+  const drawn = mine.filter((u) => u.alive).sort((a, b) => d(a) - d(b));
+  const gone = mine.filter((u) => !u.alive).sort((a, b) => d(a) - d(b));
+  return drawn.concat(gone).slice(0, Math.max(0, n));
+}
+
+/** Drop the oldest entries beyond `cap`; returns how many were dropped. */
+function htCapRemnants(list, cap) {
+  const drop = Math.max(0, list.length - cap);
+  if (drop) list.splice(0, drop);
+  return drop;
+}
+
+const htRem = { prev: null, wrecks: [], casualties: [], meshes: null, parent: null, dirty: false, unplaced: 0 };
+window.htRemnants = htRem;
+
+function htClearRemnants() {
+  htRem.wrecks.length = 0;
+  htRem.casualties.length = 0;
+  htRem.unplaced = 0;
+  htRem.dirty = true;
+}
+
+/** Called with every board (before units are spawned to match its counts). */
+function syncHairTriggerRemnants(board) {
+  const snap = htRemnantSnapshot(board);
+  const { newMatch, losses } = htRulesUnitLosses(htRem.prev, snap);
+  htRem.prev = snap;
+  if (newMatch) { htClearRemnants(); return; }
+  if (!htKeepRemnants || !losses.length || !Array.isArray(window._htCombatUnits)) return;
+  const now = performance.now() * 0.001;
+  for (const L of losses) {
+    const enemy = L.side === "west" ? hmWorldAgentTarget.lily : hmWorldAgentTarget.twin;
+    const picks = htPickRemnantUnits(window._htCombatUnits, L.side, L.kind, L.n, enemy?.x ?? 0, enemy?.z ?? 0);
+    htRem.unplaced += L.n - picks.length;
+    for (const u of picks) {
+      const p = u.group.position;
+      const rec = { side: L.side, x: p.x, y: p.y, z: p.z, yaw: u.group.rotation.y, scale: u.group.scale.x || 1, born: now, cause: L.cause, round: Number(board.round ?? 0), seed: Math.random() };
+      (L.kind === "tank" ? htRem.wrecks : htRem.casualties).push(rec);
+      u.remnant = true;
+      u.alive = false;
+      u.group.visible = false;
+      if (u.selRing) u.selRing.visible = false;
+    }
+  }
+  htCapRemnants(htRem.wrecks, HT_REMNANT_CAP.wreck);
+  htCapRemnants(htRem.casualties, HT_REMNANT_CAP.casualty);
+  htRem.dirty = true;
+}
+
+function ensureHtRemnantMeshes() {
+  if (!hmRoomGroup) return null;
+  if (htRem.meshes && htRem.parent === hmRoomGroup) return htRem.meshes;
+  const C = HT_REMNANT_CAP;
+  const inst = (geo, mat, n, shadow) => {
+    const m = new THREE.InstancedMesh(geo, mat, n);
+    m.count = 0;
+    m.frustumCulled = false; // spread over the whole map
+    m.castShadow = shadow;
+    m.receiveShadow = shadow;
+    hmRoomGroup.add(m);
+    return m;
+  };
+  const charred = new THREE.MeshStandardMaterial({ color: 0x1c1917, emissive: 0x431407, emissiveIntensity: 0.22, roughness: 0.95, metalness: 0.2 });
+  const decalMat = new THREE.MeshBasicMaterial({ color: 0xb91c1c, transparent: true, opacity: 0.62, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  const bodyMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8 });
+  const decalGeo = new THREE.CircleGeometry(2.1, 28);
+  decalGeo.rotateX(-Math.PI / 2);
+  htRem.meshes = {
+    tread: inst(new THREE.BoxGeometry(5.2, 1.0, 0.92), charred, C.wreck * 2, true),
+    hull: inst(new THREE.BoxGeometry(4.6, 0.95, 2.35), charred, C.wreck, true),
+    turret: inst(new THREE.BoxGeometry(2.35, 0.85, 1.95), charred, C.wreck, true),
+    barrel: inst(new THREE.CylinderGeometry(0.18, 0.22, 3.6, 8).rotateZ(-Math.PI / 2).translate(1.8, 0, 0), charred, C.wreck, true),
+    smoke: inst(new THREE.IcosahedronGeometry(1, 0), new THREE.MeshBasicMaterial({ color: 0x3f3f46, transparent: true, opacity: 0.42, depthWrite: false }), C.wreck * HT_REMNANT_SMOKE_PUFFS, false),
+    decal: inst(decalGeo, decalMat, C.casualty, false),
+    body: inst(new THREE.BoxGeometry(1.15, 0.4, 0.9), bodyMat, C.casualty, false),
+    limb: inst(new THREE.BoxGeometry(1.0, 0.28, 0.3), new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 }), C.casualty * 4, false),
+    head: inst(new THREE.SphereGeometry(0.42, 10, 8), bodyMat, C.casualty, false),
+  };
+  htRem.meshes.decal.renderOrder = 2;
+  htRem.parent = hmRoomGroup;
+  htRem.dirty = true;
+  return htRem.meshes;
+}
+
+const _htRemM = new THREE.Matrix4();
+const _htRemB = new THREE.Matrix4();
+const _htRemL = new THREE.Matrix4();
+const _htRemQ = new THREE.Quaternion();
+const _htRemQ2 = new THREE.Quaternion();
+const _htRemV = new THREE.Vector3();
+const _htRemS = new THREE.Vector3();
+const _htRemE = new THREE.Euler();
+const _htRemUp = new THREE.Vector3(0, 1, 0);
+const _htRemCol = new THREE.Color();
+
+/** Base matrix of a remnant: on its drawn spot, tilted to the ground slope, turned to its last heading. */
+function htRemnantBase(r, out) {
+  const g = evalHairTriggerGradient(r.x, r.z);
+  _htRemV.set(-g.gx, 1, -g.gz).normalize();
+  _htRemQ.setFromUnitVectors(_htRemUp, _htRemV);
+  _htRemQ2.setFromAxisAngle(_htRemUp, r.yaw);
+  _htRemQ.multiply(_htRemQ2);
+  _htRemS.setScalar(r.scale);
+  return out.compose(_htRemV.set(r.x, r.y, r.z), _htRemQ, _htRemS);
+}
+function htRemPart(mesh, i, base, x, y, z, rx, ry, rz) {
+  _htRemE.set(rx, ry, rz);
+  _htRemQ2.setFromEuler(_htRemE);
+  _htRemL.compose(_htRemV.set(x, y, z), _htRemQ2, _htRemS.setScalar(1));
+  mesh.setMatrixAt(i, _htRemM.multiplyMatrices(base, _htRemL));
+}
+
+function rebuildHtRemnantInstances() {
+  const M = htRem.meshes;
+  htRem.dirty = false;
+  M.hull.count = M.turret.count = M.barrel.count = htRem.wrecks.length;
+  M.tread.count = htRem.wrecks.length * 2;
+  htRem.wrecks.forEach((r, i) => {
+    const s = r.seed;
+    const base = htRemnantBase(r, _htRemB);
+    htRemPart(M.tread, i * 2, base, 0, 0.42, -1.55, 0, 0, 0.04);
+    htRemPart(M.tread, i * 2 + 1, base, 0.3 * (s - 0.5), 0.38, 1.7, 0, 0.12 * (s - 0.5), -0.05); // one track thrown
+    htRemPart(M.hull, i, base, 0, 0.95, 0, 0.07 * (s - 0.5), 0, 0.09 * (0.5 - s));
+    if (s < 0.5) {
+      // turret knocked askew on the hull, barrel drooping
+      const ty = (s - 0.25) * 2.4;
+      htRemPart(M.turret, i, base, -0.5, 1.82, 0.35, 0.2, ty, -0.18);
+      htRemPart(M.barrel, i, base, 0.6, 1.75, 0.35, 0, ty, -0.32);
+    } else {
+      // turret blown off, lying upturned beside the hull
+      const side = s < 0.75 ? 1 : -1;
+      htRemPart(M.turret, i, base, -1.2, 0.48, side * 3.4, 0.55 * side, 1.1 * (s - 0.5), 0.3);
+      htRemPart(M.barrel, i, base, -0.4, 0.25, side * 5.1, 0, side * 2.3, 0.08);
+    }
+  });
+  M.decal.count = M.body.count = M.head.count = htRem.casualties.length;
+  M.limb.count = htRem.casualties.length * 4;
+  htRem.casualties.forEach((r, i) => {
+    const base = htRemnantBase({ ...r, scale: 1 }, _htRemB);
+    htRemPart(M.decal, i, base, 0, 0.1, 0, 0, 0, 0);
+    // a figure lying on its back, arms and legs splayed (stylised, no gore)
+    const sp = 0.25 * (r.seed - 0.5);
+    htRemPart(M.body, i, base, 0.2, 0.26, 0, 0, 0, 0);
+    htRemPart(M.head, i, base, 1.2, 0.34, 0.05, 0, 0, 0);
+    htRemPart(M.limb, i * 4, base, -0.85, 0.2, 0.26, 0, 0.18 + sp, 0);
+    htRemPart(M.limb, i * 4 + 1, base, -0.85, 0.2, -0.26, 0, -0.22 + sp, 0);
+    htRemPart(M.limb, i * 4 + 2, base, 0.55, 0.2, 0.82, 0, -0.75 - sp, 0);
+    htRemPart(M.limb, i * 4 + 3, base, 0.5, 0.2, -0.8, 0, 0.6 - sp, 0);
+    _htRemCol.setHex(r.side === "west" ? 0x991b1b : 0x0e7490).multiplyScalar(0.8);
+    M.body.setColorAt(i, _htRemCol);
+    M.head.setColorAt(i, _htRemCol);
+  });
+  for (const m of Object.values(M)) {
+    m.instanceMatrix.needsUpdate = true;
+    if (m.instanceColor) m.instanceColor.needsUpdate = true;
+  }
+}
+
+function animateHtRemnants(t, dt) {
+  const show = htKeepRemnants && _htGovShedStage < 2; // the governor's stage 2 hides remnants for this session
+  if (!show) {
+    if (htRem.meshes) for (const m of Object.values(htRem.meshes)) m.visible = false;
+    return;
+  }
+  if (!htRem.wrecks.length && !htRem.casualties.length && !htRem.meshes) return;
+  const M = ensureHtRemnantMeshes();
+  if (!M) return;
+  for (const m of Object.values(M)) m.visible = true;
+  if (htRem.dirty) rebuildHtRemnantInstances();
+  // Smoke: a few puffs per fresh wreck that rise, grow and fade out; shed at governor stage 1.
+  let n = 0;
+  if (_htGovShedStage < 1) {
+    const now = performance.now() * 0.001;
+    for (const r of htRem.wrecks) {
+      const age = now - r.born;
+      if (age >= HT_REMNANT_SMOKE_LIFE || age < 0) continue;
+      const fade = 1 - age / HT_REMNANT_SMOKE_LIFE;
+      for (let k = 0; k < HT_REMNANT_SMOKE_PUFFS; k++) {
+        const ph = (age * 0.22 + k / HT_REMNANT_SMOKE_PUFFS + r.seed) % 1;
+        const sc = (0.7 + ph * 2.6) * fade * r.scale;
+        _htRemQ.identity();
+        _htRemS.setScalar(sc);
+        _htRemV.set(r.x + hmWindParams[0] * ph * 1.6, r.y + 2.2 * r.scale + ph * 11, r.z + hmWindParams[1] * ph * 1.6);
+        M.smoke.setMatrixAt(n++, _htRemM.compose(_htRemV, _htRemQ, _htRemS));
+      }
+    }
+    if (n || M.smoke.count) M.smoke.instanceMatrix.needsUpdate = true;
+  }
+  M.smoke.count = n;
+}
+
+window.htSetKeepRemnants = (on) => {
+  htKeepRemnants = Boolean(on);
+  try { localStorage.setItem("ht_keep_remnants", htKeepRemnants ? "1" : "0"); } catch {}
+  return htKeepRemnants;
+};
+
 function applyHairTriggerBoard(board, curPlayer = "sam") {
   if (!board) return;
   htCurrentTurnPlayer = curPlayer || "sam";
@@ -51927,6 +52198,7 @@ function applyHairTriggerBoard(board, curPlayer = "sam") {
   hmWorldAgentTarget.twinAbmAmmo = Number(board.twin_abm_ammo ?? hmWorldAgentTarget.twinAbmAmmo ?? 2);
   hmWorldAgentTarget.lilyDoctrine = String(board.lily_doctrine || hmWorldAgentTarget.lilyDoctrine || "advance");
   hmWorldAgentTarget.twinDoctrine = String(board.twin_doctrine || hmWorldAgentTarget.twinDoctrine || "advance");
+  syncHairTriggerRemnants(board); // before spawning: a lost unit stops being drawn and is not respawned
   if (hmRoomGroup && Array.isArray(window._htHarvesters) && Array.isArray(window._htCombatUnits)) {
     for (const [side, hKey, trKey, tkKey] of [
       ["west", "twin_harvesters", "twin_troops", "twin_tanks"],
@@ -55472,6 +55744,11 @@ function setWorkspaceView(view) {
   if (buildingTexChk) {
     buildingTexChk.checked = htUseBuildingTextures;
     buildingTexChk.addEventListener("change", () => { window.htSetBuildingTextures(buildingTexChk.checked); });
+  }
+  const keepRemnantsChk = document.getElementById("ht-keep-remnants-chk");
+  if (keepRemnantsChk) {
+    keepRemnantsChk.checked = htKeepRemnants;
+    keepRemnantsChk.addEventListener("change", () => { window.htSetKeepRemnants(keepRemnantsChk.checked); });
   }
   const oceanModeSel = document.getElementById("ht-ocean-mode-select");
   if (oceanModeSel) {
@@ -60713,6 +60990,7 @@ function frame() {
     animateHairTriggerPowerStructures(t, dt);
     animateHtSalvo(dt);
     animateHtFactions(t, dt);
+    animateHtRemnants(t, dt);
   }
   htCmdrFrame(dt);
   htDnUpdate(dt, t);
