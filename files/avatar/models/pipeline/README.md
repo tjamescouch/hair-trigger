@@ -1,8 +1,12 @@
-# kaldera.vrm generation pipeline
+# Avatar generation pipeline (kaldera.vrm, commander.vrm)
 
-Fully scripted, reproducible pipeline that generates `../kaldera.vrm` — an original
-parametric character (no found assets, no likeness) built from CC0 inputs and released
-under MIT. Runs headless in Blender; no manual modeling anywhere.
+Fully scripted, reproducible pipeline that generates original parametric characters
+(no found assets, no likeness) built from CC0 inputs and released under MIT. Runs
+headless in Blender. One pipeline serves every character; `variants.py` holds each
+character's parameters:
+- `kaldera` (default): `../kaldera.vrm`, the talking avatar/theatre character;
+- `commander`: `../commander.vrm`, the human commander in Hair Trigger. She is a general
+  in an olive service uniform, and her gear is modelled from scratch by the script.
 
 ## Prerequisites
 
@@ -32,6 +36,31 @@ cp $KALDERA_AVATAR_WORK/kaldera.vrm ../kaldera.vrm
 
 Each stage renders preview PNGs into the work dir — look at them before shipping.
 
+The commander variant uses its own stage B (`build_uniform.py`) instead of the expression bake:
+
+```sh
+export AVATAR_WORK=/tmp/commander-avatar-work
+$B -b -P gen_character.py -- --variant commander
+$B -b -P build_uniform.py -- --variant commander   # uniform, gear, game budget, previews
+$B -b -P export_vrm.py    -- --variant commander
+python3 patch_alpha.py --variant commander
+cp $AVATAR_WORK/commander.vrm ../commander.vrm
+```
+
+`build_uniform.py`:
+- bakes the body shape and drops every shape key;
+- deletes the masked vertices (`common.py`, shared with stage B);
+- recolours the suit into the uniform with a numpy gradient map, and darkens the hair;
+- rescales the textures to `max_texture`;
+- decimates the meshes;
+- models the cap, shoulder boards, ribbons, belt, buckle and holster from measurements of the fitted
+  body. It casts rays against the head, hair and suit, so the gear sits on the surface.
+
+Each piece is skinned: rigid to `head`, `spine01` or `root`, blended `clavicle` to `shoulder01`
+for the boards, and weights copied from the suit for the belt. It renders the rest pose and an
+arms-down pose (which checks that the gear follows the bones) from the front, side,
+three-quarter, back and close-up, plus a game-distance shot.
+
 ## Why each stage exists
 
 - **A** (`gen_character.py`): MPFB `HumanService.deserialize_from_dict` builds the
@@ -54,7 +83,7 @@ Each stage renders preview PNGs into the work dir — look at them before shippi
 
 ## License
 
-Every input is CC0 (MakeHuman community assets; MakeHuman-generated characters are
+The commander's asset list and licences are in `../README.md`. Every input is CC0 (MakeHuman community assets; MakeHuman-generated characters are
 themselves CC0 by project policy). The generated `kaldera.vrm` is released under the
 MIT license; the embedded VRM meta carries the most permissive usage flags and points
 `otherLicenseUrl` at MIT. Attribution appreciated, not required.

@@ -1,12 +1,15 @@
-"""Stage C: configure VRM1 (humanoid, expressions, lookAt, meta) and export kaldera.vrm."""
-import os
-WORK = os.environ.get("KALDERA_AVATAR_WORK", "/tmp/kaldera-avatar-work")
-os.makedirs(WORK, exist_ok=True)
+"""Stage C: configure VRM1 (humanoid, expressions, lookAt, meta) and export <variant>.vrm."""
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from variants import current, work_dir
 
-import bpy, sys, traceback
+V = current()
+WORK = work_dir(V)
+
+import bpy, traceback
 
 SCRATCH = WORK + ""
-OUT_VRM = SCRATCH + "/kaldera.vrm"
+OUT_VRM = SCRATCH + f"/{V['name']}.vrm"
 
 BONE_MAP = {
     "hips": "root", "spine": "spine05", "chest": "spine03", "upper_chest": "spine01",
@@ -34,7 +37,7 @@ BONE_MAP = {
 PRESETS = ["happy", "angry", "sad", "relaxed", "surprised", "aa", "blink"]
 
 try:
-    bpy.ops.wm.open_mainfile(filepath=SCRATCH + "/kaldera_stageB.blend")
+    bpy.ops.wm.open_mainfile(filepath=SCRATCH + f"/{V['name']}_stageB.blend")
     rig = bpy.data.objects["Human.rig"]
 
     ext = rig.data.vrm_addon_extension
@@ -50,11 +53,11 @@ try:
         getattr(hb, vrm_name).node.bone_name = bone_name
     print("MISSING_BONES:", missing)
 
-    # ---- expressions ----
+    # ---- expressions (variants without face morphs export none) ----
     meshes_with_keys = [o for o in bpy.data.objects if o.type == 'MESH'
                         and o.data.shape_keys and o.data.shape_keys.key_blocks.get("vrm_happy")]
     print("EXPR_MESHES:", [o.name for o in meshes_with_keys])
-    for p in PRESETS:
+    for p in (PRESETS if V["expressions"] else []):
         expr = getattr(ext.vrm1.expressions.preset, p)
         for o in meshes_with_keys:
             if not o.data.shape_keys.key_blocks.get("vrm_" + p):
@@ -75,7 +78,7 @@ try:
 
     # ---- meta ----
     meta = ext.vrm1.meta
-    meta.vrm_name = "Kaldera"
+    meta.vrm_name = V["vrm_name"]
     meta.version = "1.0.0"
     author = meta.authors.add()
     author.value = "James Couch"
@@ -110,8 +113,7 @@ try:
     # MPFB marks everything BLEND; exported that way, three.js transparency
     # sorting makes the blended hair occlude the blended face. Solids must be
     # OPAQUE; only hair/brows/lashes genuinely need alpha.
-    OPAQUE = ("Human.body", "green_eyes", "Human.teeth_base", "Human.tongue01",
-              "Human.female_elegantsuit01")
+    OPAQUE = tuple(V["opaque"]) + tuple(V.get("export_opaque_extra", ()))
     for mname in OPAQUE:
         m = bpy.data.materials.get(mname)
         if m:
@@ -119,7 +121,7 @@ try:
             m.use_backface_culling = True
     print("ALPHA_FIXED:", [m for m in OPAQUE if bpy.data.materials.get(m)])
 
-    bpy.ops.wm.save_as_mainfile(filepath=SCRATCH + "/kaldera_stageC.blend")
+    bpy.ops.wm.save_as_mainfile(filepath=SCRATCH + f"/{V['name']}_stageC.blend")
 
     # ---- export ----
     bpy.ops.object.select_all(action='SELECT')
