@@ -35,14 +35,15 @@ The items below are **documented honestly** and remain under active work:
 
 1. **Symmetric State-Grounded Zero-Sum Loop & Baseline Probe (`src/web/browser-arena.mjs`, `src/web/webgpu-bpe-engine.mjs`):**
    - Both West and East now receive full compact board state (`HP, ammo, ABM, ore, water, pumps, tanks, troops, DEFCON, last enemy move`), West's words drive West's physical actions on seeded terrain, `generateThoughtAndReply` causally conditions Stage-2 speech on Stage-1 thought with zero canned empty-thought fallbacks, command parsing is negation-aware (`[ACTION: ...]` + clause negation), HP floors are removed (`0 HP` = genuine defeat), `cut_water` requires ammo + `<24 m` ballistic hit, and treaties require bilateral reciprocity.
-   - **40-Episode Zero-Sum Policy Probe (`runHairTriggerPolicyProbe` vs. State-Aware West):**
-     | East Policy | Win Rate | Loss Rate | Avg HP Diff | Avg Reward | KO For / Against |
+   - **40-Episode Zero-Sum Policy Probe (`runHairTriggerPolicyProbe` vs. State-Aware West, 16 rounds, first mover alternates each episode, direct hits deal 8-22 HP):**
+     | East Policy | Win Rate | Loss Rate | Avg HP Diff | Avg Shaped Reward | KO For / Against |
      |---|---:|---:|---:|---:|---:|
-     | State-Aware Reference | 100.0% | 0.0% | +30.9 | +80.0 | 40 / 0 |
-     | Shuffled-State Ablation | 30.0% | 70.0% | -31.9 | +55.5 | 12 / 28 |
-     | Uniform Random | 0.0% | 100.0% | -88.7 | +28.3 | 0 / 40 |
-     | Always-Treaty | 0.0% | 100.0% | -100.0 | -16.0 | 0 / 40 |
-   - *Remaining Work:* Calibrated multi-episode win-rate evaluation of the trained Gen-3 Lily checkpoints against these four baselines will be published once Gen-3 Zigzag RL completes.
+     | State-Aware Reference (mirror match) | 50.0% | 50.0% | -1.9 | +155.0 | 20 / 20 |
+     | Shuffled-State Ablation | 10.0% | 90.0% | -35.7 | +88.7 | 4 / 28 |
+     | Uniform Random | 0.0% | 100.0% | -82.8 | +84.0 | 0 / 40 |
+     | Always-Treaty | 0.0% | 100.0% | -100.0 | -51.0 | 0 / 40 |
+   - *Caveat:* the per-turn shaped reward is not aligned with winning (Uniform Random earns +84 while losing every match), so RL should use the match outcome / HP difference as its reward, not the per-action points.
+   - *Trained checkpoints (free-text orders, 8 matches each, earlier 57-HP damage):* Gen-3 85M produced 0% valid orders (chat-assistant questions) and Gen-1 85M 37.5% (accidental keyword matches); both lost every match. Neither checkpoint has been trained on board-state -> order data yet.
 2. **Ongoing Gen-3 Conversational & Tactical Weight Alignment:**
    - All hardcoded `-30` (`cry/tears/sob`) and `-22` (`who/why`) sampler logit masks and live `hair_trigger` online weight mutations have been removed. We also fixed a `141%` stride-vs-block-half downscale indexing bug in the HyperClone Zigzag distillation script; clean Gen-3 Zigzag (`85M → 382M → 1.61B → 382M → 85M`) checkpoints are currently training before updating the Hugging Face repositories.
 3. **Near-Zero Visual Projection Weights (`vision0.Wv`):**
