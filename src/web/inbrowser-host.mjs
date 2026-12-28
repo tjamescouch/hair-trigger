@@ -20,7 +20,7 @@ import defaultBpeSpec from "./default-bpe.json" with { type: "json" };
 import { loadNpzTensors, loadNpzTensorsOffThread, exportNpzBytes } from "./npz.mjs";
 import { idbGet, idbSet, loadCheckpointFromIdb, saveCheckpointToIdb, savePlasticityTensorsToIdb } from "./idb-store.mjs";
 import { KinderaBrowserEngine, makeBootstrapMiniBrain } from "./webgpu-bpe-engine.mjs";
-import { BrowserGameCoordinator } from "./browser-arena.mjs";
+import { BrowserGameCoordinator, setHairTriggerAimSolver } from "./browser-arena.mjs";
 import { BrowserDiLoCoSwarmClient } from "./diloco-swarm.mjs";
 
 const nativeFetch = (typeof window !== "undefined" && window.fetch)
@@ -414,6 +414,36 @@ async function _bootKinderaInBrowserImpl() {
     checkpointLabel: "nontwin-partner-1.9m.npz",
   });
   await nonTwinEngine.enableOffThreadWorker({ bpeSpec }).catch(() => false);
+
+  // 2b. Off-thread SEL argmin aim solver so missile launches never stall the WebGL2 render loop.
+  try {
+    const aimSrc = typeof globalThis !== "undefined" ? globalThis.__HT_AIM_WORKER_CODE__ : "";
+    const aimWorker = aimSrc
+      ? new Worker(URL.createObjectURL(new Blob([aimSrc], { type: "text/javascript" })), { type: "module" })
+      : new Worker(new URL("./aim-worker.mjs", import.meta.url), { type: "module" });
+    let aimReqSeq = 0;
+    const aimPending = new Map();
+    aimWorker.onmessage = (ev) => {
+      const { reqId, ok, aim, error } = ev.data || {};
+      const p = aimPending.get(reqId);
+      if (!p) return;
+      aimPending.delete(reqId);
+      if (ok) p.resolve(aim);
+      else p.reject(new Error(error || "aim worker error"));
+    };
+    aimWorker.onerror = () => {
+      for (const p of aimPending.values()) p.reject(new Error("aim worker crashed"));
+      aimPending.clear();
+      setHairTriggerAimSolver(null);
+    };
+    setHairTriggerAimSolver((args) => new Promise((resolve, reject) => {
+      const reqId = ++aimReqSeq;
+      aimPending.set(reqId, { resolve, reject });
+      aimWorker.postMessage({ reqId, args });
+    }));
+  } catch {
+    setHairTriggerAimSolver(null); // falls back to the in-thread solver
+  }
 
   const coordinator = new BrowserGameCoordinator(engine, {
     nonTwinEngine,

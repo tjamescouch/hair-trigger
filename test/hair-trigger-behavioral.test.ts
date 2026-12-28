@@ -482,4 +482,29 @@ describe("Hair Trigger — Behavioral Physics, Strict Command Evaluation & Unpat
     assert.ok(Number(e1.score_delta) < 0, "Rejecting a treaty without an order must not score positively");
     assert.equal(e1.current_player, "sam");
   });
+
+  it("solves missile aim off the render thread with results identical to the in-thread solver", async () => {
+    const arenaMod = await import(pathToFileURL(join(repoRoot, "src", "web", "browser-arena.mjs")).href);
+    const aimMod = await import(pathToFileURL(join(repoRoot, "src", "web", "aim-worker.mjs")).href);
+    const wA = arenaMod.createHairTriggerWorld(51515);
+    const wB = arenaMod.createHairTriggerWorld(51515);
+    arenaMod.advanceHairTriggerRoundEconomy(wA);
+    arenaMod.advanceHairTriggerRoundEconomy(wB);
+    const order = "[ACTION: fire] Launch on the West Silo!";
+    let workerCalls = 0;
+    arenaMod.setHairTriggerAimSolver((args: unknown[]) => new Promise((resolve, reject) => {
+      workerCalls += 1;
+      aimMod.handleAimMessage({ reqId: 1, args: structuredClone(args) }, (msg: { ok: boolean; aim: unknown; error?: string }) => (msg.ok ? resolve(msg.aim) : reject(new Error(msg.error))));
+    }));
+    const asyncOut = await arenaMod.executeHairTriggerSideActionAsync(wA, "east", order);
+    arenaMod.setHairTriggerAimSolver(null);
+    const syncOut = arenaMod.executeHairTriggerSideAction(wB, "east", order);
+    assert.equal(workerCalls, 1, "fire order must route its argmin solve through the async aim solver");
+    assert.equal(asyncOut.actionKind, syncOut.actionKind);
+    assert.deepEqual(wA.last_arc, wB.last_arc, "worker-solved trajectory must match the in-thread solve exactly");
+    assert.equal(wA.twin_hp, wB.twin_hp);
+
+    const html = readFileSync(join(repoRoot, "files", "avatar", "index.html"), "utf-8");
+    assert.equal(html.includes("selGpuEngine.solveOptimalAimGPU("), false, "board updates must not run a GPU re-solve with synchronous readPixels");
+  });
 });

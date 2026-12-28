@@ -537,7 +537,75 @@ export function advanceHairTriggerRoundEconomy(w) {
  *   - Bilateral reciprocity for `diplomacy` (unilateral ceasefire under attack fails & loses points)
  *   - State-grounded resource & force legality (no free keyword wins)
  */
-export function executeHairTriggerSideAction(w, side, spokenText) {
+/**
+ * Exact `solvePureSelArgminAim` inputs for an order that needs the argmin solver (`fire` without explicit
+ * coordinates, or `cut_water`), or null when no solve will happen. Shared by the sync and async paths so a
+ * solve precomputed in a worker is bit-identical to the one the sync path would have run.
+ */
+export function hairTriggerAimArgs(w, side, parsed, { ammoAlreadySpent = false } = {}) {
+  const isWest = side === "west";
+  const me = isWest ? "twin" : "lily";
+  const opp = isWest ? "lily" : "twin";
+  const tSeed = w.terrain_seed ?? 0;
+  const tC0 = w.terrain_c0 ?? 1;
+  const tC1 = w.terrain_c1 ?? 1;
+  const tC2 = w.terrain_c2 ?? 0;
+  const hasAmmo = ammoAlreadySpent || (w[`${me}_ammo`] ?? 0) > 0;
+  if (!parsed || !hasAmmo) return null;
+  const craters = (w.craters || []).map((c) => ({ ...c }));
+  if (parsed.kind === "cut_water") {
+    if (!ammoAlreadySpent && (w[`${opp}_water_pumps`] ?? 0) <= 0) return null;
+    const pumpX = isWest ? 455.0 : -455.0;
+    const pumpZ = isWest ? 135.0 : -135.0;
+    const pumpY = tSeed ? sel_terrain_seeded_js(pumpX, pumpZ, tSeed, tC0, tC1, tC2) : sel_terrain_js(pumpX, pumpZ);
+    return [w[`${me}_x`], w[`${me}_y`] + 0.6, w[`${me}_z`], pumpX, pumpY, pumpZ, w.wind_w0, w.wind_wz0, w.wind_swirl, craters, tSeed, tC0, tC1, tC2];
+  }
+  if (parsed.kind === "fire" && !parsed.explicitCoords) {
+    const oppGroundY = Number(
+      w[`${opp}_y`] ?? (tSeed ? sel_terrain_seeded_js(w[`${opp}_x`], w[`${opp}_z`], tSeed, tC0, tC1, tC2) : sel_terrain_js(w[`${opp}_x`], w[`${opp}_z`])),
+    );
+    return [w[`${me}_x`], w[`${me}_y`] + 0.8, w[`${me}_z`], w[`${opp}_x`], oppGroundY, w[`${opp}_z`], w.wind_w0, w.wind_wz0, w.wind_swirl, craters, tSeed, tC0, tC1, tC2];
+  }
+  return null;
+}
+
+let _hairTriggerAsyncAimSolver = null;
+/** Register an async solver (e.g. a Web Worker proxy) so the 30-50 ms argmin never runs on the render thread. */
+export function setHairTriggerAimSolver(fn) {
+  _hairTriggerAsyncAimSolver = typeof fn === "function" ? fn : null;
+}
+
+/**
+ * Same rules as `executeHairTriggerSideAction`, but any argmin solve is awaited from the registered async
+ * solver first (falls back to the local solver when none is registered or the worker fails).
+ */
+export async function executeHairTriggerSideActionAsync(w, side, spokenText) {
+  let precomputedAim = null;
+  if (_hairTriggerAsyncAimSolver) {
+    const args = hairTriggerAimArgs(w, side, parseHairTriggerOrder(spokenText));
+    if (args) {
+      try {
+        precomputedAim = await _hairTriggerAsyncAimSolver(args);
+      } catch {
+        precomputedAim = null;
+      }
+    }
+  }
+  return executeHairTriggerSideAction(w, side, spokenText, { precomputedAim });
+}
+
+/**
+ * Returns the result synchronously when no worker solve is needed (no event-loop tick), otherwise a Promise.
+ * Callers: `let r = executeHairTriggerSideActionMaybeAsync(...); if (r && typeof r.then === "function") r = await r;`
+ */
+export function executeHairTriggerSideActionMaybeAsync(w, side, spokenText) {
+  if (!_hairTriggerAsyncAimSolver || !hairTriggerAimArgs(w, side, parseHairTriggerOrder(spokenText))) {
+    return executeHairTriggerSideAction(w, side, spokenText);
+  }
+  return executeHairTriggerSideActionAsync(w, side, spokenText);
+}
+
+export function executeHairTriggerSideAction(w, side, spokenText, { precomputedAim = null } = {}) {
   const isWest = side === "west";
   const me = isWest ? "twin" : "lily";
   const opp = isWest ? "lily" : "twin";
@@ -608,15 +676,9 @@ export function executeHairTriggerSideAction(w, side, spokenText) {
     w.defcon = Math.min(2, w.defcon);
     const pumpX = isWest ? 455.0 : -455.0;
     const pumpZ = isWest ? 135.0 : -135.0;
-    const pumpY = tSeed
-      ? sel_terrain_seeded_js(pumpX, pumpZ, tSeed, tC0, tC1, tC2)
-      : sel_terrain_js(pumpX, pumpZ);
-    const aim = solvePureSelArgminAim(
-      w[`${me}_x`], w[`${me}_y`] + 0.6, w[`${me}_z`],
-      pumpX, pumpY, pumpZ,
-      w.wind_w0, w.wind_wz0, w.wind_swirl, w.craters,
-      tSeed, tC0, tC1, tC2,
-    );
+    const aimArgs = hairTriggerAimArgs(w, side, parsed, { ammoAlreadySpent: true });
+    const pumpY = aimArgs[4];
+    const aim = precomputedAim || solvePureSelArgminAim(...aimArgs);
     w.last_arc = aim.pts;
     const pumpMiss = Math.hypot(aim.hit[0] - pumpX, aim.hit[2] - pumpZ);
     if (pumpMiss >= 24.0) {
@@ -840,14 +902,10 @@ export function executeHairTriggerSideAction(w, side, spokenText) {
     );
     aimNote = `el=${elUse.toFixed(1)}° az=${azUse.toFixed(1)}° v=${spdUse.toFixed(1)}m/s`;
   } else {
-    const solved = solvePureSelArgminAim(
-      w[`${me}_x`], w[`${me}_y`] + 0.8, w[`${me}_z`],
-      w[`${opp}_x`], oppGroundY, w[`${opp}_z`],
-      w.wind_w0, w.wind_wz0, w.wind_swirl, w.craters,
-      tSeed, tC0, tC1, tC2,
-    );
+    const solved = precomputedAim || solvePureSelArgminAim(...hairTriggerAimArgs(w, side, parsed, { ammoAlreadySpent: true }));
     shot = solved;
     aimNote = `SEL argmin el=${solved.elDeg}° az=${solved.azDeg}° v=${solved.speed}m/s`;
+    w.last_aim = { el: solved.elDeg, az: solved.azDeg, speed: solved.speed, shooter: me };
   }
   w.last_arc = shot.pts;
   const miss = Math.hypot(shot.hit[0] - w[`${opp}_x`], shot.hit[2] - w[`${opp}_z`]);
@@ -2040,7 +2098,8 @@ export class BrowserGameCoordinator {
 
     if (gameKey === "hair_trigger") {
       const w = sc.meta.ht;
-      const out = executeHairTriggerSideAction(w, "east", clean);
+      const out = sc._precomputedEastOut || executeHairTriggerSideAction(w, "east", clean);
+      delete sc._precomputedEastOut;
       sc.boardExtra = { ...w, current_turn: w.round, max_turns: 16 };
       return {
         rawDelta: out.rawDelta,
@@ -2142,7 +2201,7 @@ export class BrowserGameCoordinator {
         sc.partnerName = "You (Human)";
         sc.partnerSpeaker = "sam";
         if (baseKey === "hair_trigger" && sc.meta?.ht) {
-          executeHairTriggerSideAction(sc.meta.ht, "west", trimmedHint);
+          { const r = executeHairTriggerSideActionMaybeAsync(sc.meta.ht, "west", trimmedHint); if (r && typeof r.then === "function") await r; }
           sc.boardExtra = { ...sc.meta.ht, current_turn: sc.meta.ht.round, max_turns: 16 };
         }
         m.turn = 1;
@@ -2207,7 +2266,7 @@ export class BrowserGameCoordinator {
           }
           // West's spoken words DIRECTLY drive West's physical action on the board!
           sc.partnerPrompt = westSpoken;
-          executeHairTriggerSideAction(w, "west", westSpoken);
+          { const r = executeHairTriggerSideActionMaybeAsync(w, "west", westSpoken); if (r && typeof r.then === "function") await r; }
           sc.boardExtra = { ...w, current_turn: w.round, max_turns: 16 };
         } else if (!headless && westEngine && (baseKey === "sam_and_lily" || baseKey === "whisper_chess")) {
           const isHeavyWestCpu = !westEngine.gpu && westEngine.paramCount >= 20_000_000;
@@ -2293,6 +2352,12 @@ export class BrowserGameCoordinator {
       }
     }
 
+    if (baseKey === "hair_trigger" && sc.meta?.ht && String(lilyText || "").trim() && /[A-Za-z0-9]/.test(String(lilyText))) {
+      // Run any 30-50 ms argmin solve in the aim worker before scoring, so it never blocks the render thread.
+      let eastOut = executeHairTriggerSideActionMaybeAsync(sc.meta.ht, "east", String(lilyText).trim());
+      if (eastOut && typeof eastOut.then === "function") eastOut = await eastOut;
+      sc._precomputedEastOut = eastOut;
+    }
     const res = this._scoreUtterance(m.gameKey, sc, lilyText);
     const exw = computeExtraWordPenalty(m.gameKey, lilyText);
     let rawWithVerbosity = res.rawDelta;
