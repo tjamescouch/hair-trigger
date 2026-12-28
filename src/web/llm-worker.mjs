@@ -95,6 +95,10 @@ export function createLlmWorkerDispatcher(postFn) {
         postFn({ type: "done", reqId, result: { mode: workerEngine.setVisionMode(msg.mode) } });
         return;
       }
+      if (type === "setVisionScale") {
+        postFn({ type: "done", reqId, result: { scale: workerEngine.setVisionScale(msg.scale) } });
+        return;
+      }
 
       if (type === "generateReply") {
         if (typeof msg.cotEnabled === "boolean") workerEngine.cotEnabled = msg.cotEnabled;

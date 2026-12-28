@@ -48,6 +48,29 @@ describe("Vision input wired into the browser engine (live / blank eyes)", async
     assert.notEqual(e._visionKey(), kLive, "new version after a mode switch");
   });
 
+  it("vision scale multiplies the input; 0 turns vision off completely", () => {
+    const e = mk();
+    e.liveRetinalVec.fill(1); e._visionFrames = 1;
+    const full = Array.from(e._visionBias());
+    assert.equal(e.setVisionScale(0.5), 0.5);
+    const half = Array.from(e._visionBias());
+    for (let c = 0; c < 4; c++) assert.ok(Math.abs(half[c] - 0.5 * full[c]) < 1e-7);
+    assert.equal(e.setVisionScale(0), 0);
+    assert.equal(e._visionBias(), null, "scale 0 adds nothing");
+    assert.deepEqual(Array.from(e._buildTokenPosEmbedBatch([1], 0)), [0.5, 0.5, 0.5, 0.5]);
+    assert.equal(e._visionKey(), "none");
+    assert.equal(e.setVisionScale(7), 2, "clamped to 2");
+    assert.equal(e.setVisionScale("x"), 1, "not a number: back to 1");
+    assert.deepEqual(Array.from(e._visionBias()), full);
+    const wk = readFileSync(join(repoRoot, "src", "web", "llm-worker.mjs"), "utf8");
+    assert.ok(wk.includes('type === "setVisionScale"'));
+    const host = readFileSync(join(repoRoot, "src", "web", "inbrowser-host.mjs"), "utf8");
+    assert.ok(host.includes('route === "/vision/scale"'));
+    const html = readFileSync(join(repoRoot, "files", "avatar", "index.html"), "utf8");
+    assert.match(html, /id="ht-vision-scale" type="range" min="0" max="2" step="0.05" value="1"/);
+    assert.ok(readFileSync(join(repoRoot, "files", "web", "index.html"), "utf8").includes("ht-vision-scale"), "files/web rebuilt");
+  });
+
   it("frames are forwarded to the worker that generates; worker handles them; Settings toggle defaults to live and is labelled untrained", () => {
     const eng = readFileSync(join(repoRoot, "src", "web", "webgpu-bpe-engine.mjs"), "utf8");
     assert.ok(eng.includes('this._callWorker("ingestRetina"'));
