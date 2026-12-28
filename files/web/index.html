@@ -38757,6 +38757,16 @@ var ZORK_WORLD = {
     }
   }
 };
+function hairTriggerSideLabels(west = "twin", east = "lily") {
+  const w = west === "human" || west === "nontwin_llm" ? west : "twin";
+  const e = east === "human" ? "human" : "lily";
+  const hotSeat = w === "human" && e === "human";
+  const human = (sideWord, sideCap) => hotSeat ? { name: `Human (${sideWord})`, tag: "HUMAN", short: "HUMAN", ticker: `${sideCap} (HUMAN)`, bubble: `\u{1F464} ${sideCap} \xB7 HUMAN`, soliloquy: `${sideWord} (Human) Plan`, option: "Human" } : { name: "You (Human)", tag: "YOU (HUMAN)", short: "YOU", ticker: `${sideCap} (HUMAN)`, bubble: `\u{1F464} ${sideCap} \xB7 YOU (HUMAN)`, soliloquy: `${sideWord} (Human) Plan`, option: "You" };
+  const westL = w === "human" ? { ...human("West", "WEST"), commander: w, isHuman: true } : w === "nontwin_llm" ? { commander: w, isHuman: false, name: "Non-Twin LLM", tag: "NON-TWIN LLM", short: "85M", ticker: "WEST (NON-TWIN LLM)", bubble: "\u{1F916} WEST \xB7 85M NON-TWIN", soliloquy: "West (85M Non-Twin) Soliloquy", option: "Non-Twin LLM" } : { commander: w, isHuman: false, name: "West General (Twin)", tag: "TWIN", short: "TWIN", ticker: "WEST SILO (TWIN)", bubble: "\u{1F46F}\u200D\u2640\uFE0F WEST \xB7 LILY'S TWIN", soliloquy: "West (Twin) Thought Soliloquy", option: "Twin" };
+  const eastL = e === "human" ? { ...human("East", "EAST"), commander: e, isHuman: true } : { commander: e, isHuman: false, name: "Lily", tag: "LILY", short: "LILY", ticker: "EAST SILO (LILY)", bubble: "\u{1F467} EAST \xB7 LILY", soliloquy: "East (Lily) Thought Soliloquy", option: "Lily" };
+  const humans = [w === "human" ? "west" : null, e === "human" ? "east" : null].filter(Boolean);
+  return { west: westL, east: eastL, hotSeat, humanSides: humans, matchup: `${westL.option} (West) vs ${eastL.option} (East)` };
+}
 var BrowserGameCoordinator = class {
   constructor(engine, { nonTwinEngine = null, onBodyEvent, onSpeakEvent, onThoughtEvent, onGameEvent, onMechEvent } = {}) {
     this.engine = engine;
@@ -38771,6 +38781,7 @@ var BrowserGameCoordinator = class {
     this.autoFlushKvOnSleep = true;
     this.activeMode = "hair_trigger";
     this.coopPartner = "nontwin_llm";
+    this.eastCommander = "lily";
     this._arenaStepInFlight = false;
     this._zorkStepInFlight = false;
     this.modeStats = {};
@@ -39092,7 +39103,7 @@ ${reply}`) : null;
   // =========================================================================
   setCoopPartner(partner, emit = true) {
     const p = String(partner || "").trim().toLowerCase();
-    if (p === "human" || p === "nontwin_llm") {
+    if ((p === "human" || p === "nontwin_llm") && p !== this.coopPartner) {
       this.coopPartner = p;
       if (this.currentMatch && unwrapCoopMode(this.currentMatch.gameKey).isCoop && !this.currentMatch.done) {
         this.startArenaMatch(this.currentMatch.gameKey, false);
@@ -39102,6 +39113,64 @@ ${reply}`) : null;
     const st = this.getState();
     if (emit) this.onGameEvent?.(st);
     return st;
+  }
+  /**
+   * Who commands East in Hair Trigger: "lily" (the model) or "human". Takes effect at the next East turn; the
+   * waiting state is derived from it (see `_htAwaitingHumanSide`), so no round restart is needed.
+   */
+  setEastCommander(commander, emit = true) {
+    const c = String(commander || "").trim().toLowerCase();
+    if ((c === "human" || c === "lily") && c !== this.eastCommander) {
+      this.eastCommander = c;
+      const m = this.currentMatch;
+      const { baseKey, isCoop } = unwrapCoopMode(m?.gameKey || "");
+      if (m && baseKey === "hair_trigger" && m.scenario) {
+        this._htRelabelScenario(m.scenario, isCoop);
+        const L = hairTriggerSideLabels(this._htWestCommander(m.gameKey), c);
+        m.transcript.push({ speaker: "narrator", name: "Referee", text: `East is now commanded by ${L.east.name === "Lily" ? "Lily (the model)" : L.east.name}, from East's next order.`, delta: 0 });
+      }
+    }
+    const st = this.getState();
+    if (emit) this.onGameEvent?.(st);
+    return st;
+  }
+  /** Title and human West name of a Hair Trigger scenario for the current commanders. */
+  _htRelabelScenario(sc, isCoop) {
+    const L = hairTriggerSideLabels(isCoop ? this.coopPartner : "twin", this.eastCommander);
+    sc.title = L.humanSides.length ? `\u{1F464} ${L.matchup} \xB7 \u{1F680} Hair Trigger (2.8km Combined-Arms RTS & 3D SEL Ballistics)` : sc.htBaseTitle || sc.title;
+    if (L.west.isHuman) sc.partnerName = L.west.name;
+  }
+  /** West commander for a game key: "twin" (non-coop: same weights as Lily), "nontwin_llm" or "human". */
+  _htWestCommander(gameKey = this.currentMatch?.gameKey || this.activeMode) {
+    return unwrapCoopMode(gameKey).isCoop ? this.coopPartner : "twin";
+  }
+  /** True when `side` of the current Hair Trigger game is played by a person (never in headless/turbo runs). */
+  _htSideIsHuman(side, gameKey = this.currentMatch?.gameKey || this.activeMode) {
+    const { baseKey } = unwrapCoopMode(gameKey);
+    if (baseKey !== "hair_trigger") return false;
+    return side === "west" ? this._htWestCommander(gameKey) === "human" : this.eastCommander === "human";
+  }
+  /**
+   * The side whose order is due next in the current Hair Trigger match (null if the game is over). Between rounds
+   * this is the first mover of the next round.
+   */
+  _htPendingSide() {
+    const m = this.currentMatch;
+    const w = m?.scenario?.meta?.ht;
+    if (!m || !w) return null;
+    const order = w.first_side === "east" ? ["east", "west"] : ["west", "east"];
+    if (w.done) return null;
+    if (m.done) return order[0];
+    return order[m.turn] || null;
+  }
+  /** "west" | "east" when the order due next belongs to a human side, else null. */
+  _htAwaitingHumanSide() {
+    const side = this._htPendingSide();
+    return side && this._htSideIsHuman(side) ? side : null;
+  }
+  _htMarkHumanPlayed(w, side) {
+    if (!w) return;
+    w.human_sides = { west: false, east: false, ...w.human_sides || {}, [side]: true };
   }
   _recordModeOutcome(modeKey, won) {
     if (!this.modeStats[modeKey]) this.modeStats[modeKey] = { episodes: 0, wins: 0 };
@@ -39143,7 +39212,7 @@ ${reply}`) : null;
       sc.isCoop = true;
       sc.coopPartner = this.coopPartner;
       sc.partnerSpeaker = "sam";
-      sc.partnerName = isHuman ? "You (Human)" : "Non-Twin LLM";
+      sc.partnerName = isHuman ? gameKey === "hair_trigger" ? hairTriggerSideLabels("human", this.eastCommander).west.name : "You (Human)" : "Non-Twin LLM";
       sc.title = `\u{1F91D} Non-Twin [${isHuman ? "\u{1F464} Human" : "\u{1F916} Non-Twin LLM"}] \xB7 ${sc.title}`;
       if (!isHuman && this.nonTwinEngine) {
         const ntPick = this.nonTwinEngine.scoreCandidateOptions(
@@ -39156,6 +39225,10 @@ ${reply}`) : null;
           sc.partnerPrompt = `Non-Twin West Commander (${this.nonTwinEngine.checkpointName}): holding salvo for bilateral ceasefire negotiation \u2014 ${sc.partnerPrompt}`;
         }
       }
+    }
+    if (gameKey === "hair_trigger") {
+      sc.htBaseTitle = sc.title;
+      this._htRelabelScenario(sc, isCoop);
     }
     return sc;
   }
@@ -39494,9 +39567,11 @@ ${clean}` : clean) : null;
     this.stats.skill_elo = elo;
     this.stats.skill_tier = skillEloLabel(elo);
     const htFirst = sc.meta?.ht?.first_side || null;
-    const awaitingHuman = Boolean(isCoop && this.coopPartner === "human" && htFirst !== "east");
+    const htLabels = htFirst ? hairTriggerSideLabels(this._htWestCommander(gameKey), this.eastCommander) : null;
+    const firstHuman = htFirst && htLabels[htFirst].isHuman;
+    const awaitingHuman = htFirst ? Boolean(htFirst === "west" && firstHuman) : Boolean(isCoop && this.coopPartner === "human");
     const firstNote = htFirst ? ` \xB7 ${htFirst === "east" ? "East" : "West"} moves first this game` : "";
-    const introMsg = awaitingHuman ? `${sc.title}${firstNote} \xB7 \u{1F464} Your Turn (Human Partner): Type or click your Partner prompt/move below for Lily!` : `${sc.title}${firstNote} \xB7 ${skillEloLabel(elo)}`;
+    const introMsg = firstHuman ? `${sc.title}${firstNote} \xB7 \u{1F464} ${htFirst === "east" ? "East" : "West"} (${htLabels[htFirst].name}) enters the first order of the round below.` : awaitingHuman ? `${sc.title}${firstNote} \xB7 \u{1F464} Your Turn (Human Partner): Type or click your Partner prompt/move below for Lily!` : `${sc.title}${firstNote} \xB7 ${skillEloLabel(elo)}`;
     this.currentMatch = {
       gameKey,
       scenario: sc,
@@ -39515,16 +39590,82 @@ ${clean}` : clean) : null;
     this.onGameEvent?.(snap);
     return snap;
   }
-  async stepArenaMatch(userOverrideHint = "", headless = false) {
+  /**
+   * `opts.side` ("west" | "east"): the side a human order was entered for. In Hair Trigger with a human side, an
+   * order is only ever applied to the human side whose turn it is; it is dropped if that side is not the one due.
+   */
+  async stepArenaMatch(userOverrideHint = "", headless = false, opts = {}) {
+    const hasHint = Boolean(String(userOverrideHint || "").trim());
     if (!headless && this._arenaStepInFlight) {
-      return this._arenaSnapshot();
+      if (!hasHint || !this._arenaStepPromise) return this._arenaSnapshot();
+      for (let i = 0; i < 8 && this._arenaStepInFlight && this._arenaStepPromise; i++) {
+        try {
+          await this._arenaStepPromise;
+        } catch {
+        }
+      }
+      if (this._arenaStepInFlight) return this._arenaSnapshot();
     }
     if (!headless) this._arenaStepInFlight = true;
-    try {
+    const run = (async () => {
+      const gk = this.currentMatch?.gameKey || this.activeMode;
+      const anyHuman = this._htSideIsHuman("west", gk) || this._htSideIsHuman("east", gk);
+      if (!headless && anyHuman) return await this._htStepWithHumans(String(userOverrideHint || ""), opts);
       return await this._stepArenaMatchImpl(userOverrideHint, headless);
+    })();
+    if (!headless) this._arenaStepPromise = run;
+    try {
+      return await run;
     } finally {
-      if (!headless) this._arenaStepInFlight = false;
+      if (!headless) {
+        this._arenaStepInFlight = false;
+        this._arenaStepPromise = null;
+      }
     }
+  }
+  /**
+   * Hair Trigger with at least one human side. Model sides move on their own; a step stops as soon as an order is
+   * due from a human side (or the game is over). A human order is applied only to the human side that is due, so
+   * the rules' move order (first mover, then the second mover answering inside the round) is unchanged.
+   */
+  async _htStepWithHumans(hint, { side = null } = {}) {
+    const text = String(hint || "").trim();
+    const gameOver = () => Boolean(this.currentMatch?.done && this.currentMatch?.scenario?.meta?.ht?.done);
+    let snap = null;
+    if (text) {
+      for (let i = 0; i < 6 && !this._htAwaitingHumanSide(); i++) snap = await this._stepArenaMatchImpl("", false);
+      const due = this._htAwaitingHumanSide();
+      if (!due || side && side !== due) {
+        const m = this.currentMatch;
+        if (m?.transcript && due && side) {
+          m.transcript.push({ speaker: "narrator", name: "Referee", text: `Order for ${side === "east" ? "East" : "West"} not applied: it is ${due === "east" ? "East" : "West"}'s turn to enter orders.`, delta: 0 });
+        }
+        snap = this._arenaSnapshot();
+        this.onGameEvent?.(snap);
+        return snap;
+      }
+    }
+    snap = await this._stepArenaMatchImpl(text, false);
+    for (let i = 0; i < 8 && !gameOver(); i++) {
+      const m = this.currentMatch;
+      const w = m.scenario.meta.ht;
+      if (w.done) {
+        const rest = w.first_side === "east" ? ["east", "west"] : ["west", "east"];
+        if (this._htSideIsHuman(rest[m.turn] || "west")) {
+          m.done = true;
+          m.turn = 2;
+          this.onGameEvent?.(this._arenaSnapshot());
+          await this._maybeSleepAndLearn(w);
+          break;
+        }
+      } else if (m.done) {
+        this.startArenaMatch(m.gameKey, false);
+        continue;
+      }
+      if (this._htAwaitingHumanSide()) break;
+      snap = await this._stepArenaMatchImpl("", false);
+    }
+    return this._arenaSnapshot();
   }
   async _stepArenaMatchImpl(userOverrideHint = "", headless = false) {
     if (!this.currentMatch || this.currentMatch.done) {
@@ -39535,17 +39676,20 @@ ${clean}` : clean) : null;
     const { baseKey, isCoop } = unwrapCoopMode(m.gameKey);
     const trimmedHint = String(userOverrideHint || "").trim();
     const htw = baseKey === "hair_trigger" && sc.meta?.ht ? sc.meta.ht : null;
+    const humanEast = Boolean(htw && !headless && this.eastCommander === "human");
+    const awaitHuman = (side) => {
+      m.awaitingHumanPartner = side === "west";
+      const snapH = this._arenaSnapshot();
+      this.onGameEvent?.(snapH);
+      return snapH;
+    };
     if (htw && htw.first_side === "east") {
       const humanWest = isCoop && this.coopPartner === "human" && !headless;
       if (m.turn === 0) {
-        const snapE = await this._htEastTurn(m, sc, baseKey, headless, humanWest ? "" : userOverrideHint, { endsRound: false, eastFirst: true });
+        if (humanEast && !trimmedHint) return awaitHuman("east");
+        const snapE = humanEast ? await this._htHumanEastTurn(m, sc, trimmedHint, { endsRound: false }) : await this._htEastTurn(m, sc, baseKey, headless, humanWest ? "" : userOverrideHint, { endsRound: false, eastFirst: true });
         if (m.done || !headless) {
-          if (!m.done && humanWest) {
-            m.awaitingHumanPartner = true;
-            const snapH = this._arenaSnapshot();
-            this.onGameEvent?.(snapH);
-            return snapH;
-          }
+          if (!m.done && humanWest) return awaitHuman("west");
           return snapE;
         }
       }
@@ -39567,7 +39711,35 @@ ${clean}` : clean) : null;
       if (wr.ret) return wr.ret;
       if (wr.clearHint) userOverrideHint = "";
     }
+    if (humanEast) {
+      const eastOrder = String(userOverrideHint || "").trim();
+      if (!eastOrder) return awaitHuman("east");
+      return await this._htHumanEastTurn(m, sc, eastOrder, { endsRound: true });
+    }
     return await this._htEastTurn(m, sc, baseKey, headless, userOverrideHint, { endsRound: true, eastFirst: false });
+  }
+  /**
+   * A human's East order. It goes through the same parser and rules as Lily's (`executeHairTriggerSideAction`), but
+   * it is not model play: no Elo, win/loss, points, RL ledger, Sleep & Learn experience, voice or avatar gesture.
+   */
+  async _htHumanEastTurn(m, sc, text, { endsRound }) {
+    const w = sc.meta.ht;
+    const labels = hairTriggerSideLabels(this._htWestCommander(m.gameKey), this.eastCommander);
+    let out = executeHairTriggerSideActionMaybeAsync(w, "east", text);
+    if (out && typeof out.then === "function") out = await out;
+    this._htMarkHumanPlayed(w, "east");
+    sc.boardExtra = { ...w, current_turn: w.round, max_turns: HT_MAX_ROUNDS };
+    m.awaitingHumanPartner = false;
+    m.transcript.push({ speaker: "human_east", name: labels.east.name, side: "east", human: true, text, delta: 0 });
+    m.transcript.push({ speaker: "narrator", name: "Referee", text: out.verdict, delta: 0 });
+    const roundClosed = endsRound || Boolean(w.done);
+    m.turn = roundClosed ? 2 : 1;
+    m.done = roundClosed;
+    if (!this.refereeMuted) this.onSpeakEvent?.({ text: out.verdict, speaker: "narrator" });
+    const snap = this._arenaSnapshot();
+    this.onGameEvent?.(snap);
+    if (w.done) await this._maybeSleepAndLearn(w);
+    return snap;
   }
   /**
    * West's half of a Hair Trigger round (Human Commander, loaded West LLM, or the reference policy). `endsRound` =
@@ -39585,27 +39757,41 @@ ${clean}` : clean) : null;
         }
         m.awaitingHumanPartner = false;
         sc.partnerPrompt = trimmedHint;
-        sc.partnerName = "You (Human)";
+        sc.partnerName = baseKey === "hair_trigger" ? hairTriggerSideLabels("human", this.eastCommander).west.name : "You (Human)";
         sc.partnerSpeaker = "sam";
+        let westVerdict = "";
         if (baseKey === "hair_trigger" && sc.meta?.ht) {
-          {
-            const r = executeHairTriggerSideActionMaybeAsync(sc.meta.ht, "west", trimmedHint);
-            if (r && typeof r.then === "function") await r;
-          }
+          let r = executeHairTriggerSideActionMaybeAsync(sc.meta.ht, "west", trimmedHint);
+          if (r && typeof r.then === "function") r = await r;
+          westVerdict = String(r?.verdict || "");
+          this._htMarkHumanPlayed(sc.meta.ht, "west");
           sc.boardExtra = { ...sc.meta.ht, current_turn: sc.meta.ht.round, max_turns: HT_MAX_ROUNDS };
         }
-        m.turn = endsRound ? 2 : 1;
-        if (endsRound) m.done = true;
+        const westRoundClosed = endsRound || Boolean(sc.meta?.ht?.done);
+        m.turn = westRoundClosed ? 2 : 1;
+        if (westRoundClosed) m.done = true;
         m.transcript.push({
           speaker: "sam",
-          name: "You (Human)",
+          name: sc.partnerName,
+          side: "west",
+          human: true,
           text: trimmedHint,
           delta: 0
         });
+        if (westVerdict) {
+          m.transcript.push({ speaker: "narrator", name: "Referee", text: westVerdict, delta: 0 });
+        }
         clearHint = true;
+        if (westRoundClosed && !headless) {
+          const snapW = this._arenaSnapshot();
+          this.onGameEvent?.(snapW);
+          if (sc.meta?.ht?.done) await this._maybeSleepAndLearn(sc.meta.ht);
+          return { ret: snapW, clearHint };
+        }
       } else {
         m.awaitingHumanPartner = false;
         let westThought = sc.partnerThought || "";
+        let westScripted = false;
         const westEngine = isCoop && this.nonTwinEngine && !this.nonTwinEngine.isBootstrap ? this.nonTwinEngine : baseKey === "hair_trigger" && this.engine && !this.engine.isBootstrap ? this.engine : null;
         if (baseKey === "hair_trigger" && sc.meta?.ht) {
           const w = sc.meta.ht;
@@ -39653,6 +39839,7 @@ ${clean}` : clean) : null;
             }
           } else {
             westSpoken = selectStateAwareHairTriggerAction(w, "west");
+            westScripted = true;
           }
           sc.partnerPrompt = westSpoken;
           {
@@ -39675,7 +39862,9 @@ ${clean}` : clean) : null;
         if (endsRound) m.done = true;
         m.transcript.push({
           speaker: sc.partnerSpeaker,
-          name: sc.partnerName,
+          // No West model loaded (bootstrap): the order came from the hand-written reference player, so say so.
+          name: westScripted && !headless ? `${sc.partnerName} [scripted reference player, no model loaded]` : sc.partnerName,
+          scripted: westScripted || void 0,
           text: sc.partnerPrompt,
           thought: westThought || void 0,
           delta: 0
@@ -39770,6 +39959,8 @@ ${clean}` : clean) : null;
       }
     }
     const res = this._scoreUtterance(m.gameKey, sc, lilyText);
+    const typedEast = baseKey === "hair_trigger" && !headless && Boolean(String(userOverrideHint || "").trim());
+    if (typedEast) this._htMarkHumanPlayed(sc.meta?.ht, "east");
     const exw = computeExtraWordPenalty(m.gameKey, lilyText);
     let rawWithVerbosity = res.rawDelta;
     let rawVerdict = res.verdict;
@@ -39793,25 +39984,27 @@ ${clean}` : clean) : null;
       effDelta = rawWithVerbosity < 0 ? Math.round(rawWithVerbosity * pScale) : rawWithVerbosity;
     }
     const cleanWin = Boolean(res.won && effDelta > 0);
-    const eloAfter = this._updateElo(m.gameKey, cleanWin, res.partial && effDelta >= 0);
-    this._recordModeOutcome(m.gameKey, cleanWin);
+    const eloAfter = typedEast ? eloBefore : this._updateElo(m.gameKey, cleanWin, res.partial && effDelta >= 0);
+    if (!typedEast) this._recordModeOutcome(m.gameKey, cleanWin);
     let verdictNote = rawVerdict;
     if (rawWithVerbosity < 0 && !res.isSilence && pScale < 0.999) {
       verdictNote = `\u{1F331} ${skillEloLabel(eloBefore)} (${effDelta} of ${rawWithVerbosity} pts): ${rawVerdict}`;
     }
-    m.transcript.push({ speaker: "lily", name: "Lily", text: lilyText, thought: lilyThought || void 0, delta: effDelta });
+    m.transcript.push(typedEast ? { speaker: "human_east", name: "Typed order (East, not Lily)", side: "east", human: true, typed: true, text: lilyText, delta: 0 } : { speaker: "lily", name: "Lily", text: lilyText, thought: lilyThought || void 0, delta: effDelta });
     m.transcript.push({ speaker: "narrator", name: "Referee", text: verdictNote, delta: 0 });
     const roundClosed = endsRound || Boolean(sc.meta?.ht?.done);
     m.turn = roundClosed ? 2 : 1;
     m.done = roundClosed;
-    this.stats.episodes_zipped += 1;
-    if (cleanWin) this.stats.wins += 1;
-    else this.stats.losses += 1;
-    if (effDelta < 0) this.stats.penalties += 1;
-    this.stats.net_points = Number((this.stats.net_points + effDelta).toFixed(1));
-    this.stats.score_points = this.stats.net_points;
-    this.stats.skill_elo = eloAfter;
-    this.stats.skill_tier = skillEloLabel(eloAfter);
+    if (!typedEast) {
+      this.stats.episodes_zipped += 1;
+      if (cleanWin) this.stats.wins += 1;
+      else this.stats.losses += 1;
+      if (effDelta < 0) this.stats.penalties += 1;
+      this.stats.net_points = Number((this.stats.net_points + effDelta).toFixed(1));
+      this.stats.score_points = this.stats.net_points;
+      this.stats.skill_elo = eloAfter;
+      this.stats.skill_tier = skillEloLabel(eloAfter);
+    }
     const factor = effDelta > 0 ? 1.24 : effDelta < 0 ? 0.72 : 1;
     const _tOp = (label, fn) => {
       const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
@@ -39832,7 +40025,7 @@ ${clean}` : clean) : null;
       this.engine.trainMotorHead(targetMotor, Math.max(1, Math.abs(effDelta || 4)), sc.partnerPrompt);
     }
     if (baseKey === "hair_trigger") {
-      if (effDelta !== 0) this.engine.recordRlLedgerStep(effDelta, factor, `${m.gameKey}`);
+      if (effDelta !== 0 && !typedEast) this.engine.recordRlLedgerStep(effDelta, factor, `${m.gameKey}`);
     } else if (!headless || this.stats.episodes_zipped % 8 === 0 && effDelta !== 0) {
       _tOp("applyRewardWeightUpdate", () => this.engine.applyRewardWeightUpdate({
         reward: effDelta,
@@ -39844,13 +40037,13 @@ ${clean}` : clean) : null;
       this.engine.recordRlLedgerStep(effDelta, factor, `${m.gameKey}`);
     }
     if (!headless) {
-      if (baseKey !== "simon_says_body" && typeof this.engine.predictMotorGesture === "function") {
+      if (!typedEast && baseKey !== "simon_says_body" && typeof this.engine.predictMotorGesture === "function") {
         const mp = _tOp("predictMotorGesture", () => this.engine.predictMotorGesture(lilyText));
         if (mp && mp.prob >= 0.22 && mp.gesture !== "hold_still" && mp.gesture !== "close_eyes") {
           this._emitGestureBody(mp.gesture, effDelta >= 0 ? { joy: 0.72, curiosity: 0.45 } : { curiosity: 0.62 }, effDelta >= 0 ? "joy" : "curiosity");
         }
       }
-      this.onSpeakEvent?.({ text: lilyText, speaker: "lily" });
+      if (!typedEast) this.onSpeakEvent?.({ text: lilyText, speaker: "lily" });
       if (!this.refereeMuted) this.onSpeakEvent?.({ text: verdictNote, speaker: "narrator" });
       const snap = this._arenaSnapshot(effDelta);
       _tOp("onGameEvent (final)", () => this.onGameEvent?.(snap));
@@ -39875,9 +40068,11 @@ ${clean}` : clean) : null;
     return [...recaps.map((t) => ({ role: "user", content: t })), { role: "user", content: prompt }];
   }
   _recordMatchRecaps(w) {
-    if (!this._iclEnabled() || !w || !w.done) return;
+    if (!this._iclEnabled() || !w || !w.done || w._recapsRecorded) return;
+    w._recapsRecorded = true;
     this._htRecaps = this._htRecaps || { west: [], east: [] };
     for (const side of ["west", "east"]) {
+      if (w.human_sides?.[side]) continue;
       const t = hairTriggerMatchRecap(w, side, { tokenizer: this.engine?.tokenizer || null });
       this._htRecaps[side] = [...this._htRecaps[side], t].slice(-HT_ICL.maxRecaps);
     }
@@ -39903,6 +40098,11 @@ ${clean}` : clean) : null;
     const exps = Array.isArray(this._htExperience) ? this._htExperience : [];
     this._htExperience = [];
     if (!exps.length || !this._sleepLearnEnabled()) return null;
+    if (w.human_sides?.east) {
+      const m0 = this.currentMatch;
+      if (m0?.transcript) m0.transcript.push({ speaker: "narrator", name: "Referee", text: "\u{1F634} Sleep & Learn skipped: a human gave some of East's orders in this match.", delta: 0 });
+      return null;
+    }
     if (this.engine.isBootstrap || typeof this.engine.learnFromExperiences !== "function") return null;
     const outcome = w.winner === "east" ? 1 : w.winner === "west" ? -1 : 0;
     const batch = exps.map((e) => ({ prompt: e.prompt, action: e.action, reward: 10 * outcome + 0.2 * (e.dHp || 0) }));
@@ -40014,7 +40214,10 @@ ${clean}` : clean) : null;
     const sc = m.scenario;
     const { baseKey, isCoop } = unwrapCoopMode(m.gameKey);
     const twinCmp = this._buildTwinComparison(m.gameKey);
-    const awaitingHuman = Boolean(m.awaitingHumanPartner && !m.done && m.turn === (m.scenario?.meta?.ht?.first_side === "east" ? 1 : 0));
+    const isHt = baseKey === "hair_trigger" && Boolean(sc.meta?.ht);
+    const awaitingHumanSide = isHt ? this._htAwaitingHumanSide() : null;
+    const awaitingHuman = isHt ? awaitingHumanSide === "west" : Boolean(m.awaitingHumanPartner && !m.done && m.turn === 0);
+    const sideLabels = isHt ? hairTriggerSideLabels(this._htWestCommander(m.gameKey), this.eastCommander) : null;
     const humanCands = [sc.partnerPrompt, ...(sc.candidates || []).slice(0, 2)].filter(Boolean);
     return {
       ok: true,
@@ -40024,6 +40227,9 @@ ${clean}` : clean) : null;
       isCoop,
       coopPartner: this.coopPartner,
       awaitingHumanPartner: awaitingHuman,
+      awaitingHumanSide,
+      eastCommander: this.eastCommander,
+      currentSide: isHt ? this._htPendingSide() : null,
       currentPlayer: m.done ? "done" : m.turn === 0 ? "sam" : "lily",
       candidates: awaitingHuman ? humanCands : sc.candidates || [],
       active: true,
@@ -40038,9 +40244,13 @@ ${clean}` : clean) : null;
         coop_partner: this.coopPartner,
         base_game_key: baseKey,
         awaiting_human_partner: awaitingHuman,
+        awaiting_human_side: awaitingHumanSide,
+        west_commander: isHt ? this._htWestCommander(m.gameKey) : null,
+        east_commander: isHt ? this.eastCommander : null,
+        side_labels: sideLabels,
         twin_comparison: twinCmp,
         mode: `${sc.title} \xB7 ${this.stats.skill_tier}`,
-        roles: `${sc.partnerName} <-> Lily (${this.engine.personaTitle()}) \xB7 ${twinCmp.summary}`,
+        roles: sideLabels ? `${sideLabels.matchup}${this.eastCommander === "human" ? " \xB7 East is human: its turns are not in Lily's Elo or win rate" : ` \xB7 ${twinCmp.summary}`}` : `${sc.partnerName} <-> Lily (${this.engine.personaTitle()}) \xB7 ${twinCmp.summary}`,
         row1_label: sc.row1[0],
         row1_val: sc.row1[1],
         row2_label: sc.row2[0],
@@ -41313,10 +41523,11 @@ Proceed anyway?`
     if (route === "/game/state") return jsonResponse(coordinator.getState());
     if (route === "/game/action" && method === "POST") {
       const body = await parseBodyJson(init);
-      const { action, hint, mode, episodes, durationSec, reward, includeCode, partner } = body;
+      const { action, hint, mode, episodes, durationSec, reward, includeCode, partner, east, side } = body;
       if (partner === "human" || partner === "nontwin_llm") {
         coordinator.setCoopPartner(partner, false);
       }
+      if (east === "human" || east === "lily") coordinator.setEastCommander(east, false);
       if (mode && mode !== coordinator.activeMode) {
         coordinator.setAutoPlay(false);
         coordinator.activeMode = mode;
@@ -41367,9 +41578,10 @@ Proceed anyway?`
         }
       } else {
         if (action === "set_partner") st = coordinator.setCoopPartner(partner || "nontwin_llm", true);
+        else if (action === "set_east") st = coordinator.setEastCommander(east || "lily", true);
         else if (action === "start" || action === "reset") st = coordinator.startArenaMatch(m, true);
         else if (action === "switch") st = coordinator.startArenaMatch(m, false);
-        else if (action === "step") st = await coordinator.stepArenaMatch(hint || "");
+        else if (action === "step") st = await coordinator.stepArenaMatch(hint || "", false, { side: side === "west" || side === "east" ? side : null });
         else if (action === "turbo") st = await coordinator.turboZipArena(episodes ?? 100, m);
         else if (action === "auto") st = coordinator.setAutoPlay(true);
         else if (action === "pause") st = coordinator.setAutoPlay(false);
@@ -43166,7 +43378,7 @@ await window.__KINDERA_BOOT_PROMISE__;
   <div id="west-thought-cloud-text"></div>
 </div>
 <div id="lily-thought-cloud" aria-live="polite">
-  <div class="tc-hdr" style="color:#5eead4"><span>💭🔊</span><span>East (Lily) Thought Soliloquy</span></div>
+  <div class="tc-hdr" style="color:#5eead4"><span>💭🔊</span><span id="east-thought-hdr-lbl">East (Lily) Thought Soliloquy</span></div>
   <div id="lily-thought-cloud-text"></div>
 </div>
 <div id="ht-tactical-overlay" style="display:none;position:fixed;inset:0;pointer-events:none;z-index:24;font:700 10px/1.25 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.04em">
@@ -43188,7 +43400,7 @@ await window.__KINDERA_BOOT_PROMISE__;
       <span id="ht-east-bubble-badge" class="ht-cb-badge">DEFCON 2</span>
     </div>
     <div class="ht-cb-thought">
-      <span class="ht-cb-tag" style="color:#c4b5fd">💭 THINKING:</span><span id="ht-east-bubble-thought">Awaiting Lily neural thought…</span>
+      <span class="ht-cb-tag" style="color:#c4b5fd">💭 THINKING:</span><span id="ht-east-bubble-thought">Awaiting East Commander thought…</span>
     </div>
     <div class="ht-cb-speech">
       <span class="ht-cb-tag" style="color:#5eead4">💬 SAYING:</span><span id="ht-east-bubble-speech">"Standing by on East Ridge."</span>
@@ -43198,14 +43410,14 @@ await window.__KINDERA_BOOT_PROMISE__;
   <div id="ht-east-reticle" style="position:absolute;transform:translate(-50%,-100%);padding:3px 6px;border-radius:4px;background:rgba(10,20,24,.82);border:1px solid rgba(94,234,212,.65);color:#ccfbf1;box-shadow:0 0 12px rgba(20,184,166,.28);white-space:nowrap">⌖ EAST · LILY 100%</div>
   <div id="ht-economy-hud" style="position:absolute;right:14px;top:12px;padding:4px 9px;border-radius:999px;background:rgba(10,14,19,.72);border:1px solid rgba(148,163,184,.26);color:#e2e8f0;font-size:9.5px;backdrop-filter:blur(6px);box-shadow:0 4px 14px rgba(0,0,0,.45)">WEST 🪵180 · ⛏180 · 🚀3 &nbsp;|&nbsp; EAST 🪵180 · ⛏180 · 🚀3</div>
   <div id="ht-human-cmd-bar" style="display:none;position:absolute;left:50%;bottom:66px;transform:translateX(-50%);pointer-events:auto;align-items:center;gap:5px;padding:6px 10px;border-radius:9px;background:rgba(12,18,28,.94);border:1px solid rgba(56,189,248,.55);box-shadow:0 10px 28px rgba(0,0,0,.78);backdrop-filter:blur(10px)">
-    <span style="color:#7dd3fc;font-weight:700;font-size:10.5px">👤 WEST ORDER:</span>
-    <button type="button" class="ht-hcmd-btn" data-hcmd="Launch retaliatory ballistic salvo at East ridge!" style="background:rgba(153,27,27,.6);border:1px solid rgba(248,113,113,.7);color:#fee2e2;border-radius:5px;padding:3px 7px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">🚀 Salvo</button>
-    <button type="button" class="ht-hcmd-btn" data-hcmd="Build harvester at West Refinery to mine crystal ore" style="background:rgba(6,95,70,.55);border:1px solid rgba(52,211,153,.7);color:#d1fae5;border-radius:5px;padding:3px 7px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">🚜 +Harv</button>
-    <button type="button" class="ht-hcmd-btn" data-hcmd="Train ground infantry troops and advance across valley" style="background:rgba(30,64,175,.55);border:1px solid rgba(96,165,250,.7);color:#dbeafe;border-radius:5px;padding:3px 7px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">🪖 +Troops</button>
-    <button type="button" class="ht-hcmd-btn" data-hcmd="Deploy heavy battle tank from West War Factory" style="background:rgba(113,63,18,.58);border:1px solid rgba(250,204,21,.7);color:#fef9c3;border-radius:5px;padding:3px 7px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">🛡️ +Tank</button>
-    <button type="button" class="ht-hcmd-btn" data-hcmd="Cut off East water supply and strike their coastal desalination pump!" style="background:rgba(12,74,110,.68);border:1px solid rgba(56,189,248,.78);color:#e0f2fe;border-radius:5px;padding:3px 7px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">💧 Cut Water</button>
-    <button type="button" class="ht-hcmd-btn" data-hcmd="Propose mutual ceasefire treaty over Red Hotline!" style="background:rgba(15,118,110,.55);border:1px solid rgba(45,212,191,.7);color:#ccfbf1;border-radius:5px;padding:3px 7px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">🕊️ Treaty</button>
-    <input id="ht-human-cmd-input" type="text" placeholder="Type Red Hotline message or West order…" style="width:210px;background:rgba(7,12,20,.92);border:1px solid rgba(125,211,252,.4);border-radius:5px;color:#f0f9ff;padding:3px 7px;font:11px ui-monospace,Menlo,monospace" />
+    <span id="ht-human-cmd-side" style="color:#7dd3fc;font-weight:700;font-size:10.5px;white-space:nowrap">👤 WEST ORDER:</span>
+    <button type="button" class="ht-hcmd-btn" data-hcmd="Launch retaliatory ballistic salvo at East ridge!" data-hcmd-east="Launch retaliatory ballistic salvo at West ridge!" style="background:rgba(153,27,27,.6);border:1px solid rgba(248,113,113,.7);color:#fee2e2;border-radius:5px;padding:3px 7px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">🚀 Salvo</button>
+    <button type="button" class="ht-hcmd-btn" data-hcmd="Build harvester at West Refinery to mine crystal ore" data-hcmd-east="Build harvester at East Refinery to mine crystal ore" style="background:rgba(6,95,70,.55);border:1px solid rgba(52,211,153,.7);color:#d1fae5;border-radius:5px;padding:3px 7px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">🚜 +Harv</button>
+    <button type="button" class="ht-hcmd-btn" data-hcmd="Train ground infantry troops and advance across valley" data-hcmd-east="Train ground infantry troops and advance across valley" style="background:rgba(30,64,175,.55);border:1px solid rgba(96,165,250,.7);color:#dbeafe;border-radius:5px;padding:3px 7px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">🪖 +Troops</button>
+    <button type="button" class="ht-hcmd-btn" data-hcmd="Deploy heavy battle tank from West War Factory" data-hcmd-east="Deploy heavy battle tank from East War Factory" style="background:rgba(113,63,18,.58);border:1px solid rgba(250,204,21,.7);color:#fef9c3;border-radius:5px;padding:3px 7px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">🛡️ +Tank</button>
+    <button type="button" class="ht-hcmd-btn" data-hcmd="Cut off East water supply and strike their coastal desalination pump!" data-hcmd-east="Cut off West water supply and strike their coastal desalination pump!" style="background:rgba(12,74,110,.68);border:1px solid rgba(56,189,248,.78);color:#e0f2fe;border-radius:5px;padding:3px 7px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">💧 Cut Water</button>
+    <button type="button" class="ht-hcmd-btn" data-hcmd="Propose mutual ceasefire treaty over Red Hotline!" data-hcmd-east="Propose mutual ceasefire treaty over Red Hotline!" style="background:rgba(15,118,110,.55);border:1px solid rgba(45,212,191,.7);color:#ccfbf1;border-radius:5px;padding:3px 7px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">🕊️ Treaty</button>
+    <input id="ht-human-cmd-input" type="text" placeholder="Type Red Hotline message or West order…" aria-label="Order for the human side whose turn it is" style="width:210px;background:rgba(7,12,20,.92);border:1px solid rgba(125,211,252,.4);border-radius:5px;color:#f0f9ff;padding:3px 7px;font:11px ui-monospace,Menlo,monospace" />
     <button type="button" id="ht-human-cmd-send" style="background:rgba(2,132,199,.75);border:1px solid rgba(125,211,252,.8);color:#fff;border-radius:5px;padding:3px 9px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">Send</button>
   </div>
   <div id="ht-hotline-ticker" style="position:absolute;left:50%;bottom:16px;transform:translateX(-50%);max-width:min(700px,calc(100vw - 380px));padding:6px 13px;border-radius:999px;background:rgba(10,11,16,.78);border:1px solid rgba(148,163,184,.28);color:#f1f5f9;font:600 11px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;box-shadow:0 6px 22px rgba(0,0,0,.62);backdrop-filter:blur(8px);text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">📡 RED HOTLINE · Ready</div>
@@ -43217,7 +43429,7 @@ await window.__KINDERA_BOOT_PROMISE__;
       <span id="west-retina-lbl" style="font-size:8px;font-weight:700;color:#fca5a5;letter-spacing:.03em">⌖ WEST</span>
     </div>
     <div style="display:flex;flex-direction:column;align-items:center;gap:2px">
-      <canvas id="lily-retina-img" width="72" height="72" title="East Commander (Lily) 3D Eye Feed" style="width:62px;height:62px;border-radius:6px;border:1px solid rgba(94,234,212,.55);background:#0c0d12;cursor:grab"></canvas>
+      <canvas id="lily-retina-img" width="72" height="72" title="East Commander 3D Eye Feed (Lily's vision input)" style="width:62px;height:62px;border-radius:6px;border:1px solid rgba(94,234,212,.55);background:#0c0d12;cursor:grab"></canvas>
       <span id="east-retina-lbl" style="font-size:8px;font-weight:700;color:#5eead4;letter-spacing:.03em">⌖ EAST</span>
     </div>
   </div>
@@ -43227,7 +43439,7 @@ await window.__KINDERA_BOOT_PROMISE__;
     <button type="button" class="ht-cam-btn" data-htcam="drone" title="FPV Recon &amp; Strike Drone (Mode 2 · W/S Throttle · A/D Yaw · ↑/↓ Pitch · ←/→ Roll · Mouse Look · C Recenter)" style="flex:1;background:rgba(15,41,66,.85);color:#7dd3fc;border:1px solid rgba(56,189,248,.55);border-radius:4px;padding:2px 3px;cursor:pointer;font-size:9px">🚁</button>
     <button type="button" class="ht-cam-btn" data-htcam="rocket" title="Warhead Nose-Cone Perspective" style="flex:1;background:rgba(49,16,47,.8);color:#f5d0fe;border:1px solid rgba(217,70,239,.5);border-radius:4px;padding:2px 3px;cursor:pointer;font-size:9px">🚀</button>
     <button type="button" class="ht-cam-btn" data-htcam="west" title="Inspect West Commander &amp; Base" style="flex:1;background:rgba(28,25,34,.85);color:#fde68a;border:1px solid rgba(180,83,9,.55);border-radius:4px;padding:2px 3px;cursor:pointer;font-size:9px">W</button>
-    <button type="button" class="ht-cam-btn" data-htcam="east" title="Inspect East Commander (Lily) &amp; Base" style="flex:1;background:rgba(28,25,34,.85);color:#99f6e4;border:1px solid rgba(19,78,74,.75);border-radius:4px;padding:2px 3px;cursor:pointer;font-size:9px">E</button>
+    <button type="button" class="ht-cam-btn" data-htcam="east" title="Inspect East Commander &amp; Base" style="flex:1;background:rgba(28,25,34,.85);color:#99f6e4;border:1px solid rgba(19,78,74,.75);border-radius:4px;padding:2px 3px;cursor:pointer;font-size:9px">E</button>
   </div>
 </div>
 <div id="yt-play-overlay" role="button" tabindex="0" aria-label="Play">
@@ -43696,13 +43908,19 @@ await window.__KINDERA_BOOT_PROMISE__;
       </div>
       <select id="ht-opponent-select" aria-label="Select Twin vs Co-op Non-Twin Mode" style="width:100%;background:rgba(15,23,36,.95);color:#e2e8f0;border:1px solid rgba(94,234,212,.36);border-radius:6px;padding:4px 7px;font:600 10.5px ui-monospace,Menlo,monospace;cursor:pointer">
         <optgroup label="👯 Twin Brain">
-          <option value="twin">👯 Twin Brain vs Lily (Same Weights)</option>
+          <option value="twin">👯 Twin Brain (Lily's Weights)</option>
         </optgroup>
         <optgroup label="🤝 Co-op &amp; Non-Twin">
-          <option value="nontwin_llm">🤖 Non-Twin LLM vs Lily (85M Independent)</option>
-          <option value="human">👤 Human Commander vs Lily (You Play West)</option>
+          <option value="nontwin_llm">🤖 Non-Twin LLM (85M Independent)</option>
+          <option value="human">👤 Human Commander (West)</option>
         </optgroup>
       </select>
+      <label for="ht-east-select" style="color:#94a3b8;font-size:10px;font-weight:700;margin-top:3px">EAST COMMANDER:</label>
+      <select id="ht-east-select" aria-label="Who commands East" style="width:100%;background:rgba(15,23,36,.95);color:#e2e8f0;border:1px solid rgba(94,234,212,.36);border-radius:6px;padding:4px 7px;font:600 10.5px ui-monospace,Menlo,monospace;cursor:pointer">
+        <option value="lily">👧 Lily (the model)</option>
+        <option value="human">👤 Human Commander (East)</option>
+      </select>
+      <div id="ht-commander-note" style="font-size:9.5px;color:#94a3b8;margin:1px 2px 0">Human orders go through the same order parser and rules as the model's. Both human = hot seat: the order bar says whose turn it is, and the move order stays the rules' (first mover, then the answer). Human-played sides are not counted in Lily's Elo, win rate, Sleep &amp; Learn or match recaps.</div>
     </div>
   </div>
   <div style="margin-bottom:10px;padding-bottom:9px;border-bottom:1px solid rgba(148,163,184,.18)">
@@ -43932,6 +44150,37 @@ const _rawPartnerQ = (_bootSearch.get("partner") || "").trim().toLowerCase();
 let activeCoopPartner = (_rawPartnerQ === "human" || _rawPartnerQ === "nontwin_llm")
   ? _rawPartnerQ
   : ((typeof localStorage !== "undefined" && localStorage.getItem("kindera_coop_partner")) || "nontwin_llm");
+// Who commands East in Hair Trigger: "lily" (default) or "human". URL `?east=human|lily`, else localStorage.
+const _rawEastQ = (_bootSearch.get("east") || "").trim().toLowerCase();
+let activeEastCommander = (_rawEastQ === "human" || _rawEastQ === "lily")
+  ? _rawEastQ
+  : (((typeof localStorage !== "undefined" && localStorage.getItem("kindera_east_commander")) === "human") ? "human" : "lily");
+// Labels for who commands each side, from the last game state (`board.side_labels`); defaults until the first state.
+let htSideLabels = {
+  west: { tag: "TWIN", short: "TWIN", name: "West General (Twin)", bubble: "👯‍♀️ WEST · LILY'S TWIN", ticker: "WEST SILO (TWIN)", soliloquy: "West (Twin) Thought Soliloquy", isHuman: false },
+  east: { tag: "LILY", short: "LILY", name: "Lily", bubble: "👧 EAST · LILY", ticker: "EAST SILO (LILY)", soliloquy: "East (Lily) Thought Soliloquy", isHuman: false },
+  hotSeat: false,
+};
+/**
+ * Refresh `htSideLabels` from a Hair Trigger board. The in-browser engine sends `board.side_labels`; a server that
+ * does not (the localhost player) has Lily on East, and West from the mode and the co-op partner.
+ */
+function refreshHtSideLabels(b, isCoop) {
+  if (b && b.side_labels && b.side_labels.west && b.side_labels.east) {
+    htSideLabels = b.side_labels;
+    return;
+  }
+  const humanWest = isCoop && activeCoopPartner === "human";
+  htSideLabels = {
+    west: humanWest
+      ? { tag: "YOU (HUMAN)", short: "YOU", name: "You (Human)", bubble: "👤 WEST · YOU (HUMAN)", ticker: "WEST (HUMAN)", soliloquy: "West (Human) Plan", isHuman: true }
+      : (isCoop
+        ? { tag: "NON-TWIN LLM", short: "85M", name: "Non-Twin LLM", bubble: "🤖 WEST · 85M NON-TWIN", ticker: "WEST (NON-TWIN LLM)", soliloquy: "West (85M Non-Twin) Soliloquy", isHuman: false }
+        : { tag: "TWIN", short: "TWIN", name: "West General (Twin)", bubble: "👯‍♀️ WEST · LILY'S TWIN", ticker: "WEST SILO (TWIN)", soliloquy: "West (Twin) Thought Soliloquy", isHuman: false }),
+    east: { tag: "LILY", short: "LILY", name: "Lily", bubble: "👧 EAST · LILY", ticker: "EAST SILO (LILY)", soliloquy: "East (Lily) Thought Soliloquy", isHuman: false },
+    hotSeat: false,
+  };
+}
 function isHairTriggerMode(m) {
   return m === "hair_trigger" || m === "coop_hair_trigger";
 }
@@ -50214,10 +50463,9 @@ function captureLilyFirstPersonRetina(forceBoth = false) {
       renderer.setRenderTarget(prevTarget);
     }
     const westLbl = document.getElementById("west-retina-lbl");
-    if (westLbl) {
-      const isCoopNow = String(currentMode || "").startsWith("coop_");
-      westLbl.textContent = !isCoopNow ? "⌖ WEST · TWIN" : (activeCoopPartner === "human" ? "⌖ WEST · YOU" : "⌖ WEST · 85M");
-    }
+    if (westLbl) westLbl.textContent = `⌖ WEST · ${htSideLabels.west.short || htSideLabels.west.tag}`;
+    const eastLbl = document.getElementById("east-retina-lbl");
+    if (eastLbl) eastLbl.textContent = `⌖ EAST · ${htSideLabels.east.short || htSideLabels.east.tag}`;
   }
   if (hmGrassMesh) hmGrassMesh.visible = prevGrassVis;
   const posEl = document.getElementById("lily-retina-pos");
@@ -50933,10 +51181,7 @@ function setSilentThoughtOverlay(active, text, durationMs, side = "lily") {
     }
     if (active && text) {
       const wHdr = document.getElementById("west-thought-hdr-lbl");
-      if (wHdr) {
-        const isCoopNow = String(currentMode || "").startsWith("coop_");
-        wHdr.textContent = !isCoopNow ? "West (Twin) Thought Soliloquy" : (activeCoopPartner === "human" ? "West (Human) Plan" : "West (85M Non-Twin) Soliloquy");
-      }
+      if (wHdr) wHdr.textContent = htSideLabels.west.soliloquy;
       if (westThoughtCloudTextEl) westThoughtCloudTextEl.textContent = text;
       if (westThoughtCloudEl) westThoughtCloudEl.classList.add("visible");
       const hold = Math.max(1200, Math.min(9000, Number(durationMs) || 3200));
@@ -50956,6 +51201,13 @@ function setSilentThoughtOverlay(active, text, durationMs, side = "lily") {
     lilyThinkingSilent = true;
     speaking = false;
     mouthDrive = 0;
+    const eHdr = document.getElementById("east-thought-hdr-lbl");
+    if (eHdr) {
+      // Non-West thought events come from Lily's engine; name East only when Lily is commanding it.
+      eHdr.textContent = !isHairTriggerMode(currentMode)
+        ? "Lily Thought Soliloquy"
+        : (htSideLabels.east.isHuman ? "Lily (model, not commanding East)" : htSideLabels.east.soliloquy);
+    }
     if (lilyThoughtCloudTextEl) lilyThoughtCloudTextEl.textContent = text;
     if (lilyThoughtCloudEl) lilyThoughtCloudEl.classList.add("visible");
     const hold = Math.max(1200, Math.min(9000, Number(durationMs) || 3200));
@@ -53420,16 +53672,20 @@ function setWorkspaceView(view) {
   const humanInp = document.getElementById("ht-human-cmd-input");
   const humanSend = document.getElementById("ht-human-cmd-send");
   const diffPill = document.getElementById("ht-twin-diff-pill");
-  const westRet = document.getElementById("ht-west-reticle");
+
+  const eastSel = document.getElementById("ht-east-select");
+  const humanSideLbl = document.getElementById("ht-human-cmd-side");
+  if (eastSel) eastSel.value = activeEastCommander;
 
   const applyHtOpponentSelection = async (val) => {
     unlockVoice();
     if (val === "twin") {
-      if (humanBar) humanBar.style.display = "none";
       if (typeof switchToGameMode === "function") await switchToGameMode("hair_trigger");
     } else {
       const partner = val === "human" ? "human" : "nontwin_llm";
-      if (humanBar) humanBar.style.display = partner === "human" ? "flex" : "none";
+      // Keep the page's copy in step, or the next /game/action (which carries `partner`) would switch it back.
+      activeCoopPartner = partner;
+      try { localStorage.setItem("kindera_coop_partner", partner); } catch {}
       try {
         await fetch("/game/action", {
           method: "POST",
@@ -53438,15 +53694,6 @@ function setWorkspaceView(view) {
         });
       } catch {}
       if (typeof switchToGameMode === "function") await switchToGameMode("coop_hair_trigger");
-      if (partner === "human") {
-        try {
-          await fetch("/game/action", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ action: "auto", game: "coop_hair_trigger", enabled: false }),
-          });
-        } catch {}
-      }
     }
   };
 
@@ -53454,55 +53701,106 @@ function setWorkspaceView(view) {
     void applyHtOpponentSelection(ev.target.value);
   });
 
-  const submitHumanWestOrder = async (orderText) => {
+  eastSel?.addEventListener("change", async (ev) => {
+    unlockVoice();
+    activeEastCommander = ev.target.value === "human" ? "human" : "lily";
+    try { localStorage.setItem("kindera_east_commander", activeEastCommander); } catch {}
+    await sendGameAction("set_east", undefined, currentMode, undefined, undefined, undefined, { east: activeEastCommander });
+    // Auto-play moves the model sides and waits whenever a human side is due.
+    if (isHairTriggerMode(currentMode)) await sendGameAction("auto", undefined, currentMode);
+  });
+
+  let htHumanDueSide = null;
+  let htHumanSubmitting = false;
+  const submitHumanOrder = async (orderText) => {
     const txt = String(orderText || "").trim();
-    if (!txt) return;
+    const side = htHumanDueSide;
+    if (!txt || !side || htHumanSubmitting) return;
     unlockVoice();
     if (humanInp) humanInp.value = "";
+    htHumanSubmitting = true;
+    if (humanBar) humanBar.style.opacity = "0.55";
     try {
       const r = await fetch("/game/action", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "step", game: "coop_hair_trigger", hint: txt }),
+        body: JSON.stringify({ action: "step", game: currentMode, hint: txt, side }),
       });
       if (r.ok) renderGame(await r.json());
-    } catch {}
+    } catch {} finally {
+      htHumanSubmitting = false;
+      if (humanBar) humanBar.style.opacity = "";
+    }
   };
 
   for (const b of document.querySelectorAll(".ht-hcmd-btn")) {
-    b.addEventListener("click", () => void submitHumanWestOrder(b.getAttribute("data-hcmd") || ""));
+    b.addEventListener("click", () => void submitHumanOrder(
+      (htHumanDueSide === "east" ? b.getAttribute("data-hcmd-east") : null) || b.getAttribute("data-hcmd") || ""));
   }
-  humanSend?.addEventListener("click", () => void submitHumanWestOrder(humanInp?.value || ""));
+  humanSend?.addEventListener("click", () => void submitHumanOrder(humanInp?.value || ""));
   humanInp?.addEventListener("keydown", (ev) => {
     if (ev.key === "Enter") {
       ev.preventDefault();
-      void submitHumanWestOrder(humanInp.value || "");
+      void submitHumanOrder(humanInp.value || "");
     }
   });
 
-  // Sync HUD badge & dropdown from live game state polls
+  // Sync HUD badge, dropdowns and the human order bar from live game state
   window.__syncHtCoopHud = (st) => {
     if (!st || !st.board) return;
     const gk = String(st.gameKey || currentMode || "");
-    const isCoop = gk === "coop_hair_trigger" || Boolean(st.board.is_coop);
-    const partner = String(st.board.coop_partner || "nontwin_llm");
+    const b = st.board;
+    const isCoop = gk === "coop_hair_trigger" || Boolean(b.is_coop);
+    const partner = String(b.coop_partner || "nontwin_llm");
     const targetVal = !isCoop ? "twin" : (partner === "human" ? "human" : "nontwin_llm");
     if (oppSel && document.activeElement !== oppSel && oppSel.value !== targetVal) {
       oppSel.value = targetVal;
     }
+    // A server without the East choice (no `east_commander` in its state) always has Lily on East.
+    const eastSupported = b.east_commander === "human" || b.east_commander === "lily";
+    if (eastSel) {
+      eastSel.disabled = !eastSupported;
+      eastSel.title = eastSupported ? "" : "This server does not support a human East commander";
+      const ev = eastSupported ? b.east_commander : "lily";
+      if (document.activeElement !== eastSel && eastSel.value !== ev) eastSel.value = ev;
+    }
+    const L = htSideLabels;
+    const anyHuman = Boolean(L.west.isHuman || L.east.isHuman);
+    const due = b.awaiting_human_side === "east" || b.awaiting_human_side === "west"
+      ? b.awaiting_human_side
+      : (b.awaiting_human_partner ? "west" : null);
+    htHumanDueSide = due;
     if (humanBar) {
-      humanBar.style.display = (isCoop && partner === "human") ? "flex" : "none";
+      humanBar.style.display = anyHuman ? "flex" : "none";
+      humanBar.style.borderColor = due === "east" ? "rgba(94,234,212,.75)" : (due === "west" ? "rgba(248,113,113,.75)" : "rgba(148,163,184,.4)");
     }
-    if (westRet) {
-      const hp = Math.max(0, Math.round(Number(st.board.twin_hp ?? 100)));
-      const tag = !isCoop ? "TWIN" : (partner === "human" ? "HUMAN" : "NON-TWIN 85M");
-      westRet.textContent = `⌖ WEST · ${tag} ${hp}%`;
+    if (humanSideLbl) {
+      const sideWord = due === "east" ? "EAST" : "WEST";
+      const firstNote = b.first_side ? ` · ${b.first_side === "east" ? "East" : "West"} moves first` : "";
+      if (due) {
+        humanSideLbl.textContent = L.hotSeat
+          ? `🔁 HOT SEAT · ${sideWord} ENTERS ORDERS${firstNote}:`
+          : `👤 ${sideWord} ORDER (${L[due].name})${firstNote}:`;
+        humanSideLbl.style.color = due === "east" ? "#5eead4" : "#fca5a5";
+      } else {
+        const pending = st.currentSide === "east" || st.currentSide === "west" ? st.currentSide : null;
+        humanSideLbl.textContent = st.done && !pending
+          ? "🏁 Game over · Step / Next Match to start a new game"
+          : `⏳ Waiting for ${pending ? `${pending === "east" ? "East" : "West"} (${L[pending].name})` : "the model"}…`;
+        humanSideLbl.style.color = "#94a3b8";
+      }
     }
-    const cmp = st.board.twin_comparison;
+    for (const el of [humanInp, humanSend, ...document.querySelectorAll(".ht-hcmd-btn")]) {
+      if (el) el.disabled = !due;
+    }
+    if (humanInp) {
+      humanInp.placeholder = due ? `Type Red Hotline message or ${due === "east" ? "East" : "West"} order…` : "Waiting…";
+    }
+    const cmp = b.twin_comparison;
     if (diffPill && cmp) {
       const dElo = Math.round(Number(cmp.elo_diff ?? (Number(cmp.twin_elo ?? 1000) - Number(cmp.nontwin_elo ?? 1000))));
       const sign = dElo >= 0 ? "+" : "";
-      diffPill.textContent = `Twin ${Math.round(Number(cmp.twin_elo ?? 1000))} vs Non-Twin ${Math.round(Number(cmp.nontwin_elo ?? 1000))} (${sign}${dElo})`;
+      diffPill.textContent = `Twin ${Math.round(Number(cmp.twin_elo ?? 1000))} vs Non-Twin ${Math.round(Number(cmp.nontwin_elo ?? 1000))} (${sign}${dElo})${L.east.isHuman ? " · East human: not scored" : ""}`;
     }
   };
 })();
@@ -54998,7 +55296,7 @@ async function sendGameAction(action, hint, modeOverride, episodes, reward, dura
     const r = await fetch("/game/action", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action, hint, mode: effMode, episodes, durationSec, reward, partner: activeCoopPartner, ...(extraBody || {}) }),
+      body: JSON.stringify({ action, hint, mode: effMode, episodes, durationSec, reward, partner: activeCoopPartner, east: activeEastCommander, ...(extraBody || {}) }),
     });
     if (r.ok) renderGameState(await r.json());
   } catch (e) {
@@ -55361,6 +55659,7 @@ function renderArenaState(st) {
     activeCoopPartner = b.coop_partner;
     syncCoopPartnerButtonsUI();
   }
+  if (b.east_commander === "human" || b.east_commander === "lily") activeEastCommander = b.east_commander;
   const { base: gkBase, isCoop: gkIsCoop } = unwrapCoopModeKey(gk);
   const showTwinNow = !gkIsCoop && (gk === "sam_and_lily" || gk === "hair_trigger" || ((gk === "whisper_chess" || gk === "charades_nav" || gk === "telephone" || gk === "word_bag" || gk === "synonyms_antonyms" || gk === "vocab_puzzle" || gk === "math_puzzle" || gk.startsWith("gt_")) && (
     Number(b.hint_rung ?? 0) >= 2 ||
@@ -55368,29 +55667,33 @@ function renderArenaState(st) {
     (st.transcript || []).some((t) => t.speaker === "twin")
   )));
   setTwinOnStage(showTwinNow);
-  if (b.awaiting_human_partner && zHint) {
+  if (isHairTriggerMode(gk)) refreshHtSideLabels(b, gkIsCoop);
+  if (b.awaiting_human_side && zHint) {
+    zHint.placeholder = `👤 ${b.awaiting_human_side === "east" ? "East" : "West"} (${htSideLabels[b.awaiting_human_side].name}): type the ${b.awaiting_human_side === "east" ? "East" : "West"} order and press Send…`;
+  } else if (b.awaiting_human_partner && zHint) {
     zHint.placeholder = String(b.human_partner_prompt || "👤 Your Turn (Human Partner): Type your prompt or move for Lily and press Send…");
   }
   if (isHairTriggerMode(gk)) {
     applyHairTriggerBoard(b, st.currentPlayer || "sam");
     const westRet = document.getElementById("ht-west-reticle");
-    if (westRet) {
-      const wTitle = gkIsCoop ? (activeCoopPartner === "human" ? "YOU (HUMAN)" : "NON-TWIN LLM") : "TWIN";
-      westRet.textContent = `⌖ WEST · ${wTitle} ${Math.round(b.twin_hp ?? 100)}%`;
-    }
+    if (westRet) westRet.textContent = `⌖ WEST · ${htSideLabels.west.tag} ${Math.round(b.twin_hp ?? 100)}%`;
+    const eastRet = document.getElementById("ht-east-reticle");
+    if (eastRet) eastRet.textContent = `⌖ EAST · ${htSideLabels.east.tag} ${Math.round(b.lily_hp ?? 100)}%`;
     const tickerEl = document.getElementById("ht-hotline-ticker");
     if (tickerEl) {
-      const rawTr = Array.isArray(st.transcript) ? st.transcript : [];
+      // Whole history, so the last order of each side stays visible after a new round opens.
+      const rawTr = Array.isArray(st.historyTranscript) && st.historyTranscript.length ? st.historyTranscript : (Array.isArray(st.transcript) ? st.transcript : []);
       let lastDial = null;
       for (let i = rawTr.length - 1; i >= 0; i--) {
-        if (rawTr[i] && (rawTr[i].speaker === "twin" || rawTr[i].speaker === "sam" || rawTr[i].speaker === "lily") && String(rawTr[i].text || "").trim()) {
+        if (rawTr[i] && (rawTr[i].speaker === "twin" || rawTr[i].speaker === "sam" || rawTr[i].speaker === "lily" || rawTr[i].speaker === "human_east") && String(rawTr[i].text || "").trim()) {
           lastDial = rawTr[i];
           break;
         }
       }
-      const westLbl = gkIsCoop ? (activeCoopPartner === "human" ? "WEST (HUMAN)" : "WEST (NON-TWIN LLM)") : "WEST SILO (TWIN)";
       const whoBadge = lastDial
-        ? ((lastDial.speaker === "twin" || lastDial.speaker === "sam") ? `📡 ${westLbl}` : "📡 EAST SILO (LILY)")
+        ? ((lastDial.speaker === "twin" || lastDial.speaker === "sam")
+          ? `📡 ${htSideLabels.west.ticker}`
+          : `📡 ${lastDial.typed ? "EAST (TYPED ORDER)" : htSideLabels.east.ticker}`)
         : "📡 RED HOTLINE";
       const msgTxt = lastDial ? String(lastDial.text || "").trim().slice(0, 145) : String(b.row1_val || "Standoff active");
       const statusSuffix = hmActiveArc
@@ -55410,13 +55713,12 @@ function renderArenaState(st) {
       if (svgT) svgT.style.display = showB ? "block" : "none";
       if (!showB) return;
 
-      const rawTr = Array.isArray(st.transcript) ? st.transcript : [];
+      // Whole history, so the last order of each side stays visible after a new round opens.
+      const rawTr = Array.isArray(st.historyTranscript) && st.historyTranscript.length ? st.historyTranscript : (Array.isArray(st.transcript) ? st.transcript : []);
       const wTitleEl = document.getElementById("ht-west-bubble-title");
-      if (wTitleEl) {
-        wTitleEl.textContent = gkIsCoop
-          ? (activeCoopPartner === "human" ? "👤 WEST · YOU (HUMAN)" : "🤖 WEST · 85M NON-TWIN")
-          : "👯‍♀️ WEST · LILY'S TWIN";
-      }
+      if (wTitleEl) wTitleEl.textContent = htSideLabels.west.bubble;
+      const eTitleEl = document.getElementById("ht-east-bubble-title");
+      if (eTitleEl) eTitleEl.textContent = htSideLabels.east.bubble;
       let lastWest = null, lastWestRef = "";
       let lastEast = null, lastEastRef = "";
       for (let i = 0; i < rawTr.length; i++) {
@@ -55428,7 +55730,7 @@ function renderArenaState(st) {
           if (rawTr[i + 1] && rawTr[i + 1].speaker === "narrator") {
             lastWestRef = String(rawTr[i + 1].text || "");
           }
-        } else if (ti.speaker === "lily") {
+        } else if (ti.speaker === "lily" || ti.speaker === "human_east") {
           lastEast = ti;
           lastEastRef = "";
           if (rawTr[i + 1] && rawTr[i + 1].speaker === "narrator") {
@@ -55474,7 +55776,7 @@ function renderArenaState(st) {
       if (wThoughtEl) {
         wThoughtEl.textContent = lastWest?.thought
           ? String(lastWest.thought)
-          : (westThinkingNow ? "Generating raw tactical thought…" : "(no separate scratchpad emitted on last turn)");
+          : (westThinkingNow ? "Generating raw tactical thought…" : (lastWest?.human ? "(order entered by a human, no model thought)" : (lastWest?.scripted ? "(scripted reference player: no West model loaded)" : "(no separate scratchpad emitted on last turn)")));
       }
       if (wSpeechEl) {
         wSpeechEl.textContent = wSp.clean
@@ -55489,7 +55791,7 @@ function renderArenaState(st) {
       if (eThoughtEl) {
         eThoughtEl.textContent = lastEast?.thought
           ? String(lastEast.thought)
-          : (eastThinkingNow ? "Generating raw tactical thought…" : "(no separate scratchpad emitted on last turn)");
+          : (eastThinkingNow ? "Generating raw tactical thought…" : (lastEast?.human ? "(order entered by a human, no model thought)" : "(no separate scratchpad emitted on last turn)"));
       }
       if (eSpeechEl) {
         eSpeechEl.textContent = eSp.clean
@@ -55511,7 +55813,12 @@ function renderArenaState(st) {
   zorkAutoPlaying = !!st.autoPlaying;
   zAuto.textContent = zorkAutoPlaying ? "⏸ Pause Voiced" : "▶ Voiced Showcase";
   zAuto.classList.toggle("active", zorkAutoPlaying);
-  zStep.textContent = st.thinking ? "◌ Thinking…" : (st.done ? "↻ Next Match" : `⏭ Step (${st.currentPlayer || "turn"})`);
+  const stepSide = st.awaitingHumanSide || st.currentSide;
+  zStep.textContent = st.thinking ? "◌ Thinking…" : (st.awaitingHumanSide
+    ? `👤 ${st.awaitingHumanSide === "east" ? "East" : "West"} to order (bar below)`
+    : (st.done && !stepSide ? "↻ Next Match" : (stepSide
+      ? `⏭ Step (${stepSide === "east" ? "East" : "West"} · ${htSideLabels[stepSide]?.name || stepSide})`
+      : `⏭ Step (${st.currentPlayer || "turn"})`)));
   zStep.disabled = !!st.thinking;
 
   const turns = st.historyTranscript || st.transcript || [];
@@ -55574,6 +55881,9 @@ function renderArenaState(st) {
         : `<div class="z-lily" style="margin:0;opacity:.78;font-style:italic">👧💭🔊 <b>Lily</b> (${t.thought ? "formulating spoken reply…" : "streaming neural response…"})${!t.thought ? streamCur : ""}</div>`;
       return `<div class="z-entry">${cotHtml}${spokenHtml}</div>`;
     }
+    if (t.speaker === "human_east") {
+      return `<div class="z-entry"><div class="z-lily" style="margin:0;border-left-color:#5eead4">👤 <b>${escapeHtml(t.name || "Human (East)")}</b> <span style="opacity:.7">[East${t.typed ? ", typed" : ""}]</span>: "${escapeHtml(t.text)}"${badge}</div></div>`;
+    }
     if (t.speaker === "twin") {
       const twinCotHtml = t.thought
         ? `<div class="z-cot" style="margin:0 0 4px 0;padding:5px 9px;border-left:2px solid rgba(251,146,60,.75);background:rgba(56,24,18,.48);border-radius:4px;font-size:11.3px;line-height:1.42;color:#fed7aa;font-style:italic"><span style="font-style:normal;opacity:.9">💭</span> ${escapeHtml(t.thought)}</div>`
@@ -55587,8 +55897,8 @@ function renderArenaState(st) {
       const samCotHtml = t.thought
         ? `<div class="z-cot" style="margin:0 0 4px 0;padding:5px 9px;border-left:2px solid rgba(56,189,248,.72);background:rgba(15,35,56,.48);border-radius:4px;font-size:11.3px;line-height:1.42;color:#bae6fd;font-style:italic"><span style="font-style:normal;opacity:.9">💭</span> ${escapeHtml(t.thought)}</div>`
         : "";
-      const spkIcon = String(t.name || "").includes("Twin") ? "👯‍♀️🔊" : "🕵️🔊";
-      return `<div class="z-entry">${samCotHtml}<div class="z-sam" style="margin:0">${spkIcon} <b>${escapeHtml(t.name || "Sam")}:</b> "${escapeHtml(t.text)}"${badge}</div></div>`;
+      const spkIcon = t.human ? "👤" : (String(t.name || "").includes("Twin") ? "👯‍♀️🔊" : "🕵️🔊");
+      return `<div class="z-entry">${samCotHtml}<div class="z-sam" style="margin:0">${spkIcon} <b>${escapeHtml(t.name || "Sam")}</b>${t.human && t.side === "west" ? ` <span style="opacity:.7">[West]</span>` : ""}: "${escapeHtml(t.text)}"${badge}</div></div>`;
     }
     return `<div class="z-entry"><div class="z-ref">⚖️ <b>Referee:</b> ${escapeHtml(t.text)}${badge}</div></div>`;
   }).join("");
@@ -57814,9 +58124,9 @@ function frame() {
 
       const duckWarn = hmWorldAgentTarget.sittingDuck >= 1 ? " · ⚠ DUCK" : "";
       projLabel("ht-west-reticle", hmWorldAgentTarget.twin.x, hmWorldAgentTarget.twin.y, hmWorldAgentTarget.twin.z,
-        `⌖ WEST · TWIN ${Math.round(hmWorldAgentTarget.twinHp)}% · ⛏${Math.round(hmWorldAgentTarget.twinResources ?? 180)} · 🚜${hmWorldAgentTarget.twinHarvesters ?? 3} · 🪖${hmWorldAgentTarget.twinTroops ?? 3} · 🛡️${hmWorldAgentTarget.twinTanks ?? 1}`);
+        `⌖ WEST · ${htSideLabels.west.tag} ${Math.round(hmWorldAgentTarget.twinHp)}% · ⛏${Math.round(hmWorldAgentTarget.twinResources ?? 180)} · 🚜${hmWorldAgentTarget.twinHarvesters ?? 3} · 🪖${hmWorldAgentTarget.twinTroops ?? 3} · 🛡️${hmWorldAgentTarget.twinTanks ?? 1}`);
       projLabel("ht-east-reticle", hmWorldAgentTarget.lily.x, hmWorldAgentTarget.lily.y, hmWorldAgentTarget.lily.z,
-        `⌖ EAST · LILY ${Math.round(hmWorldAgentTarget.lilyHp)}% · ⛏${Math.round(hmWorldAgentTarget.lilyResources ?? 180)} · 🚜${hmWorldAgentTarget.lilyHarvesters ?? 3} · 🪖${hmWorldAgentTarget.lilyTroops ?? 3} · 🛡️${hmWorldAgentTarget.lilyTanks ?? 1}${duckWarn}`);
+        `⌖ EAST · ${htSideLabels.east.tag} ${Math.round(hmWorldAgentTarget.lilyHp)}% · ⛏${Math.round(hmWorldAgentTarget.lilyResources ?? 180)} · 🚜${hmWorldAgentTarget.lilyHarvesters ?? 3} · 🪖${hmWorldAgentTarget.lilyTroops ?? 3} · 🛡️${hmWorldAgentTarget.lilyTanks ?? 1}${duckWarn}`);
       // (Bubble-to-commander dotted tether lines removed: they lagged the camera and read as aiming lines.)
 
       // FPV Recon & Strike Drone Update (Autonomous Orbit in 3rd-Person, Keyboard FPV Pilot in `🚁 Drone` Mode!)

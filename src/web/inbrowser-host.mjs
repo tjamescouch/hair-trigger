@@ -915,10 +915,11 @@ async function _bootKinderaInBrowserImpl() {
     if (route === "/game/state") return jsonResponse(coordinator.getState());
     if (route === "/game/action" && method === "POST") {
       const body = await parseBodyJson(init);
-      const { action, hint, mode, episodes, durationSec, reward, includeCode, partner } = body;
+      const { action, hint, mode, episodes, durationSec, reward, includeCode, partner, east, side } = body;
       if (partner === "human" || partner === "nontwin_llm") {
         coordinator.setCoopPartner(partner, false);
       }
+      if (east === "human" || east === "lily") coordinator.setEastCommander(east, false);
       if (mode && mode !== coordinator.activeMode) {
         coordinator.setAutoPlay(false);
         coordinator.activeMode = mode;
@@ -948,9 +949,10 @@ async function _bootKinderaInBrowserImpl() {
         else { coordinator.corpusState = coordinator._freshCorpusState(m); st = coordinator.corpusState; broadcastSseNamed("game", st); }
       } else {
         if (action === "set_partner") st = coordinator.setCoopPartner(partner || "nontwin_llm", true);
+        else if (action === "set_east") st = coordinator.setEastCommander(east || "lily", true);
         else if (action === "start" || action === "reset") st = coordinator.startArenaMatch(m, true);
         else if (action === "switch") st = coordinator.startArenaMatch(m, false);
-        else if (action === "step") st = await coordinator.stepArenaMatch(hint || "");
+        else if (action === "step") st = await coordinator.stepArenaMatch(hint || "", false, { side: side === "west" || side === "east" ? side : null });
         else if (action === "turbo") st = await coordinator.turboZipArena(episodes ?? 100, m);
         else if (action === "auto") st = coordinator.setAutoPlay(true);
         else if (action === "pause") st = coordinator.setAutoPlay(false);
