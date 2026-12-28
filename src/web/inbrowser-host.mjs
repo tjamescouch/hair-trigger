@@ -1093,6 +1093,9 @@ async function _bootKinderaInBrowserImpl() {
   const HF_GOLDEN_84M_BYTES = 340971760;
   const HF_GEN1_84M_URL = "https://huggingface.co/tjamescouch/kindera-lily-84m/resolve/v1.0-gen1/golden_lily_84m_v1.npz";
   const HF_GEN1_84M_BYTES = 337178138;
+  // The Hair Trigger fine-tune (plays the game: board -> reason + [ACTION: ...] order). Default model.
+  const HF_HT_URL = "https://huggingface.co/tjamescouch/hair-trigger-lily-85m/resolve/main/hair_trigger_lily_85m.npz";
+  const HF_HT_BYTES = 338357786;
   const HF_BIGGEST_16B_URL = "https://huggingface.co/tjamescouch/kindera-biggest-lily-1.6b/resolve/main/biggest_lily_1.61b_fp16.npz";
   const HF_BIGGEST_16B_BYTES = 3224818816;
   const searchParams = new URLSearchParams(window.location.search);
@@ -1103,10 +1106,11 @@ async function _bootKinderaInBrowserImpl() {
   const want16bDeepLink = !wantTinyBootstrap && /^(1\.6b|1\.61b|16b|1610m|biggest|top|kindera-biggest-lily-1\.6b)$/i.test(rawModelParam);
   const isLocalHost = /^(localhost|127\.0\.0\.1)$/i.test(window.location.hostname || "") || window.location.protocol === "file:";
   const want84mDeepLink = !wantTinyBootstrap && !want16bDeepLink && !wantGen1DeepLink && (
-    /^(84m|85m|gen2|golden|hf|kindera-lily-84m|1|true)$/i.test(rawModelParam) ||
+    /^(ht|hair-trigger|hair-trigger-lily-85m|84m|85m|gen2|golden|hf|kindera-lily-84m|1|true)$/i.test(rawModelParam) ||
     (!isLocalHost && !isXrHeadsetBrowser && !searchParams.get("npz"))
   );
-  let activeHfTierKey = want16bDeepLink ? "1.6b" : (wantGen1DeepLink ? "gen1" : (want84mDeepLink ? "84m" : "tiny"));
+  const explicitGen2Param = /^(84m|85m|gen2|golden|sawtooth)$/i.test(rawModelParam);
+  let activeHfTierKey = want16bDeepLink ? "1.6b" : (wantGen1DeepLink ? "gen1" : (want84mDeepLink ? (explicitGen2Param ? "84m" : "ht") : "tiny"));
   const dynamicHfModels = new Map();
 
   function syncLiveHfSelectUi(key = activeHfTierKey) {
@@ -1899,12 +1903,21 @@ async function _bootKinderaInBrowserImpl() {
     } catch {}
   }
 
+  async function streamHairTriggerLily() {
+    return await streamHuggingFaceUrl(HF_HT_URL, "hair_trigger_lily_85m.npz", "ht", {
+      expectedBytes: HF_HT_BYTES,
+      displayLabel: "🎯 Hair Trigger Lily 85M",
+    });
+  }
+  runtime.streamHairTriggerLily = streamHairTriggerLily;
+
   async function selectHuggingFaceModelByKey(key, { skipConfirm16b = false } = {}) {
     if (hfDownloading && activeHfAbort) {
       try { activeHfAbort.abort(); } catch {}
       hfDownloading = false;
       hfDownloadPromise = null;
     }
+    if (key === "ht") return await streamHairTriggerLily();
     if (key === "1.6b") return await streamHuggingFace16B({ skipConfirm: skipConfirm16b });
     if (key === "gen1") return await streamHuggingFaceGen1();
     if (key === "84m") return await streamHuggingFace84M({ forceRedownload: engine.checkpointName === "gen1_baseline_84m.npz" });
@@ -1971,8 +1984,7 @@ async function _bootKinderaInBrowserImpl() {
           if (
             cached?.tensors?.["embed0.Em"] &&
             Number(cached?.shapes?.["posenc0.P"]?.[0] || 0) >= 512 &&
-            (cached.meta?.checkpointName === "golden_lily_84m_v1.npz" ||
-              (Number(cached.meta?.parameters || 0) >= 80_000_000 && Number(cached.meta?.parameters || 0) <= 90_000_000))
+            (cached.meta?.checkpointName === "golden_lily_84m_v1.npz" || cached.meta?.checkpointName === "gen2_sawtooth_85m.npz")
           ) {
             const info = await engine.hotSwapTensors(
               cached.tensors,
@@ -2142,9 +2154,10 @@ async function _bootKinderaInBrowserImpl() {
         const explicitGen2 = /^(gen2|sawtooth)$/i.test(rawModelParam);
         const defaultTier = want16bDeepLink
           ? "1.6b"
-          : (explicitGen2 ? "84m" : ((wantGen1DeepLink || (want84mDeepLink && (hasWebGpu || explicitUrlModel))) ? "gen1" : "tiny"));
+          : (explicitGen2 ? "84m" : (wantGen1DeepLink ? "gen1" : ((want84mDeepLink && (hasWebGpu || explicitUrlModel)) ? "ht" : "tiny")));
         const tierButtonLabel = (tier) => {
           if (tier === "1.6b") return "⬇ Download & Enter Hair Trigger (1.61B · 3.22 GB)";
+          if (tier === "ht") return "⬇ Download & Enter Hair Trigger (Lily 85M · 338 MB)";
           if (tier === "gen1") return "⬇ Download & Enter Hair Trigger (84.3M Gen-1)";
           if (tier === "84m") {
             const ready = !engine.isBootstrap && engine.paramCount >= 80_000_000 && engine.paramCount <= 90_000_000;
@@ -2165,6 +2178,7 @@ async function _bootKinderaInBrowserImpl() {
             </summary>
             <div style="margin-top:6px">
               <select id="kw-model-tier-select" style="width:100%;padding:6px 8px;border-radius:6px;background:rgba(7,13,20,0.95);border:1px solid rgba(148,163,184,0.35);color:#f1f5f9;font:600 11.2px ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer">
+                <option value="ht" ${defaultTier === "ht" ? "selected" : ""}>🎯 Hair Trigger Lily 85M (plays the game · 338 MB · Recommended)</option>
                 <option value="gen1" ${defaultTier === "gen1" ? "selected" : ""}>🕰️ 84.3M Gen-1 Baseline (Fluent English${hasWebGpu ? " · Recommended Default" : ""})</option>
                 <option value="84m" ${defaultTier === "84m" ? "selected" : ""}>⚡ 85.2M Gen-2 Sawtooth (338 MB · 512 ctx · Experimental)</option>
                 <option value="1.6b" ${defaultTier === "1.6b" ? "selected" : ""}>👑 1.61B Biggest-Lily Top-of-the-Line (3.22 GB fp16)</option>
@@ -2239,6 +2253,9 @@ async function _bootKinderaInBrowserImpl() {
         if (tier === "1.6b") {
           if (st) st.textContent = "👑 Optional 1.61B Biggest-Lily selected (3.22 GB fp16 · enters & streams on click)";
           if (sb) sb.textContent = "⬇ Download & Enter Hair Trigger (1.61B · 3.22 GB)";
+        } else if (tier === "ht") {
+          if (st) st.textContent = "🎯 Hair Trigger Lily 85M selected (fine-tuned to play: reads the board, writes a reason and an order)";
+          if (sb) sb.textContent = "⬇ Download & Enter Hair Trigger (Lily 85M · 338 MB)";
         } else if (tier === "gen1") {
           if (st) st.textContent = "🕰️ 84.3M Gen-1 Baseline (v1.0-gen1 · 128 ctx) selected";
           if (sb) sb.textContent = "⬇ Download & Enter Hair Trigger (84.3M Gen-1)";
@@ -2311,6 +2328,7 @@ async function _bootKinderaInBrowserImpl() {
     bar.innerHTML = `
       <div style="display:flex;align-items:center;gap:6px;width:100%">
         <select id="kw-live-hf-select" aria-label="Select Hugging Face Model" title="Hot-swap live between any Kindera / Lily model on Hugging Face (Gen-2 85.2M, Gen-1 84.3M, Biggest-Lily 1.61B, or custom HF repo)" style="flex:1;min-width:0;padding:5px 8px;border-radius:7px;background:rgba(15,23,36,0.95);border:1px solid rgba(94,234,212,0.42);color:#e2e8f0;font:600 11px ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer">
+          <option value="ht" ${activeHfTierKey === "ht" ? "selected" : ""}>🎯 Hair Trigger Lily 85M (plays the game)</option>
           <option value="84m" ${activeHfTierKey === "84m" ? "selected" : ""}>🤗 Gen-2 Sawtooth 85.2M</option>
           <option value="gen1" ${activeHfTierKey === "gen1" ? "selected" : ""}>🕰️ Gen-1 Baseline 84.3M</option>
           <option value="1.6b" ${activeHfTierKey === "1.6b" ? "selected" : ""}>👑 Biggest-Lily 1.61B</option>
@@ -2668,7 +2686,11 @@ async function _bootKinderaInBrowserImpl() {
             await streamHuggingFaceGen1();
             return;
           }
-          if (selTier && selTier !== "84m") return;
+          if (!selTier || selTier === "ht") {
+            await streamHairTriggerLily();
+            return;
+          }
+          if (selTier !== "84m") return;
           await streamHuggingFace84M();
           return;
         }
