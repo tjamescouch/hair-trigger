@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 
-describe("Hair Trigger: human commander avatar (decapitation), walking, recon drone and fog of war", async () => {
+describe("Hair Trigger: human commander avatar (decapitation), walking and the recon drone (shot down by the rules; no fog of war)", async () => {
   const A: any = await import("../src/web/browser-arena.mjs");
   const { BPETokenizer } = await import("../src/web/bpe.mjs");
   const tok = new BPETokenizer(JSON.parse(readFileSync(join(repoRoot, "src", "web", "default-bpe.json"), "utf8")));
@@ -180,58 +180,67 @@ describe("Hair Trigger: human commander avatar (decapitation), walking, recon dr
     assert.equal(w2.east_cmdr.alive, true);
   });
 
-  it("fog: the human side sees enemy things only inside its avatar / recon drone circles, and remembers them as last-seen ghosts", () => {
-    const w = humanEast();
-    let v = A.hairTriggerFogView(w, "east");
-    assert.deepEqual(v.sources.map((s: any) => s.kind).sort(), ["commander", "recon"]);
-    assert.equal(v.enemyHp, null, "the West base is far away: its HP is not shown");
-    assert.ok(!v.visible.some((t: any) => t.kind === "base"));
-    assert.ok(!A.hairTriggerFogSees(v, w.twin_x, w.twin_z));
-    // fly the recon drone over the West base (speed-clamped: several steps)
-    const d0 = Math.hypot(w.twin_x - w.east_recon.x, w.twin_z - w.east_recon.z);
-    const r = A.hairTriggerFlyRecon(w, "east", w.twin_x, w.twin_z, 0.5);
-    assert.ok(Math.abs(r.moved - C.reconSpeed * 0.5) < 1e-6);
-    for (let i = 0; i < Math.ceil(d0 / (C.reconSpeed * 0.5)) + 2; i++) A.hairTriggerFlyRecon(w, "east", w.twin_x, w.twin_z, 0.5);
-    v = A.hairTriggerFogView(w, "east");
-    assert.ok(v.visible.some((t: any) => t.kind === "base"));
-    assert.equal(v.enemyHp, w.twin_hp);
-    assert.ok(A.hairTriggerFogSees(v, w.twin_x, w.twin_z));
-    // fly home: the base becomes a ghost with the round it was seen
-    for (let i = 0; i < 80; i++) A.hairTriggerFlyRecon(w, "east", w.lily_x, w.lily_z, 0.5);
-    v = A.hairTriggerFogView(w, "east");
-    assert.ok(!v.visible.some((t: any) => t.kind === "base"));
-    const g = v.ghosts.find((t: any) => t.kind === "base");
-    assert.ok(g && g.round === w.round, "last-seen ghost of the West base");
-    assert.equal(v.enemyHp, null);
-  });
-
-  it("fog: cities show owner and unrest only when owned or seen; others keep the last-seen owner with unknown unrest", () => {
-    const w = humanEast();
-    assert.ok(Array.isArray(w.cities) && w.cities.length > 0, "the world has cities");
-    const far = w.cities.find((c: any) => c.owner === "west" && !A.hairTriggerFogSees(A.hairTriggerFogView(w, "east"), c.x, c.z));
-    assert.ok(far, "an unseen West city");
-    far.unrest = 55;
-    let fc = A.hairTriggerFogView(w, "east").cities.find((c: any) => c.id === far.id);
-    assert.equal(fc.unrest, null);
-    assert.equal(fc.known, false);
-    // it defects to East: East owns it now, so East knows it
-    far.owner = "east";
-    fc = A.hairTriggerFogView(w, "east").cities.find((c: any) => c.id === far.id);
-    assert.equal(fc.known, true);
-    assert.equal(fc.unrest, 55);
-    // back to West while unseen: East still believes its last knowledge (the map-generation owner, never seen)
-    far.owner = "west";
-    fc = A.hairTriggerFogView(w, "east").cities.find((c: any) => c.id === far.id);
-    assert.equal(fc.known, false);
-    assert.equal(fc.unrest, null);
-    // fly the recon drone over it: owner and unrest become known, then remembered as last seen
-    for (let i = 0; i < 80; i++) A.hairTriggerFlyRecon(w, "east", far.x, far.z, 0.5);
-    fc = A.hairTriggerFogView(w, "east").cities.find((c: any) => c.id === far.id);
-    assert.equal(fc.known, true);
-    assert.equal(fc.owner, "west");
-    for (let i = 0; i < 80; i++) A.hairTriggerFlyRecon(w, "east", w.lily_x, w.lily_z, 0.5);
-    fc = A.hairTriggerFogView(w, "east").cities.find((c: any) => c.id === far.id);
-    if (!fc.known) { assert.equal(fc.owner, "west"); assert.equal(fc.seen, w.round); assert.equal(fc.unrest, null); }
+  it("recon drone: shot down by the rules over enemy defences (deterministic), relaunched after HT_DRONE.relaunchRounds; the match goes on", () => {
+    const D = A.HT_DRONE;
+    const fly = (w: any, x: number, z: number, n: number) => { let o: any = null; for (let i = 0; i < n; i++) { o = A.hairTriggerFlyRecon(w, "east", x, z, 0.5); if (o.alive === false || !o.ok) break; } return o; };
+    // over open ground (far from the enemy base): no threats, no damage
+    const w0 = humanEast();
+    assert.deepEqual(A.hairTriggerReconThreats(w0, "east", w0.lily_x, w0.lily_z), []);
+    fly(w0, 0, 300, 20);
+    assert.equal(w0.east_recon.integrity, 1);
+    assert.equal(w0.east_recon.alive, true);
+    // undefended enemy base (no ABM armed, no lasers, no garrison): only base air defence; it falls after integrity/perSec s
+    const w1 = humanEast();
+    Object.assign(w1, { twin_abm_armed: false, twin_lasers: 0, twin_troops: 0, twin_tanks: 0 });
+    const th1 = A.hairTriggerReconThreats(w1, "east", w1.twin_x, w1.twin_z);
+    assert.deepEqual(th1.map((t: any) => t.cause), ["base air defence"]);
+    // fly there (60 m/s), then hover: count hover steps until it falls
+    fly(w1, w1.twin_x, w1.twin_z, 80);
+    assert.equal(w1.east_recon.alive, false, "shot down over the base");
+    assert.equal(w1.east_recon.lost.cause, "base air defence");
+    assert.ok(Math.hypot(w1.east_recon.lost.x - w1.twin_x, w1.east_recon.lost.z - w1.twin_z) <= D.baseAirDefence.range);
+    assert.equal(w1.east_recon.relaunch_round, w1.round + D.relaunchRounds);
+    assert.equal(w1.done, false, "losing the drone does not lose the match");
+    assert.ok(w1.east_cmdr.alive);
+    // deterministic: the same flight gives the same loss point
+    const w1b = humanEast();
+    Object.assign(w1b, { twin_abm_armed: false, twin_lasers: 0, twin_troops: 0, twin_tanks: 0 });
+    fly(w1b, w1b.twin_x, w1b.twin_z, 80);
+    assert.deepEqual(w1b.east_recon.lost, w1.east_recon.lost);
+    // a lost drone cannot fly
+    assert.equal(A.hairTriggerFlyRecon(w1, "east", 0, 0, 0.5).ok, false);
+    // relaunch: not before relaunch_round, then at the base with full integrity
+    A.advanceHairTriggerRoundEconomy(w1); A.advanceHairTriggerCommanders(w1);
+    if (w1.round < w1.east_recon.relaunch_round) assert.equal(w1.east_recon.alive, false);
+    while (w1.round < (w1.east_recon.relaunch_round ?? w1.round)) { A.advanceHairTriggerRoundEconomy(w1); A.advanceHairTriggerCommanders(w1); }
+    assert.equal(w1.east_recon.alive, true);
+    assert.equal(w1.east_recon.integrity, 1);
+    assert.equal(w1.east_recon.x, w1.lily_x);
+    // an armed ABM, lasers and a garrison add their fire; the heaviest one is named as the cause
+    const w2 = humanEast();
+    Object.assign(w2, { twin_abm_armed: true, twin_lasers: 2, twin_troops: 5, twin_tanks: 2 });
+    const th2 = A.hairTriggerReconThreats(w2, "east", w2.twin_x, w2.twin_z).map((t: any) => t.cause).sort();
+    assert.deepEqual(th2, ["ABM", "base air defence", "garrison fire", "laser"]);
+    // at 300 m only the ABM reaches it
+    assert.deepEqual(A.hairTriggerReconThreats(w2, "east", w2.twin_x + 300, w2.twin_z).map((t: any) => t.cause), ["ABM"]);
+    fly(w2, w2.twin_x, w2.twin_z, 80);
+    assert.equal(w2.east_recon.alive, false);
+    assert.equal(w2.east_recon.lost.cause, "laser", "two lasers deal the most damage per step");
+    assert.ok(w2.recon_losses.length === 1 && w2.recon_losses[0].side === "east");
+    // a parked drone is not safe: each round tick it takes loiterSecPerRound s of fire where it is
+    const w3 = humanEast();
+    Object.assign(w3, { twin_abm_armed: false, twin_lasers: 0, twin_troops: 0, twin_tanks: 0 });
+    w3.east_recon.x = w3.twin_x + 100; w3.east_recon.z = w3.twin_z; // inside base air defence range, no input
+    A.advanceHairTriggerRoundEconomy(w3); A.advanceHairTriggerCommanders(w3);
+    assert.ok(D.baseAirDefence.perSec * D.loiterSecPerRound >= 1, "one round parked over the base is fatal");
+    assert.equal(w3.east_recon.alive, false);
+    assert.equal(w3.east_recon.lost.cause, "base air defence");
+    // parked at home (out of every range): untouched
+    const w4 = humanEast();
+    A.advanceHairTriggerRoundEconomy(w4); A.advanceHairTriggerCommanders(w4);
+    assert.equal(w4.east_recon.integrity, 1);
+    // the AI's prompt does not mention the recon drone
+    assert.doesNotMatch(A.formatHairTriggerPrompt(w2, "west"), /recon|drone lost/);
   });
 
   it("the AI prompt gets ` leader@X,Z` and the order `snipe` only when it spots the avatar; the reference player snipes", () => {
@@ -303,7 +312,7 @@ describe("Hair Trigger: human commander avatar (decapitation), walking, recon dr
     assert.ok(worst <= 400, `worst-case prompt with the leader line is ${worst} tokens`);
   });
 
-  it("coordinator: a human side gets the avatar (a model side none); snapshot fog view; referee coordinates in the fog are hidden", async () => {
+  it("coordinator: a human side gets the avatar (a model side none); no fog fields; a shot-down drone gets a Referee line", async () => {
     const { KinderaBrowserEngine, makeBootstrapMiniBrain } = await import("../src/web/webgpu-bpe-engine.mjs");
     const lily = new KinderaBrowserEngine(tok, { initialCheckpoint: makeBootstrapMiniBrain(tok.vocabSize, 13374201) });
     const coord: any = new A.BrowserGameCoordinator(lily, {});
@@ -316,27 +325,35 @@ describe("Hair Trigger: human commander avatar (decapitation), walking, recon dr
     assert.ok(w.east_cmdr && w.east_cmdr.alive, "human East has an avatar");
     assert.ok(!w.west_cmdr, "model West has none");
     const snap = coord._arenaSnapshot();
-    assert.equal(snap.board.ht_fog_side, "east");
-    assert.ok(snap.board.ht_fog && Array.isArray(snap.board.ht_fog.sources));
+    assert.equal(snap.board.ht_human_side, "east");
+    assert.ok(!("ht_fog" in snap.board) && !("ht_fog_side" in snap.board), "no fog of war");
     const out = coord.htCommanderInput("east", { walk: { dx: -1, dz: 0, dt: 0.5 }, recon: { x: 0, z: 0, dt: 0.5 } });
     assert.ok(out.ok && out.walk.moved > 0 && out.recon.moved > 0);
     assert.equal(out.east_cmdr.x, w.east_cmdr.x);
     assert.equal(coord.htCommanderInput("west", { walk: { dx: 1, dz: 0, dt: 0.5 } }).ok, false, "no input for a model side");
-    // referee text: an unseen West-half coordinate is hidden, an East-half one is kept
-    coord.currentMatch.transcript.push({ speaker: "narrator", name: "Referee", text: "silo #2 at (-500, 20) and ours at (500, 20)", delta: 0 });
-    const t = coord._arenaSnapshot().transcript.at(-1).text;
-    assert.match(t, /\(hidden\)/);
-    assert.match(t, /\(500, 20\)/);
+    // referee text is shown as written (no fog redaction)
+    coord.currentMatch.transcript.push({ speaker: "narrator", name: "Referee", text: "silo #2 at (-500, 20)", delta: 0 });
+    assert.match(coord._arenaSnapshot().transcript.at(-1).text, /\(-500, 20\)/);
+    // fly the recon drone over the West base until the rules shoot it down: a Referee line, the match goes on
+    let o: any = null;
+    for (let i = 0; i < 120; i++) { o = coord.htCommanderInput("east", { recon: { x: w.twin_x, z: w.twin_z, dt: 0.5 } }); if (o.recon.alive === false || !o.recon.ok) break; }
+    assert.equal(o.east_recon.alive, false);
+    assert.ok(o.recon_losses.length >= 1);
+    assert.match(coord.currentMatch.transcript.at(-1).text, /recon drone shot down/);
+    assert.equal(o.done, false);
     // back to Lily: the avatar is removed (AI sides are unchanged)
     coord.setEastCommander("lily", false);
     assert.ok(!w.east_cmdr);
   });
 
-  it("view: walk camera, fog pass, HUD fog, label that the AI sees the whole board", () => {
+  it("view: walk camera, no fog of war, recon drone wreck where the rules shot it down", () => {
     assert.ok(html.includes(`data-htcam="walk"`), "walk camera button");
-    assert.ok(html.includes("AI sees the whole board; you see what your drones see"), "fog label");
     assert.ok(html.includes("/game/ht_input"), "commander input route");
-    assert.ok(html.includes("htFogSees("), "fog pass");
+    for (const gone of ["htFogSees(", "htFogApply", "ht_fog", "unknown (fog)", "AI sees the whole board; you see what your drones see", "htCmdrGhostMarker", "_htFogTranscript"]) {
+      assert.ok(!html.includes(gone), `fog of war removed: ${gone}`);
+    }
+    assert.ok(html.includes("function htCmdrMakeWreck()") && html.includes("const lost = rc && rc.alive === false && rc.lost ? rc.lost : null;"), "wreck at the rules' loss point");
+    assert.ok(html.includes('if (preset === "drone" && myRecon && myRecon.alive === false) {'), "a lost drone cannot be flown");
     // status reads the rules' alive flag / end state, and says what ended the last match once the next one opens
     assert.ok(html.includes("commander killed (decapitated: ${mine.cause"), "dead status from the rules");
     assert.ok(html.includes("if (mine && !mine.alive)") && html.includes("else if (mine && over)"), "alive / match-over checks");
@@ -350,7 +367,5 @@ describe("Hair Trigger: human commander avatar (decapitation), walking, recon dr
     assert.ok(html.includes("const cmdrBody = htCmdrBody(who === \"lily\" ? \"east\" : \"west\");"), "no ragdoll for a commander body");
     // one hook for a dedicated commander model, null today (the side's general VRM is the body), with a fallback
     assert.ok(html.includes("const HT_COMMANDER_MODEL_URL = null;") && html.includes("function htCmdrLoadModel(side)"), "commander model hook");
-    // ghosts: outlined ring + post + fixed-size "last seen R#" tag
-    assert.ok(html.includes("function htCmdrGhostMarker(") && html.includes("sizeAttenuation: false") && html.includes("· last seen R${g.round}"), "readable ghosts");
   });
 });
