@@ -3359,6 +3359,25 @@ let htDayNightSpeed = (() => {
   } catch { return "normal"; }
 })();
 let htDnPhase = 0.32; // 0 = midnight, 0.25 = sunrise, 0.5 = noon, 0.75 = sunset
+// Regional mean sea level of the current map (from the rules' `board.sea_level`, see HT_SEA in browser-arena.mjs).
+let htRegionalSeaLevel = -8.5;
+// Daily tide (visual only; rules use the mean sea level): high at noon, low at midnight. Must match HT_SEA.tideAmplitude.
+const HT_TIDE_AMPLITUDE = 0.6;
+function htTideOffset() {
+  return HT_TIDE_AMPLITUDE * Math.cos(2 * Math.PI * (htDnPhase - 0.5));
+}
+// Total offset of the rendered water from the shader's -8.5 m datum: biome tweak + regional sea level + tide.
+function htWaterOffsetTotal() {
+  const bStyle = HT_BIOME_STYLES[htTerrainParams.biome] || HT_BIOME_STYLES.volcanic;
+  return (bStyle.waterOffset ?? 0.0) + (htRegionalSeaLevel + 8.5) + htTideOffset();
+}
+function htApplyWaterLevel() {
+  const off = htWaterOffsetTotal();
+  if (hmOceanUniforms && hmOceanUniforms.u_waterOffset) hmOceanUniforms.u_waterOffset.value = off;
+  if (hmHorizonMistUniforms && hmHorizonMistUniforms.u_seaLevel) hmHorizonMistUniforms.u_seaLevel.value = -8.5 + off;
+}
+window.htTideOffset = htTideOffset;
+window.htSetRegionalSeaLevel = (v) => { const n = Number(v); if (Number.isFinite(n)) htRegionalSeaLevel = n; htApplyWaterLevel(); return htRegionalSeaLevel; };
 const htDn = {
   valleySun: null, coldFill: null, sunSprite: null, moonSprite: null, stars: null,
   lights: [], mats: [], gen: 0, lastCollectT: -1e9, identityApplied: false,
@@ -3613,6 +3632,7 @@ function htDnUpdate(dt, t) {
   }
   if (t - htDn.lastCollectT > 3.0) { htDnCollect(); htDn.lastCollectT = t; }
   htDnApplyState(false);
+  htApplyWaterLevel();
 }
 window.htSetDayPhase = (p) => { const v = Number(p); if (Number.isFinite(v)) htDnPhase = ((v % 1) + 1) % 1; return htDnPhase; };
 
@@ -4180,6 +4200,68 @@ function createCnCWarFactoryMesh(side) {
   return { side, group: grp, radarDish, x: wx, z: wz, spawnX: wx + rallyOffX, spawnZ: wz };
 }
 
+// Procedural skyline from the rules' map generation (`board.skyline`, HT_SKYLINE in browser-arena.mjs):
+// one InstancedMesh of boxes, rebuilt when the list changes. Footprints also block unit spawns (htPickUnitSpawn).
+let htSkylineMesh = null;
+let htSkylineKey = "";
+let htSkyline = [];
+function syncHairTriggerSkyline(board) {
+  const list = Array.isArray(board?.skyline) ? board.skyline : [];
+  const key = `${board?.terrain_seed}|${list.length}|${list[0]?.x ?? ""}`;
+  if (key === htSkylineKey || !hmRoomGroup) return;
+  htSkylineKey = key;
+  htSkyline = list;
+  if (htSkylineMesh) { hmRoomGroup.remove(htSkylineMesh); htSkylineMesh.geometry.dispose(); htSkylineMesh.material.dispose(); htSkylineMesh = null; }
+  if (!list.length) return;
+  const geo = new THREE.BoxGeometry(1, 1, 1);
+  geo.translate(0, 0.5, 0);
+  const mat = new THREE.MeshStandardMaterial({ color: 0x5b6472, roughness: 0.62, metalness: 0.35, emissive: 0x1a2230, emissiveIntensity: 0.35 });
+  const mesh = new THREE.InstancedMesh(geo, mat, list.length);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
+  list.forEach((b, i) => {
+    q.setFromAxisAngle(up, b.rot || 0);
+    // sink 1.5 m so slopes never show a gap under the footprint
+    m.compose(new THREE.Vector3(b.x, (b.y ?? evalHairTriggerMeters(b.x, b.z)) - 1.5, b.z), q, new THREE.Vector3(b.w, b.h + 1.5, b.d));
+    mesh.setMatrixAt(i, m);
+  });
+  mesh.instanceMatrix.needsUpdate = true;
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  hmRoomGroup.add(mesh);
+  htSkylineMesh = mesh;
+}
+window.syncHairTriggerSkyline = syncHairTriggerSkyline;
+
+// Irregular spawn: random point in a disc around the rally point (radius HT_UNIT_SPAWN.radius, grows on retries),
+// on dry land (mean sea + HT_UNIT_SPAWN.dryClear, above the tide), not too steep, and >= minGap from live units.
+const HT_UNIT_SPAWN = Object.freeze({ radius: 16.0, maxRadius: 40.0, dryClear: 0.75, minGap: { troop: 2.6, tank: 6.0 }, tries: 60 });
+function htPickUnitSpawn(side, kind, cx, cz) {
+  const S = HT_UNIT_SPAWN;
+  const live = Array.isArray(window._htCombatUnits) ? window._htCombatUnits.filter((u) => u && u.alive && u.group) : [];
+  const gap = S.minGap[kind] ?? S.minGap.troop;
+  const minDry = getActiveBiomeSeaLevel() + S.dryClear;
+  const maxGrad = UNIT_MAX_GRADIENT[kind] || 0.6;
+  let fallback = null;
+  for (let i = 0; i < S.tries; i++) {
+    const r = Math.min(S.maxRadius, S.radius * (1 + i / 20)) * Math.sqrt(Math.random());
+    const a = Math.random() * Math.PI * 2;
+    const x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r;
+    const y = evalHairTriggerMeters(x, z);
+    if (y < minDry) continue;
+    if (!fallback) fallback = { x, z };
+    if (evalHairTriggerGradient(x, z).mag > maxGrad) continue;
+    if (htSkyline.some((b) => Math.hypot(b.x - x, b.z - z) < Math.hypot(b.w, b.d) / 2 + gap)) continue;
+    let clear = true;
+    for (const u of live) {
+      const og = (S.minGap[u.kind] ?? S.minGap.troop);
+      if (Math.hypot(u.group.position.x - x, u.group.position.z - z) < Math.max(gap, og)) { clear = false; break; }
+    }
+    if (clear) return { x, z };
+  }
+  return fallback || { x: cx, z: cz };
+}
+window.htPickUnitSpawn = htPickUnitSpawn;
+
 function createCnCCombatUnit(side, kind, idx) {
   const isWest = side === "west";
   const bodyHex = isWest ? 0x991b1b : 0x0e7490;
@@ -4253,11 +4335,11 @@ function createCnCCombatUnit(side, kind, idx) {
   grp.add(selRing);
 
   const wf = htWarFactories[side];
-  const sx = (wf ? wf.spawnX : (isWest ? -500 : 500)) + ((idx % 3) - 1) * 5.2;
-  const sz = (wf ? wf.spawnZ : 24) + (Math.floor(idx / 3) - 1) * 5.8 + (Math.random() - 0.5) * 4.0;
+  const sp = htPickUnitSpawn(side, kind, wf ? wf.spawnX : (isWest ? -500 : 500), wf ? wf.spawnZ : 24);
+  const sx = sp.x, sz = sp.z;
   const sy = evalHairTriggerMeters(sx, sz);
   grp.position.set(sx, sy, sz);
-  grp.rotation.y = isWest ? 0 : Math.PI;
+  grp.rotation.y = (isWest ? 0 : Math.PI) + (Math.random() - 0.5) * 0.9;
 
   const unit = {
     id: `${side}_${kind}_${idx}_${Math.floor(Math.random() * 99999)}`,
@@ -4460,7 +4542,8 @@ window.UNIT_MAX_GRADIENT = UNIT_MAX_GRADIENT;
 function getActiveBiomeSeaLevel() {
   const bStyle = HT_BIOME_STYLES[htTerrainParams.biome] || HT_BIOME_STYLES.volcanic;
   if (bStyle.hasWater === false) return -999.0;
-  return -8.5 + (bStyle.waterOffset ?? 0.0);
+  // Mean level (no tide): unit/grass/tree placement keeps >= 0.75 m clearance, above HT_TIDE_AMPLITUDE.
+  return htRegionalSeaLevel + (bStyle.waterOffset ?? 0.0);
 }
 window.getActiveBiomeSeaLevel = getActiveBiomeSeaLevel;
 
@@ -4572,8 +4655,10 @@ function buildHorizonMountainAndMistGroup() {
   const grp = new THREE.Group();
   grp.name = "ht-horizon-wispy-mountains-and-mist";
 
+  // OPAQUE on purpose: with alpha < 1 the mountains were drawn in the transparent pass and blended over the additive
+  // sun/moon sprites, so the sun showed through them. Opaque + depth write lets the sprites' depth test hide them.
   const mtnMat = new THREE.ShaderMaterial({
-    transparent: true,
+    transparent: false,
     depthWrite: true,
     depthTest: true,
     side: THREE.DoubleSide,
@@ -4625,9 +4710,9 @@ function buildHorizonMountainAndMistGroup() {
         col = mix(col, mix(u_mistCol, u_peakGlow, 0.32), clamp(baseMist * 0.82 + midBand + summitWisp, 0.0, 0.94));
 
         // Soft wispy silhouette dissolve at sea base and upper cloud-kissed ridges
-        float shoreFade = smoothstep(-1.0, 34.0, elev);
-        float wispyOpacity = mix(0.92, 0.72, v_ringLayer) * shoreFade * (0.84 + 0.16 * cloudVeil);
-        gl_FragColor = vec4(col, clamp(wispyOpacity, 0.0, 0.95));
+        // Hard cut at the sea base (the mist curtains hide it); the far ring's haze is in the colour (aerial), not alpha.
+        if (elev < 0.0) discard;
+        gl_FragColor = vec4(col, 1.0);
       }
     `,
   });
@@ -4806,7 +4891,7 @@ function applyActiveBiomeAtmosphere() {
     hmOceanMesh.visible = bStyle.hasWater !== false;
   }
   if (hmOceanUniforms) {
-    if (hmOceanUniforms.u_waterOffset) hmOceanUniforms.u_waterOffset.value = bStyle.waterOffset ?? 0.0;
+    if (hmOceanUniforms.u_waterOffset) hmOceanUniforms.u_waterOffset.value = htWaterOffsetTotal();
     if (hmOceanUniforms.u_shallowCol) hmOceanUniforms.u_shallowCol.value.set(...bStyle.shallowCol);
     if (hmOceanUniforms.u_deepCol) hmOceanUniforms.u_deepCol.value.set(...bStyle.deepCol);
     if (hmOceanUniforms.u_skyReflect) hmOceanUniforms.u_skyReflect.value.set(...bStyle.skyReflect);
@@ -4832,7 +4917,7 @@ function applyActiveBiomeAtmosphere() {
     clamp(lerp(horCol.g, glowCol.g, 0.48) + 0.15, 0, 1),
     clamp(lerp(horCol.b, glowCol.b, 0.48) + 0.16, 0, 1),
   );
-  hmHorizonMistUniforms.u_seaLevel.value = -8.5 + (bStyle.waterOffset ?? 0.0);
+  hmHorizonMistUniforms.u_seaLevel.value = -8.5 + htWaterOffsetTotal();
   htDnCaptureMistBase();
   if (hmHorizonMountainsGroup?.userData?.rebuildRanges && hmHorizonMountainsGroup.userData.lastSeed !== htTerrainParams.seed) {
     hmHorizonMountainsGroup.userData.lastSeed = htTerrainParams.seed;
@@ -7301,7 +7386,10 @@ function applyHairTriggerBoard(board, curPlayer = "sam") {
 
   const craters = Array.isArray(board.craters) ? board.craters : [];
   hmPendingCraters = craters;
-  if (board.terrain_seed !== undefined && Number(board.terrain_seed) !== htTerrainParams.seed) {
+  const boardSea = board.sea_level !== undefined && Number.isFinite(Number(board.sea_level)) ? Number(board.sea_level) : -8.5;
+  const seaChanged = boardSea !== htRegionalSeaLevel;
+  htRegionalSeaLevel = boardSea;
+  if (board.terrain_seed !== undefined && (Number(board.terrain_seed) !== htTerrainParams.seed || seaChanged)) {
     htTerrainParams = {
       seed: Number(board.terrain_seed),
       c0: Number(board.terrain_c0 ?? 1.0),
@@ -7310,6 +7398,7 @@ function applyHairTriggerBoard(board, curPlayer = "sam") {
     };
     rebuildSeededHairTriggerTerrain(craters);
   }
+  syncHairTriggerSkyline(board);
   syncHairTriggerPowerStructures(board);
   syncHairTriggerSilos(board);
   syncHairTriggerFactions(board);

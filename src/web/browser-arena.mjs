@@ -74,6 +74,7 @@ export function simulateAbmInterceptShrapnelFallout(
     defenderX = 580,
     defenderZ = 0,
     fragmentCount = 24,
+    seaLevel = -8.5,
   } = {},
 ) {
   if (!Array.isArray(arcPts) || arcPts.length < 3) {
@@ -113,7 +114,7 @@ export function simulateAbmInterceptShrapnelFallout(
       x += vx * dt;
       y += vy * dt;
       z += vz * dt;
-      const groundY = Math.max(-8.5, seed ? sel_terrain_seeded_js(x, z, seed, c0, c1, c2) : sel_terrain_js(x, z));
+      const groundY = Math.max(seaLevel, seed ? sel_terrain_seeded_js(x, z, seed, c0, c1, c2) : sel_terrain_js(x, z));
       if (y <= groundY) {
         impacts.push([Number(x.toFixed(1)), Number(groundY.toFixed(1)), Number(z.toFixed(1))]);
         const dDef = Math.hypot(x - defenderX, z - defenderZ);
@@ -368,17 +369,28 @@ export const HT_DAMAGE = {
   dehydration: 4, // was 9 per round at 0 water
   drySiegeStrike: 5, // was 12 (pump strike that empties the reserve)
   shrapnelMult: 0.4, // ABM shrapnel collateral x0.4 (was x1)
+  // Lily (East) takes more damage: every HP loss she suffers (missiles, shrapnel, dry siege, ground offensive,
+  // repulsed attack, meltdown, dehydration, drones) is scaled by this and rounded (Math.round). West is x1.
+  lilyTakenMult: 1.5,
 };
+
+/** Apply `amount` HP of damage to `victim` ("twin" | "lily"), scaled by HT_DAMAGE.lilyTakenMult for Lily. */
+function _htHurt(w, victim, amount) {
+  const a = victim === "lily" ? Math.round(amount * HT_DAMAGE.lilyTakenMult) : amount;
+  w[`${victim}_hp`] = Math.max(0, w[`${victim}_hp`] - a);
+}
 
 /**
  * FREE PLACEMENT. No fixed site lists: a silo, reactor or wind turbine can be built at any (x, z) that passes
  * `hairTriggerPlacementCheck`:
- *   (a) ground > sea level (-8.5 m, the 3D view's constant) + `seaMargin` m (not underwater / not on the waterline);
+ *   (a) ground > the map's mean sea level (`w.sea_level`, see HT_SEA; -8.5 m on old worlds) + `seaMargin` m
+ *       (not underwater / not on the waterline). `seaMargin` must stay > HT_SEA.tideAmplitude so a site that is
+ *       valid at mean sea level is never flooded by the 3D view's daily tide;
  *   (b) terrain slope |∇h| (central difference of `sel_terrain_seeded_js`, 2 m step) <= `maxSlope[kind]`;
  *   (c) on the builder's own half of the map (West x < 0, East x > 0), `minAbsX` <= |x| <= `maxAbsX`, |z| <= `maxAbsZ`;
  *   (d) >= `minSpacing` m from every existing structure (both bases, standing/building silos, reactors, standing
  *       turbines, water pumps) and not inside an active crater (+`craterPad` m);
- *   (e) reactors only: the shore (ground <= sea level) must lie within `coastReach` m (cooling water).
+ *   (e) reactors only: the shore (ground <= mean sea level) must lie within `coastReach` m (cooling water).
  * Orders may carry coordinates (`[ACTION: build_silo x=-420 z=130]`, "... at -420,130"). Without coordinates
  * `hairTriggerAutoSite` picks deterministically: candidates on a 20 m grid over the builder's half, ranked by
  *   silo: 0.6·dist(base) − 2·height (nearby high ground), reactor: dist(base) + 4·|height − 6| (low coast),
@@ -398,6 +410,66 @@ export const HT_PLACE = Object.freeze({
   maxSlope: Object.freeze({ silo: 0.45, reactor: 0.3, wind: 0.6 }),
 });
 
+/**
+ * REGIONAL SEA LEVEL + TIDES. Each world gets `w.sea_level` = `baseLevel` + an offset drawn (seeded by the terrain
+ * seed, uniform) from [`minOffset`, `maxOffset`] m, or set explicitly with `createHairTriggerWorld(seed, { seaLevel })`.
+ * Measured on 5 seeds over the build area (|x| <= 680, |z| <= 260): land fraction ~0.84-0.91 at offset -12 m,
+ * ~0.77-0.87 at 0, ~0.28-0.45 at +16 m, so some maps are mostly land and some mostly water.
+ * The tide is VISUAL ONLY: the 3D view moves the water by `tideAmplitude` * cos(2*pi*(dayPhase - 0.5)) (high at noon,
+ * low at midnight). The rules have no time of day, so all rule logic uses the mean `w.sea_level`; HT_PLACE.seaMargin
+ * (3 m) > tideAmplitude keeps every valid build site dry at high tide.
+ */
+export const HT_SEA = Object.freeze({
+  baseLevel: -8.5,
+  minOffset: -12,
+  maxOffset: 16,
+  tideAmplitude: 0.6,
+});
+
+/** Mean sea level of a world (old worlds without `sea_level` use the historical -8.5 m). */
+export function hairTriggerSeaLevel(w) {
+  const v = Number(w && w.sea_level);
+  return Number.isFinite(v) ? v : HT_PLACE.seaLevel;
+}
+
+/** Visual tide offset (m) for a day phase in [0,1) (0 = midnight, 0.5 = noon). Same formula as the 3D view. */
+export function hairTriggerTideOffset(dayPhase, amplitude = HT_SEA.tideAmplitude) {
+  return amplitude * Math.cos(2 * Math.PI * (Number(dayPhase) - 0.5));
+}
+
+function _htMulberry32(a) {
+  return function () {
+    a |= 0; a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * Seeded, less regular base (HQ) placement: rejection-sample (x, z) in |x| in [440, 640], |z| <= 200 on the side's
+ * half, accepting the first point that is dry (ground > sea + seaMargin + 1), not steep (slope <= maxSlope.silo) and
+ * >= 60 m from the side's fixed water pump. Falls back to the highest sampled point if nothing qualifies.
+ */
+export const HT_BASE_SPAWN = Object.freeze({ minAbsX: 440, maxAbsX: 640, maxAbsZ: 200, pumpClear: 60, tries: 400 });
+
+function _htPickBase(sign, rnd, t, sea) {
+  const B = HT_BASE_SPAWN;
+  const pump = { x: sign * 455, z: sign * 135 };
+  let best = null;
+  for (let i = 0; i < B.tries; i++) {
+    const x = sign * (B.minAbsX + rnd() * (B.maxAbsX - B.minAbsX));
+    const z = (rnd() * 2 - 1) * B.maxAbsZ;
+    const y = _htTerrainY(x, z, ...t);
+    if (!best || y > best.y) best = { x, z, y };
+    if (y <= sea + HT_PLACE.seaMargin + 1) continue;
+    if (_htSlopeAt(x, z, t) > HT_PLACE.maxSlope.silo) continue;
+    if (Math.hypot(x - pump.x, z - pump.z) < B.pumpClear) continue;
+    return { x, z, y };
+  }
+  return best;
+}
+
 function _htTerrainY(x, z, tSeed, c0, c1, c2) {
   return tSeed ? sel_terrain_seeded_js(x, z, tSeed, c0, c1, c2) : sel_terrain_js(x, z);
 }
@@ -412,11 +484,11 @@ function _htSlopeAt(x, z, t) {
   return Math.hypot(gx, gz);
 }
 
-function _htIsCoastal(x, z, t) {
+function _htIsCoastal(x, z, t, sea = HT_PLACE.seaLevel) {
   for (const r of [30, 60, 90, HT_PLACE.coastReach]) {
     for (let k = 0; k < 8; k++) {
       const a = (k * Math.PI) / 4;
-      if (_htTerrainY(x + Math.cos(a) * r, z + Math.sin(a) * r, ...t) <= HT_PLACE.seaLevel) return true;
+      if (_htTerrainY(x + Math.cos(a) * r, z + Math.sin(a) * r, ...t) <= sea) return true;
     }
   }
   return false;
@@ -445,6 +517,60 @@ function _htStructurePoints(w) {
   return pts;
 }
 
+/**
+ * PROCEDURAL SKYLINE (map generation). Tall buildings in `nCities` seeded clusters, stored on the world as
+ * `w.skyline = [{ x, z, y, w, d, h, rot }]` (footprint w x d m, height h m, ground y, rotation rad).
+ * Every building: ground > sea level + seaMargin (so the daily tide never reaches it), slope <= maxSlope,
+ * >= baseClear m from both bases and the water pumps (spawn areas stay open), footprints do not overlap
+ * (bounding circles + `gap`). Rules effect: a structure cannot be built inside a footprint (+ HT_PLACE.craterPad).
+ */
+export const HT_SKYLINE = Object.freeze({
+  nCitiesMin: 3, nCitiesMax: 5, perCityMin: 6, perCityMax: 14, cityRadius: 55,
+  footMin: 6, footMax: 18, heightMin: 14, heightMax: 90, gap: 3, baseClear: 90, maxSlope: 0.45,
+  centerTries: 300, buildingTries: 60,
+});
+
+export function hairTriggerGenerateSkyline(tSeed, t, sea, avoid = []) {
+  const S = HT_SKYLINE;
+  const rnd = _htMulberry32((Number(tSeed) | 0) ^ 0x51c71e55);
+  const dry = (x, z) => {
+    const y = _htTerrainY(x, z, ...t);
+    return y > sea + HT_PLACE.seaMargin && _htSlopeAt(x, z, t) <= S.maxSlope ? y : null;
+  };
+  const clearOf = (x, z, r) => avoid.every((a) => Math.hypot(x - a.x, z - a.z) >= S.baseClear + r);
+  const nCities = S.nCitiesMin + Math.floor(rnd() * (S.nCitiesMax - S.nCitiesMin + 1));
+  const centers = [];
+  for (let i = 0; i < S.centerTries && centers.length < nCities; i++) {
+    const x = (rnd() * 2 - 1) * HT_PLACE.maxAbsX;
+    const z = (rnd() * 2 - 1) * HT_PLACE.maxAbsZ;
+    if (dry(x, z) === null || !clearOf(x, z, 0)) continue;
+    if (centers.some((c) => Math.hypot(c.x - x, c.z - z) < S.cityRadius * 2.5)) continue;
+    centers.push({ x, z });
+  }
+  const out = [];
+  for (const c of centers) {
+    const n = S.perCityMin + Math.floor(rnd() * (S.perCityMax - S.perCityMin + 1));
+    let placed = 0;
+    for (let k = 0; k < S.buildingTries && placed < n; k++) {
+      const r = S.cityRadius * Math.sqrt(rnd());
+      const a = rnd() * Math.PI * 2;
+      const x = c.x + Math.cos(a) * r, z = c.z + Math.sin(a) * r;
+      const bw = S.footMin + rnd() * (S.footMax - S.footMin);
+      const bd = S.footMin + rnd() * (S.footMax - S.footMin);
+      const rad = Math.hypot(bw, bd) / 2;
+      // taller toward the city centre, heavy-tailed
+      const h = S.heightMin + (S.heightMax - S.heightMin) * Math.pow(rnd(), 1.6) * (1 - 0.5 * (r / S.cityRadius));
+      const y = dry(x, z);
+      if (y === null || !clearOf(x, z, rad)) continue;
+      if (out.some((b) => Math.hypot(b.x - x, b.z - z) < b.r + rad + S.gap)) continue;
+      out.push({ x, z, y, w: bw, d: bd, h, rot: rnd() * Math.PI, r: rad });
+      placed++;
+    }
+  }
+  const f = (v) => Number(v.toFixed(2));
+  return out.map((b) => ({ x: f(b.x), z: f(b.z), y: f(b.y), w: f(b.w), d: f(b.d), h: f(b.h), rot: Number(b.rot.toFixed(3)) }));
+}
+
 /** Validity of building `kind` ("silo" | "reactor" | "wind") for `side` ("west" | "east") at (x, z). */
 export function hairTriggerPlacementCheck(w, side, kind, x, z, { structures = true, extra = [] } = {}) {
   const P = HT_PLACE;
@@ -457,12 +583,16 @@ export function hairTriggerPlacementCheck(w, side, kind, x, z, { structures = tr
   if (Math.abs(x) > P.maxAbsX || Math.abs(z) > P.maxAbsZ) return fail(`outside the map (|x| <= ${P.maxAbsX}, |z| <= ${P.maxAbsZ})`);
   const t = _htTP(w);
   const y = _htTerrainY(x, z, ...t);
-  if (y < P.seaLevel + P.seaMargin) return fail(`underwater or on the waterline (ground ${y.toFixed(1)} m, needs > ${(P.seaLevel + P.seaMargin).toFixed(1)} m)`);
+  const sea = hairTriggerSeaLevel(w);
+  if (y < sea + P.seaMargin) return fail(`underwater or on the waterline (ground ${y.toFixed(1)} m, needs > ${(sea + P.seaMargin).toFixed(1)} m)`);
   const slope = _htSlopeAt(x, z, t);
   if (slope > P.maxSlope[kind]) return fail(`too steep (slope ${slope.toFixed(2)} > ${P.maxSlope[kind]})`);
-  if (kind === "reactor" && !_htIsCoastal(x, z, t)) return fail(`too far from the sea (a reactor needs the shore within ${P.coastReach} m for cooling water)`);
+  if (kind === "reactor" && !_htIsCoastal(x, z, t, sea)) return fail(`too far from the sea (a reactor needs the shore within ${P.coastReach} m for cooling water)`);
   for (const c of w.craters || []) {
     if (Math.hypot(x - c.x, z - c.z) < (c.radius || 0) + P.craterPad) return fail("inside a bomb crater");
+  }
+  for (const b of w.skyline || []) {
+    if (Math.hypot(x - b.x, z - b.z) < Math.hypot(b.w, b.d) / 2 + P.craterPad) return fail("on top of a city building");
   }
   const pts = (structures ? _htStructurePoints(w) : []).concat(extra.map((e) => ({ x: e.x, z: e.z, label: "another structure" })));
   for (const q of pts) {
@@ -481,11 +611,12 @@ export function hairTriggerAutoSite(w, side, kind, opts = {}) {
   const bx = w[`${s}_x`];
   const bz = w[`${s}_z`];
   const cands = [];
+  const sea = hairTriggerSeaLevel(w);
   for (let ax = P.minAbsX; ax <= P.maxAbsX; ax += P.gridStep) {
     for (let z = -P.maxAbsZ; z <= P.maxAbsZ; z += P.gridStep) {
       const x = sign * ax;
       const y = _htTerrainY(x, z, ...t);
-      if (y < P.seaLevel + P.seaMargin) continue;
+      if (y < sea + P.seaMargin) continue;
       const dist = Math.hypot(x - bx, z - bz);
       const score = kind === "silo" ? 0.6 * dist - 2 * y : (kind === "reactor" ? dist + 4 * Math.abs(y - 6) : dist - 3 * y);
       cands.push({ x, z, score });
@@ -703,7 +834,7 @@ function _htResolveReactorOnly(w, victim, hx, hz) {
     w[`${victim}_reactor_slots`] = slots;
     _htSetReactorRuin(w, victim, i, true);
     if (sl.state === "online") {
-      w[`${victim}_hp`] = Math.max(0, w[`${victim}_hp`] - P.meltdownHp);
+      _htHurt(w, victim, P.meltdownHp);
       w[`${victim}_irradiated`] = P.irradiatedRounds;
       w.last_meltdown = { side: _htSideKey(victim), slot: i, x: site.x, y: site.y, z: site.z, round: w.round };
       w.craters = [...(w.craters || []).slice(-14), { x: site.x, y: site.y, z: site.z, radius: 16, depth: 5.5 }];
@@ -1296,17 +1427,25 @@ export function formatHairTriggerPrompt(w, side = "east", opponentText = "", opp
  */
 export const HT_FIRST_MOVER = "alternate";
 
-export function createHairTriggerWorld(seedOverride = null, { west = "swarm", east = "heavy", firstMover = HT_FIRST_MOVER, firstSide = null, gameIndex = 0 } = {}) {
+export function createHairTriggerWorld(seedOverride = null, { west = "swarm", east = "heavy", firstMover = HT_FIRST_MOVER, firstSide = null, gameIndex = 0, seaLevel = null } = {}) {
   // Resolve who acts first in every round of THIS game: an explicit side, else the setting ("alternate" = by game index).
   const resolvedFirst = firstSide || (firstMover === "east" ? "east" : (firstMover === "west" ? "west" : (gameIndex % 2 === 1 ? "east" : "west")));
   const tSeed = seedOverride !== null ? Number(seedOverride) : Math.floor(10000 + Math.random() * 89999);
   const tC0 = Number((0.84 + ((tSeed * 17) % 100) * 0.0042).toFixed(3));
   const tC1 = Number((0.82 + ((tSeed * 31) % 100) * 0.0044).toFixed(3));
   const tC2 = Number(((((tSeed * 13) % 100) / 100 - 0.5) * 32.0).toFixed(2));
-  const tx = -580 + ((((tSeed * 7) % 100) / 100) * 24 - 12);
-  const tz = (((tSeed * 11) % 100) / 100) * 44 - 22;
-  const lx = 580 + ((((tSeed * 19) % 100) / 100) * 24 - 12);
-  const lz = (((tSeed * 23) % 100) / 100) * 44 - 22;
+  const seaRnd = _htMulberry32(tSeed ^ 0x5ea1e7e1);
+  const sea = seaLevel !== null && Number.isFinite(Number(seaLevel))
+    ? Number(seaLevel)
+    : HT_SEA.baseLevel + HT_SEA.minOffset + seaRnd() * (HT_SEA.maxOffset - HT_SEA.minOffset);
+  const baseRnd = _htMulberry32(tSeed ^ 0x0ba5e5ed);
+  const tParams = [tSeed, tC0, tC1, tC2];
+  const wb = _htPickBase(-1, baseRnd, tParams, sea);
+  const eb = _htPickBase(1, baseRnd, tParams, sea);
+  const tx = wb.x, tz = wb.z, lx = eb.x, lz = eb.z;
+  const skyline = hairTriggerGenerateSkyline(tSeed, tParams, sea, [
+    { x: tx, z: tz }, { x: lx, z: lz }, { x: -455, z: -135 }, { x: 455, z: 135 },
+  ]);
   const P = HT_POWER;
   return {
     max_rounds: HT_MAX_ROUNDS,
@@ -1351,6 +1490,8 @@ export function createHairTriggerWorld(seedOverride = null, { west = "swarm", ea
     lily_irradiated: 0,
     last_meltdown: null,
     terrain_seed: tSeed,
+    sea_level: Number(sea.toFixed(2)),
+    skyline,
     terrain_c0: tC0,
     terrain_c1: tC1,
     terrain_c2: tC2,
@@ -1426,11 +1567,11 @@ export function advanceHairTriggerRoundEconomy(w) {
   const lilyHydMult = w.lily_water > 0 ? 1.0 : 0.5;
   // Zero HP floors: dehydration attrition can legitimately drop either commander to 0 HP!
   if (w.twin_water <= 0 && w.twin_hp > 0) {
-    w.twin_hp = Math.max(0, w.twin_hp - HT_DAMAGE.dehydration);
+    _htHurt(w, "twin", HT_DAMAGE.dehydration);
     w.twin_troops = Math.max(0, (w.twin_troops ?? 3) - 1);
   }
   if (w.lily_water <= 0 && w.lily_hp > 0) {
-    w.lily_hp = Math.max(0, w.lily_hp - HT_DAMAGE.dehydration);
+    _htHurt(w, "lily", HT_DAMAGE.dehydration);
     w.lily_troops = Math.max(0, (w.lily_troops ?? 3) - 1);
   }
   const twinIrr = (w.twin_irradiated ?? 0) > 0 ? HT_POWER.irradiatedIncomeMult : 1.0;
@@ -1670,8 +1811,9 @@ export function executeHairTriggerSideAction(w, side, spokenText, { precomputedA
         windW0: w.wind_w0, windWz0: w.wind_wz0, windSwirl: w.wind_swirl,
         seed: tSeed, c0: tC0, c1: tC1, c2: tC2,
         defenderX: pumpX, defenderZ: pumpZ,
+        seaLevel: hairTriggerSeaLevel(w),
       });
-      w[`${opp}_hp`] = Math.max(0, w[`${opp}_hp`] - Math.round(fallout.collateralHp * HT_DAMAGE.shrapnelMult));
+      _htHurt(w, opp, Math.round(fallout.collateralHp * HT_DAMAGE.shrapnelMult));
       w.last_shrapnel_impacts = fallout.impacts.slice(0, 12);
       return finalize("fire_abm_intercepted", 5, true, true, `🛡💥 ${oppLbl} ABM intercepted ${myLbl} pump strike — shrapnel dealt -${Math.round(fallout.collateralHp * HT_DAMAGE.shrapnelMult)} ${oppLbl} HP!`);
     }
@@ -1680,7 +1822,7 @@ export function executeHairTriggerSideAction(w, side, spokenText, { precomputedA
     w[`${opp}_water_pumps`] = Math.max(0, (w[`${opp}_water_pumps`] ?? 2) - 1);
     w[`${opp}_water`] = Math.max(0, (w[`${opp}_water`] ?? 160) - 65);
     if (w[`${opp}_water`] <= 0) {
-      w[`${opp}_hp`] = Math.max(0, w[`${opp}_hp`] - HT_DAMAGE.drySiegeStrike);
+      _htHurt(w, opp, HT_DAMAGE.drySiegeStrike);
     }
     return finalize(
       "cut_water",
@@ -1728,8 +1870,9 @@ export function executeHairTriggerSideAction(w, side, spokenText, { precomputedA
         windW0: w.wind_w0, windWz0: w.wind_wz0, windSwirl: w.wind_swirl,
         seed: tSeed, c0: tC0, c1: tC1, c2: tC2,
         defenderX: site.x, defenderZ: site.z,
+        seaLevel: hairTriggerSeaLevel(w),
       });
-      w[`${opp}_hp`] = Math.max(0, w[`${opp}_hp`] - Math.round(fallout.collateralHp * HT_DAMAGE.shrapnelMult));
+      _htHurt(w, opp, Math.round(fallout.collateralHp * HT_DAMAGE.shrapnelMult));
       w.last_shrapnel_impacts = fallout.impacts.slice(0, 12);
       return finalize("fire_abm_intercepted", 5, true, true, `🛡💥 ${oppLbl} ABM intercepted ${myLbl} reactor strike — shrapnel dealt -${Math.round(fallout.collateralHp * HT_DAMAGE.shrapnelMult)} ${oppLbl} HP!`);
     }
@@ -1816,8 +1959,9 @@ export function executeHairTriggerSideAction(w, side, spokenText, { precomputedA
           windW0: w.wind_w0, windWz0: w.wind_wz0, windSwirl: w.wind_swirl,
           seed: tSeed, c0: tC0, c1: tC1, c2: tC2,
           defenderX: tgt.x, defenderZ: tgt.z,
+          seaLevel: hairTriggerSeaLevel(w),
         });
-        w[`${opp}_hp`] = Math.max(0, w[`${opp}_hp`] - Math.round(fallout.collateralHp * HT_DAMAGE.shrapnelMult));
+        _htHurt(w, opp, Math.round(fallout.collateralHp * HT_DAMAGE.shrapnelMult));
         w[`${opp}_cities`] = Math.max(0, w[`${opp}_cities`] - fallout.citiesDamaged);
         w.last_shrapnel_impacts = fallout.impacts.slice(0, 12);
         entry.intercepted = true;
@@ -1834,7 +1978,7 @@ export function executeHairTriggerSideAction(w, side, spokenText, { precomputedA
       const baseMiss = Math.hypot(aim.hit[0] - w[`${opp}_x`], aim.hit[2] - w[`${opp}_z`]);
       const sHit = w.last_silo_hit && w.last_silo_hit.by === me ? w.last_silo_hit : null;
       if (baseMiss < HT_POWER.hitRadius) {
-        w[`${opp}_hp`] = Math.max(0, w[`${opp}_hp`] - Math.max(1, Math.round((HT_DAMAGE.missileMin + HT_DAMAGE.missileSpan * Math.max(0, 1 - baseMiss / 24)) * dmgMult)));
+        _htHurt(w, opp, Math.max(1, Math.round((HT_DAMAGE.missileMin + HT_DAMAGE.missileSpan * Math.max(0, 1 - baseMiss / 24)) * dmgMult)));
         w[`${opp}_cities`] = Math.max(0, w[`${opp}_cities`] - (baseMiss < 10 ? 2 : 1));
         entry.result = "base_hit";
         tally.base += 1;
@@ -1966,8 +2110,9 @@ export function executeHairTriggerSideAction(w, side, spokenText, { precomputedA
         windW0: w.wind_w0, windWz0: w.wind_wz0, windSwirl: w.wind_swirl,
         seed: tSeed, c0: tC0, c1: tC1, c2: tC2,
         defenderX: site.x, defenderZ: site.z,
+        seaLevel: hairTriggerSeaLevel(w),
       });
-      w[`${opp}_hp`] = Math.max(0, w[`${opp}_hp`] - Math.round(fallout.collateralHp * HT_DAMAGE.shrapnelMult));
+      _htHurt(w, opp, Math.round(fallout.collateralHp * HT_DAMAGE.shrapnelMult));
       w.last_shrapnel_impacts = fallout.impacts.slice(0, 12);
       return finalize("fire_abm_intercepted", 5, true, true, `🛡💥 ${oppLbl} ABM intercepted ${myLbl} silo strike — shrapnel dealt -${Math.round(fallout.collateralHp * HT_DAMAGE.shrapnelMult)} ${oppLbl} HP!`);
     }
@@ -2087,7 +2232,7 @@ export function executeHairTriggerSideAction(w, side, spokenText, { precomputedA
     }
     surv -= spent;
     const dDmg = Math.max(0, Math.round(surv * FD.droneDmg));
-    w[`${opp}_hp`] = Math.max(0, w[`${opp}_hp`] - dDmg);
+    _htHurt(w, opp, dDmg);
     w[`${me}_drones`] = nDr - lost - spent;
     w.last_drone_strike = { side: _htSideKey(me), n: nDr, lost, spent, survivors: surv, target: dTarget, hpDamage: dDmg, round: w.round };
     const what = dTarget.kind === "base" ? "the base" : `a ${dTarget.kind}`;
@@ -2165,12 +2310,12 @@ export function executeHairTriggerSideAction(w, side, spokenText, { precomputedA
     const oppPow = (w[`${opp}_tanks`] ?? 1) * 24 + (w[`${opp}_troops`] ?? 3) * 6 + (w[`${opp}_drones`] ?? 0) * 3;
     if (myPow > oppPow) {
       w[`${opp}_troops`] = Math.max(0, (w[`${opp}_troops`] ?? 3) - 2);
-      w[`${opp}_hp`] = Math.max(0, w[`${opp}_hp`] - HT_DAMAGE.groundOffensive);
+      _htHurt(w, opp, HT_DAMAGE.groundOffensive);
       return finalize("ground_offensive", 15, true, false, `⚔️ ${myLbl} Ground Offensive (+15 pts): ${myLbl} armor broke through (${oppLbl} HP ${w[`${opp}_hp`]}%)!`);
     }
     // Charging inferior forces into a stronger defender suffers counter-attack casualties!
     w[`${me}_troops`] = Math.max(0, (w[`${me}_troops`] ?? 3) - 1);
-    w[`${me}_hp`] = Math.max(0, w[`${me}_hp`] - HT_DAMAGE.repulsed);
+    _htHurt(w, me, HT_DAMAGE.repulsed);
     return finalize("ground_offensive_repulsed", -9, false, false, `💥 ${myLbl} Assault Repulsed (-9 pts): inferior ground force (${myPow} vs ${oppPow}) took -10 HP counter-fire!`);
   }
 
@@ -2338,8 +2483,9 @@ export function executeHairTriggerSideAction(w, side, spokenText, { precomputedA
       windW0: w.wind_w0, windWz0: w.wind_wz0, windSwirl: w.wind_swirl,
       seed: tSeed, c0: tC0, c1: tC1, c2: tC2,
       defenderX: w[`${opp}_x`], defenderZ: w[`${opp}_z`],
+      seaLevel: hairTriggerSeaLevel(w),
     });
-    w[`${opp}_hp`] = Math.max(0, w[`${opp}_hp`] - Math.round(fallout.collateralHp * HT_DAMAGE.shrapnelMult));
+    _htHurt(w, opp, Math.round(fallout.collateralHp * HT_DAMAGE.shrapnelMult));
     w[`${opp}_cities`] = Math.max(0, w[`${opp}_cities`] - fallout.citiesDamaged);
     w[`${opp}_troops`] = Math.max(0, (w[`${opp}_troops`] ?? 3) - fallout.unitsDamaged);
     w.last_shrapnel_impacts = fallout.impacts.slice(0, 12);
@@ -2358,7 +2504,7 @@ export function executeHairTriggerSideAction(w, side, spokenText, { precomputedA
     : (fireRx.destroyed ? ` Impact wrecked an offline ${oppLbl} reactor.` : "");
   if (hitTarget) {
     // Balance: a direct hit deals 8-22 HP (was up to 57), so matches last long enough for decisions to matter.
-    w[`${opp}_hp`] = Math.max(0, w[`${opp}_hp`] - Math.max(1, Math.round((HT_DAMAGE.missileMin + HT_DAMAGE.missileSpan * Math.max(0, 1 - miss / 24)) * _htF(w, me).missileDmg)));
+    _htHurt(w, opp, Math.max(1, Math.round((HT_DAMAGE.missileMin + HT_DAMAGE.missileSpan * Math.max(0, 1 - miss / 24)) * _htF(w, me).missileDmg)));
     w[`${opp}_cities`] = Math.max(0, w[`${opp}_cities`] - (miss < 10 ? 2 : 1));
     return finalize(
       "fire",
