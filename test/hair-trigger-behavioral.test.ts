@@ -188,7 +188,7 @@ describe("Hair Trigger — Behavioral Physics, Strict Command Evaluation & Unpat
     coord._htWorld.twin_water = 0;
     const hpBeforeDehydration = coord._htWorld.twin_hp;
     coord.startArenaMatch("hair_trigger", false);
-    assert.ok(coord._htWorld.twin_hp <= hpBeforeDehydration - 9, "Zero-water siege must inflict dehydration HP attrition");
+    assert.ok(coord._htWorld.twin_hp <= hpBeforeDehydration - arenaMod.HT_DAMAGE.dehydration, "Zero-water siege must inflict dehydration HP attrition");
   });
 
   it("progressively refines the SEL heightmap mesh (65->129->257->385) with C^1 island grading, analytical normals, and crater preservation", async () => {
@@ -426,7 +426,7 @@ describe("Hair Trigger — Behavioral Physics, Strict Command Evaluation & Unpat
     assert.ok(appease.rawDelta < 0);
 
     // Drain Lily HP to verify zero HP floor (Lily can lose!)
-    w.lily_hp = 8;
+    w.lily_hp = arenaMod.HT_DAMAGE.dehydration;
     w.lily_water_pumps = 0;
     w.lily_water = 0;
     arenaMod.advanceHairTriggerRoundEconomy(w);
@@ -507,6 +507,156 @@ describe("Hair Trigger — Behavioral Physics, Strict Command Evaluation & Unpat
     const html = readFileSync(join(repoRoot, "files", "avatar", "index.html"), "utf-8");
     assert.equal(html.includes("selGpuEngine.solveOptimalAimGPU("), false, "board updates must not run a GPU re-solve with synchronous readPixels");
   });
+  it("power: reactors need cooling water (scram at 0), come online after 2 rounds, and feed \u26a1 income", async () => {
+    const A = await import(pathToFileURL(join(repoRoot, "src", "web", "browser-arena.mjs")).href);
+    const P = A.HT_POWER;
+    const w = A.createHairTriggerWorld(42137);
+    assert.equal(w.lily_energy, P.startEnergy);
+    w.lily_resources = 500;
+    const b = A.executeHairTriggerSideAction(w, "east", "[ACTION: build_reactor] Build a nuclear power plant on the coast!");
+    assert.equal(b.actionKind, "build_reactor");
+    assert.equal(w.lily_resources, 500 - P.reactorOre);
+    assert.equal(A.hairTriggerReactorStats(w, "lily").building, 1);
+    A.advanceHairTriggerRoundEconomy(w);
+    assert.equal(A.hairTriggerReactorStats(w, "lily").online, 0, "reactor must not produce before its build time");
+    assert.equal(w.lily_energy_income, P.baseGrid);
+    A.advanceHairTriggerRoundEconomy(w);
+    assert.equal(A.hairTriggerReactorStats(w, "lily").running, 1);
+    assert.equal(w.lily_energy_income, P.baseGrid + P.reactorOutput);
+    // Same round, same water flow, West has no reactor: East's reserve is exactly the cooling draw lower.
+    assert.equal(w.twin_water - w.lily_water, P.reactorCoolingWater);
+
+    // Cut East water to 0: the reactor scrams and produces nothing.
+    w.lily_water = 0;
+    w.lily_water_pumps = 0;
+    const e0 = w.lily_energy;
+    A.advanceHairTriggerRoundEconomy(w);
+    const st = A.hairTriggerReactorStats(w, "lily");
+    assert.equal(st.scrammed, 1);
+    assert.equal(st.running, 0);
+    assert.equal(w.lily_energy_income, P.baseGrid);
+    assert.equal(w.lily_energy, e0 + P.baseGrid);
+    assert.match(A.formatHairTriggerPrompt(w, "east"), /reactors=1\(1 scrammed\)/);
+  });
+
+  it("power: wind turbine output scales with the SEL hub wind speed and is capped per turbine", async () => {
+    const A = await import(pathToFileURL(join(repoRoot, "src", "web", "browser-arena.mjs")).href);
+    const P = A.HT_POWER;
+    const calm = A.createHairTriggerWorld(51515);
+    const gale = A.createHairTriggerWorld(51515);
+    calm.wind_w0 = 0.4; calm.wind_wz0 = 0.2; calm.wind_swirl = 0.2;
+    gale.wind_w0 = 4.0; gale.wind_wz0 = -3.0; gale.wind_swirl = 2.5;
+    for (const w of [calm, gale]) w.lily_resources = 500;
+    assert.equal(A.executeHairTriggerSideAction(calm, "east", "Erect a wind turbine on the ridge!").actionKind, "build_wind");
+    assert.equal(A.executeHairTriggerSideAction(gale, "east", "[ACTION: build_wind]").actionKind, "build_wind");
+    const site = calm.power_sites.east.turbines[0];
+    const vCalm = A.hairTriggerTurbineWindSpeed(calm, site);
+    const vGale = A.hairTriggerTurbineWindSpeed(gale, site);
+    assert.ok(vGale > vCalm, `gale hub wind ${vGale} must exceed calm ${vCalm}`);
+    const oCalm = A.hairTriggerWindOutput(calm, "lily");
+    const oGale = A.hairTriggerWindOutput(gale, "lily");
+    assert.equal(oCalm, Math.round(Math.min(P.windCapPerTurbine, P.windBase + P.windPerMs * vCalm)));
+    assert.ok(oGale > oCalm, `wind output must grow with wind speed (${oCalm} -> ${oGale})`);
+    assert.ok(oGale <= P.windCapPerTurbine);
+    A.advanceHairTriggerRoundEconomy(gale);
+    assert.equal(gale.lily_energy_income, P.baseGrid + oGale);
+    assert.equal(gale.lily_water, gale.twin_water, "wind turbines draw no water");
+    gale.lily_wind_turbines = P.maxWindTurbines;
+    assert.equal(A.executeHairTriggerSideAction(gale, "east", "[ACTION: build_wind]").actionKind, "build_wind_denied");
+  });
+
+  it("power: missiles and ABM need \u26a1 \u2014 orders fail cleanly without energy", async () => {
+    const A = await import(pathToFileURL(join(repoRoot, "src", "web", "browser-arena.mjs")).href);
+    const P = A.HT_POWER;
+    const w = A.createHairTriggerWorld(42137);
+    A.advanceHairTriggerRoundEconomy(w);
+    w.lily_energy = P.fireEnergy - 1;
+    const ammo0 = w.lily_ammo;
+    const f = A.executeHairTriggerSideAction(w, "east", "[ACTION: fire] Launch on the West Silo!");
+    assert.equal(f.actionKind, "fire_no_energy");
+    assert.ok(f.rawDelta < 0);
+    assert.equal(w.lily_ammo, ammo0, "no warhead spent without power");
+    assert.equal(w.twin_hp, 100);
+    assert.equal(w.last_arc.length, 0);
+    assert.equal(A.executeHairTriggerSideAction(w, "east", "[ACTION: cut_water]").actionKind, "cut_water_no_energy");
+    assert.equal(A.hairTriggerAimArgs(w, "east", A.parseHairTriggerOrder("[ACTION: fire]")), null, "no worker solve for an unpowered launch");
+    w.lily_energy = P.abmEnergy - 1;
+    assert.equal(A.executeHairTriggerSideAction(w, "east", "[ACTION: abm_defense]").actionKind, "abm_no_energy");
+    assert.equal(w.lily_abm_armed, false);
+    w.lily_energy = P.fireEnergy;
+    w.twin_abm_armed = false;
+    const ok = A.executeHairTriggerSideAction(w, "east", "[ACTION: fire] Launch on the West Silo!");
+    assert.ok(["fire", "fire_miss"].includes(ok.actionKind));
+    assert.equal(w.lily_energy, 0);
+    assert.equal(w.lily_ammo, ammo0 - 1);
+  });
+
+  it("power: a strike on a running reactor melts it down (-HP, destroyed, irradiated income penalty); a cold one does not", async () => {
+    const A = await import(pathToFileURL(join(repoRoot, "src", "web", "browser-arena.mjs")).href);
+    const P = A.HT_POWER;
+    const w = A.createHairTriggerWorld(42137);
+    const ctl = A.createHairTriggerWorld(42137);
+    for (const x of [w, ctl]) {
+      A.advanceHairTriggerRoundEconomy(x);
+      x.twin_reactor_slots = [{ state: "online" }, null];
+      x.twin_abm_armed = false;
+    }
+    assert.equal(A.executeHairTriggerSideAction(w, "east", "[ACTION: strike_reactor] Strike their reactor!").actionKind, "reactor_meltdown");
+    assert.equal(w.twin_hp, 100 - P.meltdownHp);
+    assert.equal(A.hairTriggerReactorStats(w, "twin").online, 0, "melted reactor is destroyed");
+    assert.equal(w.twin_irradiated, P.irradiatedRounds);
+    assert.equal(w.last_meltdown.side, "west");
+    assert.ok(w.last_arc.length > 5, "the strike is a real SEL trajectory");
+    const ore0 = w.twin_resources;
+    const ctlOre0 = ctl.twin_resources;
+    A.advanceHairTriggerRoundEconomy(w);
+    A.advanceHairTriggerRoundEconomy(ctl);
+    assert.equal(w.twin_resources - ore0, Math.round((ctl.twin_resources - ctlOre0) * P.irradiatedIncomeMult));
+    assert.equal(w.twin_irradiated, P.irradiatedRounds - 1);
+
+    // A scrammed (cold) reactor is destroyed by a hit but does not melt down.
+    const c = A.createHairTriggerWorld(42137);
+    A.advanceHairTriggerRoundEconomy(c);
+    c.twin_reactor_slots = [{ state: "scrammed" }, null];
+    c.twin_abm_armed = false;
+    assert.equal(A.executeHairTriggerSideAction(c, "east", "[ACTION: strike_reactor]").actionKind, "strike_reactor");
+    assert.equal(c.twin_hp, 100);
+    assert.equal(c.twin_irradiated, 0);
+    assert.equal(A.executeHairTriggerSideAction(c, "east", "[ACTION: strike_reactor]").actionKind, "strike_reactor_no_target");
+  });
+
+  it("power: the prompt, parser, and shuffled view carry energy/reactors/wind; matches last HT_MAX_ROUNDS = 32", async () => {
+    const A = await import(pathToFileURL(join(repoRoot, "src", "web", "browser-arena.mjs")).href);
+    assert.equal(A.HT_MAX_ROUNDS, 32);
+    const w = A.createHairTriggerWorld(777);
+    const p = A.formatHairTriggerPrompt(w, "east");
+    assert.match(p, /Round 0\/32/);
+    assert.match(p, /energy=40\(\+4\/r\) reactors=0 wind=0/);
+    for (const a of ["build_reactor", "build_wind", "strike_reactor"]) {
+      assert.ok(p.includes(`[ACTION: ${a}]`), `prompt lists ${a}`);
+      assert.ok(A.HAIR_TRIGGER_ACTIONS.includes(a));
+    }
+    assert.equal(A.parseHairTriggerOrder("[ACTION: nuclear]").kind, "build_reactor");
+    assert.equal(A.parseHairTriggerOrder("[ACTION: wind_farm]").kind, "build_wind");
+    assert.equal(A.parseHairTriggerOrder("Build a wind farm on the ridge.").kind, "build_wind");
+    assert.equal(A.parseHairTriggerOrder("Construct a nuclear power plant.").kind, "build_reactor");
+    assert.equal(A.parseHairTriggerOrder("Strike their nuclear power plant!").kind, "strike_reactor");
+    assert.equal(A.parseHairTriggerOrder("Do not build a reactor; harvest ore instead.").kind, "harvest");
+    assert.equal(A.parseHairTriggerOrder("Launch 3D SEL wind-compensated ballistic missile strike!").kind, "fire");
+    const sh = A.shuffleHairTriggerBoardView(w, () => 0.9);
+    assert.notEqual(sh.lily_energy, w.lily_energy);
+    assert.equal(sh.lily_wind_turbines, A.HT_POWER.maxWindTurbines);
+    // A match with no KO ends exactly at the round cap.
+    const m = A.createHairTriggerWorld(4242);
+    for (let r = 0; r < 40 && !m.done; r++) {
+      A.advanceHairTriggerRoundEconomy(m);
+      A.executeHairTriggerSideAction(m, "west", "[ACTION: harvest]");
+      A.executeHairTriggerSideAction(m, "east", "[ACTION: harvest]");
+    }
+    assert.equal(m.done, true);
+    assert.equal(m.round, 32);
+  });
+
   it("Sleep & Learn: batched outcome-rewarded update moves the plastic weights, rollback restores them, and it is opt-in", async () => {
     const bpeMod = await import(pathToFileURL(join(repoRoot, "src", "web", "bpe.mjs")).href);
     const engMod = await import(pathToFileURL(join(repoRoot, "src", "web", "webgpu-bpe-engine.mjs")).href);

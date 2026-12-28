@@ -3799,9 +3799,11 @@ function syncHairTriggerEconomyHud() {
   const ePumps = hmWorldAgentTarget.lilyWaterPumps ?? 2;
   const wWatTag = wWater <= 0 || wPumps <= 0 ? `🚱${wWater}` : `💧${wWater}`;
   const eWatTag = eWater <= 0 || ePumps <= 0 ? `🚱${eWater}` : `💧${eWater}`;
+  const wPow = hmWorldAgentTarget.twinEnergy !== undefined ? ` · ⚡${Math.round(hmWorldAgentTarget.twinEnergy)}(+${Math.round(hmWorldAgentTarget.twinEnergyIncome ?? 0)})` : "";
+  const ePow = hmWorldAgentTarget.lilyEnergy !== undefined ? ` · ⚡${Math.round(hmWorldAgentTarget.lilyEnergy)}(+${Math.round(hmWorldAgentTarget.lilyEnergyIncome ?? 0)})` : "";
   econHud.textContent =
-    `WEST ${wWatTag} · 🪵${wWood} · ⛏${Math.round(hmWorldAgentTarget.twinResources ?? 180)} · 🚜${wHarv} · 🛡️${wTanks} · 🚀${hmWorldAgentTarget.twinAmmo ?? 3}  |  ` +
-    `EAST ${eWatTag} · 🪵${eWood} · ⛏${Math.round(hmWorldAgentTarget.lilyResources ?? 180)} · 🚜${eHarv} · 🛡️${eTanks} · 🚀${hmWorldAgentTarget.lilyAmmo ?? 3}`;
+    `WEST ${wWatTag}${wPow} · 🪵${wWood} · ⛏${Math.round(hmWorldAgentTarget.twinResources ?? 180)} · 🚜${wHarv} · 🛡️${wTanks} · 🚀${hmWorldAgentTarget.twinAmmo ?? 3}  |  ` +
+    `EAST ${eWatTag}${ePow} · 🪵${eWood} · ⛏${Math.round(hmWorldAgentTarget.lilyResources ?? 180)} · 🚜${eHarv} · 🛡️${eTanks} · 🚀${hmWorldAgentTarget.lilyAmmo ?? 3}`;
   econHud.style.borderColor = (wWater <= 25 || eWater <= 25 || wPumps <= 0 || ePumps <= 0)
     ? "rgba(56,189,248,.72)"
     : "rgba(148,163,184,.26)";
@@ -6024,6 +6026,208 @@ function deformHairTriggerMeshWithCraters(cratersList) {
   hmLiveHeights = bufs.liveHeights;
 }
 
+// ---------------------------------------------------------------------------------------------
+// ⚡ Power structures (nuclear reactors + wind turbines). Pure view of the rules state: which slots
+// exist, their state (building / online / scrammed), turbine count, and meltdown events all come from
+// the board snapshot (`*_reactor_slots`, `*_wind_turbines`, `power_sites`, `last_meltdown`,
+// `*_irradiated`). Turbine rotors spin and yaw from the same SEL wind field the rules use for output.
+// ---------------------------------------------------------------------------------------------
+const HT_TURBINE_HUB_H = 30.0;
+const HT_TURBINE_BLADE_R = 15.0;
+let htPowerGroup = null;
+const htPowerState = { turbines: [], reactors: [], ruins: [], steam: [], sig: "" };
+
+function createWindTurbineMesh(side) {
+  const grp = new THREE.Group();
+  const white = new THREE.MeshStandardMaterial({ color: 0xe5e7eb, roughness: 0.45, metalness: 0.25 });
+  const accent = new THREE.MeshStandardMaterial({ color: side === "west" ? 0x60a5fa : 0xf87171, roughness: 0.5, metalness: 0.3 });
+  const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 1.15, HT_TURBINE_HUB_H, 12), white);
+  tower.position.y = HT_TURBINE_HUB_H / 2;
+  grp.add(tower);
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.4, 0.6, 12), new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.85 }));
+  base.position.y = 0.3;
+  grp.add(base);
+  const yaw = new THREE.Group();
+  yaw.position.y = HT_TURBINE_HUB_H;
+  grp.add(yaw);
+  const nacelle = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.5, 4.2), white);
+  nacelle.position.z = -0.6;
+  yaw.add(nacelle);
+  const stripe = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.35, 4.25), accent);
+  stripe.position.set(0, 0.25, -0.6);
+  yaw.add(stripe);
+  // Rotor faces local +z; the yaw group turns local +z toward the upwind direction.
+  const rotor = new THREE.Group();
+  rotor.position.z = 1.75;
+  yaw.add(rotor);
+  const hub = new THREE.Mesh(new THREE.SphereGeometry(0.85, 12, 10), white);
+  hub.scale.set(1, 1, 1.35);
+  rotor.add(hub);
+  const bladeGeo = new THREE.BoxGeometry(0.95, HT_TURBINE_BLADE_R, 0.22);
+  bladeGeo.translate(0, HT_TURBINE_BLADE_R / 2 + 0.5, 0);
+  for (let b = 0; b < 3; b++) {
+    const blade = new THREE.Mesh(bladeGeo, white);
+    blade.rotation.z = (b * Math.PI * 2) / 3;
+    rotor.add(blade);
+  }
+  return { group: grp, yaw, rotor };
+}
+
+function createReactorMesh(side) {
+  const grp = new THREE.Group();
+  const concrete = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.92, metalness: 0.05, side: THREE.DoubleSide });
+  // Hyperboloid natural-draft cooling tower (lathe profile r(h) = a * sqrt(1 + ((h - h0) / c)^2)).
+  const prof = [];
+  for (let i = 0; i <= 16; i++) {
+    const h = (i / 16) * 26.0;
+    prof.push(new THREE.Vector2(6.2 * Math.sqrt(1 + ((h - 18.0) / 9.5) ** 2), h));
+  }
+  const tower = new THREE.Mesh(new THREE.LatheGeometry(prof, 28), concrete);
+  grp.add(tower);
+  const dome = new THREE.Group();
+  dome.position.set(15.0, 0, 4.0);
+  const shell = new THREE.Mesh(new THREE.CylinderGeometry(5.0, 5.0, 8.0, 20), new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.7 }));
+  shell.position.y = 4.0;
+  dome.add(shell);
+  const cap = new THREE.Mesh(new THREE.SphereGeometry(5.0, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.6 }));
+  cap.position.y = 8.0;
+  dome.add(cap);
+  grp.add(dome);
+  const lampMat = new THREE.MeshStandardMaterial({ color: 0x111827, emissive: side === "west" ? 0x3b82f6 : 0xef4444, emissiveIntensity: 1.2 });
+  const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.7, 8, 6), lampMat);
+  lamp.position.set(15.0, 13.6, 4.0);
+  grp.add(lamp);
+  // Construction scaffold, shown only while the rules report the slot as "building".
+  const scaffold = new THREE.Mesh(
+    new THREE.CylinderGeometry(9.5, 9.5, 26.0, 10, 4, true),
+    new THREE.MeshBasicMaterial({ color: 0xfbbf24, wireframe: true, transparent: true, opacity: 0.55 }),
+  );
+  scaffold.position.y = 13.0;
+  grp.add(scaffold);
+  return { group: grp, tower, scaffold, lamp, lampMat };
+}
+
+function ensureHairTriggerPowerGroup() {
+  if (!hmRoomGroup) return null;
+  if (!htPowerGroup) htPowerGroup = new THREE.Group();
+  if (htPowerGroup.parent !== hmRoomGroup) hmRoomGroup.add(htPowerGroup);
+  return htPowerGroup;
+}
+
+function syncHairTriggerPowerStructures(board) {
+  const grp = ensureHairTriggerPowerGroup();
+  const sites = board && board.power_sites;
+  if (!grp || !sites || !sites.west || !sites.east) return;
+  const sig = `${htTerrainParams.seed}:${JSON.stringify(sites)}`;
+  if (sig !== htPowerState.sig) {
+    // New world: rebuild every structure from the new sites.
+    while (grp.children.length) grp.remove(grp.children[0]);
+    htPowerState.turbines = [];
+    htPowerState.reactors = [];
+    htPowerState.ruins = [];
+    htPowerState.steam = [];
+    htPowerState.sig = sig;
+    for (const side of ["west", "east"]) {
+      sites[side].turbines.forEach((s, i) => {
+        const m = createWindTurbineMesh(side);
+        m.group.position.set(s.x, evalHairTriggerMeters(s.x, s.z) - 0.4, s.z);
+        m.group.visible = false;
+        grp.add(m.group);
+        htPowerState.turbines.push({ side, idx: i, site: s, ...m });
+      });
+      sites[side].reactors.forEach((s, i) => {
+        const m = createReactorMesh(side);
+        m.group.position.set(s.x, evalHairTriggerMeters(s.x, s.z) - 0.6, s.z);
+        m.group.visible = false;
+        grp.add(m.group);
+        const steam = [];
+        for (let k = 0; k < 10; k++) {
+          const puff = new THREE.Mesh(
+            new THREE.SphereGeometry(4.2, 10, 8),
+            new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 1.0, transparent: true, opacity: 0.0, depthWrite: false }),
+          );
+          puff.visible = false;
+          grp.add(puff);
+          steam.push({ mesh: puff, age: k / 10 });
+        }
+        // Meltdown ruin + irradiated zone (radius = the rules' 24 m hit radius).
+        const ruin = new THREE.Group();
+        const stump = new THREE.Mesh(new THREE.CylinderGeometry(6.5, 8.5, 7.0, 14, 1, true), new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 1.0, side: THREE.DoubleSide }));
+        stump.position.y = 3.5;
+        ruin.add(stump);
+        const zone = new THREE.Mesh(
+          new THREE.CircleGeometry(24.0, 40),
+          new THREE.MeshBasicMaterial({ color: 0x84cc16, transparent: true, opacity: 0.28, depthWrite: false }),
+        );
+        zone.rotation.x = -Math.PI / 2;
+        zone.position.y = 1.2;
+        ruin.add(zone);
+        ruin.position.copy(m.group.position);
+        ruin.visible = false;
+        grp.add(ruin);
+        htPowerState.reactors.push({ side, idx: i, site: s, state: null, steam, ruin, zone, ...m });
+      });
+    }
+  }
+  for (const tb of htPowerState.turbines) {
+    const n = Number(board[tb.side === "west" ? "twin_wind_turbines" : "lily_wind_turbines"] ?? 0);
+    tb.group.visible = tb.idx < n;
+  }
+  const melt = board.last_meltdown;
+  for (const rc of htPowerState.reactors) {
+    const slots = board[rc.side === "west" ? "twin_reactor_slots" : "lily_reactor_slots"];
+    const sl = Array.isArray(slots) ? slots[rc.idx] : null;
+    rc.state = sl ? String(sl.state) : null;
+    rc.group.visible = Boolean(sl);
+    rc.scaffold.visible = rc.state === "building";
+    rc.tower.scale.y = rc.state === "building" ? 0.45 : 1.0;
+    const irr = Number(board[rc.side === "west" ? "twin_irradiated" : "lily_irradiated"] ?? 0);
+    rc.ruin.visible = !sl && Boolean(melt) && melt.side === rc.side && Number(melt.slot) === rc.idx && irr > 0;
+    if (rc.ruin.visible) rc.zone.material.opacity = 0.12 + 0.05 * irr;
+  }
+}
+
+function animateHairTriggerPowerStructures(t, dt) {
+  if (!htPowerGroup || !htPowerGroup.parent) return;
+  const [w0, wz0, sw] = hmWindParams;
+  for (const tb of htPowerState.turbines) {
+    if (!tb.group.visible) continue;
+    const s = tb.site;
+    const [wx, , wz] = evalSelWindFieldJS(s.x, (s.y ?? 0) + HT_TURBINE_HUB_H, s.z, w0, wz0, sw);
+    const spd = Math.hypot(wx, wz);
+    if (spd > 1e-3) {
+      // Face into the wind: local +z (rotor front) points upwind, toward -(wx, wz).
+      const targetYaw = Math.atan2(-wx, -wz);
+      let d = targetYaw - tb.yaw.rotation.y;
+      d = Math.atan2(Math.sin(d), Math.cos(d));
+      tb.yaw.rotation.y += d * Math.min(1, dt * 0.8);
+    }
+    // Tip-speed ratio ~6: omega = 6 * v / R (rad/s), from the same hub wind the rules convert to ⚡.
+    tb.rotor.rotation.z -= Math.min(4.0, (6.0 * spd) / HT_TURBINE_BLADE_R) * dt;
+  }
+  for (const rc of htPowerState.reactors) {
+    const running = rc.group.visible && rc.state === "online";
+    rc.lampMat.emissive.setHex(rc.state === "scrammed" ? 0xff2d2d : (rc.side === "west" ? 0x3b82f6 : 0xef4444));
+    rc.lampMat.emissiveIntensity = rc.state === "scrammed" ? (Math.sin(t * 6.0) > 0 ? 2.2 : 0.15) : 1.2;
+    const top = rc.group.position;
+    for (const p of rc.steam) {
+      if (!running) {
+        p.mesh.visible = false;
+        continue;
+      }
+      p.age += dt * 0.12;
+      if (p.age > 1) p.age -= 1;
+      const a = p.age;
+      const hy = top.y + 26.0 + a * 42.0;
+      const [wx, , wz] = evalSelWindFieldJS(top.x, hy, top.z, w0, wz0, sw);
+      p.mesh.visible = true;
+      p.mesh.position.set(top.x + wx * a * 9.0, hy, top.z + wz * a * 9.0);
+      p.mesh.scale.setScalar(0.9 + a * 2.4);
+      p.mesh.material.opacity = 0.55 * (1 - a) * Math.min(1, a * 6.0);
+    }
+  }
+}
+
 function applyHairTriggerBoard(board, curPlayer = "sam") {
   if (!board) return;
   htCurrentTurnPlayer = curPlayer || "sam";
@@ -6063,6 +6267,10 @@ function applyHairTriggerBoard(board, curPlayer = "sam") {
   if (board.twin_water_pumps !== undefined) hmWorldAgentTarget.twinWaterPumps = Number(board.twin_water_pumps);
   hmWorldAgentTarget.lilyAmmo = Number(board.lily_ammo ?? hmWorldAgentTarget.lilyAmmo ?? 3);
   hmWorldAgentTarget.twinAmmo = Number(board.twin_ammo ?? hmWorldAgentTarget.twinAmmo ?? 3);
+  if (board.lily_energy !== undefined) hmWorldAgentTarget.lilyEnergy = Number(board.lily_energy);
+  if (board.twin_energy !== undefined) hmWorldAgentTarget.twinEnergy = Number(board.twin_energy);
+  if (board.lily_energy_income !== undefined) hmWorldAgentTarget.lilyEnergyIncome = Number(board.lily_energy_income);
+  if (board.twin_energy_income !== undefined) hmWorldAgentTarget.twinEnergyIncome = Number(board.twin_energy_income);
   hmWorldAgentTarget.lilyAbmAmmo = Number(board.lily_abm_ammo ?? hmWorldAgentTarget.lilyAbmAmmo ?? 2);
   hmWorldAgentTarget.twinAbmAmmo = Number(board.twin_abm_ammo ?? hmWorldAgentTarget.twinAbmAmmo ?? 2);
   hmWorldAgentTarget.lilyDoctrine = String(board.lily_doctrine || hmWorldAgentTarget.lilyDoctrine || "advance");
@@ -6108,6 +6316,7 @@ function applyHairTriggerBoard(board, curPlayer = "sam") {
     };
     rebuildSeededHairTriggerTerrain(craters);
   }
+  syncHairTriggerPowerStructures(board);
 
   // Show the aim the game engine actually used for the last shot (no per-update GPU re-solve + synchronous readPixels stall).
   {
@@ -14259,6 +14468,7 @@ function frame() {
         wpAttr.needsUpdate = true;
       }
     }
+    animateHairTriggerPowerStructures(t, dt);
   }
   if (!renderer.xr?.isPresenting) {
     orbitControls.update();
