@@ -59,6 +59,21 @@ describe("Hair Trigger — regional sea level, daily tides, irregular spawns, Li
     }
   });
 
+  it("the outer ring is sea even at the lowest sea level (island coastline; the play-area land check is the test above)", () => {
+    const lo = A.HT_SEA.baseLevel + A.HT_SEA.minOffset;
+    let edge = 0, nEdge = 0;
+    for (let s = 10000; s < 10020; s++) {
+      const w = A.createHairTriggerWorld(s, { seaLevel: lo });
+      const t = [w.terrain_seed, w.terrain_c0, w.terrain_c1, w.terrain_c2];
+      for (let x = -1400; x <= 1400; x += 50) for (let z = -1200; z <= 1200; z += 50) {
+        if (Math.abs(x) < 1350 && Math.abs(z) < 1150) continue;
+        nEdge++; if (sel_terrain_seeded_js(x, z, ...t) > lo) edge++;
+      }
+    }
+    // measured 1% over 100 maps (was 88% before the outer-ring falloff)
+    assert.ok(edge / nEdge <= 0.05, `land on the map edge at the lowest sea: ${(100 * edge / nEdge).toFixed(1)}%`);
+  });
+
   it("placement rule uses the map's sea level (a site valid at -8.5 m is underwater when the sea is raised above it)", () => {
     const w = A.createHairTriggerWorld(12345, { seaLevel: -8.5 });
     const site = A.hairTriggerAutoSite(w, "west", "silo");
