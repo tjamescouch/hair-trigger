@@ -86,6 +86,16 @@ export function createLlmWorkerDispatcher(postFn) {
         return;
       }
 
+      if (type === "ingestRetina") {
+        const r = msg.rgba ? workerEngine.ingestRetinalRgba96(msg.rgba, msg.source || "eye_viewfinder") : null;
+        postFn({ type: "done", reqId, result: r });
+        return;
+      }
+      if (type === "setVisionMode") {
+        postFn({ type: "done", reqId, result: { mode: workerEngine.setVisionMode(msg.mode) } });
+        return;
+      }
+
       if (type === "generateReply") {
         if (typeof msg.cotEnabled === "boolean") workerEngine.cotEnabled = msg.cotEnabled;
         if ("temperatureOverride" in msg) workerEngine.temperatureOverride = msg.temperatureOverride;
