@@ -30,20 +30,37 @@
   - **Full 360° Meta Quest / Horizon OS WebXR (`🥽 Enter 360° Quest VR`):** Opaque `28 km` stereo clip range (`depthFar: 28000`), automatic `0 MB` `1.87M` instant-model selection on headset browsers, and a lightweight `72/90 Hz` stereo profile for quad-rotor FPV drone flight.
   - **Unified `⚙️ System Settings`, Custom Hugging Face Repo Modal & 24 MB Sharded Disk Cache:** Stream any `owner/repo`, `owner/repo@branch`, Hugging Face link, or `.npz` URL into WebGPU with persistent 24 MB browser disk-shard caching and an unobscured floating `File ▾` menu.
 
+## Power Rules (`⚡` Energy, Nuclear Reactors & Wind Turbines)
+
+All numbers live in `HT_POWER` / `HT_DAMAGE` / `HT_MAX_ROUNDS` in [`src/web/browser-arena.mjs`](src/web/browser-arena.mjs), the single rulebook used by the browser game, localhost, the probes and training data.
+
+- **Match length:** `HT_MAX_ROUNDS = 32` rounds (was 16). With no knockout the match ends after round 32 and is scored on HP, cities, tanks and pumps.
+- **Energy:** each side starts with **40 ⚡** (cap 300) and gets **+4 ⚡/round** from a small baseline grid.
+- **Energy costs:** every missile launch (`fire`, `cut_water`, `strike_reactor`) costs **15 ⚡**; arming the ABM costs **10 ⚡**. Without enough energy the order fails (`fire_no_energy`, `cut_water_no_energy`, `strike_reactor_no_energy`, `abm_no_energy`, −6/−7 pts) and no warhead or interceptor is used. Tanks, troops and everything else need no energy.
+- **Nuclear reactor — `[ACTION: build_reactor]`** (aliases `reactor`, `nuclear`, `power_plant`; plain words like "build a nuclear power plant" also work): **120 ore**, max 2 per side. It comes online on the 2nd economy tick after the order, then makes **+20 ⚡/round** as long as it can draw **6 💧/round** of cooling water (taken after pump inflow and city/troop drain). With less than 6 💧 left it **scrams** and makes 0 ⚡ that round. So cutting enemy water also cuts their power.
+- **Meltdown:** any warhead that lands within **24 m** of a *running* reactor (a deliberate `[ACTION: strike_reactor]`, or a `fire` / `cut_water` impact that happens to land there) melts it down: owner **−10 HP**, reactor destroyed, and the owner's ore income (per-round income and `harvest`) is **halved for 4 rounds** (irradiated). A hit on a scrammed reactor or a construction site destroys it with no meltdown. An armed ABM intercepts reactor strikes the same way it intercepts pump strikes.
+- **Wind turbine — `[ACTION: build_wind]`** (aliases `wind`, `wind_turbine`, `wind_farm`, `turbine`): **60 ore**, max 3 per side, online at once, no water. Each makes `min(9, 2 + 1.2·|w|)` ⚡/round, where `|w|` is the horizontal SEL wind speed (`sel_wx_js`, `sel_wz_js`) at its hub, 30 m above its site. Hub winds range from about 1 to 12 m/s depending on seed and site, so a turbine makes about 3–9 ⚡, less than a reactor.
+- **Sites:** reactor and turbine sites are fixed per seed by `computeHairTriggerPowerSites` (reactors on low, dry, flat ground near each side's coastal pump; turbines on the highest nearby ridge point behind each silo) and are stored in the board as `power_sites`.
+- **What the model sees:** the board prompt adds one clause per side, e.g. `energy=44(+24/r) reactors=1(+1 building) wind=2` (the `+N/r` forecast assumes the current water level; the enemy clause has no forecast), plus `(N scrammed)` and `irradiated=Nr` when they apply. The three new orders are listed among the choices. The shuffled-state ablation also scrambles energy, reactors, turbines and irradiation.
+- **3D view ([`files/avatar/index.html`](files/avatar/index.html)):** draws only what the rules state says. Three-blade turbines appear at their sites when built. Their rotors face into the local SEL wind and spin at a rate set by the same hub wind speed the rules turn into ⚡. Reactors show as a hyperboloid cooling tower with a containment dome. A construction site has a scaffold and a half-height tower. A running reactor gives off wind-drifted steam. A scrammed reactor has no steam and a flashing red lamp. After a meltdown there is a ruin with a 24 m irradiated zone until the irradiation ends. The economy HUD and the status row show `⚡energy(+income)`.
+- **Limitations:** wind direction and strength are fixed for a whole match (same as the ballistic wind). Turbines can't be destroyed. Energy doesn't change shot accuracy. The `+N/r` forecast ignores this round's pump inflow and drain. Missile strikes on reactors use the same argmin aim solver as other strikes, so undefended reactors are hit most of the time.
+
 ## Known Limitations & Fix Roadmap
 
 The items below are **documented honestly** and remain under active work:
 
 1. **Symmetric State-Grounded Zero-Sum Loop & Baseline Probe (`src/web/browser-arena.mjs`, `src/web/webgpu-bpe-engine.mjs`):**
    - Both West and East now receive full compact board state (`HP, ammo, ABM, ore, water, pumps, tanks, troops, DEFCON, last enemy move`), West's words drive West's physical actions on seeded terrain, `generateThoughtAndReply` causally conditions Stage-2 speech on Stage-1 thought with zero canned empty-thought fallbacks, command parsing is negation-aware (`[ACTION: ...]` + clause negation), HP floors are removed (`0 HP` = genuine defeat), `cut_water` requires ammo + `<24 m` ballistic hit, and treaties require bilateral reciprocity.
-   - **40-Episode Zero-Sum Policy Probe (`runHairTriggerPolicyProbe` vs. State-Aware West, 16 rounds, first mover alternates each episode, direct hits deal 8-22 HP):**
-     | East Policy | Win Rate | Loss Rate | Avg HP Diff | Avg Shaped Reward | KO For / Against |
-     |---|---:|---:|---:|---:|---:|
-     | State-Aware Reference (mirror match) | 50.0% | 50.0% | -1.9 | +155.0 | 20 / 20 |
-     | Shuffled-State Ablation | 10.0% | 90.0% | -35.7 | +88.7 | 4 / 28 |
-     | Uniform Random | 0.0% | 100.0% | -82.8 | +84.0 | 0 / 40 |
-     | Always-Treaty | 0.0% | 100.0% | -100.0 | -51.0 | 0 / 40 |
-   - *Caveat:* the per-turn shaped reward is not aligned with winning (Uniform Random earns +84 while losing every match), so RL should use the match outcome / HP difference as its reward, not the per-action points.
+   - **40-Episode Zero-Sum Policy Probe (`runHairTriggerPolicyProbe` vs. State-Aware West, 32 rounds, first mover alternates each episode, power rules on, direct hits deal 3-8 HP; reproduce with `node src/scripts/hair-trigger-probe.mjs 40`):**
+     | East Policy | Win Rate | Loss Rate | Avg HP Diff | Avg Shaped Reward | KO For / Against | Avg Rounds | Went Full 32 |
+     |---|---:|---:|---:|---:|---:|---:|---:|
+     | State-Aware Reference (mirror match) | 47.5% | 52.5% | -0.9 | +386.0 | 0 / 2 | 31.9 | 95% |
+     | Shuffled-State Ablation | 0.0% | 100.0% | -70.0 | +92.2 | 0 / 23 | 29.0 | 47.5% |
+     | Uniform Random | 0.0% | 100.0% | -76.2 | +197.9 | 0 / 40 | 22.3 | 0% |
+     | Always-Treaty | 0.0% | 100.0% | -100.0 | -109.0 | 0 / 40 | 17.0 | 0% |
+   - *Match length:* the cap went from 16 to 32 rounds and damage was cut (missile 8-22 → 3-8 HP, ground offensive 14 → 6, repulsed assault 10 → 5, dehydration 9 → 4/round, dry-siege pump strike 12 → 5, ABM shrapnel ×0.4). The reactor meltdown stays at −10 HP. With these numbers 95% of mirror matches between competent players run the full 32 rounds. Policies that ignore the board are still knocked out, at round 17-22 on average.
+   - *Reference policy (`selectStateAwareHairTriggerAction`):* restores water when low or when a reactor has scrammed. It builds one reactor as soon as it has 120 ore and adds wind turbines when it lacks the 15 ⚡ needed to launch. It strikes a running enemy reactor every 4th round, arms the ABM only when it has 10 ⚡, and launches only when it has 15 ⚡.
+   - *Caveat:* the per-turn shaped reward is not aligned with winning (Uniform Random earns +198 while losing every match), so RL should use the match outcome / HP difference as its reward, not the per-action points.
    - *Trained checkpoints (free-text orders, 8 matches each, earlier 57-HP damage):* Gen-3 85M produced 0% valid orders (chat-assistant questions) and Gen-1 85M 37.5% (accidental keyword matches); both lost every match. Neither checkpoint has been trained on board-state -> order data yet.
 2. **Ongoing Gen-3 Conversational & Tactical Weight Alignment:**
    - All hardcoded `-30` (`cry/tears/sob`) and `-22` (`who/why`) sampler logit masks and live `hair_trigger` online weight mutations have been removed. We also fixed a `141%` stride-vs-block-half downscale indexing bug in the HyperClone Zigzag distillation script; clean Gen-3 Zigzag (`85M → 382M → 1.61B → 382M → 85M`) checkpoints are currently training before updating the Hugging Face repositories.

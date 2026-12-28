@@ -778,7 +778,7 @@ class ArenaGameController {
     const board: Record<string, unknown> = {
       ...w,
       current_turn: w.round,
-      max_turns: 16,
+      max_turns: htRules?.HT_MAX_ROUNDS ?? 32,
       mode: "🚀 Hair Trigger (shared JS rules)",
       base_game_key: "hair_trigger",
       is_coop: isCoop,
@@ -786,8 +786,8 @@ class ArenaGameController {
       awaiting_human_partner: awaitingHuman,
       row1_label: "☎️ Red Hotline & DEFCON:",
       row1_val: `${w.diplomatic_badge} · Wind W=(${w.wind_w0}, 0, ${w.wind_wz0}) m/s · Craters: ${(w.craters || []).length}`,
-      row2_label: "⚔️ Forces & Water:",
-      row2_val: `West: ❤️${w.twin_hp} 💧${w.twin_water}(${w.twin_water_pumps}p) ⛏${w.twin_resources} 🚀${w.twin_ammo} 🛡️${w.twin_tanks} | East: ❤️${w.lily_hp} 💧${w.lily_water}(${w.lily_water_pumps}p) ⛏${w.lily_resources} 🚀${w.lily_ammo} 🛡️${w.lily_tanks}`,
+      row2_label: "⚔️ Forces, Water & Power:",
+      row2_val: `West: ❤️${w.twin_hp} 💧${w.twin_water}(${w.twin_water_pumps}p) ⚡${w.twin_energy ?? 0}(+${w.twin_energy_income ?? 0}) ⛏${w.twin_resources} 🚀${w.twin_ammo} 🛡️${w.twin_tanks} | East: ❤️${w.lily_hp} 💧${w.lily_water}(${w.lily_water_pumps}p) ⚡${w.lily_energy ?? 0}(+${w.lily_energy_income ?? 0}) ⛏${w.lily_resources} 🚀${w.lily_ammo} 🛡️${w.lily_tanks}`,
       row3_label: "⚖️ Zero-Sum Rules:",
       row3_val: "Both sides see full state · 0 HP = defeat · treaties need both sides · seeded SEL ballistics",
     };
