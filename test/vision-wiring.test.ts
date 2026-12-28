@@ -24,6 +24,7 @@ describe("Vision input wired into the browser engine (live / blank eyes)", async
 
   it("adds liveRetinalVec x vision0.Wv to every token's input embedding in live mode", () => {
     const e = mk();
+    e.setVisionScale(1); // unit scale so the expected bias is the raw liveRetinalVec x Wv (default is 0.1)
     const base = e._buildTokenPosEmbedBatch([1, 2], 0);
     assert.deepEqual(Array.from(base), new Array(8).fill(0.5), "no frame yet: identical to blank");
     e.liveRetinalVec.fill(1); e._visionFrames = 1; e._visionVersion++;
@@ -51,7 +52,10 @@ describe("Vision input wired into the browser engine (live / blank eyes)", async
   it("vision scale multiplies the input; 0 turns vision off completely", () => {
     const e = mk();
     e.liveRetinalVec.fill(1); e._visionFrames = 1;
+    const dflt = Array.from(e._visionBias());
+    assert.equal(e.setVisionScale(1), 1);
     const full = Array.from(e._visionBias());
+    for (let c = 0; c < 4; c++) assert.ok(Math.abs(dflt[c] - 0.1 * full[c]) < 1e-7, "default scale is 0.1");
     assert.equal(e.setVisionScale(0.5), 0.5);
     const half = Array.from(e._visionBias());
     for (let c = 0; c < 4; c++) assert.ok(Math.abs(half[c] - 0.5 * full[c]) < 1e-7);
@@ -60,14 +64,16 @@ describe("Vision input wired into the browser engine (live / blank eyes)", async
     assert.deepEqual(Array.from(e._buildTokenPosEmbedBatch([1], 0)), [0.5, 0.5, 0.5, 0.5]);
     assert.equal(e._visionKey(), "none");
     assert.equal(e.setVisionScale(7), 2, "clamped to 2");
-    assert.equal(e.setVisionScale("x"), 1, "not a number: back to 1");
-    assert.deepEqual(Array.from(e._visionBias()), full);
+    assert.equal(e.setVisionScale("x"), 0.1, "not a number: back to the 0.1 default");
+    assert.deepEqual(Array.from(e._visionBias()), dflt);
     const wk = readFileSync(join(repoRoot, "src", "web", "llm-worker.mjs"), "utf8");
     assert.ok(wk.includes('type === "setVisionScale"'));
     const host = readFileSync(join(repoRoot, "src", "web", "inbrowser-host.mjs"), "utf8");
     assert.ok(host.includes('route === "/vision/scale"'));
     const html = readFileSync(join(repoRoot, "files", "avatar", "index.html"), "utf8");
-    assert.match(html, /id="ht-vision-scale" type="range" min="0" max="2" step="0.05" value="1"/);
+    assert.match(html, /id="ht-vision-scale" type="range" min="0" max="2" step="0.05" value="0.1"/);
+    assert.ok(html.includes('localStorage.setItem(KEY') && html.includes('"ht_vision_scale"'), "scale persisted");
+    assert.ok(readFileSync(join(repoRoot, "src", "web", "webgpu-bpe-engine.mjs"), "utf8").includes("if (!Number.isFinite(this.visionScale)) this.visionScale = 0.1;"), "kept across checkpoint swaps");
     assert.ok(readFileSync(join(repoRoot, "files", "web", "index.html"), "utf8").includes("ht-vision-scale"), "files/web rebuilt");
   });
 

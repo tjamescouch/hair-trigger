@@ -694,7 +694,7 @@ async function _bootKinderaInBrowserImpl() {
         const body = (await parseBodyJson(init)) || {};
         engine.setVisionScale(body.scale);
       }
-      return jsonResponse({ ok: true, scale: engine.visionScale ?? 1, mode: engine.visionMode || "live", untrained: true });
+      return jsonResponse({ ok: true, scale: engine.visionScale ?? 0.1, mode: engine.visionMode || "live", untrained: true });
     }
     if (route === "/vision/frame" && method === "POST") {
       const nowVisMs = typeof performance !== "undefined" ? performance.now() : Date.now();
