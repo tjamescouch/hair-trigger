@@ -29,7 +29,7 @@ measured (see the [README](../README.md#status-what-is-and-isnt-true-today)).
 | [![Warhead nose-cone view](files/05_warhead_nose_cone.jpg)](files/05_warhead_nose_cone.jpg) | [![West commander at the silo](files/06_west_commander.jpg)](files/06_west_commander.jpg) |
 | **🚀 Warhead nose-cone view** over the snow map, during East's `[ACTION: fire]` (*"I have 3 missiles and they have 100 HP, so I fire."*). West's line here is garbled: *"Dig a second missile silo is 181 with"*. | **W: inspect West's commander and silo.** West: *"They have 2 missiles, so I launch decoys to so"* (cut off). |
 | [![East commander at night](files/07_east_commander_night.jpg)](files/07_east_commander_night.jpg) | [![FPV drone at night](files/08_fpv_drone_night.jpg)](files/08_fpv_drone_night.jpg) |
-| **E: inspect East's commander, at night.** East thinks *"I am out of missiles and have 572 ore, so I make more."* and orders `[ACTION: craft_ammo]` (+12 points). West: *"My main silo is down, so I rebuilt it."* | **🚁 FPV recon and strike drone**, flown with WASD, at night. |
+| **E: inspect East's commander, at night.** East thinks *"I am out of missiles and have 572 ore, so I make more."* and orders `[ACTION: craft_ammo]` (+12 points). West: *"My main silo is down, so I rebuilt it."* | **🚁 FPV recon and strike drone**, flown from the keyboard (Mode 2 stick layout by default; Settings → Drone keys), at night. |
 
 ## Panels
 
