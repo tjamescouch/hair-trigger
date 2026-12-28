@@ -2083,7 +2083,9 @@ async function _bootKinderaInBrowserImpl() {
       const card = document.createElement("div");
       card.id = "kw-compute-card";
 
-      const hasWebGpu = Boolean(engine.gpu);
+      // The engine's GPU lives in the LLM worker, so `engine.gpu` on this (main-thread) copy is always null: asking only it
+      // made every browser look GPU-less, which silently picked the 1.87M Mini-Lily as the start-card default.
+      const hasWebGpu = Boolean(engine.gpu || engine._workerHasGpu || (typeof navigator !== "undefined" && navigator.gpu));
       const dismissStartOverlay = () => {
         playOverlay.classList.add("hidden", "dismissed");
         playOverlay.style.display = "none";
