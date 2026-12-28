@@ -43224,7 +43224,7 @@ await window.__KINDERA_BOOT_PROMISE__;
   <div style="display:flex;gap:2px;justify-content:space-between">
     <button type="button" class="ht-cam-btn" data-htcam="auto" title="Automatic Camera Director" style="flex:1;background:rgba(59,13,17,.75);color:#fecaca;border:1px solid rgba(239,68,68,.55);border-radius:4px;padding:2px 3px;cursor:pointer;font-size:9px">🎬</button>
     <button type="button" class="ht-cam-btn" data-htcam="wide" title="Wide Continental Theatre View" style="flex:1;background:rgba(28,25,34,.85);color:#cbd5e1;border:1px solid rgba(148,163,184,.35);border-radius:4px;padding:2px 3px;cursor:pointer;font-size:9px">🏔</button>
-    <button type="button" class="ht-cam-btn" data-htcam="drone" title="FPV Recon &amp; Strike Drone (WASD · Q/E · F Strike · G Recon)" style="flex:1;background:rgba(15,41,66,.85);color:#7dd3fc;border:1px solid rgba(56,189,248,.55);border-radius:4px;padding:2px 3px;cursor:pointer;font-size:9px">🚁</button>
+    <button type="button" class="ht-cam-btn" data-htcam="drone" title="FPV Recon &amp; Strike Drone (WASD · ←/→ Yaw · Q/E Alt · F Strike · G Recon · Mouse Look · C Recenter)" style="flex:1;background:rgba(15,41,66,.85);color:#7dd3fc;border:1px solid rgba(56,189,248,.55);border-radius:4px;padding:2px 3px;cursor:pointer;font-size:9px">🚁</button>
     <button type="button" class="ht-cam-btn" data-htcam="rocket" title="Warhead Nose-Cone Perspective" style="flex:1;background:rgba(49,16,47,.8);color:#f5d0fe;border:1px solid rgba(217,70,239,.5);border-radius:4px;padding:2px 3px;cursor:pointer;font-size:9px">🚀</button>
     <button type="button" class="ht-cam-btn" data-htcam="west" title="Inspect West Commander &amp; Base" style="flex:1;background:rgba(28,25,34,.85);color:#fde68a;border:1px solid rgba(180,83,9,.55);border-radius:4px;padding:2px 3px;cursor:pointer;font-size:9px">W</button>
     <button type="button" class="ht-cam-btn" data-htcam="east" title="Inspect East Commander (Lily) &amp; Base" style="flex:1;background:rgba(28,25,34,.85);color:#99f6e4;border:1px solid rgba(19,78,74,.75);border-radius:4px;padding:2px 3px;cursor:pointer;font-size:9px">E</button>
@@ -44087,6 +44087,7 @@ renderer.domElement.addEventListener("wheel", () => {
 renderer.domElement.addEventListener("pointerdown", () => { renderer.domElement.style.cursor = "grabbing"; });
 addEventListener("pointerup", () => { renderer.domElement.style.cursor = "grab"; });
 renderer.domElement.addEventListener("dblclick", (ev) => {
+  if (htDroneFpvEnabled && hmRoomVisible) return; // drone camera: clicks are for mouse-look, not orbit pivot/reset
   if (hmRoomVisible && hmTerrainMesh) {
     // Raycast straight onto the 3D mountain terrain where the user double-clicked so orbiting pivots right around that peak/crater!
     const vpW = Math.max(1, avatarViewportWidth());
@@ -45330,6 +45331,32 @@ let hmLastGpuAimSummary = "";
 let htAutoCamEnabled = false; // Default to Wide Island & Ocean Overlook on load (`🏔 Wide`)!
 let htRocketPovEnabled = false;
 let htDroneFpvEnabled = false;
+// 🚁 Drone mouse-look (desktop only; VR keeps head tracking). A free look relative to the drone body, like turning your
+// head in the cockpit: it does NOT steer the drone (heading stays on ←/→). Yaw is wrapped to (-π, π]; the view's pitch
+// above/below the horizon is clamped to ±85°. [C] recenters; leaving the drone camera recenters too.
+const HT_DRONE_LOOK_MAX_PITCH = 85 * Math.PI / 180;
+const HT_DRONE_LOOK_SENS = 0.0025; // radians per mouse pixel
+const htDroneLook = { yaw: 0, pitch: 0, dragging: false, lastX: 0, lastY: 0 };
+function htDroneLookApply(look, dx, dy, sens = HT_DRONE_LOOK_SENS, maxPitch = HT_DRONE_LOOK_MAX_PITCH) {
+  // Mouse right turns the view right (drone yaw grows to the left); mouse up looks up.
+  const TAU = Math.PI * 2;
+  const y = look.yaw - dx * sens;
+  look.yaw = Math.PI - ((((Math.PI - y) % TAU) + TAU) % TAU);
+  look.pitch = Math.max(-maxPitch, Math.min(maxPitch, look.pitch - dy * sens));
+  return look;
+}
+function htDroneLookDir(bodyYaw, basePitch, look, maxPitch = HT_DRONE_LOOK_MAX_PITCH) {
+  // Unit view direction in world space. Forward for yaw ψ is (-sin ψ, 0, -cos ψ), as in stepFpvDronePhysics.
+  const yaw = bodyYaw + look.yaw;
+  const pitch = Math.max(-maxPitch, Math.min(maxPitch, basePitch + look.pitch));
+  const c = Math.cos(pitch);
+  return [-Math.sin(yaw) * c, Math.sin(pitch), -Math.cos(yaw) * c];
+}
+window._htDroneLook = htDroneLook; // diagnostics (yaw > 0 = looking left of the nose, pitch > 0 = up)
+function htDroneLookRecenter() {
+  htDroneLook.yaw = 0;
+  htDroneLook.pitch = 0;
+}
 let htCurrentTurnPlayer = "sam";
 let htCamGoalPos = new THREE.Vector3(0, 48, 152);
 let htCamGoalTarget = new THREE.Vector3(0, 15, -12);
@@ -48403,6 +48430,7 @@ function setHairTriggerCameraPreset(preset = "wide") {
   }
   if (preset === "drone") {
     htDroneFpvEnabled = true;
+    htDroneLookRecenter();
     htRocketPovEnabled = false;
     htAutoCamEnabled = false;
     htManualCamHoldUntil = performance.now() + 600000;
@@ -48414,6 +48442,9 @@ function setHairTriggerCameraPreset(preset = "wide") {
     return;
   }
   htDroneFpvEnabled = false;
+  htDroneLookRecenter();
+  htDroneLook.dragging = false;
+  if (document.pointerLockElement === renderer.domElement) document.exitPointerLock?.();
   const osdHide = document.getElementById("ht-drone-osd");
   if (osdHide) osdHide.style.display = "none";
   if (preset === "rocket") {
@@ -50072,6 +50103,7 @@ setTimeout(() => {
   // C&C RTS 3D Click Selection: select any Harvester, Trooper, or Battle Tank, then click terrain/crystals to direct!
   renderer.domElement.addEventListener("click", (ev) => {
     if (!hmRoomVisible || !Array.isArray(window._htHarvesters)) return;
+    if (document.pointerLockElement === renderer.domElement) return; // drone mouse-look: no visible cursor to select with
     const rect = renderer.domElement.getBoundingClientRect();
     if (rect.width < 10 || rect.height < 10) return;
     const ndc = new THREE.Vector2(
@@ -55761,6 +55793,7 @@ addEventListener("keydown", (e) => {
   if (tag === "input" || tag === "textarea" || tag === "select") return;
   const k = e.key.toLowerCase();
   if (hmRoomVisible) {
+    if (k === "c" && htDroneFpvEnabled) htDroneLookRecenter();
     if (["w", "a", "s", "d", "q", "e", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(k)) {
       htKeysDown.add(k);
       htDirectorTweenLeft = 0;
@@ -55890,6 +55923,36 @@ const htDroneOsdEl = (() => {
   document.body.appendChild(el);
   return el;
 })();
+
+// Desktop drone mouse-look input: click the 3D view to capture the mouse (Pointer Lock; Esc releases it). Where pointer
+// lock is unavailable or refused, holding the left button and dragging looks around instead.
+function htDroneLookActive() {
+  return htDroneFpvEnabled && hmRoomVisible && !renderer.xr?.isPresenting;
+}
+renderer.domElement.addEventListener("pointerdown", (ev) => {
+  if (!htDroneLookActive() || ev.button !== 0) return;
+  htDroneLook.dragging = true;
+  htDroneLook.lastX = ev.clientX;
+  htDroneLook.lastY = ev.clientY;
+  if (document.pointerLockElement !== renderer.domElement && typeof renderer.domElement.requestPointerLock === "function") {
+    try {
+      const p = renderer.domElement.requestPointerLock();
+      if (p && typeof p.catch === "function") p.catch(() => {});
+    } catch { /* drag-to-look fallback */ }
+  }
+});
+addEventListener("pointermove", (ev) => {
+  if (!htDroneLookActive()) return;
+  if (document.pointerLockElement === renderer.domElement) {
+    htDroneLookApply(htDroneLook, ev.movementX || 0, ev.movementY || 0);
+  } else if (htDroneLook.dragging) {
+    htDroneLookApply(htDroneLook, ev.clientX - htDroneLook.lastX, ev.clientY - htDroneLook.lastY);
+    htDroneLook.lastX = ev.clientX;
+    htDroneLook.lastY = ev.clientY;
+  }
+});
+addEventListener("pointerup", () => { htDroneLook.dragging = false; });
+addEventListener("blur", () => { htDroneLook.dragging = false; });
 
 const XR_VANTAGE_PRESETS = [
   { id: "valley_drone", label: "Central Valley FPV Drone", pos: (gy) => [0, Math.max(68, gy + 46), 145], yaw: 0 },
@@ -57478,13 +57541,20 @@ function frame() {
           const sinY = Math.sin(htPlayerDrone.yaw), cosY = Math.cos(htPlayerDrone.yaw);
           camera.position.set(dp.x - sinY * 1.25, dp.y - 0.22, dp.z - cosY * 1.25);
           orbitControls.target.set(dp.x - sinY * 46.0, dp.y - 6.0 - htPlayerDrone.pitchTilt * 28.0, dp.z - cosY * 46.0);
+          // Mouse-look: rotate the nose-camera's line of sight by the free-look offsets (zero offsets = the old fixed view).
+          if (htDroneLook.yaw !== 0 || htDroneLook.pitch !== 0) {
+            const bx = orbitControls.target.x - camera.position.x, by = orbitControls.target.y - camera.position.y, bz = orbitControls.target.z - camera.position.z;
+            const bDist = Math.hypot(bx, by, bz);
+            const ld = htDroneLookDir(htPlayerDrone.yaw, Math.atan2(by, Math.hypot(bx, bz)), htDroneLook);
+            orbitControls.target.set(camera.position.x + ld[0] * bDist, camera.position.y + ld[1] * bDist, camera.position.z + ld[2] * bDist);
+          }
           const agl = Math.max(0, dp.y - Math.max(evalHairTriggerMeters(dp.x, dp.z), getActiveBiomeSeaLevel()));
           const wv = htPlayerDrone.lastWindVec || [0, 0, 0];
           const windMag = Math.hypot(wv[0], wv[2]);
           const lockTxt = htPlayerDrone.lockedTarget
             ? `⊕ LOCK: ${htPlayerDrone.lockedTarget.side.toUpperCase()} ${htPlayerDrone.lockedKind.toUpperCase()} (${Math.round(htPlayerDrone.lockedDist)}m)`
             : "⊕ RETICLE SCANNING";
-          htDroneOsdEl.innerHTML = `🚁 <b>FPV STRIKE DRONE</b> · AGL <b>${Math.round(agl)}m</b> · SPD <b>${htPlayerDrone.vel.length().toFixed(1)}m/s</b> · WIND <b>${windMag.toFixed(1)}m/s</b> · <span style="color:#fde047">${lockTxt}</span><br><span style="color:#94a3b8;font-size:10px">${htPlayerDrone.lastStatusMsg} · [WASD] Pitch/Roll · [←/→] Yaw · [Q/E] Alt · [F] Strike · [G] Recon Ping</span>`;
+          htDroneOsdEl.innerHTML = `🚁 <b>FPV STRIKE DRONE</b> · AGL <b>${Math.round(agl)}m</b> · SPD <b>${htPlayerDrone.vel.length().toFixed(1)}m/s</b> · WIND <b>${windMag.toFixed(1)}m/s</b> · <span style="color:#fde047">${lockTxt}</span><br><span style="color:#94a3b8;font-size:10px">${htPlayerDrone.lastStatusMsg} · [WASD] Pitch/Roll · [←/→] Yaw · [Q/E] Alt · [F] Strike · [G] Recon Ping</span><br><span style="color:#7dd3fc;font-size:10px">🖱 ${document.pointerLockElement === renderer.domElement ? "Mouse-look ON (free look, does not steer) · [Esc] Release mouse" : "Click the view to look around with the mouse (or drag) · free look, does not steer"} · [C] Recenter view</span>`;
         } else if (htUseNicePhysics) {
           stepFpvDronePhysics(dt, 0, 0, 0, 0);
         }
@@ -57836,8 +57906,14 @@ function frame() {
     animateHtFactions(t, dt);
   }
   htDnUpdate(dt, t);
+  // Drone mouse-look owns the mouse on desktop: orbit controls are off while it is active and back on otherwise.
+  const htDroneLookOn = htDroneLookActive();
+  orbitControls.enabled = !htDroneLookOn;
+  if (!htDroneLookOn && document.pointerLockElement === renderer.domElement) document.exitPointerLock?.();
   if (!renderer.xr?.isPresenting) {
-    orbitControls.update();
+    // In the drone view, look straight at the computed line of sight (OrbitControls' polar clamp would block looking up).
+    if (htDroneLookOn) camera.lookAt(orbitControls.target);
+    else orbitControls.update();
   } else {
     updateMetaQuestWebXR(dt, performance.now());
   }
