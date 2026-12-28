@@ -15194,7 +15194,7 @@ function renderArenaState(st) {
       if (wThoughtEl) {
         wThoughtEl.textContent = lastWest?.thought
           ? String(lastWest.thought)
-          : (westThinkingNow ? "Generating raw tactical thought…" : (lastWest?.human ? "(order entered by a human, no model thought)" : (lastWest?.scripted ? "(scripted reference player: no West model loaded)" : "(no separate scratchpad emitted on last turn)")));
+          : (westThinkingNow ? "Generating raw tactical thought…" : (lastWest?.human ? "(order entered by a human, no model thought)" : (lastWest?.scripted ? "(scripted reference player: no West model loaded)" : (st.modelLoading ? `(waiting for ${st.modelLoading} to load)` : "(no separate scratchpad emitted on last turn)"))));
       }
       if (wSpeechEl) {
         wSpeechEl.textContent = wSp.clean
@@ -15209,7 +15209,7 @@ function renderArenaState(st) {
       if (eThoughtEl) {
         eThoughtEl.textContent = lastEast?.thought
           ? String(lastEast.thought)
-          : (eastThinkingNow ? "Generating raw tactical thought…" : (lastEast?.human ? "(order entered by a human, no model thought)" : "(no separate scratchpad emitted on last turn)"));
+          : (eastThinkingNow ? "Generating raw tactical thought…" : (lastEast?.human ? "(order entered by a human, no model thought)" : (lastEast?.placeholder ? "(placeholder: bootstrap Mini-Lily 1.9M ranked canned lines; Hair Trigger Lily 85M not loaded)" : (st.modelLoading ? `(waiting for ${st.modelLoading} to load)` : "(no separate scratchpad emitted on last turn)"))));
       }
       if (eSpeechEl) {
         eSpeechEl.textContent = eSp.clean

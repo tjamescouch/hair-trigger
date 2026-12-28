@@ -36316,6 +36316,8 @@ function solvePureSelArgminAim(sx, sy, sz, tx, ty, tz, w0, wz0, swirl, craters =
 }
 var HT_MAX_ROUNDS = 32;
 var HT_REPLY_TOKENS = 40;
+var HT_WEST_SCRIPTED_TAG = "[scripted reference player, no model loaded]";
+var HT_EAST_PLACEHOLDER_TAG = "[placeholder: Mini-Lily 1.9M ranking canned lines, 85M not loaded]";
 var HT_POWER = Object.freeze({
   startEnergy: 40,
   energyCap: 300,
@@ -40213,6 +40215,7 @@ ${clean}` : clean) : null;
     }
     if (!headless) this._arenaStepInFlight = true;
     const run = (async () => {
+      if (!headless && this._modelLoad) await this._waitForModelLoad();
       const gk = this.currentMatch?.gameKey || this.activeMode;
       const anyHuman = this._htSideIsHuman("west", gk) || this._htSideIsHuman("east", gk);
       if (!headless && anyHuman) return await this._htStepWithHumans(String(userOverrideHint || ""), opts);
@@ -40227,6 +40230,44 @@ ${clean}` : clean) : null;
         this._arenaStepPromise = null;
       }
     }
+  }
+  /**
+   * The browser host calls this when it starts loading the default model (`promise` settles when the load ends, in
+   * success or failure). Until then a Hair Trigger step waits, so no turn is played by the scripted reference player
+   * (West) or the bootstrap Mini-Lily ranking canned lines (East) while the real model is on its way.
+   */
+  setModelLoading(promise, label = "the model") {
+    if (!promise) {
+      this._modelLoad = null;
+      return;
+    }
+    const entry = { label: String(label || "the model"), announced: false };
+    entry.promise = Promise.resolve(promise).catch(() => null).finally(() => {
+      if (this._modelLoad === entry) this._modelLoad = null;
+    });
+    this._modelLoad = entry;
+  }
+  async _waitForModelLoad() {
+    const load = this._modelLoad;
+    if (!load || !this.engine?.isBootstrap) return;
+    if (!String(this.activeMode || "").includes("hair_trigger")) return;
+    if (!this.currentMatch || this.currentMatch.done) this.startArenaMatch(this.activeMode, false);
+    const tr = this.currentMatch?.transcript;
+    if (tr && !load.announced) {
+      load.announced = true;
+      tr.push({ speaker: "narrator", name: "Referee", text: `\u23F3 Loading ${load.label}. No turns are played until it is ready (progress is in the model pill at the top).`, delta: 0 });
+    }
+    this.onGameEvent?.(this._arenaSnapshot());
+    for (let i = 0; i < 8 && this._modelLoad && this.engine?.isBootstrap; i++) await this._modelLoad.promise;
+    if (tr && this.currentMatch?.transcript === tr) {
+      tr.push({
+        speaker: "narrator",
+        name: "Referee",
+        text: this.engine?.isBootstrap ? `\u26A0\uFE0F ${load.label} did not load. Play continues with placeholders: the scripted reference player (West) and the bootstrap Mini-Lily ranking canned lines (East).` : `\u2713 ${load.label} loaded. Play starts.`,
+        delta: 0
+      });
+    }
+    this.onGameEvent?.(this._arenaSnapshot());
   }
   /**
    * Hair Trigger with at least one human side. Model sides move on their own; a step stops as soon as an order is
@@ -40468,7 +40509,7 @@ ${clean}` : clean) : null;
         m.transcript.push({
           speaker: sc.partnerSpeaker,
           // No West model loaded (bootstrap): the order came from the hand-written reference player, so say so.
-          name: westScripted && !headless ? `${sc.partnerName} [scripted reference player, no model loaded]` : sc.partnerName,
+          name: westScripted && !headless ? `${sc.partnerName} ${HT_WEST_SCRIPTED_TAG}` : sc.partnerName,
           scripted: westScripted || void 0,
           text: sc.partnerPrompt,
           thought: westThought || void 0,
@@ -40504,6 +40545,7 @@ ${clean}` : clean) : null;
       lilyText = String(this.htEastPolicy(sc.meta.ht) || "");
     }
     let lilyThought = "";
+    let eastPlaceholder = false;
     if (!lilyText) {
       if (headless) {
         const picked = this.engine.scoreCandidateOptions(eastPromptForLily, sc.candidates, 0.35);
@@ -40511,6 +40553,7 @@ ${clean}` : clean) : null;
       } else if (this.engine.isBootstrap) {
         const picked = this.engine.scoreCandidateOptions(eastPromptForLily, sc.candidates, 0.25);
         lilyText = picked.bestOption;
+        eastPlaceholder = true;
       } else {
         const isHeavyCpuFallback = !this.engine.gpu && !this.engine._workerHasGpu && !this.engine._worker && this.engine.paramCount >= 2e7;
         const bBudget = baseKey === "sam_and_lily" ? 0 : CONCISE_WORD_BUDGETS[baseKey] ?? 10;
@@ -40595,7 +40638,7 @@ ${clean}` : clean) : null;
     if (rawWithVerbosity < 0 && !res.isSilence && pScale < 0.999) {
       verdictNote = `\u{1F331} ${skillEloLabel(eloBefore)} (${effDelta} of ${rawWithVerbosity} pts): ${rawVerdict}`;
     }
-    m.transcript.push(typedEast ? { speaker: "human_east", name: "Typed order (East, not Lily)", side: "east", human: true, typed: true, text: lilyText, delta: 0 } : { speaker: "lily", name: "Lily", text: lilyText, thought: lilyThought || void 0, delta: effDelta });
+    m.transcript.push(typedEast ? { speaker: "human_east", name: "Typed order (East, not Lily)", side: "east", human: true, typed: true, text: lilyText, delta: 0 } : eastPlaceholder ? { speaker: "lily", name: `Lily ${HT_EAST_PLACEHOLDER_TAG}`, placeholder: true, text: lilyText, delta: effDelta } : { speaker: "lily", name: "Lily", text: lilyText, thought: lilyThought || void 0, delta: effDelta });
     m.transcript.push({ speaker: "narrator", name: "Referee", text: verdictNote, delta: 0 });
     const roundClosed = endsRound || Boolean(sc.meta?.ht?.done);
     m.turn = roundClosed ? 2 : 1;
@@ -40834,6 +40877,8 @@ ${clean}` : clean) : null;
       awaitingHumanPartner: awaitingHuman,
       awaitingHumanSide,
       eastCommander: this.eastCommander,
+      // Set while the default model is still loading: model turns wait (see setModelLoading), the UI says so.
+      modelLoading: this._modelLoad ? this._modelLoad.label : null,
       currentSide: isHt ? this._htPendingSide() : null,
       currentPlayer: m.done ? "done" : m.turn === 0 ? "sam" : "lily",
       candidates: awaitingHuman ? humanCands : sc.candidates || [],
@@ -41585,6 +41630,18 @@ function assessBrowserMemory(env = {}) {
     heapFreeGb,
     summary
   };
+}
+function planDefaultModelBoot({ modelParam = "", npzParam = "", isLocalHost = false, isXrHeadset = false } = {}) {
+  const raw = String(modelParam || "").trim();
+  if (String(npzParam || "").trim()) return { kind: "npz", label: "the requested .npz" };
+  if (/^(tiny|bootstrap|mini|scratch|0|false)$/i.test(raw)) return { kind: "tiny", label: "" };
+  if (!raw && isXrHeadset) return { kind: "cache-only", label: "a cached checkpoint" };
+  if (/^(gen1|v1|v1\.0-gen1|84m-gen1)$/i.test(raw)) return { kind: "gen1", label: "the 84.3M Gen-1 model" };
+  if (/^(1\.6b|1\.61b|16b|1610m|biggest|top|kindera-biggest-lily-1\.6b)$/i.test(raw)) return { kind: "1.6b", label: "the 1.61B Biggest-Lily model" };
+  if (/^(84m|85m|gen2|golden|sawtooth)$/i.test(raw)) return { kind: "84m", label: "the 85.2M Gen-2 model" };
+  if (/^(ht|hair-trigger|hair-trigger-lily-85m|hf|kindera-lily-84m|1|true)$/i.test(raw)) return { kind: "ht", label: "Hair Trigger Lily 85M" };
+  if (raw) return { kind: "ht", label: "Hair Trigger Lily 85M" };
+  return isLocalHost ? { kind: "local-then-ht", label: "Hair Trigger Lily 85M" } : { kind: "ht", label: "Hair Trigger Lily 85M" };
 }
 function bootKinderaInBrowser() {
   if (window.__KINDERA_WEB_RUNTIME__) return Promise.resolve(window.__KINDERA_WEB_RUNTIME__);
@@ -42362,12 +42419,17 @@ Proceed anyway?`
   const searchParams = new URLSearchParams(window.location.search);
   const rawModelParam = (searchParams.get("model") || searchParams.get("hf") || "").trim();
   const isXrHeadsetBrowser = /OculusBrowser|Quest|MetaQuest|Pacific|\bVR\b|Vive|Pico/i.test(String(navigator?.userAgent || ""));
-  const wantTinyBootstrap = /^(tiny|bootstrap|mini|scratch|0|false)$/i.test(rawModelParam) || !rawModelParam && isXrHeadsetBrowser;
-  const wantGen1DeepLink = !wantTinyBootstrap && /^(gen1|v1|v1\.0-gen1|84m-gen1)$/i.test(rawModelParam);
-  const want16bDeepLink = !wantTinyBootstrap && /^(1\.6b|1\.61b|16b|1610m|biggest|top|kindera-biggest-lily-1\.6b)$/i.test(rawModelParam);
   const isLocalHost = /^(localhost|127\.0\.0\.1)$/i.test(window.location.hostname || "") || window.location.protocol === "file:";
-  const want84mDeepLink = !wantTinyBootstrap && !want16bDeepLink && !wantGen1DeepLink && (/^(ht|hair-trigger|hair-trigger-lily-85m|84m|85m|gen2|golden|hf|kindera-lily-84m|1|true)$/i.test(rawModelParam) || !isLocalHost && !isXrHeadsetBrowser && !searchParams.get("npz"));
-  const explicitGen2Param = /^(84m|85m|gen2|golden|sawtooth)$/i.test(rawModelParam);
+  const bootPlan = planDefaultModelBoot({
+    modelParam: rawModelParam,
+    npzParam: searchParams.get("npz") || "",
+    isLocalHost,
+    isXrHeadset: isXrHeadsetBrowser
+  });
+  const wantGen1DeepLink = bootPlan.kind === "gen1";
+  const want16bDeepLink = bootPlan.kind === "1.6b";
+  const want84mDeepLink = bootPlan.kind === "ht" || bootPlan.kind === "84m" || bootPlan.kind === "local-then-ht";
+  const explicitGen2Param = bootPlan.kind === "84m";
   let activeHfTierKey = want16bDeepLink ? "1.6b" : wantGen1DeepLink ? "gen1" : want84mDeepLink ? explicitGen2Param ? "84m" : "ht" : "tiny";
   const dynamicHfModels = /* @__PURE__ */ new Map();
   function syncLiveHfSelectUi(key = activeHfTierKey) {
@@ -43168,7 +43230,14 @@ Start 3.22 GB stream now?`
     });
   }
   runtime.streamHairTriggerLily = streamHairTriggerLily;
-  async function selectHuggingFaceModelByKey(key, { skipConfirm16b = false } = {}) {
+  async function selectHuggingFaceModelByKey(key, opts = {}) {
+    const load = selectHuggingFaceModelByKeyNow(key, opts);
+    if (key !== "tiny" && key !== "custom" && typeof coordinator.setModelLoading === "function") {
+      coordinator.setModelLoading(load, key === "ht" ? "Hair Trigger Lily 85M" : "the selected model");
+    }
+    return await load;
+  }
+  async function selectHuggingFaceModelByKeyNow(key, { skipConfirm16b = false } = {}) {
     if (hfDownloading && activeHfAbort) {
       try {
         activeHfAbort.abort();
@@ -43450,7 +43519,7 @@ Download 337 MB anyway?`
           ${noWebGpuNoticeHtml}
           ${modelSelectorHtml}
           <div id="kw-84m-boot-status" style="font-size:11.5px;font-weight:700;color:#fde68a;background:rgba(15,23,42,0.75);border:1px solid rgba(251,191,36,0.45);padding:8px 12px;border-radius:8px;width:100%">
-            ${defaultTier === "tiny" ? "\u{1FAB6} 1.87M Instant Model ready (0 MB \xB7 recommended for CPU-only browsers)" : want16bDeepLink ? "\u{1F451} One click enters & streams 1.61B Biggest-Lily (3.22 GB fp16)" : "\u26A1 One click enters immediately & streams 85.2M Gen-2 (338 MB)"}
+            ${defaultTier === "tiny" ? "\u{1FAB6} 1.87M Instant Model ready (0 MB \xB7 recommended for CPU-only browsers)" : want16bDeepLink ? "\u{1F451} One click enters & streams 1.61B Biggest-Lily (3.22 GB fp16)" : defaultTier === "ht" ? "\u{1F3AF} Hair Trigger Lily 85M (338 MB) loads now; turns wait until it is ready" : "\u26A1 One click enters immediately & streams 85.2M Gen-2 (338 MB)"}
           </div>
           <button id="kw-start-84m-btn" type="button" style="cursor:pointer;width:100%;padding:12px 18px;border-radius:10px;border:1px solid rgba(251,191,36,0.78);background:linear-gradient(180deg,rgba(180,83,9,0.52) 0%,rgba(15,118,110,0.42) 100%);color:#fef3c7;font:700 13px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:0.01em">
             ${tierButtonLabel(defaultTier)}
@@ -43878,10 +43947,16 @@ Disconnect from swarm?`)) {
   } else {
     mountCheckpointToolbar();
   }
+  let releaseBootGate = null;
+  if (bootPlan.kind !== "tiny" && typeof coordinator.setModelLoading === "function") {
+    coordinator.setModelLoading(new Promise((resolve) => {
+      releaseBootGate = resolve;
+    }), bootPlan.label || "the model");
+  }
   void (async () => {
     try {
-      const urlParam = new URLSearchParams(window.location.search).get("npz");
-      if (urlParam) {
+      if (bootPlan.kind === "npz") {
+        const urlParam = searchParams.get("npz");
         updateHudPill(`\u23F3 Fetching ${urlParam.split("/").pop()}\u2026`);
         const r = await nativeFetch(urlParam);
         if (r.ok) {
@@ -43904,70 +43979,57 @@ Disconnect from swarm?`)) {
         await new Promise((r) => setTimeout(r, 450));
         const bootMem = assessBrowserMemory({ gpuMaxBufferSize: engine.gpu?.device?.limits?.maxBufferSize || 0 });
         if (!bootMem.lowMemory) {
-          const cached16b = Boolean(await readCachedHfBlob(HF_BIGGEST_16B_URL, 900 * 1024 * 1024));
-          const playOv = document.getElementById("yt-play-overlay");
-          if (!cached16b && !rawModelParam && playOv && !playOv.classList.contains("hidden")) {
-            const st = document.getElementById("kw-84m-boot-status");
-            if (st) st.textContent = "\u{1F451} Click Enter to download & cache 1.61B (3.22 GB), or open \u2699\uFE0F Model Selection above";
-            updateHudPill();
-            return;
-          }
           await streamHuggingFace16B({ skipConfirm: true });
           return;
         }
         updateHudPill("\u26A0\uFE0F 1.61B auto-download paused (<8 GB RAM)");
         return;
       }
+      if (bootPlan.kind === "local-then-ht" || bootPlan.kind === "cache-only") {
+        const cached = await loadCheckpointFromIdb(({ loaded, total }) => {
+          if (loaded % 10 === 0 || loaded === total) updateHudPill(`\u23F3 Restoring IndexedDB (${loaded}/${total})\u2026`);
+        });
+        if (cached && cached.tensors && cached.tensors["embed0.Em"]) {
+          await engine.hotSwapTensors(cached.tensors, cached.shapes, cached.meta.checkpointName || "cached_lily.npz");
+          updateHudPill();
+          broadcastSseNamed("mech", engine.getMechInterp());
+          broadcastSseNamed("game", coordinator.getState());
+          return;
+        }
+        try {
+          const defResp = await nativeFetch(new URL("./checkpoints/default.npz", window.location.href), { method: "GET" });
+          if (defResp.ok && (defResp.headers.get("content-type") || "").indexOf("text/html") === -1) {
+            const blob = await defResp.blob();
+            if (blob.size > 1024) {
+              await loadNpzBlobIntoRuntime(blob, "default.npz", true);
+              return;
+            }
+          }
+        } catch {
+        }
+      }
       if (want84mDeepLink) {
         await new Promise((r) => setTimeout(r, 800));
         const bootMem = assessBrowserMemory({ gpuMaxBufferSize: engine.gpu?.device?.limits?.maxBufferSize || 0 });
         if (!bootMem.lowMemory) {
-          const playOv = document.getElementById("yt-play-overlay");
-          if (playOv && !playOv.classList.contains("hidden")) {
-            const st = document.getElementById("kw-84m-boot-status");
-            if (st) st.textContent = "\u26A1 Ready: pick Gen-2 85.2M, Gen-1 84.3M, or 1.61B above & click Enter";
-            updateHudPill();
+          const selTier = document.getElementById("kw-model-tier-select")?.value;
+          if (explicitGen2Param || selTier === "84m") {
+            await streamHuggingFace84M();
             return;
           }
-          const selTier = document.getElementById("kw-model-tier-select")?.value;
           if (selTier === "gen1") {
             await streamHuggingFaceGen1();
             return;
           }
-          if (!selTier || selTier === "ht") {
-            await streamHairTriggerLily();
-            return;
-          }
-          if (selTier !== "84m") return;
-          await streamHuggingFace84M();
+          await streamHairTriggerLily();
           return;
         }
-        updateHudPill("\u26A0\uFE0F 84M auto-download paused (<8 GB RAM)");
+        updateHudPill("\u26A0\uFE0F 85M auto-download paused (<8 GB RAM): placeholder play, pick a model in \u2699\uFE0F Settings");
         return;
-      }
-      const cached = await loadCheckpointFromIdb(({ loaded, total }) => {
-        if (loaded % 10 === 0 || loaded === total) updateHudPill(`\u23F3 Restoring IndexedDB (${loaded}/${total})\u2026`);
-      });
-      if (cached && cached.tensors && cached.tensors["embed0.Em"]) {
-        await engine.hotSwapTensors(cached.tensors, cached.shapes, cached.meta.checkpointName || "cached_lily.npz");
-        updateHudPill();
-        if (engine.paramCount >= 8e7 && engine.paramCount <= 9e7) {
-          const btn84 = document.getElementById("kw-load-hf-84m");
-          if (btn84) btn84.textContent = "\u2713 84M Active";
-        }
-        broadcastSseNamed("mech", engine.getMechInterp());
-        broadcastSseNamed("game", coordinator.getState());
-        return;
-      }
-      const defResp = await nativeFetch(new URL("./checkpoints/default.npz", window.location.href), { method: "GET" });
-      if (defResp.ok && (defResp.headers.get("content-type") || "").indexOf("text/html") === -1) {
-        const blob = await defResp.blob();
-        if (blob.size > 1024) {
-          await loadNpzBlobIntoRuntime(blob, "default.npz", true);
-          return;
-        }
       }
     } catch {
+    } finally {
+      releaseBootGate?.();
     }
     updateHudPill();
   })();
@@ -58101,7 +58163,7 @@ function renderArenaState(st) {
       if (wThoughtEl) {
         wThoughtEl.textContent = lastWest?.thought
           ? String(lastWest.thought)
-          : (westThinkingNow ? "Generating raw tactical thought…" : (lastWest?.human ? "(order entered by a human, no model thought)" : (lastWest?.scripted ? "(scripted reference player: no West model loaded)" : "(no separate scratchpad emitted on last turn)")));
+          : (westThinkingNow ? "Generating raw tactical thought…" : (lastWest?.human ? "(order entered by a human, no model thought)" : (lastWest?.scripted ? "(scripted reference player: no West model loaded)" : (st.modelLoading ? `(waiting for ${st.modelLoading} to load)` : "(no separate scratchpad emitted on last turn)"))));
       }
       if (wSpeechEl) {
         wSpeechEl.textContent = wSp.clean
@@ -58116,7 +58178,7 @@ function renderArenaState(st) {
       if (eThoughtEl) {
         eThoughtEl.textContent = lastEast?.thought
           ? String(lastEast.thought)
-          : (eastThinkingNow ? "Generating raw tactical thought…" : (lastEast?.human ? "(order entered by a human, no model thought)" : "(no separate scratchpad emitted on last turn)"));
+          : (eastThinkingNow ? "Generating raw tactical thought…" : (lastEast?.human ? "(order entered by a human, no model thought)" : (lastEast?.placeholder ? "(placeholder: bootstrap Mini-Lily 1.9M ranked canned lines; Hair Trigger Lily 85M not loaded)" : (st.modelLoading ? `(waiting for ${st.modelLoading} to load)` : "(no separate scratchpad emitted on last turn)"))));
       }
       if (eSpeechEl) {
         eSpeechEl.textContent = eSp.clean
