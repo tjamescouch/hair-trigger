@@ -163,6 +163,7 @@ describe("Hair Trigger — procedural skyline and opaque horizon mountains", asy
     assert.ok(i > 0);
     assert.match(html.slice(i, i + 120), /transparent: false/);
     assert.ok(!html.includes("gl_FragColor = vec4(col, clamp(wispyOpacity"));
-    assert.ok(html.includes("syncHairTriggerSkyline(board);"));
+    // cityBoard is the board itself unless a human side is under fog of war (then its fogged city list)
+    assert.ok(html.includes("syncHairTriggerSkyline(cityBoard);"));
   });
 });

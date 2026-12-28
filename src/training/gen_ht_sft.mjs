@@ -63,11 +63,12 @@ function reasonFor(w, side, order) {
     case "cut_water": return `I have ${ammo} missiles and they have ${w[`${opp}_water_pumps`]} pumps, so I cut their water.`;
     case "fire": return `I have ${ammo} missiles and they have ${w[`${opp}_hp`]} HP, so I fire.`;
     case "salvo": return `I have ${ammo} missiles and ${en} energy, so I fire a salvo.`;
-    case "craft_ammo": return `I am out of missiles and have ${ore} ore, so I make more.`;
+    case "craft_ammo": return /leader/i.test(order) ? `The enemy leader is in sight but I have no missiles, so I make one.` : `I am out of missiles and have ${ore} ore, so I make more.`;
     case "build_reactor": return `Energy is ${en} and I have ${ore} ore, so I build a reactor.`;
     case "build_wind": return `Energy is ${en}, so I build a wind turbine.`;
     case "build_silo": return /Rebuild/i.test(order) ? `My main silo is down, so I rebuild it.` : `I have ${ore} ore and ${en} energy, so I build a silo.`;
     case "harden_silo": return `I have ${ore} ore, so I harden a silo.`;
+    case "snipe": return `The enemy leader is in sight and I have ${ammo} missiles, so I strike the leader.`;
     case "strike_silo": return `They have a known silo and I have ${ammo} missiles, so I strike it.`;
     case "strike_reactor": return `They have a running reactor and I have ${ammo} missiles, so I strike it.`;
     case "build_drones": return `I have ${ore} ore, so I build more drones.`;
@@ -91,8 +92,34 @@ const policies = {
 };
 const pick = () => { const r = rng(); return r < 0.5 ? "smart" : (r < 0.85 ? "random" : "fire"); };
 
+// Human-commander matches (HT_CMDR): in a share of matches one side gets a commander avatar moved by a SCRIPTED
+// walker (not a person, not a model): each round it walks its full budget toward a target picked at match start,
+// either the nearest enemy structure (so it gets spotted and the other side's prompt carries ` leader@X,Z`) or a
+// random point. Blocked steps try turning up to 120 degrees. The walker's own side still has a board prompt (its
+// labels are the reference player's); only the other side can see the leader line.
+const CMDR_SHARE = Number(process.env.HT_CMDR_SHARE ?? 0.3);
+function scriptedWalk(w, side, target) {
+  for (let i = 0; i < 60; i++) {
+    const c = w[`${side}_cmdr`];
+    if (!c || !c.alive || w.done) return;
+    const dx = target.x - c.x, dz = target.z - c.z;
+    if (Math.hypot(dx, dz) < 20) return;
+    const a0 = Math.atan2(dz, dx);
+    let moved = false;
+    for (const da of [0, 30, -30, 60, -60, 90, -90, 120, -120]) {
+      const a = a0 + (da * Math.PI) / 180;
+      const r = A.hairTriggerWalkCommander(w, side, Math.cos(a), Math.sin(a), 0.5);
+      if (r.moved > 0) { moved = true; break; }
+      if (r.left <= 0 || !r.ok) return;
+    }
+    if (!moved) return;
+  }
+}
+
 const fd = fs.openSync(out, "w");
 let n = 0;
+let cmdrMatches = 0;
+let leaderLines = 0;
 const counts = {};
 for (let ep = 0; ep < matches; ep++) {
   const w = A.createHairTriggerWorld(1000 + (ep + Number(process.argv[5] || 0)) * 37);
@@ -103,6 +130,7 @@ for (let ep = 0; ep < matches; ep++) {
     const other = side === "east" ? "west" : "east";
     const prompt = A.formatHairTriggerPrompt(w, side, lastText[other], side === "east" ? w.last_west_action : w.last_east_action);
     const label = A.selectStateAwareHairTriggerAction(w, side);
+    if (/ leader@/.test(prompt)) leaderLines++;
     const thought = reasonFor(w, side, label);
     const { promptStr } = fmt([{ role: "user", content: prompt }, { role: "thought", content: thought }], 512, 40, { promptOpenPrefix: '"' });
     // promptStr = '"<prompt>" said James.\nLily thought, "<thought>"\n"'  -> target = order + '" said Lily.'
@@ -115,12 +143,25 @@ for (let ep = 0; ep < matches; ep++) {
     A.executeHairTriggerSideAction(w, side, played);
     lastText[side] = played;
   };
+  let walker = null;
+  if (rng() < CMDR_SHARE) {
+    const side = rng() < 0.5 ? "west" : "east";
+    const e = side === "west" ? "lily" : "twin";
+    const enemyPts = [{ x: w[`${e}_x`], z: w[`${e}_z`] }, { x: side === "west" ? 455 : -455, z: side === "west" ? 135 : -135 }];
+    A.hairTriggerEnableCommander(w, side);
+    const c = w[`${side}_cmdr`];
+    enemyPts.sort((p, q) => Math.hypot(p.x - c.x, p.z - c.z) - Math.hypot(q.x - c.x, q.z - c.z));
+    const target = rng() < 0.6 ? enemyPts[0] : { x: (side === "west" ? -1 : 1) * (100 + rng() * 500), z: (rng() * 2 - 1) * 380 };
+    walker = { side, target };
+    cmdrMatches++;
+  }
   for (let r = 0; r < 16 && !w.done; r++) {
     A.advanceHairTriggerRoundEconomy(w);
+    if (walker) { A.advanceHairTriggerCommanders(w); if (!w.done) scriptedWalk(w, walker.side, walker.target); }
     if (w.done) break;
     if (eastFirst) { turn("east"); if (!w.done) turn("west"); }
     else { turn("west"); if (!w.done) turn("east"); }
   }
 }
 fs.closeSync(fd);
-console.log(JSON.stringify({ out, examples: n, matches, labelCounts: counts }));
+console.log(JSON.stringify({ out, examples: n, matches, cmdrMatches, leaderLines, labelCounts: counts }));

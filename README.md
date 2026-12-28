@@ -23,6 +23,11 @@ The model runs in the browser on WebGPU. The physics (terrain, wind field, balli
   **No win rate against any opponent has been measured.** **It was trained before the population rules** (cities, unit
   cap, unrest; see below): it has never seen the `units=` / `unrest=` board fields and needs retraining
   ([plan](src/training/README.md)).
+- **Playing as a human, you are on the ground:** your commander avatar walks the map in first person and can be
+  killed by what the rules resolve (warheads, salvos, shrapnel, drone strikes, enemy troops); that loses the match.
+  Your only scouting is your recon drone and your drone strikes (fog of war). **The AI sees the whole board**, but
+  learns where you are only when it spots you. The shipped model was not trained on that `leader@` line or the
+  `snipe` order; only the reference player uses them so far. Details: [docs](docs/rules-and-engine.md#human-commander-avatar-decapitation-recon-drone-and-fog-of-war).
 - **No fakes:** speech and thought bubbles show the model's raw output. There is no canned fallback text and no
   hand-tuned logit mask. The 3D view shows only what the rules resolved.
 - **Vision is wired in but untrained:** the eye image is added to the model's input in the browser engine. The

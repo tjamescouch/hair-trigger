@@ -13,11 +13,13 @@ describe("Hair Trigger — Spacebar cycles the 3D camera modes", () => {
     assert.ok(m, "htNextCameraPreset present");
     const next = new Function(`${m[0].replace("cycle = htCameraPresetCycle()", "cycle")}; return htNextCameraPreset;`)();
     const modes = [...html.matchAll(/class="ht-cam-btn" data-htcam="([a-z]+)"/g)].map((x) => x[1]);
-    assert.deepEqual(modes, ["auto", "wide", "drone", "rocket", "west", "east"]);
+    // "walk" (👣, the human commander's first-person view) is hidden, and so out of the cycle, unless a human commands a side
+    assert.deepEqual(modes, ["auto", "wide", "drone", "walk", "rocket", "west", "east"]);
     let cur = "auto";
     const seen = [];
     for (let i = 0; i < modes.length; i++) { cur = next(cur, modes); seen.push(cur); }
-    assert.deepEqual(seen, ["wide", "drone", "rocket", "west", "east", "auto"]);
+    assert.deepEqual(seen, ["wide", "drone", "walk", "rocket", "west", "east", "auto"]);
+    assert.match(html, /filter\(\(b\) => b\.style\.display !== "none"\)/);
     assert.equal(next("unknown", modes), "auto");
   });
 

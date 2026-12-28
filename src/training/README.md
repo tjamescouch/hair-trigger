@@ -27,6 +27,32 @@ node src/training/tok_ht_sft.mjs ht_sft.jsonl ht_sft_tok.jsonl      # game BPE; 
 * The board prompt plus reason plus order must fit the model's 512-token context. There is a test that the
   worst-case prompt is at most 400 tokens.
 
+### Human commander (`leader@X,Z`, `snipe`): the shipped model was never trained on it
+
+When a person plays a side, that side has a commander avatar (`HT_CMDR`, see `docs/rules-and-engine.md`). When an AI
+side spots it, the AI's prompt gets ` leader@X,Z` and the order `snipe`; the reference player then snipes (or forges a
+warhead to). `gen_ht_sft.mjs` now gives one side a commander in a share of matches (`HT_CMDR_SHARE`, default 0.3),
+moved by a **scripted walker** (not a person, not a model): toward the nearest enemy structure (60%) or a random
+point on its own half. A regenerated copy (not in git; same 16 x 40 matches, seeds 21-36) has **19,663 examples**
+(fewer than before because decapitations end some matches early), longest 430 tokens, from 186 walker matches;
+**150 prompts carry the leader line, 68 labels are `snipe` and 13 are "forge a warhead for the leader"**. That is a
+small share; a model trained on it may not learn the line well, and none has been trained yet. **The default model,
+`hair-trigger-lily-85m`, has never seen the line or the order.**
+
+`cmdr_baseline.mjs` plays reference player vs reference player with one side's avatar moved by the scripted walker
+(bunker / scout / wander) and reports wins, decapitations by cause and how often the leader line appeared.
+Measured (`node src/training/cmdr_baseline.mjs 40 1`, 40 games per mode, first mover and walker side alternate;
+scripted on both sides, so this says nothing about the model or about a person):
+
+| walker | walker side wins | decapitations | prompts with the leader line | snipes ordered | mean rounds |
+|---|---|---|---|---|---|
+| bunker (stays home) | 18/40 | 0 | 0 / 1,155 | 0 | 29.0 |
+| scout (walks to the nearest enemy structure) | 10/40 | 22 (all warhead impact) | 88 / 654 | 50 | 16.4 |
+| wander (random point on its own half) | 18/40 | 2 (warhead impact, never spotted: stray hits) | 0 / 1,107 | 0 | 27.8 |
+
+So walking up to the enemy as the scripted walker does is usually fatal against the reference player; 40 games per
+mode is a small sample.
+
 ### Population rules (cities, unit cap, unrest): the shipped model predates them
 
 The population rules (`HT_POP` in `browser-arena.mjs`, see `docs/rules-and-engine.md`) changed both the rules and the

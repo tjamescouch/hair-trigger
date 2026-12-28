@@ -197,7 +197,9 @@ describe("Hair Trigger — population, unit cap, unrest and defection (HT_POP)",
     assert.equal(styleFor({ x: 390, z: 0, city: 3 }, board), "glass");
     // the skyline is rebuilt when an owner changes, the rings are drawn from board.cities, the HUD from board.population
     assert.match(page, /const owners = Array\.isArray\(board\?\.cities\) \? board\.cities\.map\(\(c\) => c\.owner\[0\]\)\.join\(""\) : "";/);
-    assert.match(page, /syncHairTriggerSkyline\(board\);\n  syncHairTriggerCityRings\(board\);\n  hmWorldAgentTarget\.population = board\.population \|\| null;/);
+    // (under fog of war the human side's view passes the rules' fogged city list instead, see human-avatar-fog.test.ts)
+    assert.match(page, /syncHairTriggerSkyline\(cityBoard\);\n  syncHairTriggerCityRings\(cityBoard\);\n  hmWorldAgentTarget\.population = board\.population \|\| null;/);
+    assert.match(page, /const cityBoard = board\.ht_fog && Array\.isArray\(board\.ht_fog\.cities\) && htCmdr\.fogSide\n\s*\? \{ \.\.\.board, cities: board\.ht_fog\.cities/);
     assert.match(page, /units \$\{p\.units\}\/\$\{p\.cap\}/);
   });
 });
