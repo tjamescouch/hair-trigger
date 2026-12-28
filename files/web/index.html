@@ -40877,10 +40877,6 @@ await window.__KINDERA_BOOT_PROMISE__;
   <div id="lily-thought-cloud-text"></div>
 </div>
 <div id="ht-tactical-overlay" style="display:none;position:fixed;inset:0;pointer-events:none;z-index:24;font:700 10px/1.25 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.04em">
-  <svg id="ht-bubble-tethers" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible">
-    <line id="ht-west-tether-line" x1="140" y1="170" x2="240" y2="320" stroke="rgba(251,146,60,0.48)" stroke-width="1.6" stroke-dasharray="4 4" />
-    <line id="ht-east-tether-line" x1="900" y1="170" x2="780" y2="320" stroke="rgba(45,212,191,0.48)" stroke-width="1.6" stroke-dasharray="4 4" />
-  </svg>
   <div id="ht-west-chat-bubble" class="ht-cmd-bubble" aria-live="polite">
     <div class="ht-cb-hdr" style="color:#fdba74">
       <span id="ht-west-bubble-title">👯‍♀️ WEST · LILY'S TWIN</span>
@@ -43049,7 +43045,7 @@ const HT_BIOME_STYLES = {
   beach: {
     label: "🏝️ TROPICAL ARCHIPELAGO",
     fogHex: 0x1a3548, fogDensity: 0.00018,
-    waterOffset: 4.2, hasWater: true,
+    waterOffset: 0.0, hasWater: true,
     skyHorizon: [0.36, 0.58, 0.72], skyTop: [0.05, 0.16, 0.34], skyGlow: [0.38, 0.24, 0.10],
     shallowCol: [0.08, 0.62, 0.64], deepCol: [0.018, 0.12, 0.28], skyReflect: [0.42, 0.68, 0.82],
     eyeSkyTop: [38, 98, 158], eyeSkyBot: [128, 184, 212],
@@ -43057,7 +43053,7 @@ const HT_BIOME_STYLES = {
   desert: {
     label: "🏜️ RED-ROCK BADLANDS",
     fogHex: 0x3b2316, fogDensity: 0.00021,
-    waterOffset: -5.5, hasWater: true,
+    waterOffset: 0.0, hasWater: true,
     skyHorizon: [0.56, 0.33, 0.17], skyTop: [0.16, 0.09, 0.08], skyGlow: [0.34, 0.16, 0.04],
     shallowCol: [0.14, 0.48, 0.44], deepCol: [0.04, 0.16, 0.20], skyReflect: [0.58, 0.36, 0.20],
     eyeSkyTop: [96, 56, 38], eyeSkyBot: [182, 118, 72],
@@ -43065,7 +43061,7 @@ const HT_BIOME_STYLES = {
   jungle: {
     label: "🌴 EMERALD RAINFOREST",
     fogHex: 0x142822, fogDensity: 0.00022,
-    waterOffset: 2.4, hasWater: true,
+    waterOffset: 0.0, hasWater: true,
     skyHorizon: [0.22, 0.38, 0.32], skyTop: [0.04, 0.11, 0.14], skyGlow: [0.18, 0.24, 0.10],
     shallowCol: [0.06, 0.42, 0.34], deepCol: [0.015, 0.11, 0.14], skyReflect: [0.24, 0.42, 0.36],
     eyeSkyTop: [32, 68, 62], eyeSkyBot: [92, 138, 118],
@@ -43073,7 +43069,7 @@ const HT_BIOME_STYLES = {
   volcanic: {
     label: "🌋 OBSIDIAN CALDERA",
     fogHex: 0x151118, fogDensity: 0.00021,
-    waterOffset: 0.5, hasWater: true,
+    waterOffset: 0.0, hasWater: true,
     skyHorizon: [0.24, 0.10, 0.11], skyTop: [0.025, 0.028, 0.048], skyGlow: [0.28, 0.07, 0.03],
     shallowCol: [0.065, 0.205, 0.255], deepCol: [0.015, 0.042, 0.078], skyReflect: [0.24, 0.12, 0.115],
     eyeSkyTop: [78, 52, 58], eyeSkyBot: [132, 86, 90],
@@ -43081,15 +43077,15 @@ const HT_BIOME_STYLES = {
   arctic: {
     label: "❄️ GLACIAL FJORD",
     fogHex: 0x1a2636, fogDensity: 0.00019,
-    waterOffset: 2.0, hasWater: true,
+    waterOffset: 0.0, hasWater: true,
     skyHorizon: [0.28, 0.40, 0.54], skyTop: [0.04, 0.08, 0.18], skyGlow: [0.14, 0.26, 0.32],
     shallowCol: [0.14, 0.42, 0.56], deepCol: [0.02, 0.08, 0.19], skyReflect: [0.36, 0.50, 0.66],
     eyeSkyTop: [46, 72, 108], eyeSkyBot: [122, 156, 192],
   },
   martian: {
-    label: "🪐 MARTIAN CANYON",
+    label: "🪐 MARTIAN BRINE SEA",
     fogHex: 0x2c1614, fogDensity: 0.00022,
-    waterOffset: -45.0, hasWater: false,
+    waterOffset: 0.0, hasWater: true,
     skyHorizon: [0.46, 0.21, 0.16], skyTop: [0.11, 0.05, 0.08], skyGlow: [0.32, 0.10, 0.05],
     shallowCol: [0.20, 0.14, 0.18], deepCol: [0.07, 0.04, 0.08], skyReflect: [0.44, 0.22, 0.18],
     eyeSkyTop: [88, 42, 44], eyeSkyBot: [158, 84, 66],
@@ -43959,6 +43955,7 @@ const UNIT_MAX_GRADIENT = Object.freeze({
 window.UNIT_MAX_GRADIENT = UNIT_MAX_GRADIENT;
 
 // Seeded & constant-randomized 2.8 km landmass & analytical ('[x], '[z]) gradients compiled from sel/hair_trigger_ballistics.sel!
+// One constant sea level on every map: the ocean always fills the horizon; only the amount of land varies by seed.
 function getActiveBiomeSeaLevel() {
   const bStyle = HT_BIOME_STYLES[htTerrainParams.biome] || HT_BIOME_STYLES.volcanic;
   if (bStyle.hasWater === false) return -999.0;
@@ -45942,6 +45939,22 @@ function applyHairTriggerBoard(board, curPlayer = "sam") {
         })
       );
       hmRoomGroup.add(hmArcLine);
+      // Dotted aim ray straight out of the launcher along the solved launch direction (elevation + azimuth):
+      // shows where the cannon is pointed; the solid arc shows how wind bends the shot away from that line.
+      if (pts.length >= 2) {
+        if (window._htAimRay) { hmRoomGroup.remove(window._htAimRay); window._htAimRay.geometry.dispose(); }
+        const dir = pts[1].clone().sub(pts[0]);
+        if (dir.lengthSq() > 1e-6) {
+          dir.normalize();
+          const rayGeo = new THREE.BufferGeometry().setFromPoints([pts[0].clone(), pts[0].clone().addScaledVector(dir, 180)]);
+          window._htAimRay = new THREE.Line(rayGeo, new THREE.LineDashedMaterial({
+            color: board.last_shooter === "lily" ? 0x5eead4 : 0xff5a36,
+            dashSize: 4, gapSize: 4, transparent: true, opacity: 0.75, fog: false,
+          }));
+          window._htAimRay.computeLineDistances();
+          hmRoomGroup.add(window._htAimRay);
+        }
+      }
       hmActiveArc = pts;
       hmActiveArcT = 0.001;
       if (hmShellMesh) {
@@ -45957,14 +45970,15 @@ function applyHairTriggerBoard(board, curPlayer = "sam") {
       if (hmAbmState.mesh) hmAbmState.mesh.visible = false;
       if (hmAbmState.trailLine) hmAbmState.trailLine.visible = false;
       const defAbmStock = incomingToEast ? (hmWorldAgentTarget.lilyAbmAmmo ?? 2) : (hmWorldAgentTarget.twinAbmAmmo ?? 2);
-      if (defenderAlive && !defenderDuck && defAbmStock > 0 && Math.random() < 0.46) {
-        if (incomingToEast) hmWorldAgentTarget.lilyAbmAmmo = Math.max(0, defAbmStock - 1);
-        else hmWorldAgentTarget.twinAbmAmmo = Math.max(0, defAbmStock - 1);
+      // Show an interception only when the game rules actually intercepted this shot (no random coin flip).
+      const rulesIntercepted = /abm_intercepted/.test(String(board.last_action_kind || ""));
+      void defenderAlive; void defenderDuck; void defAbmStock;
+      if (rulesIntercepted) {
         const defAg = incomingToEast ? hmWorldAgentTarget.lily : hmWorldAgentTarget.twin;
         hmAbmState.origin.set(defAg.x + (incomingToEast ? -2.5 : 2.5), defAg.y + 1.2, defAg.z + 2.2);
         hmAbmState.pos.copy(hmAbmState.origin);
         hmAbmState.trailPts = [hmAbmState.origin.clone()];
-        hmAbmState.interceptAtT = 0.56 + Math.random() * 0.14;
+        hmAbmState.interceptAtT = 0.64; // same arc fraction the rules use for the shrapnel fallout
         hmAbmState.active = true;
       }
     }
@@ -46453,18 +46467,8 @@ setTimeout(() => {
         if (tickerEl) tickerEl.textContent = "⚠️ ABM BATTERY OUT OF INTERCEPTORS (🛡0)! Click 🏭 to forge munitions (-60 ⛏)!";
         return;
       }
-      if (hmActiveArc && hmActiveArcT < 0.90) {
-        hmWorldAgentTarget.lilyAbmAmmo = Math.max(0, (hmWorldAgentTarget.lilyAbmAmmo ?? 2) - 1);
-        const econEl = document.getElementById("ht-economy-hud");
-        if (econEl) econEl.textContent = `WEST ⛏${hmWorldAgentTarget.twinResources ?? 120} · 🚀${hmWorldAgentTarget.twinAmmo ?? 3} · 🛡${hmWorldAgentTarget.twinAbmAmmo ?? 2}  |  EAST ⛏${hmWorldAgentTarget.lilyResources ?? 120} · 🚀${hmWorldAgentTarget.lilyAmmo ?? 3} · 🛡${hmWorldAgentTarget.lilyAbmAmmo}`;
-        const incomingToEast = hmActiveArc[hmActiveArc.length - 1].x > 0;
-        const defAg = incomingToEast ? hmWorldAgentTarget.lily : hmWorldAgentTarget.twin;
-        hmAbmState.origin.set(defAg.x + (incomingToEast ? -2.5 : 2.5), defAg.y + 1.2, defAg.z + 2.2);
-        hmAbmState.pos.copy(hmAbmState.origin);
-        hmAbmState.trailPts = [hmAbmState.origin.clone()];
-        hmAbmState.interceptAtT = Math.min(0.92, Math.max(0.38, hmActiveArcT + 0.18));
-        hmAbmState.active = true;
-      } else {
+      {
+        // Arming goes through the game rules; the 3D view only shows an intercept the rules actually resolve.
         hmAbmState.armedEast = true;
         void sendGameAction("step", "Activating East City ABM missile defense radar battery and proposing bilateral ceasefire!");
       }
@@ -53651,36 +53655,7 @@ function frame() {
         `⌖ WEST · TWIN ${Math.round(hmWorldAgentTarget.twinHp)}% · ⛏${Math.round(hmWorldAgentTarget.twinResources ?? 180)} · 🚜${hmWorldAgentTarget.twinHarvesters ?? 3} · 🪖${hmWorldAgentTarget.twinTroops ?? 3} · 🛡️${hmWorldAgentTarget.twinTanks ?? 1}`);
       projLabel("ht-east-reticle", hmWorldAgentTarget.lily.x, hmWorldAgentTarget.lily.y, hmWorldAgentTarget.lily.z,
         `⌖ EAST · LILY ${Math.round(hmWorldAgentTarget.lilyHp)}% · ⛏${Math.round(hmWorldAgentTarget.lilyResources ?? 180)} · 🚜${hmWorldAgentTarget.lilyHarvesters ?? 3} · 🪖${hmWorldAgentTarget.lilyTroops ?? 3} · 🛡️${hmWorldAgentTarget.lilyTanks ?? 1}${duckWarn}`);
-      if (htShowChatBubbles) {
-        // Sample bubble box rects lazily once every 16 frames BEFORE any DOM style mutations to prevent 60Hz forced synchronous layout reflows!
-        window._htTetherTick = ((window._htTetherTick || 0) + 1) % 16;
-        if (!window._htCachedBubbleAnchor || window._htTetherTick === 1) {
-          const wb = document.getElementById("ht-west-chat-bubble");
-          const eb = document.getElementById("ht-east-chat-bubble");
-          const wr = (wb && wb.style.display !== "none") ? wb.getBoundingClientRect() : null;
-          const er = (eb && eb.style.display !== "none") ? eb.getBoundingClientRect() : null;
-          window._htCachedBubbleAnchor = {
-            west: (wr && wr.width >= 4) ? { x: Math.round(wr.left + wr.width * 0.5), y: Math.round(wr.bottom) } : null,
-            east: (er && er.width >= 4) ? { x: Math.round(er.left + er.width * 0.5), y: Math.round(er.bottom) } : null,
-          };
-        }
-        const applyTetherLine = (lineId, bAnchor, rCoord) => {
-          const lEl = document.getElementById(lineId);
-          if (!lEl) return;
-          if (!bAnchor || !rCoord) {
-            if (lEl._vis !== false) { lEl.setAttribute("visibility", "hidden"); lEl._vis = false; }
-            return;
-          }
-          if (lEl._vis !== true) { lEl.setAttribute("visibility", "visible"); lEl._vis = true; }
-          if (lEl._x1 !== bAnchor.x) { lEl.setAttribute("x1", String(bAnchor.x)); lEl._x1 = bAnchor.x; }
-          if (lEl._y1 !== bAnchor.y) { lEl.setAttribute("y1", String(bAnchor.y)); lEl._y1 = bAnchor.y; }
-          if (lEl._x2 !== rCoord.x) { lEl.setAttribute("x2", String(rCoord.x)); lEl._x2 = rCoord.x; }
-          const ry = rCoord.y - 10;
-          if (lEl._y2 !== ry) { lEl.setAttribute("y2", String(ry)); lEl._y2 = ry; }
-        };
-        applyTetherLine("ht-west-tether-line", window._htCachedBubbleAnchor?.west, projCoords["ht-west-reticle"]);
-        applyTetherLine("ht-east-tether-line", window._htCachedBubbleAnchor?.east, projCoords["ht-east-reticle"]);
-      }
+      // (Bubble-to-commander dotted tether lines removed: they lagged the camera and read as aiming lines.)
 
       // FPV Recon & Strike Drone Update (Autonomous Orbit in 3rd-Person, Keyboard FPV Pilot in `🚁 Drone` Mode!)
       if (!renderer.xr?.isPresenting && hmRoomVisible) {
