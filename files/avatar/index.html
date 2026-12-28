@@ -3259,7 +3259,7 @@ const HT_BIOME_STYLES = {
   beach: {
     label: "🏝️ TROPICAL ARCHIPELAGO",
     fogHex: 0x1a3548, fogDensity: 0.00018,
-    waterOffset: 4.2, hasWater: true,
+    waterOffset: 0.0, hasWater: true,
     skyHorizon: [0.36, 0.58, 0.72], skyTop: [0.05, 0.16, 0.34], skyGlow: [0.38, 0.24, 0.10],
     shallowCol: [0.08, 0.62, 0.64], deepCol: [0.018, 0.12, 0.28], skyReflect: [0.42, 0.68, 0.82],
     eyeSkyTop: [38, 98, 158], eyeSkyBot: [128, 184, 212],
@@ -3267,7 +3267,7 @@ const HT_BIOME_STYLES = {
   desert: {
     label: "🏜️ RED-ROCK BADLANDS",
     fogHex: 0x3b2316, fogDensity: 0.00021,
-    waterOffset: -5.5, hasWater: true,
+    waterOffset: 0.0, hasWater: true,
     skyHorizon: [0.56, 0.33, 0.17], skyTop: [0.16, 0.09, 0.08], skyGlow: [0.34, 0.16, 0.04],
     shallowCol: [0.14, 0.48, 0.44], deepCol: [0.04, 0.16, 0.20], skyReflect: [0.58, 0.36, 0.20],
     eyeSkyTop: [96, 56, 38], eyeSkyBot: [182, 118, 72],
@@ -3275,7 +3275,7 @@ const HT_BIOME_STYLES = {
   jungle: {
     label: "🌴 EMERALD RAINFOREST",
     fogHex: 0x142822, fogDensity: 0.00022,
-    waterOffset: 2.4, hasWater: true,
+    waterOffset: 0.0, hasWater: true,
     skyHorizon: [0.22, 0.38, 0.32], skyTop: [0.04, 0.11, 0.14], skyGlow: [0.18, 0.24, 0.10],
     shallowCol: [0.06, 0.42, 0.34], deepCol: [0.015, 0.11, 0.14], skyReflect: [0.24, 0.42, 0.36],
     eyeSkyTop: [32, 68, 62], eyeSkyBot: [92, 138, 118],
@@ -3283,7 +3283,7 @@ const HT_BIOME_STYLES = {
   volcanic: {
     label: "🌋 OBSIDIAN CALDERA",
     fogHex: 0x151118, fogDensity: 0.00021,
-    waterOffset: 0.5, hasWater: true,
+    waterOffset: 0.0, hasWater: true,
     skyHorizon: [0.24, 0.10, 0.11], skyTop: [0.025, 0.028, 0.048], skyGlow: [0.28, 0.07, 0.03],
     shallowCol: [0.065, 0.205, 0.255], deepCol: [0.015, 0.042, 0.078], skyReflect: [0.24, 0.12, 0.115],
     eyeSkyTop: [78, 52, 58], eyeSkyBot: [132, 86, 90],
@@ -3291,15 +3291,15 @@ const HT_BIOME_STYLES = {
   arctic: {
     label: "❄️ GLACIAL FJORD",
     fogHex: 0x1a2636, fogDensity: 0.00019,
-    waterOffset: 2.0, hasWater: true,
+    waterOffset: 0.0, hasWater: true,
     skyHorizon: [0.28, 0.40, 0.54], skyTop: [0.04, 0.08, 0.18], skyGlow: [0.14, 0.26, 0.32],
     shallowCol: [0.14, 0.42, 0.56], deepCol: [0.02, 0.08, 0.19], skyReflect: [0.36, 0.50, 0.66],
     eyeSkyTop: [46, 72, 108], eyeSkyBot: [122, 156, 192],
   },
   martian: {
-    label: "🪐 MARTIAN CANYON",
+    label: "🪐 MARTIAN BRINE SEA",
     fogHex: 0x2c1614, fogDensity: 0.00022,
-    waterOffset: -45.0, hasWater: false,
+    waterOffset: 0.0, hasWater: true,
     skyHorizon: [0.46, 0.21, 0.16], skyTop: [0.11, 0.05, 0.08], skyGlow: [0.32, 0.10, 0.05],
     shallowCol: [0.20, 0.14, 0.18], deepCol: [0.07, 0.04, 0.08], skyReflect: [0.44, 0.22, 0.18],
     eyeSkyTop: [88, 42, 44], eyeSkyBot: [158, 84, 66],
@@ -4169,6 +4169,7 @@ const UNIT_MAX_GRADIENT = Object.freeze({
 window.UNIT_MAX_GRADIENT = UNIT_MAX_GRADIENT;
 
 // Seeded & constant-randomized 2.8 km landmass & analytical ('[x], '[z]) gradients compiled from sel/hair_trigger_ballistics.sel!
+// One constant sea level on every map: the ocean always fills the horizon; only the amount of land varies by seed.
 function getActiveBiomeSeaLevel() {
   const bStyle = HT_BIOME_STYLES[htTerrainParams.biome] || HT_BIOME_STYLES.volcanic;
   if (bStyle.hasWater === false) return -999.0;
