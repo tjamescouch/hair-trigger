@@ -4079,8 +4079,12 @@ function syncHairTriggerEconomyHud() {
   const eWatTag = eWater <= 0 || ePumps <= 0 ? `🚱${eWater}` : `💧${eWater}`;
   const wPow = hmWorldAgentTarget.twinEnergy !== undefined ? ` · ⚡${Math.round(hmWorldAgentTarget.twinEnergy)}(+${Math.round(hmWorldAgentTarget.twinEnergyIncome ?? 0)})` : "";
   const ePow = hmWorldAgentTarget.lilyEnergy !== undefined ? ` · ⚡${Math.round(hmWorldAgentTarget.lilyEnergy)}(+${Math.round(hmWorldAgentTarget.lilyEnergyIncome ?? 0)})` : "";
-  const wSil = hmWorldAgentTarget.twinSilos !== undefined ? ` · 🚀silos ${hmWorldAgentTarget.twinSilos}` : "";
-  const eSil = hmWorldAgentTarget.lilySilos !== undefined ? ` · 🚀silos ${hmWorldAgentTarget.lilySilos}` : "";
+  const facHud = (side) => {
+    const c = typeof htFac !== "undefined" ? htFac.counts[side] : null;
+    return c ? `${c.d ? ` · 🛸${c.d}` : ""}${c.k ? ` · 🎈${c.k}` : ""}${c.l ? ` · 🔆${c.l}` : ""}` : "";
+  };
+  const wSil = (hmWorldAgentTarget.twinSilos !== undefined ? ` · 🚀silos ${hmWorldAgentTarget.twinSilos}` : "") + facHud("west");
+  const eSil = (hmWorldAgentTarget.lilySilos !== undefined ? ` · 🚀silos ${hmWorldAgentTarget.lilySilos}` : "") + facHud("east");
   econHud.textContent =
     `WEST ${wWatTag}${wPow}${wSil} · 🪵${wWood} · ⛏${Math.round(hmWorldAgentTarget.twinResources ?? 180)} · 🚜${wHarv} · 🛡️${wTanks} · 🚀${hmWorldAgentTarget.twinAmmo ?? 3}  |  ` +
     `EAST ${eWatTag}${ePow}${eSil} · 🪵${eWood} · ⛏${Math.round(hmWorldAgentTarget.lilyResources ?? 180)} · 🚜${eHarv} · 🛡️${eTanks} · 🚀${hmWorldAgentTarget.lilyAmmo ?? 3}`;
@@ -6675,6 +6679,7 @@ function startHtSalvo(arcs) {
     sl.active = true;
     sl.started = false;
     sl.intercepted = Boolean(a.intercepted);
+    sl.by = a.by || null;
     sl.interceptDone = false;
     sl.hit[0] = Number(a.hit[0]) || 0; sl.hit[1] = Number(a.hit[1]) || 0; sl.hit[2] = Number(a.hit[2]) || 0;
   }
@@ -6744,7 +6749,7 @@ function animateHtSalvo(dt) {
       // Same arc fraction (0.64) the rules use for the shrapnel fallout; the interceptor launches at 0.24.
       let ab = null;
       for (const a of htSalvo.abms) if (a.slot === si) ab = a;
-      if (!ab && sl.t >= 0.24) { for (const a of htSalvo.abms) if (a.slot < 0) { a.slot = si; ab = a; break; } }
+      if (!ab && sl.by !== "laser" && sl.t >= 0.24) { for (const a of htSalvo.abms) if (a.slot < 0) { a.slot = si; ab = a; break; } }
       if (ab) {
         const u = Math.min(1, Math.max(0, (sl.t - 0.24) / 0.4));
         const mi = Math.min(last, Math.floor(0.64 * last));
@@ -6766,7 +6771,7 @@ function animateHtSalvo(dt) {
         htSalvoBlast(x, y, z, 0x67e8f9);
         hmCamShake = Math.max(hmCamShake || 0, 0.9);
         htAudio.playDetonation();
-        if (typeof window.spawnAbmInterceptShrapnel === "function") {
+        if (sl.by !== "laser" && typeof window.spawnAbmInterceptShrapnel === "function") {
           if (!htSalvoScratch.v) htSalvoScratch.v = new THREE.Vector3();
           if (!htSalvoScratch.tang) htSalvoScratch.tang = new THREE.Vector3();
           htSalvoScratch.v.set(x, y, z);
@@ -6990,6 +6995,231 @@ function syncHairTriggerSilos(board) {
   }
 }
 
+// ---------------------------------------------------------------------------------------------
+// 🛸 Tech trees. Pure view of the rules state: `*_faction`, `*_drones`, `*_decoys`, `*_lasers`, `last_drone_strike`
+// and the `by: "laser"` flag on `last_arcs`. At most 24 drones and 12 decoys are drawn per side (pooled meshes, no
+// per-frame allocation); a drone strike animates exactly the survivors/losses the rules resolved. Laser batteries
+// stand beside the base (the rules store a count, not a position). A laser intercept draws a beam, not an interceptor.
+// ---------------------------------------------------------------------------------------------
+const HT_DRONE_POOL = 24;
+const HT_DECOY_POOL = 12;
+const htFac = { init: false, sides: {}, beams: [], strike: null, strikeSig: "", counts: { west: { d: 0, k: 0, l: 0 }, east: { d: 0, k: 0, l: 0 } } };
+
+function ensureHtFactionPool() {
+  if (htFac.init || !hmRoomGroup) return htFac.init;
+  htFac.init = true;
+  const dGeo = new THREE.OctahedronGeometry(0.95, 0);
+  const rGeo = new THREE.TorusGeometry(1.4, 0.13, 4, 10);
+  const kGeo = new THREE.SphereGeometry(1.5, 10, 8);
+  for (const side of ["west", "east"]) {
+    const col = side === "west" ? 0x60a5fa : 0xf87171;
+    const bodyMat = new THREE.MeshStandardMaterial({ color: 0x1f2937, emissive: col, emissiveIntensity: 0.55, roughness: 0.6 });
+    const trailMat = new THREE.LineBasicMaterial({ color: col, transparent: true, opacity: 0.6, fog: false });
+    const drones = [];
+    for (let i = 0; i < HT_DRONE_POOL; i++) {
+      const grp = new THREE.Group();
+      grp.add(new THREE.Mesh(dGeo, bodyMat));
+      const rotor = new THREE.Mesh(rGeo, bodyMat);
+      rotor.rotation.x = Math.PI / 2;
+      rotor.position.y = 0.55;
+      grp.add(rotor);
+      grp.visible = false;
+      const tg = new THREE.BufferGeometry();
+      const tp = new Float32Array(6);
+      tg.setAttribute("position", new THREE.BufferAttribute(tp, 3));
+      const trail = new THREE.Line(tg, trailMat);
+      trail.frustumCulled = false;
+      trail.visible = false;
+      hmRoomGroup.add(grp, trail);
+      drones.push({ grp, rotor, trail, tp });
+    }
+    const decoyMat = new THREE.MeshStandardMaterial({ color: 0xfde68a, emissive: 0xfbbf24, emissiveIntensity: 0.6, transparent: true, opacity: 0.85 });
+    const decoys = [];
+    for (let i = 0; i < HT_DECOY_POOL; i++) {
+      const m = new THREE.Mesh(kGeo, decoyMat);
+      m.visible = false;
+      hmRoomGroup.add(m);
+      decoys.push(m);
+    }
+    const towers = [];
+    for (let k = 0; k < 2; k++) {
+      const g = new THREE.Group();
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.4, 7, 10), new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.7, metalness: 0.4 }));
+      post.position.y = 3.5;
+      g.add(post);
+      const dish = new THREE.Mesh(new THREE.ConeGeometry(2.6, 2.2, 14, 1, true), new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.4, metalness: 0.6, side: THREE.DoubleSide }));
+      dish.position.y = 8.2;
+      dish.rotation.x = Math.PI;
+      g.add(dish);
+      const lens = new THREE.Mesh(new THREE.SphereGeometry(0.7, 8, 6), new THREE.MeshStandardMaterial({ color: 0x111827, emissive: 0x4ade80, emissiveIntensity: 1.4 }));
+      lens.position.y = 8.6;
+      g.add(lens);
+      g.visible = false;
+      hmRoomGroup.add(g);
+      towers.push(g);
+    }
+    htFac.sides[side] = { drones, decoys, towers };
+  }
+  for (let i = 0; i < 4; i++) {
+    const bg = new THREE.BufferGeometry();
+    bg.setAttribute("position", new THREE.BufferAttribute(new Float32Array(6), 3));
+    const beam = new THREE.Line(bg, new THREE.LineBasicMaterial({ color: 0x86efac, fog: false }));
+    beam.frustumCulled = false;
+    beam.visible = false;
+    hmRoomGroup.add(beam);
+    htFac.beams.push(beam);
+  }
+  return true;
+}
+
+function htTowerPos(side, k, out) {
+  const ag = side === "west" ? hmWorldAgentTarget.twin : hmWorldAgentTarget.lily;
+  const px = ag.x + (k === 0 ? -16 : 16);
+  const pz = ag.z + 14;
+  out.x = px;
+  out.z = pz;
+  out.y = evalHairTriggerMeters(px, pz) - 0.2;
+  return out;
+}
+const htTowerScratch = { x: 0, y: 0, z: 0 };
+
+/** Draw a laser beam from the defender's first battery to (x, y, z) using pooled beam `bi`. */
+function htSetLaserBeam(bi, defenderSide, x, y, z) {
+  const beam = htFac.beams[bi];
+  if (!beam) return;
+  htTowerPos(defenderSide, 0, htTowerScratch);
+  const a = beam.geometry.attributes.position.array;
+  a[0] = htTowerScratch.x; a[1] = htTowerScratch.y + 8.6; a[2] = htTowerScratch.z;
+  a[3] = x; a[4] = y; a[5] = z;
+  beam.geometry.attributes.position.needsUpdate = true;
+  beam.visible = true;
+}
+
+function syncHairTriggerFactions(board) {
+  if (!hmRoomGroup || !board) return;
+  if (!ensureHtFactionPool()) return;
+  htFac.counts.west.d = Number(board.twin_drones ?? 0);
+  htFac.counts.east.d = Number(board.lily_drones ?? 0);
+  htFac.counts.west.k = Number(board.twin_decoys ?? 0);
+  htFac.counts.east.k = Number(board.lily_decoys ?? 0);
+  htFac.counts.west.l = Number(board.twin_lasers ?? 0);
+  htFac.counts.east.l = Number(board.lily_lasers ?? 0);
+  const ds = board.last_drone_strike;
+  const sig = ds ? `${ds.side}:${ds.round}:${ds.n}:${ds.lost}:${ds.spent}` : "";
+  if (sig !== htFac.strikeSig) {
+    htFac.strikeSig = sig;
+    if (ds && ds.target) {
+      const ag = ds.side === "west" ? hmWorldAgentTarget.twin : hmWorldAgentTarget.lily;
+      const shown = Math.min(HT_DRONE_POOL, Math.max(1, Number(ds.n)));
+      const scale = shown / Math.max(1, Number(ds.n));
+      htFac.strike = {
+        side: ds.side, t: 0, shown,
+        lostShown: Math.round(Number(ds.lost) * scale),
+        spentShown: Math.round(Number(ds.spent) * scale),
+        fx: ag.x, fy: ag.y + 18, fz: ag.z,
+        tx: Number(ds.target.x), tz: Number(ds.target.z),
+        ty: evalHairTriggerMeters(Number(ds.target.x), Number(ds.target.z)) + 4,
+      };
+    }
+  }
+}
+
+function animateHtFactions(t, dt) {
+  if (!htFac.init) return;
+  const st = htFac.strike;
+  if (st) {
+    st.t += dt;
+    if (st.t > 7.5) htFac.strike = null;
+  }
+  for (const side of ["west", "east"]) {
+    const sd = htFac.sides[side];
+    const ag = side === "west" ? hmWorldAgentTarget.twin : hmWorldAgentTarget.lily;
+    const cnt = htFac.counts[side];
+    const striking = htFac.strike && htFac.strike.side === side ? htFac.strike : null;
+    for (let i = 0; i < HT_DRONE_POOL; i++) {
+      const d = sd.drones[i];
+      const inFlight = striking && i < striking.shown;
+      if (!inFlight && i >= Math.min(HT_DRONE_POOL, cnt.d)) {
+        d.grp.visible = false;
+        d.trail.visible = false;
+        continue;
+      }
+      // Idle: hover on a deterministic orbit above the base.
+      const ang = t * 0.5 + i * 2.399;
+      const r = 7 + (i % 4) * 2.2;
+      let x = ag.x + Math.cos(ang) * r;
+      let y = ag.y + 16 + (i % 3) * 3 + Math.sin(t * 2 + i) * 0.6;
+      let z = ag.z + Math.sin(ang) * r;
+      let trailOn = false;
+      if (inFlight) {
+        const out = Math.min(1, Math.max(0, (striking.t - i * 0.06) / 3.0));
+        const back = Math.min(1, Math.max(0, (striking.t - 4.0 - i * 0.04) / 2.5));
+        const shotDown = i >= striking.shown - striking.lostShown;
+        const spent = !shotDown && i >= striking.shown - striking.lostShown - striking.spentShown;
+        if (out > 0 && ((shotDown && out >= 0.55) || (spent && out >= 1))) {
+          d.grp.visible = false;
+          d.trail.visible = false;
+          continue;
+        }
+        if (out > 0) {
+          const u = back > 0 ? 1 - back : out;
+          const px = x, py = y, pz = z;
+          x = striking.fx + (striking.tx - striking.fx) * u + Math.sin(i * 1.7 + t * 3) * 3 * Math.sin(u * Math.PI);
+          y = striking.fy + (striking.ty - striking.fy) * u + Math.sin(u * Math.PI) * 14;
+          z = striking.fz + (striking.tz - striking.fz) * u + Math.cos(i * 1.3 + t * 3) * 3 * Math.sin(u * Math.PI);
+          if (back >= 1) { x = px; y = py; z = pz; } else trailOn = u > 0 && u < 1;
+        }
+      }
+      d.grp.visible = true;
+      d.grp.position.set(x, y, z);
+      d.rotor.rotation.z += dt * 30;
+      if (trailOn) {
+        const a = d.tp;
+        const dx = x - ag.x, dz = z - ag.z;
+        const dl = Math.hypot(dx, dz) || 1;
+        a[0] = x; a[1] = y; a[2] = z;
+        a[3] = x - (dx / dl) * 7; a[4] = y - 1.5; a[5] = z - (dz / dl) * 7;
+        d.trail.geometry.attributes.position.needsUpdate = true;
+      }
+      d.trail.visible = trailOn;
+    }
+    for (let i = 0; i < HT_DECOY_POOL; i++) {
+      const m = sd.decoys[i];
+      m.visible = i < Math.min(HT_DECOY_POOL, cnt.k);
+      if (!m.visible) continue;
+      const a = (i / HT_DECOY_POOL) * Math.PI * 2 + t * 0.15;
+      m.position.set(ag.x + Math.cos(a) * 11, ag.y + 28 + Math.sin(t * 1.3 + i) * 1.2, ag.z + Math.sin(a) * 11);
+    }
+    for (let k = 0; k < 2; k++) {
+      const tw = sd.towers[k];
+      tw.visible = k < cnt.l;
+      if (tw.visible) {
+        htTowerPos(side, k, htTowerScratch);
+        tw.position.set(htTowerScratch.x, htTowerScratch.y, htTowerScratch.z);
+      }
+    }
+  }
+  // Lead missile laser intercept: a beam to the warhead instead of an ABM interceptor.
+  for (const b of htFac.beams) b.visible = false;
+  if (hmAbmState.laser) {
+    if (hmAbmState.mesh) hmAbmState.mesh.visible = false;
+    if (hmAbmState.trailLine) hmAbmState.trailLine.visible = false;
+    if (hmAbmState.active && hmActiveArc && hmShellMesh && hmShellMesh.visible && hmActiveArcT >= 0.5) {
+      htSetLaserBeam(0, hmAbmState.laserDefender, hmShellMesh.position.x, hmShellMesh.position.y, hmShellMesh.position.z);
+    }
+  }
+  if (htSalvo.init) {
+    let bi = 1;
+    for (const sl of htSalvo.slots) {
+      if (sl.active && sl.started && sl.intercepted && sl.by === "laser" && sl.t >= 0.5 && bi < htFac.beams.length) {
+        const last = sl.n - 1;
+        const fi = Math.min(last, Math.floor(sl.t * last));
+        htSetLaserBeam(bi++, sl.side === "twin" ? "east" : "west", sl.trailPos[fi * 3], sl.trailPos[fi * 3 + 1], sl.trailPos[fi * 3 + 2]);
+      }
+    }
+  }
+}
+
 function applyHairTriggerBoard(board, curPlayer = "sam") {
   if (!board) return;
   htCurrentTurnPlayer = curPlayer || "sam";
@@ -7060,6 +7290,7 @@ function applyHairTriggerBoard(board, curPlayer = "sam") {
       let curTk = window._htCombatUnits.filter((u) => u.side === side && u.alive && u.kind === "tank").length;
       while (curTk < wantTk && curTk < 8) {
         const nk = createCnCCombatUnit(side, "tank", curTk++);
+        if (board[side === "west" ? "twin_faction" : "lily_faction"] === "heavy") nk.group.scale.setScalar(1.35);
         hmRoomGroup.add(nk.group);
         window._htCombatUnits.push(nk);
       }
@@ -7080,6 +7311,7 @@ function applyHairTriggerBoard(board, curPlayer = "sam") {
   }
   syncHairTriggerPowerStructures(board);
   syncHairTriggerSilos(board);
+  syncHairTriggerFactions(board);
   hmWorldAgentTarget.twinSilos = Array.isArray(board.twin_silos) ? board.twin_silos.filter((x) => x && x.state === "online").length : undefined;
   hmWorldAgentTarget.lilySilos = Array.isArray(board.lily_silos) ? board.lily_silos.filter((x) => x && x.state === "online").length : undefined;
   syncHairTriggerEconomyHud();
@@ -7173,6 +7405,9 @@ function applyHairTriggerBoard(board, curPlayer = "sam") {
         hmAbmState.pos.copy(hmAbmState.origin);
         hmAbmState.trailPts = [hmAbmState.origin.clone()];
         hmAbmState.interceptAtT = 0.64; // same arc fraction the rules use for the shrapnel fallout
+        const leadArc = Array.isArray(board.last_arcs) ? board.last_arcs[0] : null;
+        hmAbmState.laser = Boolean(leadArc && leadArc.by === "laser");
+        hmAbmState.laserDefender = incomingToEast ? "east" : "west";
         hmAbmState.active = true;
       }
     }
@@ -14300,7 +14535,7 @@ function frame() {
               hmBlastRing.visible = true;
               hmBlastAge = 0.001;
             }
-            if (typeof window.spawnAbmInterceptShrapnel === "function") {
+            if (!hmAbmState.laser && typeof window.spawnAbmInterceptShrapnel === "function") {
               window.spawnAbmInterceptShrapnel(skyHit, forwardTangent);
             }
             hmCamShake = 1.65;
@@ -15240,6 +15475,7 @@ function frame() {
     }
     animateHairTriggerPowerStructures(t, dt);
     animateHtSalvo(dt);
+    animateHtFactions(t, dt);
   }
   htDnUpdate(dt, t);
   if (!renderer.xr?.isPresenting) {
