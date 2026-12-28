@@ -69,7 +69,7 @@ JavaScript rulebook stays the **reference** until a differential test proves the
   hold_fire, invalid_order, harvest, pump_water, craft_ammo, build_harvester, build_tank, train_troops, build_city,
   abm_defense arming, ground_offensive, diplomacy, move_north/south) with `finalize` (KO, winner, round cap after the
   second mover, outcome kind, points). `src/training/sel_rules_diff.mjs` plays random orders through both; numbers and
-  limits are in the README section "SEL rules port". Measured: **0 of 35,405,000 values differ** over 5,000 random
+  limits are in the "SEL rules port" section of `docs/rules-and-engine.md`. Measured: **0 of 35,405,000 values differ** over 5,000 random
   games x 32 rounds (96 steps each) on `--backend cpu`, and every one of the 29 outcome kinds of the ported orders occurs.
 * **How the program is laid out (stage 3 replaced the stage-2 layout):**
   * **One state recurrence.** `X[t]` is `[B, NX]`: per-side fields at `s * NP + j`, per-game fields at `OG + j`, crater

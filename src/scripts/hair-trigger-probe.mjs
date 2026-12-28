@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Reproduces the README baseline tables.
+// Reproduces the baseline tables in docs/rules-and-engine.md.
 // 1) East policies vs the State-Aware West reference (West = SWARM, East = HEAVY, the default factions).
 // 2) The two faction-aware reference players against each other, in every faction pairing and seat.
 // Usage: node scripts/hair-trigger-probe.mjs [episodes=40] [rounds=HT_MAX_ROUNDS] [policies|pairings|order|all]
