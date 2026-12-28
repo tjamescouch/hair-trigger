@@ -22,7 +22,7 @@ import { idbGet, idbSet, loadCheckpointFromIdb, saveCheckpointToIdb, savePlastic
 import { KinderaBrowserEngine, makeBootstrapMiniBrain } from "./webgpu-bpe-engine.mjs";
 import { BrowserGameCoordinator, setHairTriggerAimSolver } from "./browser-arena.mjs";
 import { BrowserDiLoCoSwarmClient } from "./diloco-swarm.mjs";
-import { voxDayTargets, voxDaySend, VOXDAY_ROLES } from "./voxday.mjs";
+import { voxDeiTargets, voxDeiSend, VOXDEI_ROLES } from "./voxdei.mjs";
 
 const nativeFetch = (typeof window !== "undefined" && window.fetch)
   ? window.fetch.bind(window)
@@ -446,7 +446,7 @@ async function _bootKinderaInBrowserImpl() {
     setHairTriggerAimSolver(null); // falls back to the in-thread solver
   }
 
-  const voxDayHistories = new Map();
+  const voxDeiHistories = new Map();
   const coordinator = new BrowserGameCoordinator(engine, {
     nonTwinEngine,
     onBodyEvent: (b) => broadcastSseDefault(b),
@@ -1076,17 +1076,17 @@ async function _bootKinderaInBrowserImpl() {
       });
     }
 
-    // VoxDay (src/web/voxday.mjs): user speech/text -> selected model instances at role "user" or "system".
+    // Vox Dei (src/web/voxdei.mjs): user speech/text -> selected model instances at role "user" or "system".
     // Replies are the engines' real samples; nothing is substituted.
-    if (route === "/voxday/targets") {
-      return jsonResponse({ ok: true, roles: VOXDAY_ROLES, targets: voxDayTargets({ engine, nonTwinEngine }).map(({ id, label, note }) => ({ id, label, note })) });
+    if (route === "/voxdei/targets") {
+      return jsonResponse({ ok: true, roles: VOXDEI_ROLES, targets: voxDeiTargets({ engine, nonTwinEngine }).map(({ id, label, note }) => ({ id, label, note })) });
     }
-    if (route === "/voxday" && method === "POST") {
+    if (route === "/voxdei" && method === "POST") {
       const body = (await parseBodyJson(init)) || {};
-      const results = await voxDaySend({
+      const results = await voxDeiSend({
         text: body.text, role: body.role === "system" ? "system" : "user",
         targetIds: Array.isArray(body.targets) ? body.targets.map(String) : [],
-        targets: voxDayTargets({ engine, nonTwinEngine }), histories: voxDayHistories,
+        targets: voxDeiTargets({ engine, nonTwinEngine }), histories: voxDeiHistories,
       });
       if (body.speak !== false) for (const r of results) if (r.reply) broadcastSseNamed("speak", { text: r.reply, speaker: r.speaker || "lily" });
       return jsonResponse({ ok: true, results });

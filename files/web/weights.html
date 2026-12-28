@@ -39583,40 +39583,40 @@ var BrowserDiLoCoSwarmClient = class {
   }
 };
 
-// web/voxday.mjs
-var VOXDAY_ROLES = Object.freeze(["user", "system"]);
-var VOXDAY_MAX_TEXT_CHARS = 600;
-var VOXDAY_HISTORY_TURNS = 6;
-var VOXDAY_MAX_NEW_TOKENS = 44;
-function voxDayTargets({ engine = null, nonTwinEngine = null } = {}) {
+// web/voxdei.mjs
+var VOXDEI_ROLES = Object.freeze(["user", "system"]);
+var VOXDEI_MAX_TEXT_CHARS = 600;
+var VOXDEI_HISTORY_TURNS = 6;
+var VOXDEI_MAX_NEW_TOKENS = 44;
+function voxDeiTargets({ engine = null, nonTwinEngine = null } = {}) {
   const out = [];
   if (engine) {
     out.push({ id: "lily", label: "Lily", engine, speaker: "lily", note: engine.isBootstrap ? "bootstrap (untrained) weights" : "" });
-    out.push({ id: "twin", label: "Twin (same weights + engine as Lily)", engine, speaker: "sam", note: "same model instance as Lily; separate VoxDay history only" });
+    out.push({ id: "twin", label: "Twin (same weights + engine as Lily)", engine, speaker: "sam", note: "same model instance as Lily; separate Vox Dei history only" });
   }
   if (nonTwinEngine) {
     out.push({ id: "nontwin", label: "Non-twin partner", engine: nonTwinEngine, speaker: "sam", note: nonTwinEngine.isBootstrap ? "bootstrap (untrained) weights" : "" });
   }
   return out;
 }
-function normalizeVoxDayText(text) {
-  return String(text ?? "").replace(/\s+/g, " ").trim().slice(0, VOXDAY_MAX_TEXT_CHARS);
+function normalizeVoxDeiText(text) {
+  return String(text ?? "").replace(/\s+/g, " ").trim().slice(0, VOXDEI_MAX_TEXT_CHARS);
 }
-function buildVoxDayMessages(history, text, role) {
-  if (!VOXDAY_ROLES.includes(role)) throw new Error(`role must be one of ${VOXDAY_ROLES.join(", ")}`);
-  const clean = normalizeVoxDayText(text);
+function buildVoxDeiMessages(history, text, role) {
+  if (!VOXDEI_ROLES.includes(role)) throw new Error(`role must be one of ${VOXDEI_ROLES.join(", ")}`);
+  const clean = normalizeVoxDeiText(text);
   if (!clean) throw new Error("empty utterance");
-  const past = (history || []).slice(-2 * VOXDAY_HISTORY_TURNS);
+  const past = (history || []).slice(-2 * VOXDEI_HISTORY_TURNS);
   return [...past, { role, content: clean }];
 }
-function voxDayPromptPreview(engine, messages) {
+function voxDeiPromptPreview(engine, messages) {
   const L = Number(engine?.spec?.L || 512);
   if (typeof engine?._formatMessages !== "function") return null;
-  const { promptStr } = engine._formatMessages(messages, L, VOXDAY_MAX_NEW_TOKENS);
+  const { promptStr } = engine._formatMessages(messages, L, VOXDEI_MAX_NEW_TOKENS);
   const tokens = engine.tokenizer ? engine.tokenizer.encode(promptStr).length : null;
   return { promptStr, tokens, contextLimit: L };
 }
-async function voxDaySend({ text, role = "user", targetIds = [], targets = [], histories = /* @__PURE__ */ new Map(), generate = null }) {
+async function voxDeiSend({ text, role = "user", targetIds = [], targets = [], histories = /* @__PURE__ */ new Map(), generate = null }) {
   const results = [];
   for (const id of targetIds) {
     const t = targets.find((x) => x.id === id);
@@ -39627,16 +39627,16 @@ async function voxDaySend({ text, role = "user", targetIds = [], targets = [], h
     const hist = histories.get(id) || [];
     let messages;
     try {
-      messages = buildVoxDayMessages(hist, text, role);
+      messages = buildVoxDeiMessages(hist, text, role);
     } catch (e) {
       results.push({ id, label: t.label, error: String(e.message || e) });
       continue;
     }
-    const preview = voxDayPromptPreview(t.engine, messages);
+    const preview = voxDeiPromptPreview(t.engine, messages);
     try {
-      const reply = generate ? await generate(t, messages) : await t.engine.generateReply(messages, { maxNewTokens: VOXDAY_MAX_NEW_TOKENS, temperature: 0.42 });
+      const reply = generate ? await generate(t, messages) : await t.engine.generateReply(messages, { maxNewTokens: VOXDEI_MAX_NEW_TOKENS, temperature: 0.42 });
       const replyText = String(reply ?? "");
-      histories.set(id, [...messages, { role: "assistant", content: replyText }].slice(-2 * VOXDAY_HISTORY_TURNS));
+      histories.set(id, [...messages, { role: "assistant", content: replyText }].slice(-2 * VOXDEI_HISTORY_TURNS));
       results.push({ id, label: t.label, note: t.note, speaker: t.speaker, role, reply: replyText, promptTokens: preview?.tokens ?? null, contextLimit: preview?.contextLimit ?? null });
     } catch (e) {
       results.push({ id, label: t.label, role, error: String(e?.message || e) });
@@ -39961,7 +39961,7 @@ async function _bootKinderaInBrowserImpl() {
   } catch {
     setHairTriggerAimSolver(null);
   }
-  const voxDayHistories = /* @__PURE__ */ new Map();
+  const voxDeiHistories = /* @__PURE__ */ new Map();
   const coordinator = new BrowserGameCoordinator(engine, {
     nonTwinEngine,
     onBodyEvent: (b) => broadcastSseDefault(b),
@@ -40605,17 +40605,17 @@ Proceed anyway?`
         compute_backend: engine.backendLabel
       });
     }
-    if (route === "/voxday/targets") {
-      return jsonResponse({ ok: true, roles: VOXDAY_ROLES, targets: voxDayTargets({ engine, nonTwinEngine }).map(({ id, label, note }) => ({ id, label, note })) });
+    if (route === "/voxdei/targets") {
+      return jsonResponse({ ok: true, roles: VOXDEI_ROLES, targets: voxDeiTargets({ engine, nonTwinEngine }).map(({ id, label, note }) => ({ id, label, note })) });
     }
-    if (route === "/voxday" && method === "POST") {
+    if (route === "/voxdei" && method === "POST") {
       const body = await parseBodyJson(init) || {};
-      const results = await voxDaySend({
+      const results = await voxDeiSend({
         text: body.text,
         role: body.role === "system" ? "system" : "user",
         targetIds: Array.isArray(body.targets) ? body.targets.map(String) : [],
-        targets: voxDayTargets({ engine, nonTwinEngine }),
-        histories: voxDayHistories
+        targets: voxDeiTargets({ engine, nonTwinEngine }),
+        histories: voxDeiHistories
       });
       if (body.speak !== false) {
         for (const r of results) if (r.reply) broadcastSseNamed("speak", { text: r.reply, speaker: r.speaker || "lily" });
