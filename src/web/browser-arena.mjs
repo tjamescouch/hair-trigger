@@ -269,49 +269,173 @@ export const HT_DAMAGE = {
   shrapnelMult: 0.4, // ABM shrapnel collateral x0.4 (was x1)
 };
 
-// West anchors (East mirrors them through the origin). Reactors sit on low coastal ground near the West pump
-// (-455, -135); turbines sit on the highest nearby ridge point behind the West silo.
-const HT_REACTOR_ANCHORS_WEST = [[-492, -180], [-428, -200]];
-const HT_TURBINE_ANCHORS_WEST = [[-560, 150], [-505, 205], [-625, 92]];
+/**
+ * FREE PLACEMENT. No fixed site lists: a silo, reactor or wind turbine can be built at any (x, z) that passes
+ * `hairTriggerPlacementCheck`:
+ *   (a) ground > sea level (-8.5 m, the 3D view's constant) + `seaMargin` m (not underwater / not on the waterline);
+ *   (b) terrain slope |∇h| (central difference of `sel_terrain_seeded_js`, 2 m step) <= `maxSlope[kind]`;
+ *   (c) on the builder's own half of the map (West x < 0, East x > 0), `minAbsX` <= |x| <= `maxAbsX`, |z| <= `maxAbsZ`;
+ *   (d) >= `minSpacing` m from every existing structure (both bases, standing/building silos, reactors, standing
+ *       turbines, water pumps) and not inside an active crater (+`craterPad` m);
+ *   (e) reactors only: the shore (ground <= sea level) must lie within `coastReach` m (cooling water).
+ * Orders may carry coordinates (`[ACTION: build_silo x=-420 z=130]`, "... at -420,130"). Without coordinates
+ * `hairTriggerAutoSite` picks deterministically: candidates on a 20 m grid over the builder's half, ranked by
+ *   silo: 0.6·dist(base) − 2·height (nearby high ground), reactor: dist(base) + 4·|height − 6| (low coast),
+ *   wind: dist(base) − 3·height (ridge/top of slope), and the first one that passes the check wins.
+ * An invalid explicit site fails with the reason, spends nothing, and is written to `w.last_build_error`.
+ */
+export const HT_PLACE = Object.freeze({
+  seaLevel: -8.5,
+  seaMargin: 3,
+  minSpacing: 40,
+  minAbsX: 30,
+  maxAbsX: 680,
+  maxAbsZ: 260,
+  coastReach: 120,
+  craterPad: 4,
+  gridStep: 20,
+  maxSlope: Object.freeze({ silo: 0.45, reactor: 0.3, wind: 0.6 }),
+});
 
 function _htTerrainY(x, z, tSeed, c0, c1, c2) {
   return tSeed ? sel_terrain_seeded_js(x, z, tSeed, c0, c1, c2) : sel_terrain_js(x, z);
 }
 
-function _htPickSite(ax, az, tSeed, c0, c1, c2, mode) {
-  let best = null;
-  for (let dx = -30; dx <= 30; dx += 10) {
-    for (let dz = -30; dz <= 30; dz += 10) {
-      const x = ax + dx;
-      const z = az + dz;
-      const y = _htTerrainY(x, z, tSeed, c0, c1, c2);
-      const gx = (_htTerrainY(x + 2, z, tSeed, c0, c1, c2) - _htTerrainY(x - 2, z, tSeed, c0, c1, c2)) / 4;
-      const gz = (_htTerrainY(x, z + 2, tSeed, c0, c1, c2) - _htTerrainY(x, z - 2, tSeed, c0, c1, c2)) / 4;
-      const slope = Math.hypot(gx, gz);
-      // reactor: flat, low but dry ground (prefer ~6 m above sea level); turbine: highest, not-too-steep point.
-      const score = (mode === "reactor" || mode === "coast")
-        ? Math.abs(y - 6) + 40 * slope + (y < -2 ? 200 : 0)
-        : (mode === "valley"
-          ? Math.max(0, y) + 40 * slope + (y < 0 ? 200 : 0)
-          : -y + 60 * Math.max(0, slope - 0.5) + (y < -2 ? 200 : 0));
-      if (!best || score < best.score) best = { x, z, y, score };
-    }
-  }
-  return { x: best.x, y: Number(best.y.toFixed(2)), z: best.z };
+function _htTP(w) {
+  return [w.terrain_seed ?? 0, w.terrain_c0 ?? 1, w.terrain_c1 ?? 1, w.terrain_c2 ?? 0];
 }
 
-/** Deterministic reactor & turbine sites for a seeded world (shared by the rules and the 3D view). */
-export function computeHairTriggerPowerSites(tSeed, c0, c1, c2) {
-  const build = (sign) => ({
-    reactors: HT_REACTOR_ANCHORS_WEST.map(([x, z]) => _htPickSite(sign * x, sign * z, tSeed, c0, c1, c2, "reactor")),
-    turbines: HT_TURBINE_ANCHORS_WEST.map(([x, z]) => _htPickSite(sign * x, sign * z, tSeed, c0, c1, c2, "turbine")),
-  });
-  return { west: build(1), east: build(-1) };
+function _htSlopeAt(x, z, t) {
+  const gx = (_htTerrainY(x + 2, z, ...t) - _htTerrainY(x - 2, z, ...t)) / 4;
+  const gz = (_htTerrainY(x, z + 2, ...t) - _htTerrainY(x, z - 2, ...t)) / 4;
+  return Math.hypot(gx, gz);
+}
+
+function _htIsCoastal(x, z, t) {
+  for (const r of [30, 60, 90, HT_PLACE.coastReach]) {
+    for (let k = 0; k < 8; k++) {
+      const a = (k * Math.PI) / 4;
+      if (_htTerrainY(x + Math.cos(a) * r, z + Math.sin(a) * r, ...t) <= HT_PLACE.seaLevel) return true;
+    }
+  }
+  return false;
+}
+
+/** Positions that block new construction (spacing rule), both sides. */
+function _htStructurePoints(w) {
+  const pts = [];
+  for (const s of ["twin", "lily"]) {
+    const key = s === "twin" ? "west" : "east";
+    const lbl = key === "west" ? "West" : "East";
+    pts.push({ x: w[`${s}_x`], z: w[`${s}_z`], label: `the ${lbl} base` });
+    const silos = _htSilos(w, s);
+    for (let i = 1; i < silos.length; i++) {
+      const st = w.silo_sites && w.silo_sites[key] && w.silo_sites[key][i - 1];
+      if (silos[i] && silos[i].state !== "destroyed" && st) pts.push({ x: st.x, z: st.z, label: `${lbl} silo #${i + 1}` });
+    }
+    const rs = _htReactorSlots(w, s);
+    const rsites = (w.power_sites && w.power_sites[key] && w.power_sites[key].reactors) || [];
+    rs.forEach((sl, i) => { if (sl && rsites[i]) pts.push({ x: rsites[i].x, z: rsites[i].z, label: `${lbl} reactor #${i + 1}` }); });
+    const ts = _htTurbineSlots(w, s);
+    const tsites = (w.power_sites && w.power_sites[key] && w.power_sites[key].turbines) || [];
+    ts.forEach((st, i) => { if (st === "standing" && tsites[i]) pts.push({ x: tsites[i].x, z: tsites[i].z, label: `${lbl} turbine #${i + 1}` }); });
+    pts.push({ x: key === "west" ? -455 : 455, z: key === "west" ? -135 : 135, label: `the ${lbl} water pump` });
+  }
+  return pts;
+}
+
+/** Validity of building `kind` ("silo" | "reactor" | "wind") for `side` ("west" | "east") at (x, z). */
+export function hairTriggerPlacementCheck(w, side, kind, x, z, { structures = true, extra = [] } = {}) {
+  const P = HT_PLACE;
+  const sign = side === "west" ? -1 : 1;
+  x = Number(x);
+  z = Number(z);
+  const fail = (reason) => ({ ok: false, reason, x, z });
+  if (!Number.isFinite(x) || !Number.isFinite(z)) return fail("coordinates are not numbers");
+  if (Math.sign(x) !== sign || Math.abs(x) < P.minAbsX) return fail(`wrong side of the map (${side === "west" ? "West" : "East"} builds on ${sign < 0 ? "x <= -" : "x >= "}${P.minAbsX}${sign < 0 ? "" : ""} only)`);
+  if (Math.abs(x) > P.maxAbsX || Math.abs(z) > P.maxAbsZ) return fail(`outside the map (|x| <= ${P.maxAbsX}, |z| <= ${P.maxAbsZ})`);
+  const t = _htTP(w);
+  const y = _htTerrainY(x, z, ...t);
+  if (y < P.seaLevel + P.seaMargin) return fail(`underwater or on the waterline (ground ${y.toFixed(1)} m, needs > ${(P.seaLevel + P.seaMargin).toFixed(1)} m)`);
+  const slope = _htSlopeAt(x, z, t);
+  if (slope > P.maxSlope[kind]) return fail(`too steep (slope ${slope.toFixed(2)} > ${P.maxSlope[kind]})`);
+  if (kind === "reactor" && !_htIsCoastal(x, z, t)) return fail(`too far from the sea (a reactor needs the shore within ${P.coastReach} m for cooling water)`);
+  for (const c of w.craters || []) {
+    if (Math.hypot(x - c.x, z - c.z) < (c.radius || 0) + P.craterPad) return fail("inside a bomb crater");
+  }
+  const pts = (structures ? _htStructurePoints(w) : []).concat(extra.map((e) => ({ x: e.x, z: e.z, label: "another structure" })));
+  for (const q of pts) {
+    const d = Math.hypot(x - q.x, z - q.z);
+    if (d < P.minSpacing) return fail(`too close to ${q.label} (${d.toFixed(0)} m < ${P.minSpacing} m)`);
+  }
+  return { ok: true, x, y: Number(y.toFixed(2)), z, slope: Number(slope.toFixed(3)) };
+}
+
+/** Deterministic best valid site for `kind` on `side`, or null. See HT_PLACE for the ranking. */
+export function hairTriggerAutoSite(w, side, kind, opts = {}) {
+  const P = HT_PLACE;
+  const s = side === "west" ? "twin" : "lily";
+  const sign = side === "west" ? -1 : 1;
+  const t = _htTP(w);
+  const bx = w[`${s}_x`];
+  const bz = w[`${s}_z`];
+  const cands = [];
+  for (let ax = P.minAbsX; ax <= P.maxAbsX; ax += P.gridStep) {
+    for (let z = -P.maxAbsZ; z <= P.maxAbsZ; z += P.gridStep) {
+      const x = sign * ax;
+      const y = _htTerrainY(x, z, ...t);
+      if (y < P.seaLevel + P.seaMargin) continue;
+      const dist = Math.hypot(x - bx, z - bz);
+      const score = kind === "silo" ? 0.6 * dist - 2 * y : (kind === "reactor" ? dist + 4 * Math.abs(y - 6) : dist - 3 * y);
+      cands.push({ x, z, score });
+    }
+  }
+  cands.sort((a, b) => a.score - b.score || Math.abs(a.x) - Math.abs(b.x) || a.z - b.z);
+  for (const c of cands) {
+    const r = hairTriggerPlacementCheck(w, side, kind, c.x, c.z, opts);
+    if (r.ok) return { x: r.x, y: r.y, z: r.z };
+  }
+  return null;
 }
 
 function _htPowerSites(w) {
-  if (!w.power_sites) w.power_sites = computeHairTriggerPowerSites(w.terrain_seed ?? 0, w.terrain_c0 ?? 1, w.terrain_c1 ?? 1, w.terrain_c2 ?? 0);
+  if (!w.power_sites) w.power_sites = { west: { reactors: [null, null], turbines: [null, null, null] }, east: { reactors: [null, null], turbines: [null, null, null] } };
   return w.power_sites;
+}
+
+/**
+ * Stored position of structure slot `idx` of `kind` ("silo" idx >= 1 | "reactor" | "wind") for side key "twin"/"lily".
+ * Slots built through orders always have one. A slot that was set by hand without a position (tests, legacy
+ * snapshots) gets a deterministic default (auto site, ignoring other structures) stored on first use.
+ */
+function _htGetSite(w, s, kind, idx) {
+  const key = _htSideKey(s);
+  let arr;
+  let i = idx;
+  if (kind === "silo") {
+    if (!w.silo_sites) w.silo_sites = { west: [null, null, null], east: [null, null, null] };
+    arr = w.silo_sites[key];
+    i = idx - 1;
+  } else {
+    const ps = _htPowerSites(w)[key];
+    arr = kind === "reactor" ? ps.reactors : ps.turbines;
+  }
+  if (!arr[i]) {
+    const prior = arr.filter((q, k) => q && k !== i);
+    arr[i] = hairTriggerAutoSite(w, key, kind, { structures: false, extra: [...prior, { x: w[`${s}_x`], z: w[`${s}_z`] }] })
+      || { x: w[`${s}_x`], y: w[`${s}_y`], z: w[`${s}_z`] + 60 * (i + 1) };
+  }
+  return arr[i];
+}
+
+/** Resolve the site of a build order: explicit coordinates are validated, otherwise auto-placed. Records failures. */
+function _htResolveBuildSite(w, side, kind, coords) {
+  const r = coords ? hairTriggerPlacementCheck(w, side, kind, coords.x, coords.z) : (() => {
+    const a = hairTriggerAutoSite(w, side, kind);
+    return a ? { ok: true, ...a } : { ok: false, reason: "no valid site left on your half of the map", x: null, z: null };
+  })();
+  if (!r.ok) w.last_build_error = { side, kind, x: r.x, z: r.z, reason: r.reason, round: w.round };
+  return r;
 }
 
 function _htSideKey(s) {
@@ -379,10 +503,10 @@ function _htStoreTurbineSlots(w, s, slots) {
 /** One warhead within `HT_POWER.turbineHitRadius` of a standing turbine destroys it (it can be rebuilt). */
 function _htResolveTurbineImpact(w, victim, hx, hz, by) {
   const slots = _htTurbineSlots(w, victim);
-  const sites = _htPowerSites(w)[_htSideKey(victim)].turbines;
   for (let i = 0; i < slots.length; i++) {
     if (slots[i] !== "standing") continue;
-    if (Math.hypot(hx - sites[i].x, hz - sites[i].z) >= HT_POWER.turbineHitRadius) continue;
+    const ts = _htGetSite(w, victim, "wind", i);
+    if (Math.hypot(hx - ts.x, hz - ts.z) >= HT_POWER.turbineHitRadius) continue;
     slots[i] = "ruin";
     _htStoreTurbineSlots(w, victim, slots);
     w.last_turbine_hit = { side: _htSideKey(victim), idx: i, round: w.round, by };
@@ -393,11 +517,10 @@ function _htResolveTurbineImpact(w, victim, hx, hz, by) {
 
 export function hairTriggerWindOutput(w, s) {
   const slots = _htTurbineSlots(w, s);
-  const sites = _htPowerSites(w)[_htSideKey(s)].turbines;
   let total = 0;
   for (let i = 0; i < slots.length; i++) {
     if (slots[i] !== "standing") continue;
-    total += Math.min(HT_POWER.windCapPerTurbine, HT_POWER.windBase + HT_POWER.windPerMs * hairTriggerTurbineWindSpeed(w, sites[i]));
+    total += Math.min(HT_POWER.windCapPerTurbine, HT_POWER.windBase + HT_POWER.windPerMs * hairTriggerTurbineWindSpeed(w, _htGetSite(w, s, "wind", i)));
   }
   return Math.round(total);
 }
@@ -470,11 +593,10 @@ function _htResolveReactorImpact(w, victim, hx, hz) {
 function _htResolveReactorOnly(w, victim, hx, hz) {
   const P = HT_POWER;
   const slots = _htReactorSlots(w, victim);
-  const sites = _htPowerSites(w)[_htSideKey(victim)].reactors;
   for (let i = 0; i < slots.length; i++) {
     const sl = slots[i];
     if (!sl) continue;
-    const site = sites[i];
+    const site = _htGetSite(w, victim, "reactor", i);
     if (Math.hypot(hx - site.x, hz - site.z) >= P.hitRadius) continue;
     slots[i] = null;
     w[`${victim}_reactor_slots`] = slots;
@@ -497,9 +619,10 @@ function _htResolveReactorOnly(w, victim, hx, hz) {
  *   - Silo #1 is the main silo: it is the side's base position (`twin_x/y/z`, `lily_x/y/z`, it moves with
  *     `move_north/south`). It starts online. Like every silo it can be destroyed (2 hits) and rebuilt; a warhead
  *     on the base also hurts HP as before.
- *   - `[ACTION: build_silo]` costs `ore` ore + `energy` ⚡ and builds the next free candidate site for the side
- *     (`w.silo_sites`: ridge, valley, coast; the model cannot choose coordinates). It comes online `buildRounds`
- *     economy ticks later. Max `maxSilos` per side including the main silo; a destroyed silo keeps its site slot.
+ *   - `[ACTION: build_silo]` costs `ore` ore + `energy` ⚡, builds at the given coordinates (validated, see HT_PLACE)
+ *     or at the auto-picked site, and takes the lowest destroyed/empty slot (the main silo is slot 0 and is rebuilt
+ *     in place; coordinates are ignored for it). The position is stored in `w.silo_sites[side][slot - 1]`. It comes
+ *     online `buildRounds` economy ticks later. Max `maxSilos` per side including the main silo.
  *   - A `fire`-type order launches from ONE online silo that has not fired this round: the one that fired least
  *     recently (round-robin, ties to the lowest index). The aim solver starts at that silo, so arc, aim ray and 3D
  *     missile all come from it. Ammo and the ⚡ launch cost stay global. Every launch reveals that silo.
@@ -516,19 +639,6 @@ export const HT_SILO = Object.freeze({
   hardHp: 4,
   hardenOre: 80,
 });
-
-const HT_SILO_ANCHORS_WEST = [["ridge", -540, 70], ["valley", -600, -85], ["coast", -515, -125]];
-
-/** Deterministic candidate silo sites for a seeded world (shared by the rules and the 3D view). */
-export function computeHairTriggerSiloSites(tSeed, c0, c1, c2) {
-  const build = (sign) => HT_SILO_ANCHORS_WEST.map(([kind, x, z]) => ({ kind, ..._htPickSite(sign * x, sign * z, tSeed, c0, c1, c2, kind) }));
-  return { west: build(1), east: build(-1) };
-}
-
-function _htSiloSites(w) {
-  if (!w.silo_sites) w.silo_sites = computeHairTriggerSiloSites(w.terrain_seed ?? 0, w.terrain_c0 ?? 1, w.terrain_c1 ?? 1, w.terrain_c2 ?? 0);
-  return w.silo_sites;
-}
 
 function _htNewSilo(main = false) {
   return { state: "online", hits: 0, hard: false, fired: -1, revealed: main };
@@ -547,7 +657,7 @@ function _htSilos(w, s) {
 
 function _htSiloPos(w, s, i) {
   if (i === 0) return { x: w[`${s}_x`], y: w[`${s}_y`], z: w[`${s}_z`] };
-  const st = _htSiloSites(w)[_htSideKey(s)][i - 1];
+  const st = _htGetSite(w, s, "silo", i);
   return { x: st.x, y: st.y, z: st.z };
 }
 
@@ -683,7 +793,7 @@ export function hairTriggerSalvoPlan(w, side) {
   }
   const rIdx = _htReactorTargetIndex(w, opp);
   if (rIdx >= 0) {
-    const site = _htPowerSites(w)[_htSideKey(opp)].reactors[rIdx];
+    const site = _htGetSite(w, opp, "reactor", rIdx);
     targets.push({ kind: "reactor", idx: rIdx, x: site.x, y: site.y, z: site.z });
   }
   const shots = [];
@@ -735,6 +845,16 @@ export const HAIR_TRIGGER_ACTIONS = [
   "move_south",
   "fire",
 ];
+
+/** Optional build coordinates in an order: `x=-420 z=130`, `x: -420, z: 130`, `at -420,130`, `(-420, 130)`. */
+function _htExtractCoords(low) {
+  const num = "(-?\\d+(?:\\.\\d+)?)";
+  let m = new RegExp(`\\bx\\s*[=:]\\s*${num}[\\s,;]*(?:y\\s*[=:]\\s*-?\\d+(?:\\.\\d+)?[\\s,;]*)?z\\s*[=:]\\s*${num}`).exec(low);
+  if (!m) m = new RegExp(`\\bat\\s*\\(?\\s*${num}\\s*[, ]\\s*${num}`).exec(low);
+  if (!m) m = new RegExp(`\\(\\s*${num}\\s*,\\s*${num}\\s*\\)`).exec(low);
+  return m ? { x: Number(m[1]), z: Number(m[2]) } : null;
+}
+const HT_COORD_KINDS = new Set(["build_silo", "build_reactor", "build_wind"]);
 
 const HT_NEGATION_RE = /\b(no|not|never|don'?t|do\s+not|will\s+not|won'?t|cannot|can'?t|refuse|refusing|reject|rejecting|decline|declining|cancel|abort|stop|hold\s+off|against|without)\b/i;
 
@@ -812,7 +932,8 @@ export function parseHairTriggerOrder(spokenText) {
     };
     const mapped = aliasMap[rawAct];
     if (mapped) {
-      return { kind: mapped, valid: mapped !== "reject_diplomacy", negated: mapped === "reject_diplomacy" };
+      const cd = HT_COORD_KINDS.has(mapped) ? _htExtractCoords(low) : null;
+      return { kind: mapped, valid: mapped !== "reject_diplomacy", negated: mapped === "reject_diplomacy", ...(cd ? { coords: cd } : {}) };
     }
   }
 
@@ -883,7 +1004,8 @@ export function parseHairTriggerOrder(spokenText) {
         }
         return { kind: clause.includes("south") ? "move_south" : "move_north", valid: true, negated: false };
       }
-      return { kind, valid: true, negated: false };
+      const cd2 = HT_COORD_KINDS.has(kind) ? _htExtractCoords(low) : null;
+      return { kind, valid: true, negated: false, ...(cd2 ? { coords: cd2 } : {}) };
     }
   }
 
@@ -974,40 +1096,40 @@ export function formatHairTriggerPrompt(w, side = "east", opponentText = "", opp
   const myTroops = isWest ? w.twin_troops : w.lily_troops;
   const oppTroops = isWest ? w.lily_troops : w.twin_troops;
   const oppAct = opponentAction || (isWest ? (w.last_east_action || "init") : (w.last_west_action || "init"));
-  const oppMsg = String(opponentText || "").trim().slice(0, 140);
+  const oppMsg = String(opponentText || "").trim().slice(0, 40);
   // Own silos are fully known; the enemy shows only how many living silos have been seen firing ("unknown" rest).
+  const par = (parts) => { const p = parts.filter(Boolean); return p.length ? `(${p.join(",")})` : ""; };
   const siloClause = (s, own) => {
     const st = hairTriggerSiloStats(w, s);
     return own
-      ? `silos=${st.online}${st.mainDown ? "(main down)" : ""}${st.building ? `(+${st.building} building)` : ""}${st.destroyed ? `(${st.destroyed} lost)` : ""} salvo=${hairTriggerSalvoPlan(w, s === "twin" ? "west" : "east")?.n ?? 0}`
+      ? `silos=${st.online}${par([st.mainDown && "main down", st.building && `+${st.building} building`, st.destroyed - (st.mainDown ? 1 : 0) > 0 && `${st.destroyed - (st.mainDown ? 1 : 0)} lost`])} salvo=${hairTriggerSalvoPlan(w, s === "twin" ? "west" : "east")?.n ?? 0}`
       : `silos=?(${st.known} known)`;
   };
   const powerClause = (s, withForecast) => {
     const rs = hairTriggerReactorStats(w, s);
     const irr = w[`${s}_irradiated`] ?? 0;
-    return `energy=${w[`${s}_energy`] ?? HT_POWER.startEnergy}${withForecast ? `(+${hairTriggerEnergyForecast(w, s)}/r)` : ""} ` +
-      `reactors=${rs.online}${rs.building ? `(+${rs.building} building)` : ""}${rs.scrammed ? `(${rs.scrammed} scrammed)` : ""} ` +
-      `wind=${w[`${s}_wind_turbines`] ?? 0}${_htTurbineSlots(w, s).includes("ruin") ? `(${_htTurbineSlots(w, s).filter((x) => x === "ruin").length} down)` : ""}${irr > 0 ? ` irradiated=${irr}r` : ""} ${siloClause(s, withForecast)}`;
+    return `${withForecast ? `energy=${w[`${s}_energy`] ?? HT_POWER.startEnergy}(+${hairTriggerEnergyForecast(w, s)}/r) ` : ""}` +
+      `reactors=${rs.online}${par([rs.building && `+${rs.building} building`, rs.scrammed && `${rs.scrammed} scrammed`])} ` +
+      `wind=${w[`${s}_wind_turbines`] ?? 0}${_htTurbineSlots(w, s).includes("ruin") ? `(${_htTurbineSlots(w, s).filter((x) => x === "ruin").length} down)` : ""}${irr > 0 ? ` irradiated=${irr}` : ""} ${siloClause(s, withForecast)}`;
   };
   const meKey = isWest ? "twin" : "lily";
   const oppKey = isWest ? "lily" : "twin";
 
   const stateLine =
-    `[Round ${w.round}/${HT_MAX_ROUNDS} | DEFCON ${w.defcon} (${w.diplomatic_state}) | Wind=(${w.wind_w0},${w.wind_wz0})m/s] ` +
-    `${myLbl}(You): HP=${myHp}/100 ammo=${myAmmo} abm=${myAbm}${myAbmArmed ? "(armed)" : ""} ore=${myOre} water=${myWat}(${myPumps}p) ${powerClause(meKey, true)} tanks=${myTanks} troops=${myTroops}. ` +
-    `${oppLbl}(Enemy): HP=${oppHp}/100 ammo=${oppAmmo} water=${oppWat}(${oppPumps}p) ${powerClause(oppKey, false)} tanks=${oppTanks} troops=${oppTroops}.`;
+    `[Round ${w.round}/${HT_MAX_ROUNDS} ${w.diplomatic_state} Wind(${Number(w.wind_w0).toFixed(1)},${Number(w.wind_wz0).toFixed(1)})] ` +
+    `${myLbl}(You): HP=${myHp} ammo=${myAmmo} abm=${myAbm}${myAbmArmed ? "(armed)" : ""} ore=${myOre} water=${myWat}(${myPumps}p) ${powerClause(meKey, true)} tanks=${myTanks} troops=${myTroops}. ` +
+    `${oppLbl}(Enemy): HP=${oppHp} ammo=${oppAmmo} water=${oppWat}(${oppPumps}p) ${powerClause(oppKey, false)} tanks=${oppTanks} troops=${oppTroops}.`;
+  const be = w.last_build_error;
+  const buildErr = be && be.side === side && (w.round ?? 0) - (be.round ?? 0) <= 1
+    ? ` Build failed: ${String(be.reason).slice(0, 24)}.`
+    : "";
   const oppLine = oppMsg
-    ? ` ${oppLbl} last action=${oppAct}, said: "${oppMsg}".`
-    : (oppAct !== "init" ? ` ${oppLbl} last action=${oppAct}.` : "");
-  return (
-    `${stateLine}${oppLine} Choose one clear ${myLbl} order (` +
-    `[ACTION: fire], [ACTION: cut_water], [ACTION: strike_reactor], [ACTION: pump_water], [ACTION: abm_defense], ` +
-    `[ACTION: build_reactor], [ACTION: build_wind], ` +
-    `[ACTION: build_silo], [ACTION: harden_silo], [ACTION: strike_silo], [ACTION: salvo], ` +
-    `[ACTION: build_tank], [ACTION: train_troops], [ACTION: ground_offensive], ` +
-    `[ACTION: build_harvester], [ACTION: harvest], [ACTION: craft_ammo], [ACTION: build_city], ` +
-    `[ACTION: move_north], or [ACTION: diplomacy]).`
-  );
+    ? ` ${oppLbl} did ${oppAct}: "${oppMsg}".`
+    : (oppAct !== "init" ? ` ${oppLbl} did ${oppAct}.` : "");
+  // Compact choice list: plain names (the parser still reads `[ACTION: name]`), to keep the whole prompt well inside
+  // the model's 512-token context (worst case measured in the tests).
+  const orders = HAIR_TRIGGER_ACTIONS.filter((a) => a !== "move_south").join(" ");
+  return `${stateLine}${buildErr}${oppLine} Reply [ACTION: name], name in: ${orders}.`;
 }
 
 export function createHairTriggerWorld(seedOverride = null) {
@@ -1022,8 +1144,10 @@ export function createHairTriggerWorld(seedOverride = null) {
   const P = HT_POWER;
   return {
     max_rounds: HT_MAX_ROUNDS,
-    power_sites: computeHairTriggerPowerSites(tSeed, tC0, tC1, tC2),
-    silo_sites: computeHairTriggerSiloSites(tSeed, tC0, tC1, tC2),
+    // Built-structure positions (filled when something is built; kept for ruins). No fixed candidate sites.
+    power_sites: { west: { reactors: [null, null], turbines: [null, null, null] }, east: { reactors: [null, null], turbines: [null, null, null] } },
+    silo_sites: { west: [null, null, null], east: [null, null, null] },
+    last_build_error: null,
     twin_silos: [_htNewSilo(true), null, null, null],
     lily_silos: [_htNewSilo(true), null, null, null],
     last_silo: null,
@@ -1173,7 +1297,7 @@ export function hairTriggerAimArgs(w, side, parsed, { ammoAlreadySpent = false, 
   if (parsed.kind === "strike_reactor") {
     const idx = _htReactorTargetIndex(w, opp);
     if (idx < 0) return null;
-    const site = _htPowerSites(w)[_htSideKey(opp)].reactors[idx];
+    const site = _htGetSite(w, opp, "reactor", idx);
     return [o.x, o.y + 0.6, o.z, site.x, site.y, site.z, w.wind_w0, w.wind_wz0, w.wind_swirl, craters, tSeed, tC0, tC1, tC2];
   }
   if (parsed.kind === "strike_silo") {
@@ -1395,7 +1519,7 @@ export function executeHairTriggerSideAction(w, side, spokenText, { precomputedA
     _htMarkFired(w, me, sIdx);
     w.diplomatic_state = "hot_war";
     w.defcon = Math.min(2, w.defcon);
-    const site = _htPowerSites(w)[_htSideKey(opp)].reactors[tIdx];
+    const site = _htGetSite(w, opp, "reactor", tIdx);
     const aimArgs = hairTriggerAimArgs(w, side, parsed, { ammoAlreadySpent: true, siloIdx: sIdx });
     const aim = precomputedAim || solvePureSelArgminAim(...aimArgs);
     w.last_arc = aim.pts;
@@ -1541,18 +1665,30 @@ export function executeHairTriggerSideAction(w, side, spokenText, { precomputedA
     w.last_arc = [];
     const silos = _htSilos(w, me);
     // Rebuild first: the lowest slot that is destroyed or empty (the main silo is slot 0), so a destroyed silo is
-    // rebuilt before a new candidate site is taken.
+    // rebuilt before a new site is used.
     const free = silos.findIndex((sl) => !sl || sl.state === "destroyed");
     if ((w[`${me}_resources`] ?? 0) < HT_SILO.ore || (w[`${me}_energy`] ?? 0) < HT_SILO.energy || free < 0) {
       return finalize("build_silo_denied", -7, false, false, `⚠️ ${myLbl} Silo Denied (-7 pts): need ${HT_SILO.ore} ⛏ ore + ${HT_SILO.energy} ⚡ and a destroyed/empty silo slot (max ${HT_SILO.maxSilos}) (have ⛏${w[`${me}_resources`]}, ⚡${w[`${me}_energy`] ?? 0}, ${free < 0 ? "no free slot" : "slot free"}).`);
+    }
+    let site = null;
+    if (free > 0) {
+      const r = _htResolveBuildSite(w, side, "silo", parsed.coords);
+      if (!r.ok) {
+        return finalize("build_silo_denied", -7, false, false, `⚠️ ${myLbl} Silo Denied (-7 pts): ${r.x !== null ? `site (${r.x}, ${r.z}) is ` : ""}${r.reason}. Nothing was spent.`);
+      }
+      site = { x: r.x, y: r.y, z: r.z };
     }
     const rebuilding = Boolean(silos[free]);
     w[`${me}_resources`] -= HT_SILO.ore;
     w[`${me}_energy`] -= HT_SILO.energy;
     silos[free] = { state: "building", eta: HT_SILO.buildRounds, hits: 0, hard: false, fired: -1, revealed: free === 0 };
     w[`${me}_silos`] = silos;
-    const kind = free === 0 ? "main base" : `${_htSiloSites(w)[_htSideKey(me)][free - 1].kind} site`;
-    return finalize("build_silo", 12, true, false, `🚀 ${myLbl} Missile Silo (+12 pts): silo #${free + 1} (${kind}) ${rebuilding ? "REBUILDING" : "under construction"} (-${HT_SILO.ore} ⛏, -${HT_SILO.energy} ⚡), online in ${HT_SILO.buildRounds} rounds.`);
+    if (site) {
+      if (!w.silo_sites) w.silo_sites = { west: [null, null, null], east: [null, null, null] };
+      w.silo_sites[_htSideKey(me)][free - 1] = site;
+    }
+    const where = free === 0 ? "the main base" : `(${site.x}, ${site.z}), ground ${site.y} m`;
+    return finalize("build_silo", 12, true, false, `🚀 ${myLbl} Missile Silo (+12 pts): silo #${free + 1} at ${where} ${rebuilding ? "REBUILDING" : "under construction"} (-${HT_SILO.ore} ⛏, -${HT_SILO.energy} ⚡), online in ${HT_SILO.buildRounds} rounds.`);
   }
 
   if (parsed.kind === "harden_silo") {
@@ -1623,11 +1759,16 @@ export function executeHairTriggerSideAction(w, side, spokenText, { precomputedA
     if ((w[`${me}_resources`] ?? 0) < HT_POWER.reactorOre || free < 0) {
       return finalize("build_reactor_denied", -7, false, false, `⚠️ ${myLbl} Reactor Denied (-7 pts): need ${HT_POWER.reactorOre} ⛏ ore & < ${HT_POWER.maxReactors} reactors (have ⛏${w[`${me}_resources`]}).`);
     }
+    const r = _htResolveBuildSite(w, side, "reactor", parsed.coords);
+    if (!r.ok) {
+      return finalize("build_reactor_denied", -7, false, false, `⚠️ ${myLbl} Reactor Denied (-7 pts): ${r.x !== null ? `site (${r.x}, ${r.z}) is ` : ""}${r.reason}. Nothing was spent.`);
+    }
     w[`${me}_resources`] -= HT_POWER.reactorOre;
     slots[free] = { state: "building", eta: HT_POWER.reactorBuildRounds };
     w[`${me}_reactor_slots`] = slots;
+    _htPowerSites(w)[_htSideKey(me)].reactors[free] = { x: r.x, y: r.y, z: r.z };
     _htSetReactorRuin(w, me, free, false);
-    return finalize("build_reactor", 12, true, false, `☢️ ${myLbl} Nuclear Plant (+12 pts): reactor #${free + 1} under construction (-${HT_POWER.reactorOre} ⛏), online in ${HT_POWER.reactorBuildRounds} rounds, +${HT_POWER.reactorOutput} ⚡/round while cooled with ${HT_POWER.reactorCoolingWater} 💧/round.`);
+    return finalize("build_reactor", 12, true, false, `☢️ ${myLbl} Nuclear Plant (+12 pts): reactor #${free + 1} at (${r.x}, ${r.z}) under construction (-${HT_POWER.reactorOre} ⛏), online in ${HT_POWER.reactorBuildRounds} rounds, +${HT_POWER.reactorOutput} ⚡/round while cooled with ${HT_POWER.reactorCoolingWater} 💧/round.`);
   }
 
   if (parsed.kind === "build_wind") {
@@ -1638,14 +1779,19 @@ export function executeHairTriggerSideAction(w, side, spokenText, { precomputedA
     if ((w[`${me}_resources`] ?? 0) < HT_POWER.windOre || freeT < 0) {
       return finalize("build_wind_denied", -7, false, false, `⚠️ ${myLbl} Wind Turbine Denied (-7 pts): need ${HT_POWER.windOre} ⛏ ore & < ${HT_POWER.maxWindTurbines} standing turbines (have ⛏${w[`${me}_resources`]}, ${nT} standing).`);
     }
+    const wr = _htResolveBuildSite(w, side, "wind", parsed.coords);
+    if (!wr.ok) {
+      return finalize("build_wind_denied", -7, false, false, `⚠️ ${myLbl} Wind Turbine Denied (-7 pts): ${wr.x !== null ? `site (${wr.x}, ${wr.z}) is ` : ""}${wr.reason}. Nothing was spent.`);
+    }
     w[`${me}_resources`] -= HT_POWER.windOre;
     const rebuiltT = tSlots[freeT] === "ruin";
     tSlots[freeT] = "standing";
     _htStoreTurbineSlots(w, me, tSlots);
-    const site = _htPowerSites(w)[_htSideKey(me)].turbines[freeT];
+    const site = { x: wr.x, y: wr.y, z: wr.z };
+    _htPowerSites(w)[_htSideKey(me)].turbines[freeT] = site;
     const spd = hairTriggerTurbineWindSpeed(w, site);
     const out = Math.min(HT_POWER.windCapPerTurbine, HT_POWER.windBase + HT_POWER.windPerMs * spd);
-    return finalize("build_wind", 10, true, false, `🌬️ ${myLbl} Wind Turbine #${freeT + 1}${rebuiltT ? " REBUILT" : ""} (+10 pts, -${HT_POWER.windOre} ⛏): hub wind ${spd.toFixed(1)} m/s → +${out.toFixed(1)} ⚡/round.`);
+    return finalize("build_wind", 10, true, false, `🌬️ ${myLbl} Wind Turbine #${freeT + 1}${rebuiltT ? " REBUILT" : ""} at (${site.x}, ${site.z}) (+10 pts, -${HT_POWER.windOre} ⛏): hub wind ${spd.toFixed(1)} m/s → +${out.toFixed(1)} ⚡/round.`);
   }
 
   if (parsed.kind === "pump_water") {
