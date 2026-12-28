@@ -11,7 +11,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p: string) => readFileSync(join(root, p), "utf-8");
 const modPath = join(root, "files/avatar/strataweave_buildings.js");
-const KINDS = ["concrete", "block", "corrugated", "plate"];
+const KINDS = ["concrete", "block", "corrugated", "plate", "glass"];
 
 describe("StrataWeave building surfaces", () => {
   it("the generated module carries all four surfaces in GLSL and JS", async () => {
@@ -54,11 +54,29 @@ describe("StrataWeave building surfaces", () => {
     // skyline, pump base, war factory, refinery hall and stacks, turbine base, reactor, wrecks, silo
     const uses = page.match(/htSurfaceMaterial\("(concrete|block|corrugated|plate)"/g) || [];
     assert.ok(uses.length >= 14, `htSurfaceMaterial used ${uses.length} times`);
-    assert.match(page, /const mat = htSurfaceMaterial\("concrete", \{ color: 0x7d7a74[^\n]*\n  const mesh = new THREE\.InstancedMesh/);
+    assert.match(page, /concrete: \(\) => htSurfaceMaterial\("concrete", \{ color: 0x7d7a74/);
+    assert.match(page, /glass: \(\) => htSurfaceMaterial\("glass", /);
     // the normal map is baked from the SEL derivatives, not from finite differences of the height
     assert.match(page, /normalize\(vec3\(-sel_\$\{kind\}_du\(u, v, ph\), -sel_\$\{kind\}_dv\(u, v, ph\), 16\.0\)\)/);
     // the headless stub renderer keeps the plain colour
     assert.match(page, /if \(!s \|\| renderer\.isHeadlessStub\) return mat;/);
+  });
+
+  it("skyscrapers take the look of the nearer base's tech tree: HEAVY glass, SWARM brutalist concrete", () => {
+    const page = read("files/avatar/index.html");
+    const src = page.slice(page.indexOf("function htSkylineStyleFor("), page.indexOf("window.htSkylineStyleFor"));
+    const styleFor = new Function(`${src}; return htSkylineStyleFor;`)();
+    const board = { twin_x: -400, twin_z: 50, lily_x: 420, lily_z: -30, twin_faction: "swarm", lily_faction: "heavy" };
+    assert.equal(styleFor({ x: -300, z: 0 }, board), "concrete");   // near West = SWARM
+    assert.equal(styleFor({ x: 300, z: 0 }, board), "glass");       // near East = HEAVY
+    // swapped tech trees (probes can do this): the looks swap with them
+    const swapped = { ...board, twin_faction: "heavy", lily_faction: "swarm" };
+    assert.equal(styleFor({ x: -300, z: 0 }, swapped), "glass");
+    assert.equal(styleFor({ x: 300, z: 0 }, swapped), "concrete");
+    // nearer base, not the sign of x
+    assert.equal(styleFor({ x: 10, z: 40 }, { ...board, twin_x: 30, lily_x: 500 }), "concrete");
+    // style only: every building is placed with the rules' footprint and height
+    assert.match(page, /m\.compose\(new THREE\.Vector3\(b\.x, \(b\.y \?\? evalHairTriggerMeters\(b\.x, b\.z\)\) - 1\.5, b\.z\), q, new THREE\.Vector3\(b\.w, b\.h \+ 1\.5, b\.d\)\)/);
   });
 
   it("Settings can turn the textures off, and the auto-disable sheds them in its last stage", () => {
