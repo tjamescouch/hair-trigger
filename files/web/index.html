@@ -36345,7 +36345,7 @@ function executeHairTriggerSideAction(w, side, spokenText, { precomputedAim = nu
   }
   w.craters = [...w.craters.slice(-14), { x: shot.hit[0], y: shot.hit[1], z: shot.hit[2], radius: 4.6, depth: 2.4 }];
   if (hitTarget) {
-    w[`${opp}_hp`] = Math.max(0, Math.round(w[`${opp}_hp`] - Math.max(14, (24 - miss) * 2.4)));
+    w[`${opp}_hp`] = Math.max(0, Math.round(w[`${opp}_hp`] - (8 + 14 * Math.max(0, 1 - miss / 24))));
     w[`${opp}_cities`] = Math.max(0, w[`${opp}_cities`] - (miss < 10 ? 2 : 1));
     return finalize(
       "fire",
@@ -45789,6 +45789,7 @@ function applyHairTriggerBoard(board, curPlayer = "sam") {
       : "SEL argmin solver idle";
     const mw = Array.isArray(board.mid_wind) ? board.mid_wind : [w0, 0, wz0];
     const dipBadge = String(board.diplomatic_badge || `DEFCON ${board.defcon ?? 2}`);
+    const bannerEl = document.getElementById("ht-gpu-banner");
     if (bannerEl) {
       bannerEl.textContent = `${dipBadge} · W(x,y,z)=(${Number(mw[0]).toFixed(1)}, ${Number(mw[1]).toFixed(1)}, ${Number(mw[2]).toFixed(1)}) m/s · ${hmLastGpuAimSummary}`;
       bannerEl.style.borderColor = dipBadge.includes("PEACE") || dipBadge.includes("CEASEFIRE")

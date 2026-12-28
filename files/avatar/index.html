@@ -6110,6 +6110,7 @@ function applyHairTriggerBoard(board, curPlayer = "sam") {
       : "SEL argmin solver idle";
     const mw = Array.isArray(board.mid_wind) ? board.mid_wind : [w0, 0, wz0];
     const dipBadge = String(board.diplomatic_badge || `DEFCON ${board.defcon ?? 2}`);
+    const bannerEl = document.getElementById("ht-gpu-banner");
     if (bannerEl) {
       bannerEl.textContent = `${dipBadge} · W(x,y,z)=(${Number(mw[0]).toFixed(1)}, ${Number(mw[1]).toFixed(1)}, ${Number(mw[2]).toFixed(1)}) m/s · ${hmLastGpuAimSummary}`;
       bannerEl.style.borderColor = dipBadge.includes("PEACE") || dipBadge.includes("CEASEFIRE")

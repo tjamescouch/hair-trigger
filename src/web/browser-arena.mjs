@@ -932,7 +932,8 @@ export function executeHairTriggerSideAction(w, side, spokenText, { precomputedA
   }
   w.craters = [...w.craters.slice(-14), { x: shot.hit[0], y: shot.hit[1], z: shot.hit[2], radius: 4.6, depth: 2.4 }];
   if (hitTarget) {
-    w[`${opp}_hp`] = Math.max(0, Math.round(w[`${opp}_hp`] - Math.max(14, (24 - miss) * 2.4)));
+    // Balance: a direct hit deals 8-22 HP (was up to 57), so matches last long enough for decisions to matter.
+    w[`${opp}_hp`] = Math.max(0, Math.round(w[`${opp}_hp`] - (8 + 14 * Math.max(0, 1 - miss / 24))));
     w[`${opp}_cities`] = Math.max(0, w[`${opp}_cities`] - (miss < 10 ? 2 : 1));
     return finalize(
       "fire",
@@ -984,7 +985,7 @@ export function selectStateAwareHairTriggerAction(w, side = "west") {
  */
 export function runHairTriggerPolicyProbe(
   eastPolicyFn,
-  { episodes = 24, maxRounds = 12, seedBase = 42000, shuffleState = false, westPolicyFn = null } = {},
+  { episodes = 24, maxRounds = 12, seedBase = 42000, shuffleState = false, westPolicyFn = null, alternateFirstMover = true } = {},
 ) {
   let wins = 0;
   let losses = 0;
@@ -1007,18 +1008,27 @@ export function runHairTriggerPolicyProbe(
   for (let ep = 0; ep < episodes; ep++) {
     const w = createHairTriggerWorld(seedBase + ep * 37);
     let epReward = 0;
+    // Fairness: alternate which side moves first each episode, so neither seat gets a built-in
+    // second-mover advantage (reacting to the opponent's move within the same round).
+    const eastFirst = alternateFirstMover && ep % 2 === 1;
+    const playWest = () => {
+      const westOrder = wPolicy(w, rng);
+      executeHairTriggerSideAction(w, "west", westOrder);
+    };
     for (let r = 0; r < maxRounds && !w.done; r++) {
       advanceHairTriggerRoundEconomy(w);
       if (w.done) break;
-      const westOrder = wPolicy(w, rng);
-      executeHairTriggerSideAction(w, "west", westOrder);
-      if (w.done) break;
+      if (!eastFirst) {
+        playWest();
+        if (w.done) break;
+      }
       const viewForEast = shuffleState ? shuffleHairTriggerBoardView(w, rng) : w;
       const eastOrder = eastPolicyFn(viewForEast, rng);
       const eastRes = executeHairTriggerSideAction(w, "east", eastOrder);
       totalTurns += 1;
       if (eastRes.parsed?.valid) validOrders += 1;
       epReward += eastRes.rawDelta;
+      if (eastFirst && !w.done) playWest();
     }
     const hpDiff = w.lily_hp - w.twin_hp;
     totalHpDiff += hpDiff;
