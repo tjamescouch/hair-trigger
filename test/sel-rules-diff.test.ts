@@ -9,7 +9,7 @@ const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 // single missiles, harden_silo and salvos (stages 0-4b). Needs the sel2metal binary (SEL2METAL=/path, ../sel2metal/build/sel2metal, or on
 // PATH). Without it the tests are SKIPPED with a message, never passed: nothing was compared. A binary that divides
 // wrongly (beyond float64 rounding) is an ERROR, not a skip. The missile runs are small (an aim solve per game per step is slow in SEL); the
-// larger runs are in the README. Runs without salvos build the program with 1 missile row per game; a run with salvos
+// larger runs are in docs/rules-and-engine.md. Runs without salvos build the program with 1 missile row per game; a run with salvos
 // needs all 24 (HT_SALVO.maxMissiles), an aim solve each per game per step, so the salvo runs are smaller still.
 describe("Hair Trigger — SEL rules port vs the JS rulebook (economy, basic orders, missiles, salvos)", async () => {
   const diff = await import(join(repoRoot, "src", "training", "sel_rules_diff.mjs"));
@@ -47,7 +47,7 @@ describe("Hair Trigger — SEL rules port vs the JS rulebook (economy, basic ord
     const r = diff.runRulesDiff({ games: 24, rounds: 4, seed: 5, backend: "cpu", sel2metal, mode: "full", salvoShare: 0 });
     assert.equal(r.salvoRows, 1, "no salvo drawn, so one missile row per game");
     assert.equal(r.mismatches, 0, `first differences: ${JSON.stringify(r.examples.slice(0, 3))}`);
-    // The main missile paths must occur in this small run (full coverage is checked by the larger README runs).
+    // The main missile paths must occur in this small run (full coverage is checked by the larger runs in docs/rules-and-engine.md).
     for (const k of ["fire", "fire_miss", "fire_no_ammo", "fire_abm_intercepted", "fire_laser_intercepted", "cut_water", "strike_reactor", "reactor_meltdown", "strike_silo", "harden_silo"]) {
       assert.ok(r.coverage[k], `outcome ${k} was not reached`);
     }
