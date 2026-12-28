@@ -37,6 +37,12 @@ JavaScript rulebook stays the **reference** until a differential test proves the
 
 ## Status (update when a stage lands)
 
+* **Cities (population rules, `HT_POP`): done (2026-12-28).** City slots (owner, pop, unrest; up to 5) are in the
+  state and the skyline buildings are static inputs (up to 70). Ported: the population cap of `train_troops` and
+  `build_tank`, city hits and shakes from every landing warhead (single missiles and salvos), the unrest from a won
+  `ground_offensive`, and the city tick (outgunned, calm, defection) in the economy step. JS only (like their orders):
+  the cap of `build_heavy_tank` / `build_drones` and the drone-strike unrest. Diff results are in
+  `docs/rules-and-engine.md` (SEL section).
 * **Stage 4b (salvos): done (2026-12-28).** `hairTriggerSalvoPlan` (n = min(ammo, energy / fireEnergy, 24); ready
   silos round-robin; targets base, revealed online silos and the reactor, cycled, repeats offset on the golden-angle
   spiral) and the salvo branch of `executeHairTriggerSideAction` (every missile its own deviation, all aimed and flown

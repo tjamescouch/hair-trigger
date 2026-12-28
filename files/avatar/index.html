@@ -4447,8 +4447,13 @@ function syncHairTriggerEconomyHud() {
     const c = typeof htFac !== "undefined" ? htFac.counts[side] : null;
     return c ? `${c.d ? ` · 🛸${c.d}` : ""}${c.k ? ` · 🎈${c.k}` : ""}${c.l ? ` · 🔆${c.l}` : ""}` : "";
   };
-  const wSil = (hmWorldAgentTarget.twinSilos !== undefined ? ` · 🚀silos ${hmWorldAgentTarget.twinSilos}` : "") + facHud("west");
-  const eSil = (hmWorldAgentTarget.lilySilos !== undefined ? ` · 🚀silos ${hmWorldAgentTarget.lilySilos}` : "") + facHud("east");
+  // population (HT_POP, from the rules): units used / cap, population, and the highest unrest of the side's cities
+  const popHud = (side) => {
+    const p = hmWorldAgentTarget.population?.[side];
+    return p ? ` · 🏙${p.cities} pop ${p.pop} units ${p.units}/${p.cap}${p.cities ? ` unrest ${p.maxUnrest}` : ""}` : "";
+  };
+  const wSil = (hmWorldAgentTarget.twinSilos !== undefined ? ` · 🚀silos ${hmWorldAgentTarget.twinSilos}` : "") + facHud("west") + popHud("west");
+  const eSil = (hmWorldAgentTarget.lilySilos !== undefined ? ` · 🚀silos ${hmWorldAgentTarget.lilySilos}` : "") + facHud("east") + popHud("east");
   econHud.textContent =
     `WEST ${wWatTag}${wPow}${wSil} · 🪵${wWood} · ⛏${Math.round(hmWorldAgentTarget.twinResources ?? 180)} · 🚜${wHarv} · 🛡️${wTanks} · 🚀${hmWorldAgentTarget.twinAmmo ?? 3}  |  ` +
     `EAST ${eWatTag}${ePow}${eSil} · 🪵${eWood} · ⛏${Math.round(hmWorldAgentTarget.lilyResources ?? 180)} · 🚜${eHarv} · 🛡️${eTanks} · 🚀${hmWorldAgentTarget.lilyAmmo ?? 3}` +
@@ -4545,18 +4550,24 @@ function createCnCWarFactoryMesh(side) {
 }
 
 // Procedural skyline from the rules' map generation (`board.skyline`, HT_SKYLINE in browser-arena.mjs).
-// Footprints also block unit spawns (htPickUnitSpawn). The rules make the buildings neutral; the view
-// styles each one after the side whose base is nearer: that side's tech tree (`*_faction`) picks the
-// look, glass skyscrapers for HEAVY and brutalist board-formed concrete for SWARM. Style only: the
-// footprint and height are the rules' numbers either way. One InstancedMesh per style.
+// Footprints also block unit spawns (htPickUnitSpawn). Each building belongs to a city (`b.city`), and the
+// rules give every city an owner (`board.cities[i].owner`, HT_POP: the nearer base at map generation, then
+// defections). The owner's tech tree (`*_faction`) picks the look, glass skyscrapers for HEAVY and brutalist
+// board-formed concrete for SWARM, so a defected city changes style. Old boards without `cities` fall back to
+// the nearer base. Style only: the footprint and height are the rules' numbers either way. One InstancedMesh per style.
 let htSkylineMesh = null;   // a Group holding the InstancedMeshes
 let htSkylineKey = "";
 let htSkyline = [];
 function htSkylineStyleFor(b, board) {
-  const tx = Number(board?.twin_x ?? -340), tz = Number(board?.twin_z ?? 0);
-  const lx = Number(board?.lily_x ?? 340), lz = Number(board?.lily_z ?? 0);
-  const nearWest = Math.hypot(b.x - tx, b.z - tz) <= Math.hypot(b.x - lx, b.z - lz);
-  const faction = nearWest ? (board?.twin_faction ?? "swarm") : (board?.lily_faction ?? "heavy");
+  const city = Array.isArray(board?.cities) ? board.cities.find((c) => c.id === b.city) : null;
+  let west;
+  if (city) west = city.owner === "west";
+  else {
+    const tx = Number(board?.twin_x ?? -340), tz = Number(board?.twin_z ?? 0);
+    const lx = Number(board?.lily_x ?? 340), lz = Number(board?.lily_z ?? 0);
+    west = Math.hypot(b.x - tx, b.z - tz) <= Math.hypot(b.x - lx, b.z - lz);
+  }
+  const faction = west ? (board?.twin_faction ?? "swarm") : (board?.lily_faction ?? "heavy");
   return faction === "heavy" ? "glass" : "concrete";
 }
 window.htSkylineStyleFor = htSkylineStyleFor;
@@ -4567,7 +4578,8 @@ const HT_SKYLINE_MATERIALS = {
 };
 function syncHairTriggerSkyline(board) {
   const list = Array.isArray(board?.skyline) ? board.skyline : [];
-  const key = `${board?.terrain_seed}|${list.length}|${list[0]?.x ?? ""}|${board?.twin_faction}|${board?.lily_faction}|${board?.twin_x}|${board?.lily_x}`;
+  const owners = Array.isArray(board?.cities) ? board.cities.map((c) => c.owner[0]).join("") : "";
+  const key = `${board?.terrain_seed}|${list.length}|${list[0]?.x ?? ""}|${board?.twin_faction}|${board?.lily_faction}|${board?.twin_x}|${board?.lily_x}|${owners}`;
   if (key === htSkylineKey || !hmRoomGroup) return;
   htSkylineKey = key;
   htSkyline = list;
@@ -4603,6 +4615,66 @@ function syncHairTriggerSkyline(board) {
   htSkylineMesh = group;
 }
 window.syncHairTriggerSkyline = syncHairTriggerSkyline;
+
+// City markers from the rules' city state (`board.cities`, HT_POP): a thin outer ring in the owner's colour
+// (West red, East cyan; it changes colour when the city defects) and an inner unrest ring whose colour runs green ->
+// amber -> red with unrest / defectAt (hidden at 0 unrest). A city that defected in the last economy tick
+// (`board.last_defections`) gets a brighter, thicker owner ring. Drawn from rules state only.
+let htCityRings = null;
+let htCityRingsKey = "";
+function syncHairTriggerCityRings(board) {
+  const cities = Array.isArray(board?.cities) ? board.cities : [];
+  const sky = Array.isArray(board?.skyline) ? board.skyline : [];
+  const defectAt = Number(board?.population?.defectAt ?? 80);
+  const fresh = new Set((Array.isArray(board?.last_defections) ? board.last_defections : []).map((d) => d.city));
+  const key = `${board?.terrain_seed}|${cities.map((c) => `${c.id}:${c.owner}:${c.unrest}:${fresh.has(c.id) ? 1 : 0}`).join(",")}`;
+  if (key === htCityRingsKey || !hmRoomGroup) return;
+  htCityRingsKey = key;
+  if (htCityRings) {
+    hmRoomGroup.remove(htCityRings);
+    htCityRings.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); });
+    htCityRings = null;
+  }
+  if (!cities.length) return;
+  const group = new THREE.Group();
+  group.name = "ht-city-rings";
+  for (const c of cities) {
+    const bs = sky.filter((b) => b.city === c.id);
+    const r = 8 + bs.reduce((a, b) => Math.max(a, Math.hypot(b.x - c.x, b.z - c.z) + Math.hypot(b.w, b.d) / 2), 0);
+    let y = -Infinity;
+    for (let k = 0; k < 16; k++) {
+      const a = (k / 16) * Math.PI * 2;
+      y = Math.max(y, evalHairTriggerMeters(c.x + Math.cos(a) * r, c.z + Math.sin(a) * r));
+    }
+    y = Math.max(y, evalHairTriggerMeters(c.x, c.z)) + 1.5;
+    const isFresh = fresh.has(c.id);
+    const ownerHex = c.owner === "west" ? 0xef4444 : 0x22d3ee;
+    const outer = new THREE.Mesh(
+      new THREE.RingGeometry(r, r + (isFresh ? 4.5 : 1.6), 64),
+      new THREE.MeshBasicMaterial({ color: ownerHex, transparent: true, opacity: isFresh ? 0.95 : 0.6, side: THREE.DoubleSide, depthWrite: false })
+    );
+    outer.rotation.x = -Math.PI / 2;
+    outer.position.set(c.x, y, c.z);
+    outer.name = `ht-city-owner-${c.id}`;
+    group.add(outer);
+    if (c.unrest > 0) {
+      const t = Math.min(1, c.unrest / defectAt);
+      const col = new THREE.Color(0x22c55e).lerp(new THREE.Color(0xf59e0b), Math.min(1, t * 2)).lerp(new THREE.Color(0xdc2626), Math.max(0, t * 2 - 1));
+      const inner = new THREE.Mesh(
+        // arc length shows unrest / defectAt (a full circle = at the defection threshold)
+        new THREE.RingGeometry(r - 4, r - 1, 64, 1, Math.PI / 2, Math.max(0.05, t) * Math.PI * 2),
+        new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false })
+      );
+      inner.rotation.x = -Math.PI / 2;
+      inner.position.set(c.x, y + 0.05, c.z);
+      inner.name = `ht-city-unrest-${c.id}`;
+      group.add(inner);
+    }
+  }
+  hmRoomGroup.add(group);
+  htCityRings = group;
+}
+window.syncHairTriggerCityRings = syncHairTriggerCityRings;
 
 // Irregular spawn: random point in a disc around the rally point (radius HT_UNIT_SPAWN.radius, grows on retries),
 // on dry land (mean sea + HT_UNIT_SPAWN.dryClear, above the tide), not too steep, and >= minGap from live units.
@@ -8317,6 +8389,8 @@ function applyHairTriggerBoard(board, curPlayer = "sam") {
     rebuildSeededHairTriggerTerrain(craters);
   }
   syncHairTriggerSkyline(board);
+  syncHairTriggerCityRings(board);
+  hmWorldAgentTarget.population = board.population || null;
   syncHairTriggerPowerStructures(board);
   syncHairTriggerSilos(board);
   syncHairTriggerFactions(board);

@@ -27,6 +27,36 @@ node src/training/tok_ht_sft.mjs ht_sft.jsonl ht_sft_tok.jsonl      # game BPE; 
 * The board prompt plus reason plus order must fit the model's 512-token context. There is a test that the
   worst-case prompt is at most 400 tokens.
 
+### Population rules (cities, unit cap, unrest): the shipped model predates them
+
+The population rules (`HT_POP` in `browser-arena.mjs`, see `docs/rules-and-engine.md`) changed both the rules and the
+board prompt: your clause now ends with `units=U/C unrest=M`, your own irradiation reads `irr=N` (was `irradiated=N`),
+the enemy clause no longer shows irradiation, and the opponent echo is cut at 28 characters (was 32). **The default
+model, `hair-trigger-lily-85m`, was trained before all of this.** It has never seen those fields, does not know that
+unit orders can now fail with `*_no_population`, and was never shown the reference player's new "protect the cities"
+orders. Expect it to order units past the cap (each such order fails and spends nothing) and to ignore unrest.
+
+Retrain plan (not started; nothing on Hugging Face was changed):
+
+1. Regenerate the SFT data with the current rules (step 1 above, same 16 x 40 matches, seeds 21-36). A regenerated
+   copy made with this change (not in git; generated data stays out of the repo) has **20,464 examples**, longest
+   430 tokens, every prompt with the `units=`/`unrest=` fields. Labels: build_reactor 3,885, build_silo 3,259,
+   pump_water 2,250, build_wind 2,038, abm_defense 1,990, fire 1,173, rocket_barrage 1,142, build_laser 819,
+   build_drones 792, craft_ammo 734, drone_strike 654, cut_water 481, launch_decoys 458, train_troops 344, salvo 315,
+   precision_strike 97, strike_silo 22, strike_reactor 7, harvest 3, ground_offensive 1. 606 of the reasons are
+   the new "restless cities" ones (ABM or garrison because a city reached unrest 40).
+2. Fine-tune from the checkpoint behind `hair-trigger-lily-85m` (check which local `.npz` that is before starting; not
+   verified here) rather than from the base model: most of the board is unchanged, and
+   the new fields need only a short run. Start with the usual 1,500 steps at 3e-5 and compare with a from-base run of
+   the same length if the agreement numbers below are poor.
+3. Evaluate on held-out boards (step 3) and report, separately:
+   * agreement with the reference player overall (the old card says 88.9% on 144 boards);
+   * agreement on the boards where the label is a population decision (a "protect the cities" order, or a unit
+     order the cap allows), and how often the model orders a unit past the cap (a `*_no_population` failure);
+   * the change in order when `units=`/`unrest=` are shuffled (does the model read them at all?).
+4. Only then publish a new model repo (or a new revision with a card that says which rules it was trained on), and
+   update the labels in `src/web/inbrowser-host.mjs` that today say "trained before the population rules".
+
 ## 2. Train through SEL (`train_ht_sft_sel.py`)
 
 ```bash

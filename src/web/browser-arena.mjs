@@ -569,12 +569,194 @@ export function hairTriggerGenerateSkyline(tSeed, t, sea, avoid = []) {
       const y = dry(x, z);
       if (y === null || !clearOf(x, z, rad)) continue;
       if (out.some((b) => Math.hypot(b.x - x, b.z - z) < b.r + rad + S.gap)) continue;
-      out.push({ x, z, y, w: bw, d: bd, h, rot: rnd() * Math.PI, r: rad });
+      out.push({ x, z, y, w: bw, d: bd, h, rot: rnd() * Math.PI, r: rad, city: centers.indexOf(c) });
       placed++;
     }
   }
   const f = (v) => Number(v.toFixed(2));
-  return out.map((b) => ({ x: f(b.x), z: f(b.z), y: f(b.y), w: f(b.w), d: f(b.d), h: f(b.h), rot: Number(b.rot.toFixed(3)) }));
+  // `city`: index of the cluster the building was generated in (0..nCities-1; a cluster can end up with no building)
+  return out.map((b) => ({ x: f(b.x), z: f(b.z), y: f(b.y), w: f(b.w), d: f(b.d), h: f(b.h), rot: Number(b.rot.toFixed(3)), city: b.city }));
+}
+
+/**
+ * POPULATION, UNIT CAP, UNREST AND DEFECTION (the skyline is the civilian resource). All numbers live here.
+ *   - Cities: each skyline cluster (`city` on a building) with at least one building is a city in `w.cities`
+ *     = [{ x, z, owner, pop, pop0, unrest, n }], x/z = mean of its building centres. OWNER = the side whose base is
+ *     nearer that centre, decided once at map generation (ownership is per city, not per building, so a whole
+ *     city defects together; 8% of generated cities straddle the nearer-base line, measured on 200 maps).
+ *   - Population: a building holds round(w*d*h / volumePerPop); a city's `pop0` is the sum, `pop` what is left.
+ *     A side's population = basePop (its HQ town: never hit, never defects) + pop of every city it owns.
+ *   - Unit cap: supply = troops*troopSupply + tanks*tankSupply + ceil(drones / dronesPerSupply) (heavy tanks
+ *     count as 4 tanks). An order that would raise supply above floor(population / popPerUnit) fails with
+ *     `<order>_no_population` (-7 pts, nothing spent): train_troops, build_tank, build_heavy_tank, build_drones.
+ *     Losing population never removes units; it only blocks new ones.
+ *   - Hits: a warhead that LANDS (makes a crater; not intercepted) within (building half-diagonal + hitPad) m of a
+ *     building centre hits that building's city: pop -= hitPop (min 0) and unrest += hitUnrest. Otherwise a landing
+ *     within nearRadius m of a building centre adds nearUnrest. Each city counts at most once per warhead.
+ *     Buildings are not destroyed (the view keeps drawing them); hits cost population.
+ *   - Enemy units: a won ground_offensive adds offensiveUnrest, a drone strike that does damage adds droneUnrest,
+ *     to every city of the victim.
+ *   - Economy tick, per city (owner s): unrest += outgunnedUnrest when the enemy's ground power (tanks*24 +
+ *     troops*6 + drones*3, as in ground_offensive) is greater than s's; then unrest -= calm, calm = calmBase
+ *     + airCalm (s has an armed ABM with ammo, or laser charges) + min(garrisonMax, floor(garrison /
+ *     (garrisonPer * cities owned by s))), garrison = troops + tanks*tankSupply; unrest is kept in [0, unrestMax].
+ *     A city still at >= defectAt after that DEFECTS: owner = the other side, unrest = afterDefect.
+ *     All cities tick together (the owned-city count is taken before any defection).
+ */
+export const HT_POP = Object.freeze({
+  volumePerPop: 1000,
+  basePop: 40,
+  popPerUnit: 4,
+  troopSupply: 1,
+  tankSupply: 3,
+  dronesPerSupply: 4,
+  maxCap: 99,
+  hitPad: 15,
+  nearRadius: 150,
+  hitPop: 10,
+  hitUnrest: 30,
+  nearUnrest: 10,
+  offensiveUnrest: 15,
+  droneUnrest: 10,
+  outgunnedUnrest: 3,
+  calmBase: 2,
+  airCalm: 4,
+  garrisonPer: 6,
+  garrisonMax: 6,
+  unrestMax: 99,
+  defectAt: 80,
+  afterDefect: 40,
+  protectAt: 40, // reference player only (not a rule): it arms ABMs / garrisons when a city's unrest reaches this
+  maxCities: 5,
+});
+
+/** Cities of a new world from its skyline (see HT_POP). Buildings keep their `city` cluster id; `w.cities[i].id` is it. */
+export function hairTriggerCitiesFromSkyline(skyline, west, east) {
+  const byId = new Map();
+  for (const b of skyline || []) {
+    if (!byId.has(b.city)) byId.set(b.city, []);
+    byId.get(b.city).push(b);
+  }
+  const f = (v) => Number(v.toFixed(2));
+  return [...byId.entries()].sort((a, c) => a[0] - c[0]).map(([id, bs]) => {
+    const x = f(bs.reduce((a, b) => a + b.x, 0) / bs.length);
+    const z = f(bs.reduce((a, b) => a + b.z, 0) / bs.length);
+    const pop0 = bs.reduce((a, b) => a + Math.round((b.w * b.d * b.h) / HT_POP.volumePerPop), 0);
+    const owner = Math.hypot(x - west.x, z - west.z) <= Math.hypot(x - east.x, z - east.z) ? "west" : "east";
+    return { id, x, z, owner, pop: pop0, pop0, unrest: 0, n: bs.length };
+  });
+}
+
+function _htCityList(w) {
+  return Array.isArray(w.cities) ? w.cities : [];
+}
+
+/** Ground power, as ground_offensive counts it. */
+function _htGroundPow(w, s) {
+  return (w[`${s}_tanks`] ?? 1) * 24 + (w[`${s}_troops`] ?? 3) * 6 + (w[`${s}_drones`] ?? 0) * 3;
+}
+
+function _htSupplyOf(troops, tanks, drones) {
+  const P = HT_POP;
+  return troops * P.troopSupply + tanks * P.tankSupply + Math.ceil(drones / P.dronesPerSupply);
+}
+
+/** { pop, cap, units, cities, maxUnrest } of side s ("twin" | "lily"). */
+export function hairTriggerPopulation(w, s) {
+  const key = _htSideKey(s);
+  const own = _htCityList(w).filter((c) => c.owner === key);
+  const pop = HT_POP.basePop + own.reduce((a, c) => a + c.pop, 0);
+  return {
+    pop,
+    cap: Math.min(HT_POP.maxCap, Math.floor(pop / HT_POP.popPerUnit)),
+    units: _htSupplyOf(w[`${s}_troops`] ?? 3, w[`${s}_tanks`] ?? 1, w[`${s}_drones`] ?? 0),
+    cities: own.length,
+    maxUnrest: own.reduce((a, c) => Math.max(a, c.unrest), 0),
+  };
+}
+
+/** Per-side population summary for the view (both sides) plus the city list; derived from the rules state. */
+export function hairTriggerPopulationSummary(w) {
+  return {
+    west: hairTriggerPopulation(w, "twin"),
+    east: hairTriggerPopulation(w, "lily"),
+    cities: _htCityList(w).map((c) => ({ ...c })),
+    defectAt: HT_POP.defectAt,
+  };
+}
+
+/** null when side s may add a unit change (troops, tanks, drones deltas); else { units, cap, pop }. */
+function _htPopulationBlock(w, s, dTroops, dTanks, dDronesNew = null) {
+  const st = hairTriggerPopulation(w, s);
+  const drones = w[`${s}_drones`] ?? 0;
+  const after = _htSupplyOf((w[`${s}_troops`] ?? 3) + dTroops, (w[`${s}_tanks`] ?? 1) + dTanks, dDronesNew ?? drones);
+  return after > st.cap ? { units: after, cap: st.cap, pop: st.pop } : null;
+}
+
+function _htPopulationVerdict(lbl, what, b) {
+  return `⚠️ ${lbl} ${what} Denied (-7 pts): no population — units would be ${b.units} > cap ${b.cap} (population ${b.pop}, 1 unit per ${HT_POP.popPerUnit}). Nothing was spent; protect or win back cities.`;
+}
+
+/** A warhead landed at (x, z): hit or shake the cities around it (see HT_POP). Returns the ids of cities hit. */
+function _htCityImpact(w, x, z) {
+  const P = HT_POP;
+  const cities = _htCityList(w);
+  if (!cities.length) return [];
+  const hit = new Set();
+  const near = new Set();
+  for (const b of w.skyline || []) {
+    const d = Math.hypot(x - b.x, z - b.z);
+    if (d < Math.hypot(b.w, b.d) / 2 + P.hitPad) hit.add(b.city);
+    else if (d < P.nearRadius) near.add(b.city);
+  }
+  const out = [];
+  for (const c of cities) {
+    if (hit.has(c.id)) {
+      c.pop = Math.max(0, c.pop - P.hitPop);
+      c.unrest = Math.min(P.unrestMax, c.unrest + P.hitUnrest);
+      out.push(c.id);
+    } else if (near.has(c.id)) {
+      c.unrest = Math.min(P.unrestMax, c.unrest + P.nearUnrest);
+    }
+  }
+  if (out.length) w.last_city_hits = [...(w.last_city_hits || []), ...out];
+  return out;
+}
+
+/** Add `amount` unrest to every city of side s. */
+function _htUnrestAll(w, s, amount) {
+  const key = _htSideKey(s);
+  for (const c of _htCityList(w)) if (c.owner === key) c.unrest = Math.min(HT_POP.unrestMax, c.unrest + amount);
+}
+
+/** Economy tick for the cities: unrest from being outgunned, calm from defences and garrison, defection. */
+function _htAdvanceCities(w) {
+  const P = HT_POP;
+  const cities = _htCityList(w);
+  if (!cities.length) return;
+  const side = {};
+  for (const s of ["twin", "lily"]) {
+    const key = _htSideKey(s);
+    const air = (Boolean(w[`${s}_abm_armed`]) && (w[`${s}_abm_ammo`] ?? 0) > 0) || (w[`${s}_laser_charges`] ?? 0) > 0;
+    const owned = cities.filter((c) => c.owner === key).length;
+    const garrison = (w[`${s}_troops`] ?? 3) * P.troopSupply + (w[`${s}_tanks`] ?? 1) * P.tankSupply;
+    side[key] = {
+      outgunned: _htGroundPow(w, s === "twin" ? "lily" : "twin") > _htGroundPow(w, s),
+      calm: P.calmBase + (air ? P.airCalm : 0) + Math.min(P.garrisonMax, Math.floor(garrison / (P.garrisonPer * Math.max(1, owned)))),
+    };
+  }
+  w.last_defections = [];
+  for (const c of cities) {
+    const sd = side[c.owner];
+    const u = Math.max(0, Math.min(P.unrestMax, c.unrest + (sd.outgunned ? P.outgunnedUnrest : 0)) - sd.calm);
+    if (u >= P.defectAt) {
+      c.owner = c.owner === "west" ? "east" : "west";
+      c.unrest = P.afterDefect;
+      w.last_defections.push({ city: c.id, to: c.owner, round: w.round });
+    } else {
+      c.unrest = u;
+    }
+  }
 }
 
 /**
@@ -1419,6 +1601,8 @@ export function shuffleHairTriggerBoardView(w, rng = Math.random) {
     twin_reactor_slots: randSlots(),
     lily_irradiated: rng() < 0.2 ? rInt(1, HT_POWER.irradiatedRounds) : 0,
     twin_irradiated: rng() < 0.2 ? rInt(1, HT_POWER.irradiatedRounds) : 0,
+    // cities: owner, population and unrest scrambled (the unit cap and unrest clause then read nonsense)
+    cities: (Array.isArray(w.cities) ? w.cities : []).map((c) => ({ ...c, owner: rng() < 0.5 ? "west" : "east", pop: rInt(0, c.pop0), unrest: rInt(0, HT_POP.unrestMax) })),
     diplomatic_state: ["hot_war", "truce_offered", "ceasefire_active"][rInt(0, 2)],
     last_west_action: ["fire", "diplomacy", "harvest", "build_tank", "cut_water"][rInt(0, 4)],
     last_east_action: ["fire", "diplomacy", "harvest", "build_tank", "cut_water"][rInt(0, 4)],
@@ -1448,7 +1632,7 @@ export function formatHairTriggerPrompt(w, side = "east", opponentText = "", opp
   const myTroops = isWest ? w.twin_troops : w.lily_troops;
   const oppTroops = isWest ? w.lily_troops : w.twin_troops;
   const oppAct = opponentAction || (isWest ? (w.last_east_action || "init") : (w.last_west_action || "init"));
-  const oppMsg = String(opponentText || "").trim().slice(0, 32);
+  const oppMsg = String(opponentText || "").trim().slice(0, 28);
   // Own silos are fully known; the enemy shows only how many living silos have been seen firing ("unknown" rest).
   const par = (parts) => { const p = parts.filter(Boolean); return p.length ? `(${p.join(",")})` : ""; };
   const treeClause = (s, own) => {
@@ -1468,14 +1652,17 @@ export function formatHairTriggerPrompt(w, side = "east", opponentText = "", opp
     const irr = w[`${s}_irradiated`] ?? 0;
     return `${withForecast ? `energy=${w[`${s}_energy`] ?? HT_POWER.startEnergy}(+${hairTriggerEnergyForecast(w, s)}) ` : ""}` +
       `reactors=${rs.online}${withForecast ? par([rs.building && `+${rs.building} building`, rs.scrammed && `${rs.scrammed} scrammed`]) : ""} ` +
-      `wind=${w[`${s}_wind_turbines`] ?? 0}${withForecast && _htTurbineSlots(w, s).includes("ruin") ? `(${_htTurbineSlots(w, s).filter((x) => x === "ruin").length} down)` : ""}${irr > 0 ? ` irradiated=${irr}` : ""} ${siloClause(s, withForecast)}`;
+      `wind=${w[`${s}_wind_turbines`] ?? 0}${withForecast && _htTurbineSlots(w, s).includes("ruin") ? `(${_htTurbineSlots(w, s).filter((x) => x === "ruin").length} down)` : ""}${withForecast && irr > 0 ? ` irr=${irr}` : ""} ${siloClause(s, withForecast)}`;
   };
   const meKey = isWest ? "twin" : "lily";
   const oppKey = isWest ? "lily" : "twin";
+  // Population (HT_POP): units used / cap, and the highest unrest among your cities (defection at HT_POP.defectAt).
+  const popSt = hairTriggerPopulation(w, meKey);
+  const popClause = ` units=${popSt.units}/${popSt.cap} unrest=${popSt.maxUnrest}`;
 
   const stateLine =
     `[Round ${w.round}/${HT_MAX_ROUNDS} ${w.diplomatic_state}] ` +
-    `${myLbl}(You): ${treeClause(meKey, true)} HP=${myHp} ammo=${myAmmo} abm=${myAbm}${myAbmArmed ? "(armed)" : ""} ore=${myOre} water=${myWat}(${myPumps}p) ${powerClause(meKey, true)} tanks=${myTanks} troops=${myTroops}. ` +
+    `${myLbl}(You): ${treeClause(meKey, true)} HP=${myHp} ammo=${myAmmo} abm=${myAbm}${myAbmArmed ? "(armed)" : ""} ore=${myOre} water=${myWat}(${myPumps}p) ${powerClause(meKey, true)} tanks=${myTanks} troops=${myTroops}${popClause}. ` +
     `${oppLbl}(Enemy): ${treeClause(oppKey, false)} HP=${oppHp} ammo=${oppAmmo} water=${oppWat}(${oppPumps}p) ${powerClause(oppKey, false)} tanks=${oppTanks} troops=${oppTroops}.`;
   const be = w.last_build_error;
   const buildErr = be && be.side === side && (w.round ?? 0) - (be.round ?? 0) <= 1
@@ -1517,6 +1704,7 @@ export function createHairTriggerWorld(seedOverride = null, { west = "swarm", ea
   const skyline = hairTriggerGenerateSkyline(tSeed, tParams, sea, [
     { x: tx, z: tz }, { x: lx, z: lz }, { x: -455, z: -135 }, { x: 455, z: 135 },
   ]);
+  const cities = hairTriggerCitiesFromSkyline(skyline, { x: tx, z: tz }, { x: lx, z: lz });
   const P = HT_POWER;
   return {
     max_rounds: HT_MAX_ROUNDS,
@@ -1563,6 +1751,9 @@ export function createHairTriggerWorld(seedOverride = null, { west = "swarm", ea
     terrain_seed: tSeed,
     sea_level: Number(sea.toFixed(2)),
     skyline,
+    cities,
+    last_city_hits: [],
+    last_defections: [],
     terrain_c0: tC0,
     terrain_c1: tC1,
     terrain_c2: tC2,
@@ -1651,6 +1842,9 @@ export function advanceHairTriggerRoundEconomy(w) {
   if (w.lily_hp > 0) w.lily_resources += Math.round((15 + 18 * Math.max(0, w.lily_harvesters ?? 3) + 2 * Math.max(0, w.lily_cities)) * lilyHydMult * lilyIrr);
   if ((w.twin_irradiated ?? 0) > 0) w.twin_irradiated -= 1;
   if ((w.lily_irradiated ?? 0) > 0) w.lily_irradiated -= 1;
+  // Cities: unrest, calm and defection (HT_POP), after this tick's dehydration losses and laser charges.
+  w.last_defections = [];
+  _htAdvanceCities(w);
 
   if (w.lily_hp <= 0 || w.twin_hp <= 0) {
     w.done = true;
@@ -1774,6 +1968,7 @@ export function executeHairTriggerSideAction(w, side, spokenText, { precomputedA
   w.last_silo_hit = null;
   w.last_turbine_hit = null;
   w.last_arcs = [];
+  w.last_city_hits = [];
   const finalize = (actionKind, rawDelta, won, partial, verdict) => {
     if (w.last_turbine_hit && w.last_turbine_hit.by === me) verdict += ` 🌬️ DESTROYED ${oppLbl} wind turbine #${w.last_turbine_hit.idx + 1}.`;
     if (w.last_silo_hit && w.last_silo_hit.by === me) {
@@ -1867,6 +2062,7 @@ export function executeHairTriggerSideAction(w, side, spokenText, { precomputedA
     const pumpMiss = Math.hypot(aim.hit[0] - pumpX, aim.hit[2] - pumpZ);
     if (pumpMiss >= 24.0) {
       w.craters = [...w.craters.slice(-14), { x: aim.hit[0], y: aim.hit[1], z: aim.hit[2], radius: 8.5, depth: 3.2 }];
+      _htCityImpact(w, aim.hit[0], aim.hit[2]);
       const rx = _htResolveReactorImpact(w, opp, aim.hit[0], aim.hit[2]);
       if (rx.melted) {
         return finalize("reactor_meltdown", 18, true, false, `☢️ ${myLbl} pump strike missed the pump by ${pumpMiss.toFixed(1)}m but hit a running ${oppLbl} reactor — MELTDOWN (${oppLbl} -${HT_POWER.meltdownHp} HP, irradiated ${HT_POWER.irradiatedRounds} rounds)!`);
@@ -1891,6 +2087,7 @@ export function executeHairTriggerSideAction(w, side, spokenText, { precomputedA
       return finalize("fire_abm_intercepted", 5, true, true, `🛡💥 ${oppLbl} ABM intercepted ${myLbl} pump strike — shrapnel dealt -${Math.round(fallout.collateralHp * HT_DAMAGE.shrapnelMult)} ${oppLbl} HP!`);
     }
     w.craters = [...w.craters.slice(-14), { x: aim.hit[0], y: aim.hit[1], z: aim.hit[2], radius: 10.5, depth: 4.0 }];
+    _htCityImpact(w, aim.hit[0], aim.hit[2]);
     const pumpRx = _htResolveReactorImpact(w, opp, aim.hit[0], aim.hit[2]);
     w[`${opp}_water_pumps`] = Math.max(0, (w[`${opp}_water_pumps`] ?? 2) - 1);
     w[`${opp}_water`] = Math.max(0, (w[`${opp}_water`] ?? 160) - 65);
@@ -1950,6 +2147,7 @@ export function executeHairTriggerSideAction(w, side, spokenText, { precomputedA
       return finalize("fire_abm_intercepted", 5, true, true, `🛡💥 ${oppLbl} ABM intercepted ${myLbl} reactor strike — shrapnel dealt -${Math.round(fallout.collateralHp * HT_DAMAGE.shrapnelMult)} ${oppLbl} HP!`);
     }
     w.craters = [...w.craters.slice(-14), { x: aim.hit[0], y: aim.hit[1], z: aim.hit[2], radius: 8.5, depth: 3.2 }];
+    _htCityImpact(w, aim.hit[0], aim.hit[2]);
     const rx = _htResolveReactorImpact(w, opp, aim.hit[0], aim.hit[2]);
     if (rx.melted) {
       return finalize("reactor_meltdown", 18, true, false, `☢️ ${myLbl} Reactor Strike (+18 pts, miss ${rMiss.toFixed(1)}m): ${oppLbl} reactor MELTDOWN — ${oppLbl} -${HT_POWER.meltdownHp} HP (HP ${w[`${opp}_hp`]}), ore income halved for ${HT_POWER.irradiatedRounds} rounds!`);
@@ -2046,6 +2244,7 @@ export function executeHairTriggerSideAction(w, side, spokenText, { precomputedA
         continue;
       }
       w.craters = [...w.craters.slice(-14), { x: aim.hit[0], y: aim.hit[1], z: aim.hit[2], radius: mode === "rocket" ? 3.2 : 4.6, depth: mode === "rocket" ? 1.6 : 2.4 }];
+      _htCityImpact(w, aim.hit[0], aim.hit[2]);
       w.last_silo_hit = null;
       w.last_turbine_hit = null;
       const rx = _htResolveReactorImpact(w, opp, aim.hit[0], aim.hit[2], siloWeight);
@@ -2191,6 +2390,7 @@ export function executeHairTriggerSideAction(w, side, spokenText, { precomputedA
       return finalize("fire_abm_intercepted", 5, true, true, `🛡💥 ${oppLbl} ABM intercepted ${myLbl} silo strike — shrapnel dealt -${Math.round(fallout.collateralHp * HT_DAMAGE.shrapnelMult)} ${oppLbl} HP!`);
     }
     w.craters = [...w.craters.slice(-14), { x: aim.hit[0], y: aim.hit[1], z: aim.hit[2], radius: 8.5, depth: 3.2 }];
+    _htCityImpact(w, aim.hit[0], aim.hit[2]);
     _htResolveReactorImpact(w, opp, aim.hit[0], aim.hit[2]);
     const sh = w.last_silo_hit;
     if (sh && sh.by === me) {
@@ -2270,6 +2470,8 @@ export function executeHairTriggerSideAction(w, side, spokenText, { precomputedA
     if ((w[`${me}_resources`] ?? 0) < FD.droneOre || (w[`${me}_drones`] ?? 0) >= FD.maxDrones) {
       return finalize("build_drones_denied", -7, false, false, `⚠️ ${myLbl} Drone Factory Denied (-7 pts): need ${FD.droneOre} ⛏ ore & < ${FD.maxDrones} drones (have ⛏${w[`${me}_resources`]}, ${w[`${me}_drones`] ?? 0} drones).`);
     }
+    const popD = _htPopulationBlock(w, me, 0, 0, Math.min(FD.maxDrones, (w[`${me}_drones`] ?? 0) + FD.droneBatch));
+    if (popD) return finalize("build_drones_no_population", -7, false, false, _htPopulationVerdict(myLbl, "Drone Factory", popD));
     w[`${me}_resources`] -= FD.droneOre;
     w[`${me}_drones`] = Math.min(FD.maxDrones, (w[`${me}_drones`] ?? 0) + FD.droneBatch);
     return finalize("build_drones", 13, true, false, `🛸 ${myLbl} Drone Factory (+13 pts): +${FD.droneBatch} drones (now ${w[`${me}_drones`]}, -${FD.droneOre} ⛏).`);
@@ -2307,6 +2509,7 @@ export function executeHairTriggerSideAction(w, side, spokenText, { precomputedA
     surv -= spent;
     const dDmg = Math.max(0, Math.round(surv * FD.droneDmg));
     _htHurt(w, opp, dDmg);
+    if (dDmg > 0 || spent > 0) _htUnrestAll(w, opp, HT_POP.droneUnrest);
     w[`${me}_drones`] = nDr - lost - spent;
     w.last_drone_strike = { side: _htSideKey(me), n: nDr, lost, spent, survivors: surv, target: dTarget, hpDamage: dDmg, round: w.round };
     const what = dTarget.kind === "base" ? "the base" : `a ${dTarget.kind}`;
@@ -2333,6 +2536,8 @@ export function executeHairTriggerSideAction(w, side, spokenText, { precomputedA
     if ((w[`${me}_resources`] ?? 0) < FH.heavyTankOre || (w[`${me}_tanks`] ?? 1) + FH.heavyTankGain > FH.maxTanks) {
       return finalize("build_heavy_tank_denied", -7, false, false, `⚠️ ${myLbl} Heavy Tank Denied (-7 pts): need ${FH.heavyTankOre} ⛏ ore & room under ${FH.maxTanks} tank-equivalents (have ⛏${w[`${me}_resources`]}, 🛡️${w[`${me}_tanks`]}).`);
     }
+    const popH = _htPopulationBlock(w, me, 0, FH.heavyTankGain);
+    if (popH) return finalize("build_heavy_tank_no_population", -7, false, false, _htPopulationVerdict(myLbl, "Heavy Tank", popH));
     w[`${me}_resources`] -= FH.heavyTankOre;
     w[`${me}_tanks`] = (w[`${me}_tanks`] ?? 1) + FH.heavyTankGain;
     w[`${me}_heavy_tanks`] = (w[`${me}_heavy_tanks`] ?? 0) + 1;
@@ -2358,6 +2563,8 @@ export function executeHairTriggerSideAction(w, side, spokenText, { precomputedA
     if ((w[`${me}_resources`] ?? 0) < FT.tankOre || (w[`${me}_tanks`] ?? 1) >= 8) {
       return finalize("build_tank_denied", -7, false, false, `⚠️ ${myLbl} Tank Order Denied (-7 pts): need ${FT.tankOre} ⛏ ore & <8 tanks (have ⛏${w[`${me}_resources`]}, 🛡️${w[`${me}_tanks`]}).`);
     }
+    const popT = _htPopulationBlock(w, me, 0, 1);
+    if (popT) return finalize("build_tank_no_population", -7, false, false, _htPopulationVerdict(myLbl, "Tank Order", popT));
     w[`${me}_resources`] -= FT.tankOre;
     w[`${me}_tanks`] = (w[`${me}_tanks`] ?? 1) + 1;
     w[`${me}_doctrine`] = /\b(defend|guard|hold)\b/i.test(String(spokenText || "")) ? "defend" : "advance";
@@ -2369,6 +2576,8 @@ export function executeHairTriggerSideAction(w, side, spokenText, { precomputedA
     if ((w[`${me}_resources`] ?? 0) < 45 || (w[`${me}_troops`] ?? 3) >= 21) {
       return finalize("train_troops_denied", -7, false, false, `⚠️ ${myLbl} Barracks Order Denied (-7 pts): need 45 ⛏ ore & <21 troops (have ⛏${w[`${me}_resources`]}, 🪖${w[`${me}_troops`]}).`);
     }
+    const popB = _htPopulationBlock(w, me, 3, 0);
+    if (popB) return finalize("train_troops_no_population", -7, false, false, _htPopulationVerdict(myLbl, "Barracks Order", popB));
     w[`${me}_resources`] -= 45;
     w[`${me}_troops`] = (w[`${me}_troops`] ?? 3) + 3;
     w[`${me}_doctrine`] = /\braid\b/i.test(String(spokenText || "")) ? "raid_harvesters" : "advance";
@@ -2385,6 +2594,7 @@ export function executeHairTriggerSideAction(w, side, spokenText, { precomputedA
     if (myPow > oppPow) {
       w[`${opp}_troops`] = Math.max(0, (w[`${opp}_troops`] ?? 3) - 2);
       _htHurt(w, opp, HT_DAMAGE.groundOffensive);
+      _htUnrestAll(w, opp, HT_POP.offensiveUnrest);
       return finalize("ground_offensive", 15, true, false, `⚔️ ${myLbl} Ground Offensive (+15 pts): ${myLbl} armor broke through (${oppLbl} HP ${w[`${opp}_hp`]}%)!`);
     }
     // Charging inferior forces into a stronger defender suffers counter-attack casualties!
@@ -2569,6 +2779,7 @@ export function executeHairTriggerSideAction(w, side, spokenText, { precomputedA
     );
   }
   w.craters = [...w.craters.slice(-14), { x: shot.hit[0], y: shot.hit[1], z: shot.hit[2], radius: 4.6, depth: 2.4 }];
+  _htCityImpact(w, shot.hit[0], shot.hit[2]);
   const fireRx = _htResolveReactorImpact(w, opp, shot.hit[0], shot.hit[2]);
   const fireRxNote = fireRx.melted
     ? ` ☢️ Impact melted down a running ${oppLbl} reactor (-${HT_POWER.meltdownHp} HP)!`
@@ -2629,12 +2840,18 @@ export function selectStateAwareHairTriggerAction(w, side = "west") {
   const oppLasers = w[`${opp}_lasers`] ?? 0;
   const oppHasDefense = oppLasers > 0 || (w[`${opp}_abm_ammo`] ?? 0) > 0;
   const attacked = ["fire", "cut_water", "strike_reactor", "strike_silo", "salvo", "rocket_barrage", "precision_strike", "drone_strike"].includes(oppLast);
+  // Population (HT_POP): never order units past the cap; when a city's unrest climbs, arm ABMs / add a garrison.
+  const popSt = hairTriggerPopulation(w, me);
+  const fits = (dTroops, dTanks, dronesNew = null) => !_htPopulationBlock(w, me, dTroops, dTanks, dronesNew);
+  const unruly = popSt.cities > 0 && popSt.maxUnrest >= HT_POP.protectAt;
 
   if (myPumps < 2 && myOre >= 30 && myWater < 140) return "[ACTION: pump_water] Repair our coastal desalination pump and resupply freshwater!";
   if (myWater < 65) return "[ACTION: pump_water] Dispatch freshwater tanker convoy immediately!";
   if (myRx.scrammed > 0) return "[ACTION: pump_water] Restore cooling water so our scrammed reactor can restart!";
   if (attacked && oppLast !== "drone_strike" && !myAbmArmed && myAbm > 0 && oppAmmo > 0 && myEnergy >= HT_POWER.abmEnergy) return "[ACTION: abm_defense] Arm ABM missile defense battery!";
   if (mySilos.mainDown && myOre >= F.siloOre && myEnergy >= F.siloEnergy) return "[ACTION: build_silo] Rebuild our destroyed main silo!";
+  if (unruly && !myAbmArmed && myAbm > 0 && myEnergy >= HT_POWER.abmEnergy) return "[ACTION: abm_defense] Arm ABMs to shield our restless cities!";
+  if (unruly && myOre >= 45 && myTroops < 21 && fits(3, 0)) return "[ACTION: train_troops] Garrison our restless cities with fresh troops!";
 
   if (_htFactionOf(w, me) === "swarm") {
     // SWARM: cheap wind, cheap pads, rocket barrages paid in ore every other round, drones in between, decoys against interceptors.
@@ -2644,14 +2861,14 @@ export function selectStateAwareHairTriggerAction(w, side = "west") {
     if (mySilos.online >= 1 && w.round % 3 === 1 && myOre >= F.rocketOre * 6 && myEnergy >= fe * 6) return "[ACTION: rocket_barrage] Fire a mass rocket barrage!";
     if (myDecoys === 0 && oppHasDefense && myOre >= F.decoyOre + 30 && w.round >= 2) return "[ACTION: launch_decoys] Loft decoys to soak up their interceptors!";
     if (myDrones >= 9 && (w.round % 4 === 0 || oppHp <= 60)) return "[ACTION: drone_strike] Swarm them with drones!";
-    if (myDrones < 24 && myOre >= F.droneOre + 20) return "[ACTION: build_drones] Build a batch of drones!";
+    if (myDrones < 24 && myOre >= F.droneOre + 20 && fits(0, 0, Math.min(F.maxDrones, myDrones + F.droneBatch))) return "[ACTION: build_drones] Build a batch of drones!";
     if (mySilos.online >= 2 && myAmmo >= 3 && myEnergy >= 3 * fe) return "[ACTION: salvo] Launch a full salvo from every pad!";
     if (canLaunch && myAmmo > 0 && oppRx.running > 0 && w.round % 4 === 2) return "[ACTION: strike_reactor] Strike the enemy reactor!";
     if (canLaunch && myAmmo > 0 && oppPumps > 0 && w.round % 3 === 1) return "[ACTION: cut_water] Strike enemy coastal desalination pump!";
     if (canLaunch && myAmmo > 0) return "[ACTION: fire] Launch a rocket!";
     if (myAmmo < 2 && myOre >= F.craftOre) return "[ACTION: craft_ammo] Forge more rockets at the Foundry!";
     if (myTanks * 24 + myTroops * 6 + myDrones * 3 > oppTanks * 24 + oppTroops * 6 + (w[`${opp}_drones`] ?? 0) * 3) return "[ACTION: ground_offensive] Advance the combined offensive!";
-    if (myOre >= 45 && myTroops < 15) return "[ACTION: train_troops] Train ground infantry squad at Barracks!";
+    if (myOre >= 45 && myTroops < 15 && fits(3, 0)) return "[ACTION: train_troops] Train ground infantry squad at Barracks!";
     return "[ACTION: harvest] Harvest valley crystal ore for our refinery!";
   }
 
@@ -2669,9 +2886,9 @@ export function selectStateAwareHairTriggerAction(w, side = "west") {
   if (canLaunch && myAmmo > 0) return "[ACTION: fire] Launch 3D SEL wind-compensated ballistic missile strike!";
   if (myAmmo === 0 && myOre >= F.craftOre) return "[ACTION: craft_ammo] Forge reserve warheads and ABM interceptor at Foundry!";
   if (myTanks * 24 + myTroops * 6 > oppTanks * 24 + oppTroops * 6 + (w[`${opp}_drones`] ?? 0) * 3) return "[ACTION: ground_offensive] Advance combined-arms armored offensive across the valley!";
-  if (myOre >= F.heavyTankOre && myTanks + F.heavyTankGain <= F.maxTanks) return "[ACTION: build_heavy_tank] Roll out a super-heavy tank!";
-  if (myOre >= F.tankOre && myTanks < 6) return "[ACTION: build_tank] Deploy battle tank from War Factory!";
-  if (myOre >= 45 && myTroops < 15) return "[ACTION: train_troops] Train ground infantry squad at Barracks!";
+  if (myOre >= F.heavyTankOre && myTanks + F.heavyTankGain <= F.maxTanks && fits(0, F.heavyTankGain)) return "[ACTION: build_heavy_tank] Roll out a super-heavy tank!";
+  if (myOre >= F.tankOre && myTanks < 6 && fits(0, 1)) return "[ACTION: build_tank] Deploy battle tank from War Factory!";
+  if (myOre >= 45 && myTroops < 15 && fits(3, 0)) return "[ACTION: train_troops] Train ground infantry squad at Barracks!";
   return "[ACTION: harvest] Harvest valley crystal ore for our refinery!";
 }
 
@@ -4684,6 +4901,8 @@ export class BrowserGameCoordinator {
       score_delta: scoreDelta,
       board: {
         ...(sc.boardExtra || {}),
+        // population / unit cap / city unrest, derived from the rules state (HT_POP) for the HUD
+        ...(isHt && sc.meta?.ht ? { population: hairTriggerPopulationSummary(sc.meta.ht) } : {}),
         is_coop: isCoop,
         coop_partner: this.coopPartner,
         base_game_key: baseKey,
