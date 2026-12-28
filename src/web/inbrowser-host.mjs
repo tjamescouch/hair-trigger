@@ -689,6 +689,13 @@ async function _bootKinderaInBrowserImpl() {
       }
       return jsonResponse({ ok: true, mode: engine.visionMode || "live", frames: engine._visionFrames || 0, untrained: true });
     }
+    if (route === "/vision/scale") {
+      if (method === "POST") {
+        const body = (await parseBodyJson(init)) || {};
+        engine.setVisionScale(body.scale);
+      }
+      return jsonResponse({ ok: true, scale: engine.visionScale ?? 1, mode: engine.visionMode || "live", untrained: true });
+    }
     if (route === "/vision/frame" && method === "POST") {
       const nowVisMs = typeof performance !== "undefined" ? performance.now() : Date.now();
       if (nowVisMs - lastVisionIngestMs < 1500) {
