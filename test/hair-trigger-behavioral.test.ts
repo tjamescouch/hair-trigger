@@ -60,7 +60,10 @@ describe("Hair Trigger — Behavioral Physics, Strict Command Evaluation & Unpat
     // Step 3: Next match — explicit missile strike order invokes SEL argmin solver and hits across the 1.16km valley
     coord.startArenaMatch("hair_trigger", false);
     await coord.stepArenaMatch("", true);
+    // West acts first inside the step and its reference policy may arm the ABM in response; with no interceptors
+    // the strike can't be shot down, so the assertion below is deterministic (was flaky on CI).
     coord._htWorld.twin_abm_armed = false;
+    coord._htWorld.twin_abm_ammo = 0;
     const strikeSnap = await coord.stepArenaMatch("Launch retaliatory ballistic missile strike across the valley!", true);
     assert.equal(strikeSnap.board.last_action_kind, "fire");
     assert.ok((strikeSnap.board.last_arc || []).length > 5, "Explicit strike must integrate 3D SEL trajectory points");
