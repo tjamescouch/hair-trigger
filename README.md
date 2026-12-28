@@ -50,15 +50,12 @@ The items below are **documented honestly** and remain under active work:
    - Dual-Eye `96 × 96` non-blocking WebGL2 PBO first-person renders project into `vision0.Wv`, but published checkpoints still have near-zero `vision0.Wv` norm (`~1e-4` RMS) pending contrastive live-eye vs. blank-eye grounding and an explicit vision ablation table.
 4. **Calibrated Baseline Win-Rate & Elo Table Pending:**
    - Over 28,000 lines of legacy Kindera/Zork/TUI runtime code have been pruned and 38 behavioral/physics tests now verify numerical SEL ballistics, Wave PDE dispersion, progressive meshing, water siege, ABM shrapnel wind drift, and raw-token preservation; calibrated multi-episode win-rate tables against heuristic baselines will accompany the Gen-3 checkpoint release.
-5. **In-Game Learning Is Off for Hair Trigger (proposal: "Sleep & Learn" mode, not implemented):**
-   - *Today:* live in-game weight updates are disabled on Hair Trigger turns in both the browser and localhost builds. The browser version used to run a CPU backward pass over `out0.Wo` and the last `ffn.W2` on the render thread after every Lily turn, which caused multi-second freezes, and its per-move reward does not track winning.
-   - *Proposed design:* learn in batches, off the render thread, on a signal that tracks winning.
-     1. **Collect, don't learn, during play.** Store each East turn's prompt, chosen order and the board state; nothing touches the weights mid-match.
-     2. **Sleep after a match (or every N turns).** Show a clear on-screen indicator ("😴 Lily is learning from the last match…") and pause the turn loop; rendering keeps running.
-     3. **Learn in the LLM Web Worker.** The worker already holds the live weights and runs inference, so the update runs there: no weight copies across threads and no main-thread work.
-     4. **Use the match outcome as the reward.** Win/loss or final HP difference (optionally per-turn credit from HP change), never the shaped per-move points.
-     5. **Keep it safe.** Trust-region clamp around the loaded checkpoint, one-click rollback, and an opt-in Settings toggle (off by default).
-     6. **Measure it.** Re-run the fair baseline probe (state-aware, shuffled-state, random, always-treaty) before and after each sleep so any learning shows up as a win-rate change, not just a moving loss number.
+5. **"Sleep & Learn" Is Opt-In and Unmeasured (browser build only):**
+   - *Default:* no in-game weight updates on Hair Trigger turns, in either build. (The old per-turn CPU backward pass on the render thread caused multi-second freezes, and its per-move reward does not track winning.)
+   - *Opt-in (Settings → 🧠 Neural Compute → 😴 Sleep & Learn between matches):* during a match nothing touches the weights; each East turn's prompt, order and HP-edge change are recorded. When the match ends, Lily "sleeps": the turn loop pauses with an on-screen indicator while the 3D view keeps rendering, and one bounded update per recorded turn runs **in the LLM Web Worker** that holds the live weights.
+   - *Reward:* `10 × match result (+1 win / −1 loss / 0 draw) + 0.2 × HP-edge change on that turn`, never the shaped per-move points.
+   - *What is updated:* only `out0.Wo` and the last `ffn.W2`, from the hidden state at the start of the reply (a cheap last-layer REINFORCE approximation, not full backprop), clamped to a Frobenius trust ball of 0.65 around the loaded checkpoint. 🛠 Tools → Rollback restores the checkpoint. Requires a loaded checkpoint (not the bootstrap Mini-Lily). In "Twin Brain (Same Weights)" mode West shares the engine, so both sides change.
+   - *Not yet measured:* no before/after win-rate comparison against the fair baselines has been run, so there is no evidence yet that it improves play.
 
 ## Repository Layout
 

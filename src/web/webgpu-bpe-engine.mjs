@@ -2440,7 +2440,7 @@ export class KinderaBrowserEngine {
   /**
    * Generate spoken reply tokens in-browser via incremental KV cache + WebGPU / TypedArray CPU!
    */
-  async generateReply(messages, { maxNewTokens = 44, temperature = 0.42, topP = 0.90, repPenalty = 1.16, skipCaptureProbe = false, promptOpenPrefix = '"', rawBootstrapWeights = false, onToken = null } = {}) {
+  async generateReply(messages, { maxNewTokens = 44, temperature = 0.42, topP = 0.90, repPenalty = 1.16, skipCaptureProbe = false, promptOpenPrefix = '"', rawBootstrapWeights = false, prefillOnly = false, onToken = null } = {}) {
     if (this._worker && !this._isInsideWorker && !this.isBootstrap) {
       const wOut = await this._callWorker(
         "generateReply",
@@ -2524,6 +2524,8 @@ export class KinderaBrowserEngine {
       }
     }
     this.kvCachedIds = ctxIds.slice();
+    // `prefillOnly`: stop after the prompt so lastNf / lastFfnAct hold the state at the start of the reply.
+    if (prefillOnly) return "";
 
     const { V } = this.spec;
     const effTemp = this.temperatureOverride !== null ? this.temperatureOverride : temperature;
@@ -2719,6 +2721,39 @@ export class KinderaBrowserEngine {
       onToken: typeof onStream === "function" ? (_piece, partial) => onStream({ phase: "reply", thought, reply: partial }) : null,
     });
     return { thought, reply };
+  }
+
+  /**
+   * Sleep & Learn: batched, outcome-rewarded update run where the live weights are (inside the LLM Web Worker
+   * when one is active, never on the render thread). For each experience it prefills the prompt to get the
+   * reply-start hidden state, then applies the bounded REINFORCE step on out0.Wo + the last ffn.W2 for the
+   * chosen order's tokens, inside the trust ball around the loaded checkpoint. GPU weights are re-synced.
+   */
+  async learnFromExperiences(exps, { lr = 2.5e-4, reset = false, onProgress = null } = {}) {
+    if (this._worker && !this._isInsideWorker && !this.isBootstrap) {
+      const wOut = await this._callWorker(
+        "learnFromExperiences",
+        { exps, opts: { lr, reset } },
+        { onStreamMsg: (d) => { if (d.kind === "learn" && typeof onProgress === "function") onProgress(d); } },
+      );
+      if (wOut?.lastMech) this.lastMech = wOut.lastMech;
+      return wOut;
+    }
+    if (reset) {
+      // Rollback: restore out0.Wo + ffn.W2 to the loaded checkpoint (the trust-ball anchors).
+      this.applyRewardWeightUpdate({ resetWeights: true });
+      return { ok: true, steps: 0, reset: true, updateCount: this.updateCount, lastMech: this.lastMech };
+    }
+    const list = Array.isArray(exps) ? exps.filter((e) => e && e.prompt && e.action) : [];
+    let steps = 0;
+    for (const ex of list) {
+      await this.generateReply([{ role: "user", content: String(ex.prompt) }], { prefillOnly: true, skipCaptureProbe: true, temperature: 0 });
+      this.applyRewardWeightUpdate({ reward: Number(ex.reward || 0), actionText: String(ex.action), lr });
+      steps += 1;
+      if (typeof onProgress === "function") onProgress({ kind: "learn", done: steps, total: list.length });
+      await yieldToBrowserUi(0);
+    }
+    return { ok: true, steps, updateCount: this.updateCount, lastMech: this.lastMech };
   }
 
   _bootstrapFriendlyReply(userText) {

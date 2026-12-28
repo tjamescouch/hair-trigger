@@ -1925,6 +1925,7 @@ export class BrowserGameCoordinator {
     if (gameKey === "hair_trigger") {
       if (!this._htWorld || this._htWorld.done) {
         this._htWorld = createHairTriggerWorld();
+        this._htExperience = [];
       }
       const w = this._htWorld;
       advanceHairTriggerRoundEconomy(w);
@@ -2364,9 +2365,17 @@ export class BrowserGameCoordinator {
 
     if (baseKey === "hair_trigger" && sc.meta?.ht && String(lilyText || "").trim() && /[A-Za-z0-9]/.test(String(lilyText))) {
       // Run any 30-50 ms argmin solve in the aim worker before scoring, so it never blocks the render thread.
+      const hpEdgeBefore = (sc.meta.ht.lily_hp ?? 0) - (sc.meta.ht.twin_hp ?? 0);
       let eastOut = executeHairTriggerSideActionMaybeAsync(sc.meta.ht, "east", String(lilyText).trim());
       if (eastOut && typeof eastOut.then === "function") eastOut = await eastOut;
       sc._precomputedEastOut = eastOut;
+      // Sleep & Learn experience buffer: what Lily saw, what she said, and how the HP edge moved.
+      if (!headless && !userOverrideHint) {
+        if (!Array.isArray(this._htExperience)) this._htExperience = [];
+        const hpEdgeAfter = (sc.meta.ht.lily_hp ?? 0) - (sc.meta.ht.twin_hp ?? 0);
+        this._htExperience.push({ prompt: eastPromptForLily, action: String(lilyText).trim(), dHp: hpEdgeAfter - hpEdgeBefore });
+        if (this._htExperience.length > 64) this._htExperience.shift();
+      }
     }
     const res = this._scoreUtterance(m.gameKey, sc, lilyText);
     const exw = computeExtraWordPenalty(m.gameKey, lilyText);
@@ -2461,9 +2470,58 @@ export class BrowserGameCoordinator {
       const snap = this._arenaSnapshot(effDelta);
       _tOp("onGameEvent (final)", () => this.onGameEvent?.(snap));
       _tOp("getMechInterp+onMechEvent", () => this.onMechEvent?.(this.engine.getMechInterp()));
+      if (baseKey === "hair_trigger" && sc.meta?.ht?.done) await this._maybeSleepAndLearn(sc.meta.ht);
       return snap;
     }
     return this._arenaSnapshot(effDelta);
+  }
+
+  /** Sleep & Learn is opt-in (Settings → Neural Compute); stored as localStorage `ht_sleep_learn` = "1". */
+  _sleepLearnEnabled() {
+    if (typeof this.sleepLearnEnabled === "boolean") return this.sleepLearnEnabled;
+    try { return typeof localStorage !== "undefined" && localStorage.getItem("ht_sleep_learn") === "1"; } catch { return false; }
+  }
+
+  /**
+   * Sleep & Learn: after a Hair Trigger match ends, run one batched, outcome-rewarded update over Lily's turns
+   * from that match. The update runs where the live weights are (the LLM Web Worker), so the 3D view keeps
+   * rendering; turns pause because this step stays in flight. Reward per turn = 10 x match result (+1 win,
+   * -1 loss, 0 draw) + 0.2 x change in HP edge on that turn. Bounded by the trust ball around the checkpoint;
+   * Rollback (Tools) restores it. Experimental: its effect on win rate has not been measured.
+   */
+  async _maybeSleepAndLearn(w) {
+    const exps = Array.isArray(this._htExperience) ? this._htExperience : [];
+    this._htExperience = [];
+    if (!exps.length || !this._sleepLearnEnabled()) return null;
+    if (this.engine.isBootstrap || typeof this.engine.learnFromExperiences !== "function") return null;
+    const outcome = w.winner === "east" ? 1 : (w.winner === "west" ? -1 : 0);
+    const batch = exps.map((e) => ({ prompt: e.prompt, action: e.action, reward: 10 * outcome + 0.2 * (e.dHp || 0) }));
+    const resultWord = outcome > 0 ? "won" : (outcome < 0 ? "lost" : "drew");
+    const m = this.currentMatch;
+    const startText = `😴 Lily is learning from the last match (${resultWord}, ${batch.length} turns)…`;
+    this.sleepLearnActive = true;
+    this.onThoughtEvent?.({ active: true, text: startText, durationMs: 60000 });
+    if (m?.transcript) m.transcript.push({ speaker: "narrator", name: "Referee", text: startText, delta: 0 });
+    this.onGameEvent?.(this._arenaSnapshot());
+    let out = null;
+    try {
+      out = await this.engine.learnFromExperiences(batch, {
+        onProgress: ({ done, total }) => {
+          this.onThoughtEvent?.({ active: true, text: `😴 Lily is learning from the last match… ${done}/${total}`, durationMs: 60000 });
+        },
+      });
+    } catch (e) {
+      out = { ok: false, error: String(e?.message || e) };
+    }
+    this.sleepLearnActive = false;
+    const doneText = out?.ok
+      ? `🌅 Lily woke up: ${out.steps} update steps from a match she ${resultWord} (total updates ${out.updateCount ?? "?"}). Rollback in 🛠 Tools undoes it.`
+      : `⚠️ Sleep & Learn failed: ${out?.error || "unknown error"}`;
+    this.onThoughtEvent?.({ active: false, text: doneText, durationMs: 3000 });
+    if (m?.transcript) m.transcript.push({ speaker: "narrator", name: "Referee", text: doneText, delta: 0 });
+    if (out?.lastMech) this.onMechEvent?.(out.lastMech);
+    this.onGameEvent?.(this._arenaSnapshot());
+    return out;
   }
 
   async turboZipArena(episodes = 100, gameKey = this.activeMode) {
