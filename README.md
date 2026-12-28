@@ -50,6 +50,15 @@ The items below are **documented honestly** and remain under active work:
    - Dual-Eye `96 × 96` non-blocking WebGL2 PBO first-person renders project into `vision0.Wv`, but published checkpoints still have near-zero `vision0.Wv` norm (`~1e-4` RMS) pending contrastive live-eye vs. blank-eye grounding and an explicit vision ablation table.
 4. **Calibrated Baseline Win-Rate & Elo Table Pending:**
    - Over 28,000 lines of legacy Kindera/Zork/TUI runtime code have been pruned and 38 behavioral/physics tests now verify numerical SEL ballistics, Wave PDE dispersion, progressive meshing, water siege, ABM shrapnel wind drift, and raw-token preservation; calibrated multi-episode win-rate tables against heuristic baselines will accompany the Gen-3 checkpoint release.
+5. **In-Game Learning Is Off for Hair Trigger (proposal: "Sleep & Learn" mode, not implemented):**
+   - *Today:* live in-game weight updates are disabled on Hair Trigger turns in both the browser and localhost builds. The browser version used to run a CPU backward pass over `out0.Wo` and the last `ffn.W2` on the render thread after every Lily turn, which caused multi-second freezes, and its per-move reward does not track winning.
+   - *Proposed design:* learn in batches, off the render thread, on a signal that tracks winning.
+     1. **Collect, don't learn, during play.** Store each East turn's prompt, chosen order and the board state; nothing touches the weights mid-match.
+     2. **Sleep after a match (or every N turns).** Show a clear on-screen indicator ("😴 Lily is learning from the last match…") and pause the turn loop; rendering keeps running.
+     3. **Learn in the LLM Web Worker.** The worker already holds the live weights and runs inference, so the update runs there: no weight copies across threads and no main-thread work.
+     4. **Use the match outcome as the reward.** Win/loss or final HP difference (optionally per-turn credit from HP change), never the shaped per-move points.
+     5. **Keep it safe.** Trust-region clamp around the loaded checkpoint, one-click rollback, and an opt-in Settings toggle (off by default).
+     6. **Measure it.** Re-run the fair baseline probe (state-aware, shuffled-state, random, always-treaty) before and after each sleep so any learning shows up as a win-rate change, not just a moving loss number.
 
 ## Repository Layout
 
