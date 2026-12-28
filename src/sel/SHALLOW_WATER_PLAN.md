@@ -1,6 +1,36 @@
 # Plan: 2D Navier–Stokes (shallow-water) ocean (handoff brief)
 
-Goal: upgrade the opt-in SEL wave-PDE ocean to depth-averaged 2D Navier–Stokes (shallow-water equations) for currents, eddies, tidal flow and foam. This is a plan only; there is no code in this PR. Read `AGENTS.md` first.
+Goal: upgrade the opt-in SEL wave-PDE ocean to depth-averaged 2D Navier–Stokes (shallow-water equations) for currents, eddies, tidal flow and foam. Read `AGENTS.md` first.
+
+## Status (2026-12-28)
+
+**M0 done (SEL kernels + CPU checks, no rendering).** Nothing in the game uses it yet.
+
+* SEL, in `hair_trigger_ballistics.sel`: `swe_step_h`, `swe_step_qx`, `swe_step_qz` (one explicit step of a cell from
+  its 4 neighbours, 21 scalar arguments, one function per component) and `swe_wave_speed` (for the CFL time step),
+  built from the face fluxes `swe_flux_h`, `swe_flux_qn_l/_r`, `swe_flux_qt`. Option A, first order: Rusanov flux on
+  the Audusse hydrostatic reconstruction; dry cells (h < `swe_dry` = 1e-3 m) carry no velocity. Closed walls are a
+  mirrored neighbour. **Not in M0:** friction, viscosity, wind stress, Coriolis, tide boundary, MUSCL.
+* Generated into `files/avatar/sel_ballistics_webgl.js` (JS, plus GLSL in a separate `SEL_SWE_GLSL`, so the
+  trajectory/aim GLSL is unchanged) and `sel_ballistics_compiled.py`. The compile script's emitters gained `Abs` and
+  `MaxElem`. The GLSL has not yet been compiled by a GPU driver (that is M1).
+* Positivity needs CFL ≤ 0.25 for this 2-D unsplit step (each face can drain dt/dx·a·h), not the 1-D 0.45 above.
+* Checks (`test/swe-m0.test.ts`, driver `src/training/swe_checks.mjs`):
+  * Lake at rest, real terrain, 3 seeds (sea level 2.88, −27.03, −22.39 m), 64² over 3400 m, 10⁴ steps: max |u|
+    4.4e-14 / 4.6e-14 / 3.4e-13 m/s (threshold 1e-10), volume change 0, min h 0.
+  * Mass, closed walls, a 4 m hump flooding the coast, 3 seeds, 2000 steps: worst |ΔV|/V 5.6e-15 … 9.5e-15
+    (threshold 1e-12); h ≥ 0 on every step.
+  * Dam break on a dry bed vs Ritter (400 cells, dx 2.5 m, h0 10 m, t 20 s): the h = 9 / 5 / 1 m levels are
+    −3.2 / +1.8 / +2.7 cells from Ritter; relative L1 error 0.0147 (0.0052 at 1600 cells). **The thin tip lags:**
+    h > 0.01 m reaches 810 m, Ritter has it at 877 m (27 cells, 67 m; 45 m at 1600 cells). That is first-order
+    Rusanov smearing a film under 1% of h0, not "within a few cells". A plain 1-D Rusanov written separately gives the
+    same front positions; a quick 1-D HLL with dry-front speeds (not in this repo) moved it only to 832 m. A
+    2nd-order (MUSCL) step is the likely fix if the visual front looks too slow.
+  * The generated JS equals `sel2metal run` (cpu, float64) on the SEL source, bit for bit, on 7096 rows (3000 random
+    incl. dry and near-dry cells, plus every cell of a flooding state); the generated Python equals the JS on 500 rows.
+  * Rules isolation: `browser-arena.mjs`, `hair_trigger_rules.sel`, `hair_trigger_aim.sel` contain no `swe_`
+    reference; the SEL rules diff still passes.
+* The WGSL toolchain blocker below is resolved: sel2metal main has `emit --target wgsl`.
 
 ## Scope and the rule that bounds it
 
