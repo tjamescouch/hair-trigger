@@ -60,6 +60,8 @@ describe("Hair Trigger — Behavioral Physics, Strict Command Evaluation & Unpat
     // Step 3: Next match — explicit missile strike order invokes SEL argmin solver and hits across the 1.16km valley
     coord.startArenaMatch("hair_trigger", false);
     await coord.stepArenaMatch("", true);
+    // West acts first inside the step and its reference policy may arm the ABM in response; with no interceptors
+    // the strike can't be shot down, so the assertion below is deterministic (was flaky on CI).
     coord._htWorld.twin_abm_armed = false;
     coord._htWorld.twin_abm_ammo = 0; // the swarm reference player would otherwise arm its ABM in the same step
     coord._htWorld.twin_silos[0].state = "destroyed"; // West (swarm reference) cannot launch this step, so East's silo is intact
@@ -1313,5 +1315,18 @@ describe("Hair Trigger — Behavioral Physics, Strict Command Evaluation & Unpat
     assert.ok(host.includes('<option value="__save">') && host.includes('<option value="__swarm">'));
     assert.ok(/id="kw-file-trigger"[^>]*display:none !important/.test(host), "separate File button is hidden");
     assert.ok(host.includes("showLocalCheckpointOption"), "a loaded local file is shown in the dropdown");
+  });
+  it("West/East eye cameras follow their commanders: no fixed 492 m clamp, and refresh a few times per second", () => {
+    const html = readFileSync(join(repoRoot, "files", "avatar", "index.html"), "utf-8");
+    assert.equal(html.includes("492.0"), false, "eye cameras must not be clamped to x=+-492");
+    const m = /const minIntervalMs = htUseUltraGfx \? (\d+) : (\d+);/.exec(html);
+    assert.ok(m && Number(m[1]) <= 300 && Number(m[2]) <= 300, "eye feeds must refresh at least every ~300 ms (each eye alternates)");
+  });
+  it("Hair Trigger Lily 85M (HF: hair-trigger-lily-85m) is the default model tier and loads through the generic HF streamer", () => {
+    const host = readFileSync(join(repoRoot, "src", "web", "inbrowser-host.mjs"), "utf-8");
+    assert.ok(host.includes("tjamescouch/hair-trigger-lily-85m/resolve/main/hair_trigger_lily_85m.npz"));
+    assert.ok(/want84mDeepLink \? \(explicitGen2Param \? "84m" : "ht"\)/.test(host), "default live tier is ht");
+    assert.ok(host.includes('<option value="ht"'), "ht is in the dropdowns");
+    assert.ok(host.includes('key === "ht"') && host.includes("streamHairTriggerLily"), "select-by-key handles ht");
   });
 });
