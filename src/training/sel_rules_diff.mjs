@@ -29,7 +29,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   createHairTriggerWorld, advanceHairTriggerRoundEconomy, executeHairTriggerSideAction, parseHairTriggerOrder,
-  hairTriggerTurbineWindSpeed, HT_POWER, HT_DAMAGE, HT_FACTION, HT_SILO, HT_PLACE, HT_MAX_ROUNDS,
+  hairTriggerTurbineWindSpeed, HT_POWER, HT_DAMAGE, HT_ACCURACY, HT_FACTION, HT_SILO, HT_PLACE, HT_MAX_ROUNDS,
 } from "../web/browser-arena.mjs";
 import { sel_terrain_seeded_js } from "../../files/avatar/sel_ballistics_webgl.js";
 import { mulberry32, writeNpz, readNpz, findSel2Metal, checkExactDivision } from "./sel_io.mjs";
@@ -304,6 +304,7 @@ function header(steps) {
     ...Object.entries(HT_POWER).filter(([, v]) => typeof v === "number").map(([k, v]) => `P_${k} = ${v}`),
     ...Object.entries(HT_DAMAGE).filter(([, v]) => typeof v === "number").map(([k, v]) => `D_${k} = ${v}`),
     ...Object.entries(HT_SILO).filter(([, v]) => typeof v === "number").map(([k, v]) => `HS_${k} = ${v}`),
+    ...Object.entries(HT_ACCURACY).map(([k, v]) => `ACC_${k} = ${v}`),
     ...ORDERS.map((o) => `A_${o.kind} = ${o.code}`),
     ...OUTCOMES.map((k, i) => `O_${k} = ${i}`),
     `isatk(c) = ${ATTACK_KINDS.map((k) => `(c = O_${k})`).join(" + ")}`,

@@ -219,7 +219,14 @@ mis6(R1, FO) = pk6(sq(hitx(R1)), sq(hity(R1)), sq(hitz(R1)), col(FO, 0), col(FO,
 mis5(R1, R2, SH) = mis6(R1, fallout(R2, col(SH, 3), col(SH, 5), rlen(R1)))
 mis4(SH, PR, R1, CR) = mis5(R1, arcrec(col(SH, 0), col(SH, 1), col(SH, 2), col1(col(PR, 0)), col1(col(PR, 1)), col1(col(PR, 2)), CR, col1(ridx(R1))), SH)
 mis3(SH, PR, CR) = mis4(SH, PR, arcrec(col(SH, 0), col(SH, 1), col(SH, 2), col1(col(PR, 0)), col1(col(PR, 1)), col1(col(PR, 2)), CR, col1(0 * col(SH, 0) - 9)), CR)
-missile(SH, kg, EX, CR) = mis3(SH, fparams(SH, kg, EX, aimsolve(col(SH, 0), col(SH, 1), col(SH, 2), col(SH, 3), col(SH, 4), col(SH, 5), CR)), CR)
+-- Cannon accuracy (JS hairTriggerShotDeviation): pitch/yaw offsets in [-ACC_silo, +ACC_silo] degrees from exact
+-- integer LCG arithmetic on (terrain seed, round, side, launch silo); DV [B, 3] = dEl, dAz, 0 of the acting side.
+lcgm(a) = a - 2147483647 * floor(a / 2147483647)
+hu(a) = lcgm(48271 * lcgm(48271 * a)) / 2147483647
+dvin(X, ax)[b, s: 0..1] = tseed[b] * 31 + g_rnd(X)[b] * 1009 + s * 7919 + lsilo(X)[b, s] * 104729 + ax * 1299709
+dev(X, ax) = ACC_silo * (2 * hu(dvin(X, ax)) - 1)
+DV(X, mi) = pk3(sumside(mi * dev(X, 0)), sumside(mi * dev(X, 1)), 0 * sumside(mi * dev(X, 0)))
+missile(SH, kg, EX, CR, D) = mis3(SH, fparams(SH, kg, EX, aimsolve(col(SH, 0), col(SH, 1), col(SH, 2), col(SH, 3), col(SH, 4), col(SH, 5), CR)) + D, CR)
 mhx(M) = bs(col(M, 0))
 mhz(M) = bs(col(M, 2))
 
@@ -359,7 +366,7 @@ craters(X, k, mi, M, W) = crpush(crpush(crs(X), sumside(mi * kmis(k) * wimp(W)),
 ordF(X, k, mi, sec, M, W, X1) = setC(setP(setP(X1, F_z, select(mi * kmove(k) > 0, znew(X, k), p_z(X))), F_y, select(mi * kmove(k) > 0, ynew(X, k), p_y(X))), craters(X, k, mi, M, W)) + putG(sumside(mi * fin_done(X1, X, sec)) - g_done(X), F_done) + putG(sumside(mi * fin_win(X1, X, sec)) - g_winner(X), F_winner) + putG(sumside(mi * defcon_v(X, k, W)) - g_defcon(X), F_defcon) + putG(sumside(mi * dipl_v(X, k, W)) - g_dipl(X), F_dipl) + putG(sumside(mi * wout(W)) - g_outcome(X), F_outcome) + putG(sumside(mi * (wpts(W) + fin_pts(X1))) - g_reward(X), F_reward)
 ordW(X, k, mi, sec, M, W) = ordF(X, k, mi, sec, M, W, ordI(X, k, mi, W))
 ordM(X, k, mi, sec, M) = ordW(X, k, mi, sec, M, wall(X, k, M))
-ordX(X, kg, mi, sec, EX) = ordM(X, bs(kg), mi, sec, missile(shot(X, bs(kg), mi), kg, EX, crs(X)))
+ordX(X, kg, mi, sec, EX) = ordM(X, bs(kg), mi, sec, missile(shot(X, bs(kg), mi), kg, EX, crs(X), DV(X, mi)))
 -- phase 0: economy only; 1: economy, then the first mover's order; 2: the second mover's order
 stepE(XE, X, ph, kg, a, sec, EX) = select(ph = 0, XE, ordX(select(ph = 1, XE, X), kg, mine(a), sec, EX))
 step(X, ph, kg, a, sec, EX) = stepE(econX(X), X, ph, kg, a, sec, EX)
