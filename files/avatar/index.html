@@ -16557,7 +16557,7 @@ function htCmdrApplyBoard(b) {
       status += ` · previous match: ${htCmdr.lastResult.text}`;
     } else if (!over && Number(htCmdr.board.round ?? 0) > 1) htCmdr.lastResult = null;
     note.style.display = humans.length ? "block" : "none";
-    note.textContent = `${htCmdr.humanSide ? "👣 You are on the battlefield" : "👥 Hot seat: both commanders can be killed"}${status ? ` · ${status}` : ""}`;
+    note.textContent = `${htCmdr.humanSide ? "You are on the battlefield" : "👥 Hot seat: both commanders can be killed"}${status ? ` · ${status}` : ""}`;
   }
   const dec = htCmdr.board.end_reason === "decapitated" ? (htCmdr.board.decapitations || []).slice(-1)[0] : null;
   const decSig = dec ? `${dec.side}:${dec.round}:${dec.x}` : "";
