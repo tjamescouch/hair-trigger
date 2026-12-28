@@ -6420,7 +6420,18 @@ function syncHairTriggerPowerStructures(board) {
         m.group.position.set(s.x, evalHairTriggerMeters(s.x, s.z) - 0.4, s.z);
         m.group.visible = false;
         grp.add(m.group);
-        htPowerState.turbines.push({ side, idx: i, site: s, ...m });
+        const tRuin = new THREE.Group();
+        const tStump = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.3, 6.0, 8, 1, true), new THREE.MeshStandardMaterial({ color: 0x374151, roughness: 1.0, side: THREE.DoubleSide }));
+        tStump.position.y = 3.0;
+        tRuin.add(tStump);
+        const tFallen = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.9, 16.0), new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.9 }));
+        tFallen.position.set(4.0, 0.5, 6.5);
+        tFallen.rotation.y = 0.5;
+        tRuin.add(tFallen);
+        tRuin.position.copy(m.group.position);
+        tRuin.visible = false;
+        grp.add(tRuin);
+        htPowerState.turbines.push({ side, idx: i, site: s, ruin: tRuin, ...m });
       });
       sites[side].reactors.forEach((s, i) => {
         const m = createReactorMesh(side);
@@ -6458,7 +6469,11 @@ function syncHairTriggerPowerStructures(board) {
   }
   for (const tb of htPowerState.turbines) {
     const n = Number(board[tb.side === "west" ? "twin_wind_turbines" : "lily_wind_turbines"] ?? 0);
-    tb.group.visible = tb.idx < n;
+    const wslots = board[tb.side === "west" ? "twin_wind_slots" : "lily_wind_slots"];
+    // Same derivation as the rules: use the slot array when it agrees with the standing count, else first n slots.
+    const tState = (Array.isArray(wslots) && wslots.filter((x) => x === "standing").length === n) ? (wslots[tb.idx] || null) : (tb.idx < n ? "standing" : null);
+    tb.group.visible = tState === "standing";
+    tb.ruin.visible = tState === "ruin";
   }
   const melt = board.last_meltdown;
   for (const rc of htPowerState.reactors) {
@@ -6469,8 +6484,11 @@ function syncHairTriggerPowerStructures(board) {
     rc.scaffold.visible = rc.state === "building";
     rc.tower.scale.y = rc.state === "building" ? 0.45 : 1.0;
     const irr = Number(board[rc.side === "west" ? "twin_irradiated" : "lily_irradiated"] ?? 0);
-    rc.ruin.visible = !sl && Boolean(melt) && melt.side === rc.side && Number(melt.slot) === rc.idx && irr > 0;
-    if (rc.ruin.visible) rc.zone.material.opacity = 0.12 + 0.05 * irr;
+    const rr = board.reactor_ruins;
+    rc.ruin.visible = !sl && Boolean(rr && rr[rc.side] && rr[rc.side][rc.idx]);
+    const meltHere = Boolean(melt) && melt.side === rc.side && Number(melt.slot) === rc.idx && irr > 0;
+    rc.zone.visible = rc.ruin.visible && meltHere;
+    if (rc.zone.visible) rc.zone.material.opacity = 0.12 + 0.05 * irr;
   }
 }
 
@@ -6511,6 +6529,309 @@ function animateHairTriggerPowerStructures(t, dt) {
       p.mesh.position.set(top.x + wx * a * 9.0, hy, top.z + wz * a * 9.0);
       p.mesh.scale.setScalar(0.9 + a * 2.4);
       p.mesh.material.opacity = 0.55 * (1 - a) * Math.min(1, a * 6.0);
+    }
+  }
+}
+
+
+// ---------------------------------------------------------------------------------------------
+// 🚀🚀 Salvo. `board.last_arcs` carries every warhead of the last salvo: arc points from its own silo, the rules'
+// result (hit / miss / intercepted) and a stagger `delay`. Missile 0 uses the single-shot path above (camera,
+// ABM and ticker as usual); missiles 1..23 use the preallocated pool below (no allocation per frame).
+// ---------------------------------------------------------------------------------------------
+const HT_SALVO_POOL = 24;
+const HT_SALVO_PTS = 640;
+const htSalvo = { init: false, active: false, slots: [], blasts: [], abms: [], lastBoomMs: 0, abmOrigin: { x: 0, y: 0, z: 0 } };
+
+function ensureHtSalvoPool() {
+  if (htSalvo.init || !hmRoomGroup) return htSalvo.init;
+  htSalvo.init = true;
+  const geo = new THREE.SphereGeometry(0.55, 8, 8);
+  const mats = {
+    twin: new THREE.MeshBasicMaterial({ color: 0xffd2a8, fog: false }),
+    lily: new THREE.MeshBasicMaterial({ color: 0xbafcf0, fog: false }),
+  };
+  const trailMats = {
+    twin: new THREE.LineBasicMaterial({ color: 0xff5a36, fog: false }),
+    lily: new THREE.LineBasicMaterial({ color: 0x5eead4, fog: false }),
+  };
+  const rayMats = {
+    twin: new THREE.LineDashedMaterial({ color: 0xff5a36, dashSize: 4, gapSize: 4, transparent: true, opacity: 0.6, fog: false }),
+    lily: new THREE.LineDashedMaterial({ color: 0x5eead4, dashSize: 4, gapSize: 4, transparent: true, opacity: 0.6, fog: false }),
+  };
+  htSalvo.mats = mats;
+  htSalvo.trailMats = trailMats;
+  htSalvo.rayMats = rayMats;
+  for (let i = 0; i < HT_SALVO_POOL; i++) {
+    const mesh = new THREE.Mesh(geo, mats.twin);
+    mesh.visible = false;
+    const trailPos = new Float32Array(HT_SALVO_PTS * 3);
+    const tg = new THREE.BufferGeometry();
+    tg.setAttribute("position", new THREE.BufferAttribute(trailPos, 3));
+    tg.setDrawRange(0, 0);
+    const trail = new THREE.Line(tg, trailMats.twin);
+    trail.frustumCulled = false;
+    trail.visible = false;
+    const rg = new THREE.BufferGeometry();
+    rg.setAttribute("position", new THREE.BufferAttribute(new Float32Array(6), 3));
+    const ray = new THREE.Line(rg, rayMats.twin);
+    ray.frustumCulled = false;
+    ray.visible = false;
+    hmRoomGroup.add(mesh, trail, ray);
+    htSalvo.slots.push({ mesh, trail, trailPos, ray, n: 0, t: 0, age: 0, delay: 0, active: false, started: false, intercepted: false, interceptDone: false, side: "twin", hit: [0, 0, 0] });
+  }
+  const bGeo = new THREE.SphereGeometry(1.0, 12, 10);
+  for (let i = 0; i < 12; i++) {
+    const m = new THREE.Mesh(bGeo, new THREE.MeshBasicMaterial({ color: 0xff6b2b, transparent: true, opacity: 0.9, fog: false, depthWrite: false }));
+    m.visible = false;
+    hmRoomGroup.add(m);
+    htSalvo.blasts.push({ mesh: m, age: -1 });
+  }
+  for (let i = 0; i < 4; i++) {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(0.4, 8, 8), new THREE.MeshBasicMaterial({ color: 0x67e8f9, fog: false }));
+    m.visible = false;
+    hmRoomGroup.add(m);
+    htSalvo.abms.push({ mesh: m, slot: -1 });
+  }
+  return true;
+}
+
+function stopHtSalvo() {
+  htSalvo.active = false;
+  if (!htSalvo.init) return;
+  for (const sl of htSalvo.slots) {
+    sl.active = false;
+    sl.mesh.visible = false;
+    sl.trail.visible = false;
+    sl.ray.visible = false;
+  }
+  for (const a of htSalvo.abms) { a.slot = -1; a.mesh.visible = false; }
+}
+
+function startHtSalvo(arcs) {
+  if (!ensureHtSalvoPool()) return;
+  stopHtSalvo();
+  htSalvo.active = true;
+  const defender = String(arcs[0].shooter) === "twin" ? hmWorldAgentTarget.lily : hmWorldAgentTarget.twin;
+  htSalvo.abmOrigin.x = defender ? defender.x : 0;
+  htSalvo.abmOrigin.y = defender ? defender.y + 1.2 : 0;
+  htSalvo.abmOrigin.z = defender ? defender.z + 2.2 : 0;
+  const count = Math.min(arcs.length, HT_SALVO_POOL + 1);
+  for (let i = 1; i < count; i++) {
+    const a = arcs[i];
+    const sl = htSalvo.slots[i - 1];
+    const pts = a.arc;
+    const side = String(a.shooter) === "lily" ? "lily" : "twin";
+    sl.side = side;
+    sl.mesh.material = htSalvo.mats[side];
+    sl.trail.material = htSalvo.trailMats[side];
+    sl.ray.material = htSalvo.rayMats[side];
+    const stride = pts.length > HT_SALVO_PTS ? Math.ceil(pts.length / HT_SALVO_PTS) : 1;
+    let n = 0;
+    for (let k = 0; k < pts.length && n < HT_SALVO_PTS; k += stride) {
+      sl.trailPos[n * 3] = Number(pts[k][0]) || 0;
+      sl.trailPos[n * 3 + 1] = Number(pts[k][1]) || 0;
+      sl.trailPos[n * 3 + 2] = Number(pts[k][2]) || 0;
+      n++;
+    }
+    const last = pts[pts.length - 1];
+    if (stride > 1 && n < HT_SALVO_PTS) {
+      sl.trailPos[n * 3] = Number(last[0]) || 0;
+      sl.trailPos[n * 3 + 1] = Number(last[1]) || 0;
+      sl.trailPos[n * 3 + 2] = Number(last[2]) || 0;
+      n++;
+    }
+    sl.n = n;
+    sl.trail.geometry.attributes.position.needsUpdate = true;
+    sl.trail.geometry.setDrawRange(0, 0);
+    // Dotted aim ray out of this missile's own silo along its solved launch direction.
+    const rp = sl.ray.geometry.attributes.position.array;
+    const dx = sl.trailPos[3] - sl.trailPos[0], dy = sl.trailPos[4] - sl.trailPos[1], dz = sl.trailPos[5] - sl.trailPos[2];
+    const dl = Math.hypot(dx, dy, dz) || 1;
+    rp[0] = sl.trailPos[0]; rp[1] = sl.trailPos[1]; rp[2] = sl.trailPos[2];
+    rp[3] = rp[0] + (dx / dl) * 180; rp[4] = rp[1] + (dy / dl) * 180; rp[5] = rp[2] + (dz / dl) * 180;
+    sl.ray.geometry.attributes.position.needsUpdate = true;
+    sl.ray.computeLineDistances();
+    sl.t = 0;
+    sl.age = 0;
+    sl.delay = Number(a.delay) || 0;
+    sl.active = true;
+    sl.started = false;
+    sl.intercepted = Boolean(a.intercepted);
+    sl.interceptDone = false;
+    sl.hit[0] = Number(a.hit[0]) || 0; sl.hit[1] = Number(a.hit[1]) || 0; sl.hit[2] = Number(a.hit[2]) || 0;
+  }
+  htAudio.playMissileTransit(5.2);
+}
+
+function htSalvoBlast(x, y, z, color) {
+  for (const b of htSalvo.blasts) {
+    if (b.age >= 0) continue;
+    b.age = 0.001;
+    b.mesh.position.set(x, y, z);
+    b.mesh.material.color.setHex(color);
+    b.mesh.visible = true;
+    return;
+  }
+}
+
+const htSalvoScratch = { v: null, tang: null };
+function animateHtSalvo(dt) {
+  if (!htSalvo.init) return;
+  for (let si = 0; si < htSalvo.slots.length; si++) {
+    const sl = htSalvo.slots[si];
+    if (!sl.active) continue;
+    sl.age += dt;
+    if (sl.age < sl.delay) continue;
+    if (!sl.started) {
+      sl.started = true;
+      sl.mesh.visible = true;
+      sl.trail.visible = true;
+      sl.ray.visible = true;
+    }
+    sl.t += dt * 0.192;
+    const last = sl.n - 1;
+    if (sl.t >= 1.0) {
+      sl.active = false;
+      sl.mesh.visible = false;
+      sl.trail.geometry.setDrawRange(0, sl.n);
+      if (!sl.intercepted) {
+        htSalvoBlast(sl.hit[0], sl.hit[1] + 0.3, sl.hit[2], 0xff6b2b);
+        hmCamShake = Math.max(hmCamShake || 0, 1.4);
+        const nowMs = performance.now();
+        if (nowMs - htSalvo.lastBoomMs > 140) {
+          htSalvo.lastBoomMs = nowMs;
+          htAudio.playDetonation();
+        }
+        if (!htSalvoScratch.v) htSalvoScratch.v = new THREE.Vector3();
+        htSalvoScratch.v.set(sl.hit[0], sl.hit[1], sl.hit[2]);
+        htApplyImpactCollateral(htSalvoScratch.v);
+        if (Array.isArray(hmPendingCraters)) {
+          hmAppliedCraterCount = Math.min(hmPendingCraters.length, hmAppliedCraterCount + 1);
+          deformHairTriggerMeshWithCraters(hmPendingCraters.slice(0, hmAppliedCraterCount));
+        }
+      }
+      for (const a of htSalvo.abms) if (a.slot === si) { a.slot = -1; a.mesh.visible = false; }
+      continue;
+    }
+    const fIdx = sl.t * last;
+    const i0 = Math.floor(fIdx);
+    const i1 = Math.min(last, i0 + 1);
+    const f = fIdx - i0;
+    const x = sl.trailPos[i0 * 3] + (sl.trailPos[i1 * 3] - sl.trailPos[i0 * 3]) * f;
+    const y = sl.trailPos[i0 * 3 + 1] + (sl.trailPos[i1 * 3 + 1] - sl.trailPos[i0 * 3 + 1]) * f;
+    const z = sl.trailPos[i0 * 3 + 2] + (sl.trailPos[i1 * 3 + 2] - sl.trailPos[i0 * 3 + 2]) * f;
+    sl.mesh.position.set(x, y, z);
+    sl.trail.geometry.setDrawRange(0, Math.max(2, i1 + 1));
+    if (sl.intercepted && !sl.interceptDone) {
+      // Same arc fraction (0.64) the rules use for the shrapnel fallout; the interceptor launches at 0.24.
+      let ab = null;
+      for (const a of htSalvo.abms) if (a.slot === si) ab = a;
+      if (!ab && sl.t >= 0.24) { for (const a of htSalvo.abms) if (a.slot < 0) { a.slot = si; ab = a; break; } }
+      if (ab) {
+        const u = Math.min(1, Math.max(0, (sl.t - 0.24) / 0.4));
+        const mi = Math.min(last, Math.floor(0.64 * last));
+        const mx = sl.trailPos[mi * 3], my = sl.trailPos[mi * 3 + 1], mz = sl.trailPos[mi * 3 + 2];
+        const uu = Math.pow(u, 0.85);
+        ab.mesh.position.set(
+          htSalvo.abmOrigin.x + (mx - htSalvo.abmOrigin.x) * uu,
+          htSalvo.abmOrigin.y + (my - htSalvo.abmOrigin.y) * uu + Math.sin(uu * Math.PI) * 6.5,
+          htSalvo.abmOrigin.z + (mz - htSalvo.abmOrigin.z) * uu,
+        );
+        ab.mesh.visible = true;
+      }
+      if (sl.t >= 0.64) {
+        sl.interceptDone = true;
+        sl.active = false;
+        sl.mesh.visible = false;
+        sl.trail.geometry.setDrawRange(0, Math.max(2, i1 + 1));
+        if (ab) { ab.slot = -1; ab.mesh.visible = false; }
+        htSalvoBlast(x, y, z, 0x67e8f9);
+        hmCamShake = Math.max(hmCamShake || 0, 0.9);
+        htAudio.playDetonation();
+        if (typeof window.spawnAbmInterceptShrapnel === "function") {
+          if (!htSalvoScratch.v) htSalvoScratch.v = new THREE.Vector3();
+          if (!htSalvoScratch.tang) htSalvoScratch.tang = new THREE.Vector3();
+          htSalvoScratch.v.set(x, y, z);
+          htSalvoScratch.tang.set(sl.trailPos[i1 * 3] - sl.trailPos[i0 * 3], sl.trailPos[i1 * 3 + 1] - sl.trailPos[i0 * 3 + 1], sl.trailPos[i1 * 3 + 2] - sl.trailPos[i0 * 3 + 2]);
+          if (htSalvoScratch.tang.lengthSq() > 1e-4) htSalvoScratch.tang.normalize();
+          window.spawnAbmInterceptShrapnel(htSalvoScratch.v, htSalvoScratch.tang);
+        }
+      }
+    }
+  }
+  for (const b of htSalvo.blasts) {
+    if (b.age < 0) continue;
+    b.age += dt;
+    const u = b.age / 1.2;
+    if (u >= 1) {
+      b.age = -1;
+      b.mesh.visible = false;
+      continue;
+    }
+    b.mesh.scale.setScalar(2.0 + u * 20.0);
+    b.mesh.material.opacity = 0.9 * (1 - u);
+  }
+}
+
+function htApplyImpactCollateral(impactPt) {
+  // Sever any nearby Water Pumping Stations (< 54m) inside the blast shockwave to cut off enemy freshwater!
+  if (Array.isArray(window._htResourceNodes)) {
+    for (const rn of window._htResourceNodes) {
+      if (rn.kind === "water" && Math.hypot(rn.x - impactPt.x, rn.z - impactPt.z) < 54.0) {
+        rn.amount = 4;
+        rn.severedUntil = performance.now() * 0.001 + 32.0;
+      }
+    }
+  }
+  // Collateral Destruction: shatter civilian city blocks (< 36m) AND destroy enemy C&C Harvesters (< 28m) inside the shockwave!
+  for (const [side, ruinedKey] of [["west", "westRuined"], ["east", "eastRuined"]]) {
+    for (const b of hmCityState[side]) {
+      if (!b.active || b.ruined) continue;
+      const dCity = Math.hypot(b.x - impactPt.x, b.z - impactPt.z);
+      if (dCity < 36.0) {
+        b.ruined = true;
+        hmCityState[ruinedKey] += 1;
+        b.mesh.scale.set(1.10, 0.18 + Math.random() * 0.14, 1.10);
+        b.mesh.rotation.set((Math.random() - 0.5) * 0.42, (Math.random() - 0.5) * 0.3, (Math.random() - 0.5) * 0.42);
+        b.mat.color.setHex(0x181314);
+        b.mat.emissive.setHex(0x7c2d12);
+        b.mat.emissiveIntensity = 0.25;
+        b.winMesh.visible = false;
+      }
+    }
+  }
+  if (Array.isArray(window._htHarvesters)) {
+    for (const hv of window._htHarvesters) {
+      if (!hv.alive) continue;
+      const dHarv = Math.hypot(hv.group.position.x - impactPt.x, hv.group.position.z - impactPt.z);
+      if (dHarv < 28.0) {
+        hv.alive = false;
+        hv.beamLine.visible = false;
+        hv.selRing.visible = false;
+        hv.group.scale.set(1.15, 0.32, 1.15);
+        hv.group.traverse((m) => {
+          if (m.material && m.material.color) m.material.color.setHex(0x1c1717);
+        });
+        syncHairTriggerEconomyHud();
+        const tickerEl = document.getElementById("ht-hotline-ticker");
+        if (tickerEl) tickerEl.textContent = `💥 ${hv.side.toUpperCase()} ORE HARVESTER DESTROYED IN VALLEY STRIKE!`;
+      }
+    }
+  }
+  if (Array.isArray(window._htCombatUnits)) {
+    for (const cu of window._htCombatUnits) {
+      if (!cu.alive) continue;
+      const dCu = Math.hypot(cu.group.position.x - impactPt.x, cu.group.position.z - impactPt.z);
+      if (dCu < 32.0) {
+        cu.hp -= (1.0 - dCu / 34.0) * 195.0;
+        if (cu.hp <= 0) {
+          cu.alive = false;
+          cu.selRing.visible = false;
+          cu.group.visible = false;
+          syncHairTriggerEconomyHud();
+        }
+      }
     }
   }
 }
@@ -6630,7 +6951,7 @@ function syncHairTriggerSilos(board) {
       pz = Number(sites[sv.side][sv.idx - 1].z);
     }
     sv.group.position.set(px, evalHairTriggerMeters(px, pz) - 0.15, pz);
-    const state = sv.idx === 0 ? "online" : String(sl.state);
+    const state = sl ? String(sl.state) : "online";
     const hits = sl ? Number(sl.hits ?? 0) : 0;
     const hard = Boolean(sl && sl.hard);
     for (const o of sv.intact) o.visible = state !== "destroyed";
@@ -6767,12 +7088,17 @@ function applyHairTriggerBoard(board, curPlayer = "sam") {
 
   const rawArc = Array.isArray(board.last_arc) ? board.last_arc : [];
   if (rawArc.length >= 2) {
-    const arcSig = `${board.last_shooter}:${rawArc[0].join(",")}:${rawArc[rawArc.length - 1].join(",")}:${craters.length}`;
+    const salvoArcs = Array.isArray(board.last_arcs) && board.last_arcs.length >= 2 ? board.last_arcs : null;
+    const arcSig = `${board.last_shooter}:${rawArc[0].join(",")}:${rawArc[rawArc.length - 1].join(",")}:${craters.length}` +
+      (salvoArcs ? `:salvo${salvoArcs.length}:${salvoArcs.map((a) => `${a.silo}${a.result}${Number(a.hit[0]).toFixed(0)}`).join("|")}` : "");
     if (arcSig !== hmActiveArcKey) {
       hmActiveArcKey = arcSig;
       // Hold back the newest crater deformation until the 5.2-second missile flight actually impacts!
-      hmAppliedCraterCount = Math.max(0, craters.length - 1);
+      // Lone shot: hold back the newest crater. Salvo: hold back one crater per warhead that is not intercepted.
+      const heldBack = salvoArcs ? salvoArcs.filter((a) => !a.intercepted).length : 1;
+      hmAppliedCraterCount = Math.max(0, craters.length - heldBack);
       deformHairTriggerMeshWithCraters(craters.slice(0, hmAppliedCraterCount));
+      if (salvoArcs) startHtSalvo(salvoArcs); else stopHtSalvo();
 
       // Draw the exact trajectory the game engine integrated (no GPU re-solve, no synchronous readback).
       const pts = rawArc.map((p) => new THREE.Vector3(Number(p[0]) || 0, Number(p[1]) || 0, Number(p[2]) || 0));
@@ -6820,7 +7146,8 @@ function applyHairTriggerBoard(board, curPlayer = "sam") {
       if (hmAbmState.trailLine) hmAbmState.trailLine.visible = false;
       const defAbmStock = incomingToEast ? (hmWorldAgentTarget.lilyAbmAmmo ?? 2) : (hmWorldAgentTarget.twinAbmAmmo ?? 2);
       // Show an interception only when the game rules actually intercepted this shot (no random coin flip).
-      const rulesIntercepted = /abm_intercepted/.test(String(board.last_action_kind || ""));
+      const rulesIntercepted = /abm_intercepted/.test(String(board.last_action_kind || ""))
+        || Boolean(Array.isArray(board.last_arcs) && board.last_arcs[0] && board.last_arcs[0].intercepted);
       void defenderAlive; void defenderDuck; void defAbmStock;
       if (rulesIntercepted) {
         const defAg = incomingToEast ? hmWorldAgentTarget.lily : hmWorldAgentTarget.twin;
@@ -13808,8 +14135,9 @@ function frame() {
           }
         }
         if (Array.isArray(hmPendingCraters)) {
-          hmAppliedCraterCount = hmPendingCraters.length;
-          deformHairTriggerMeshWithCraters(hmPendingCraters);
+          // In a salvo each impact applies one held-back crater; a lone shot applies them all (as before).
+          hmAppliedCraterCount = htSalvo.active ? Math.min(hmPendingCraters.length, hmAppliedCraterCount + 1) : hmPendingCraters.length;
+          deformHairTriggerMeshWithCraters(hmPendingCraters.slice(0, hmAppliedCraterCount));
         }
         // Collateral Destruction: shatter civilian city blocks (< 36m) AND destroy enemy C&C Harvesters (< 28m) inside the shockwave!
         for (const [side, ruinedKey] of [["west", "westRuined"], ["east", "eastRuined"]]) {
@@ -13942,9 +14270,9 @@ function frame() {
             hmAbmState.active = false;
             hmAbmState.interceptCount += 1;
             hmActiveArc = null;
-            hmPendingCraters = (Array.isArray(hmPendingCraters) && hmPendingCraters.length > 0)
+            hmPendingCraters = htSalvo.active ? hmPendingCraters : ((Array.isArray(hmPendingCraters) && hmPendingCraters.length > 0)
               ? hmPendingCraters.slice(0, Math.max(0, hmPendingCraters.length - 1))
-              : [];
+              : []);
             if (hmBlastMesh && hmBlastRing && hmBlastLight) {
               hmBlastMesh.position.copy(skyHit);
               hmBlastRing.position.copy(skyHit);
@@ -14893,6 +15221,7 @@ function frame() {
       }
     }
     animateHairTriggerPowerStructures(t, dt);
+    animateHtSalvo(dt);
   }
   htDnUpdate(dt, t);
   if (!renderer.xr?.isPresenting) {
