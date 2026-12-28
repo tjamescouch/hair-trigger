@@ -46530,7 +46530,12 @@ let hmAbmState = {
   interceptAtT: 0.64,
   interceptCount: 0,
 };
-const HT_AVATAR_TINY_SCALE = 3.2; // Visible 5.0m Commander VRM stature alongside 2.9m troopers & 5.2m battle tanks!
+// Scale of the generals' VRMs (East Lily, West Twin) on the battlefield: 1 = real human size. They used to be drawn at
+// 3.2x (about 5 m) to stand out next to the 2.9 m troopers and 5.2 m tanks; the owner chose real scale, so a human
+// commander walking in first person sees from a real eye height. Troops and tanks are not rescaled (yet).
+const HT_GENERAL_SCALE = 1.0;
+// First-person eye height of a human commander above the rules' ground (metres).
+const HT_CMDR_EYE_HEIGHT_M = 1.6;
 let hmWorldAgentTarget = {
   lily: { x: 580.0, y: 23.0, z: 0.0, yaw: -Math.PI * 0.5 },
   twin: { x: -580.0, y: 23.0, z: 0.0, yaw: Math.PI * 0.5 },
@@ -47667,7 +47672,7 @@ window.syncHairTriggerCityRings = syncHairTriggerCityRings;
 
 // Irregular spawn: random point in a disc around the rally point (radius HT_UNIT_SPAWN.radius, grows on retries),
 // on dry land (mean sea + HT_UNIT_SPAWN.dryClear, above the tide), not too steep, and >= minGap from live units.
-const HT_UNIT_SPAWN = Object.freeze({ radius: 45.0, maxRadius: 110.0, dryClear: 0.75, minGap: { troop: 2.6, tank: 6.0 }, tries: 60 });
+const HT_UNIT_SPAWN = Object.freeze({ radius: 45.0, maxRadius: 110.0, dryClear: 0.75, minGap: { troop: 2.6, tank: 9.0 }, tries: 60 });
 function htPickUnitSpawn(side, kind, cx, cz) {
   const S = HT_UNIT_SPAWN;
   const live = Array.isArray(window._htCombatUnits) ? window._htCombatUnits.filter((u) => u && u.alive && u.group) : [];
@@ -47695,6 +47700,19 @@ function htPickUnitSpawn(side, kind, cx, cz) {
 }
 window.htPickUnitSpawn = htPickUnitSpawn;
 
+// Drawn unit sizes, real scale (owner decision). Troopers were 2.88 m tall and tanks 5.2 m long (6.6 m with the gun)
+// but 4.0 m wide; now a trooper is 1.8 m and a tank is a main battle tank: 2.4 m tall, 3.6 m wide, 6.8 m hull, 8.75 m
+// with the gun forward. Heavy-faction tanks are drawn HT_HEAVY_TANK_SCALE larger (about 10 m with the gun, 2.8 m tall,
+// heavy-tank proportions). The wreck remnants read HT_TANK_DIMS; casualty remnants use HT_TROOP_SCALE.
+const HT_TROOP_SCALE = 1.8 / 2.88; // the trooper is modelled 2.88 m tall and drawn at this scale
+const HT_HEAVY_TANK_SCALE = 1.15;
+const HT_TANK_DIMS = Object.freeze({
+  tread: [6.8, 1.1, 0.8], treadZ: 1.4,          // length, height, width; centre offset (outer width 3.6 m)
+  hull: [6.2, 1.15, 2.0], hullY: 1.15,
+  turret: [2.9, 0.92, 2.1], turretX: -0.3, turretY: 1.95, // top at 2.41 m
+  barrelLen: 4.4, barrelX: 3.45,                 // centre of the gun in the turret frame (muzzle 5.35 m ahead of centre)
+});
+
 function createCnCCombatUnit(side, kind, idx) {
   const isWest = side === "west";
   const bodyHex = isWest ? 0x991b1b : 0x0e7490;
@@ -47703,32 +47721,33 @@ function createCnCCombatUnit(side, kind, idx) {
   let turretGrp = null;
 
   if (kind === "tank") {
-    const treadGeo = new THREE.BoxGeometry(5.2, 1.1, 0.92);
+    const D = HT_TANK_DIMS;
+    const treadGeo = new THREE.BoxGeometry(...D.tread);
     const treadMat = new THREE.MeshStandardMaterial({ color: 0x15171c, roughness: 0.9, metalness: 0.4 });
-    const tl = new THREE.Mesh(treadGeo, treadMat); tl.position.set(0, 0.55, -1.55);
-    const tr = new THREE.Mesh(treadGeo, treadMat); tr.position.set(0, 0.55, 1.55);
+    const tl = new THREE.Mesh(treadGeo, treadMat); tl.position.set(0, 0.55, -D.treadZ);
+    const tr = new THREE.Mesh(treadGeo, treadMat); tr.position.set(0, 0.55, D.treadZ);
     grp.add(tl, tr);
 
     const hull = new THREE.Mesh(
-      new THREE.BoxGeometry(4.6, 1.15, 2.35),
+      new THREE.BoxGeometry(...D.hull),
       new THREE.MeshStandardMaterial({ color: bodyHex, roughness: 0.52, metalness: 0.52 })
     );
-    hull.position.set(0, 1.15, 0);
+    hull.position.set(0, D.hullY, 0);
     grp.add(hull);
 
     turretGrp = new THREE.Group();
-    turretGrp.position.set(-0.15, 1.95, 0);
+    turretGrp.position.set(D.turretX, D.turretY, 0);
     const turMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(2.35, 0.92, 1.95),
+      new THREE.BoxGeometry(...D.turret),
       new THREE.MeshStandardMaterial({ color: isWest ? 0x7f1d1d : 0x155e75, emissive: visorHex, emissiveIntensity: 0.14, roughness: 0.45, metalness: 0.58 })
     );
     turretGrp.add(turMesh);
     const barrel = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.18, 0.22, 3.6, 8),
+      new THREE.CylinderGeometry(0.16, 0.2, D.barrelLen, 8),
       new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.35, metalness: 0.78 })
     );
     barrel.rotation.z = -Math.PI * 0.5;
-    barrel.position.set(2.35, 0.1, 0);
+    barrel.position.set(D.barrelX, 0.1, 0);
     turretGrp.add(barrel);
     grp.add(turretGrp);
   } else {
@@ -47753,10 +47772,13 @@ function createCnCCombatUnit(side, kind, idx) {
       new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.75, roughness: 0.3 })
     );
     rifle.position.set(0.75, 1.62, 0.38);
-    grp.add(legs, armor, helmet, rifle);
+    const body = new THREE.Group(); // modelled 2.88 m tall, drawn 1.8 m
+    body.scale.setScalar(HT_TROOP_SCALE);
+    body.add(legs, armor, helmet, rifle);
+    grp.add(body);
   }
 
-  const ringR = kind === "tank" ? 3.2 : 1.55;
+  const ringR = kind === "tank" ? 4.8 : 0.95; // selection ring around the drawn footprint
   const selGeo = new THREE.RingGeometry(ringR * 0.84, ringR, 24);
   selGeo.rotateX(-Math.PI * 0.5);
   const selRing = new THREE.Mesh(
@@ -50775,14 +50797,38 @@ function setHairTriggerCameraPreset(preset = "wide") {
   htDirectorTweenLeft = 0;
   camera.fov = 44;
   camera.updateProjectionMatrix();
-  if (preset === "west") {
-    const tx = hmWorldAgentTarget.twin.x, ty = hmWorldAgentTarget.twin.y, tz = hmWorldAgentTarget.twin.z;
-    camera.position.set(tx - 22.0, ty + 10.5, tz + 24.0);
-    orbitControls.target.set(tx + 2.0, ty + 2.8, tz);
-  } else if (preset === "east") {
-    const lx = hmWorldAgentTarget.lily.x, ly = hmWorldAgentTarget.lily.y, lz = hmWorldAgentTarget.lily.z;
-    camera.position.set(lx + 22.0, ly + 10.5, lz + 24.0);
-    orbitControls.target.set(lx - 2.0, ly + 2.8, lz);
+  if (preset === "west" || preset === "east") {
+    // Frame the general where it is drawn now (it patrols around its base; a human's commander stands at the rules
+    // position). At real scale (HT_GENERAL_SCALE) the figure is ~1.7 m, so the camera sits ~10 m away, not ~33 m.
+    const east = preset === "east";
+    const base = east ? hmWorldAgentTarget.lily : hmWorldAgentTarget.twin;
+    const cmdrPos = htCmdrBody(east ? "east" : "west");
+    const fig = east ? vrm : vrmTwin;
+    const gx = cmdrPos ? cmdrPos.x : (fig && fig.scene ? fig.scene.position.x : base.x);
+    const gz = cmdrPos ? cmdrPos.z : (fig && fig.scene ? fig.scene.position.z : base.z);
+    const gy = htDrawnGroundY(gx, gz);
+    // At ~10 m a building or ridge can stand between camera and figure: try 8 directions (the side's rear first) and
+    // take the first with a clear line to the figure's chest (one raycast each, only when the button is pressed).
+    const sx = east ? 1 : -1;
+    const chest = new THREE.Vector3(gx, gy + 1.2, gz);
+    const own = [fig && fig.scene, htCmdr.meshes[east ? "east" : "west"]].filter(Boolean);
+    const isOwn = (o) => { for (let p = o; p; p = p.parent) if (own.includes(p)) return true; return false; };
+    const shown = (o) => { for (let p = o; p; p = p.parent) if (p.visible === false) return false; return true; };
+    let pick = null;
+    for (let k = 0; k < 8 && !pick; k++) {
+      const a = Math.atan2(7.5, sx * 6.5) + k * Math.PI / 4;
+      const cx = gx + Math.cos(a) * 9.9, cz = gz + Math.sin(a) * 9.9;
+      const cy = Math.max(gy, htDrawnGroundY(cx, cz)) + 3.2;
+      const from = new THREE.Vector3(cx, cy, cz), dir = chest.clone().sub(from), dist = dir.length();
+      htRaycaster.set(from, dir.normalize());
+      htRaycaster.camera = camera; // sprites need it
+      htRaycaster.far = dist - 0.5;
+      const hit = htRaycaster.intersectObject(hmRoomGroup || scene, true).find((h) => h.object.isMesh && shown(h.object) && !isOwn(h.object));
+      if (!hit) pick = from;
+    }
+    htRaycaster.far = Infinity;
+    camera.position.copy(pick || new THREE.Vector3(gx + sx * 6.5, gy + 3.2, gz + 7.5));
+    orbitControls.target.set(gx, gy + 1.0, gz);
   } else {
     // Sweeping 2.8km Sub-Continental Archipelago & Ocean Overlook!
     camera.fov = 47;
@@ -50821,8 +50867,8 @@ function syncHairTriggerWorldVisibility(wantVisible) {
     orbitControls.panSpeed = 1.45;
     orbitControls.rotateSpeed = 0.85;
     orbitControls.dampingFactor = 0.11;
-    if (vrm) vrm.scene.scale.setScalar(HT_AVATAR_TINY_SCALE);
-    if (vrmTwin) vrmTwin.scene.scale.setScalar(HT_AVATAR_TINY_SCALE);
+    if (vrm) vrm.scene.scale.setScalar(HT_GENERAL_SCALE);
+    if (vrmTwin) vrmTwin.scene.scale.setScalar(HT_GENERAL_SCALE);
     setTwinOnStage(true);
     if (changed) {
       setHairTriggerCameraPreset("wide");
@@ -52162,10 +52208,10 @@ function ensureHtRemnantMeshes() {
   const decalGeo = new THREE.CircleGeometry(2.1, 28);
   decalGeo.rotateX(-Math.PI / 2);
   htRem.meshes = {
-    tread: inst(new THREE.BoxGeometry(5.2, 1.0, 0.92), charred, C.wreck * 2, true),
-    hull: inst(new THREE.BoxGeometry(4.6, 0.95, 2.35), charred, C.wreck, true),
-    turret: inst(new THREE.BoxGeometry(2.35, 0.85, 1.95), charred, C.wreck, true),
-    barrel: inst(new THREE.CylinderGeometry(0.18, 0.22, 3.6, 8).rotateZ(-Math.PI / 2).translate(1.8, 0, 0), charred, C.wreck, true),
+    tread: inst(new THREE.BoxGeometry(HT_TANK_DIMS.tread[0], 1.0, HT_TANK_DIMS.tread[2]), charred, C.wreck * 2, true),
+    hull: inst(new THREE.BoxGeometry(HT_TANK_DIMS.hull[0], 0.95, HT_TANK_DIMS.hull[2]), charred, C.wreck, true),
+    turret: inst(new THREE.BoxGeometry(HT_TANK_DIMS.turret[0], 0.85, HT_TANK_DIMS.turret[2]), charred, C.wreck, true),
+    barrel: inst(new THREE.CylinderGeometry(0.16, 0.2, HT_TANK_DIMS.barrelLen, 8).rotateZ(-Math.PI / 2).translate(HT_TANK_DIMS.barrelLen / 2, 0, 0), charred, C.wreck, true),
     smoke: inst(new THREE.IcosahedronGeometry(1, 0), new THREE.MeshBasicMaterial({ color: 0x3f3f46, transparent: true, opacity: 0.42, depthWrite: false }), C.wreck * HT_REMNANT_SMOKE_PUFFS, false),
     decal: inst(decalGeo, decalMat, C.casualty, false),
     body: inst(new THREE.BoxGeometry(1.15, 0.4, 0.9), bodyMat, C.casualty, false),
@@ -52181,11 +52227,11 @@ function ensureHtRemnantMeshes() {
 }
 
 // The modelled remnants are real scale, in metres: the tank wreck about 7 m long over the tracks, 3.6 m wide and
-// 2.4 m tall (a heavy tank's wreck is that times the heavy tank's 1.35), the fallen figure 1.8 m. `unitScale` is the
-// group scale at which the live units are drawn at real size; a remnant is drawn at (the unit's scale / unitScale),
-// so a heavy tank (1.35 x) leaves a 1.35 x wreck and nothing is shrunk twice. Today the live units are oversized
-// boxes drawn at group scale 1 (troop ~2.9 m, tank 5.2 x 4 m); if real-scale units are drawn by setting a group
-// scale, set unitScale to that value. `place` holds where the turret and gun of each wreck variant lie (metres).
+// 2.4 m tall, the fallen figure 1.8 m. The live units are real scale too: tanks are built from HT_TANK_DIMS at group
+// scale 1 (heavy-faction tanks at HT_HEAVY_TANK_SCALE), troopers at group scale 1 with the body scaled by HT_TROOP_SCALE.
+// `unitScale` is the group scale at which a live unit is real size; a remnant is drawn at (the unit's group scale /
+// unitScale), so a heavy tank leaves a wreck HT_HEAVY_TANK_SCALE larger and nothing is shrunk twice. `place` holds
+// where the turret and gun of each wreck variant lie (metres).
 const HT_REMNANT_REAL = Object.freeze({
   unitScale: Object.freeze({ tank: 1, troop: 1 }),
   place: Object.freeze({ turretA: [-0.69, 1.82, 0.3], gunRoot: 2.0, barrelA_y: 1.75, turretB: [-1.66, 0.48, 3.1], barrelB: [-0.55, 0.25, 6.2] }),
@@ -52286,8 +52332,8 @@ function rebuildHtRemnantInstances() {
     if (M.glb) {
       htRemPart(M.scorch, i, base, 0, 0.18, 0, 0, s * 6.283, 0);
     } else {
-      htRemPart(M.tread, i * 2, base, 0, 0.42, -1.55, 0, 0, 0.04);
-      htRemPart(M.tread, i * 2 + 1, base, 0.3 * (s - 0.5), 0.38, 1.7, 0, 0.12 * (s - 0.5), -0.05); // one track thrown
+      htRemPart(M.tread, i * 2, base, 0, 0.42, -HT_TANK_DIMS.treadZ, 0, 0, 0.04);
+      htRemPart(M.tread, i * 2 + 1, base, 0.3 * (s - 0.5), 0.38, HT_TANK_DIMS.treadZ + 0.15, 0, 0.12 * (s - 0.5), -0.05); // one track thrown
     }
     htRemPart(M.hull, i, base, 0, 0.95, 0, 0.07 * (s - 0.5), 0, 0.09 * (0.5 - s));
     if (M.glb) {
@@ -52318,7 +52364,9 @@ function rebuildHtRemnantInstances() {
   M.head.count = M.glb ? 0 : htRem.casualties.length;
   M.limb.count = htRem.casualties.length * (M.glb ? 1 : 4);
   htRem.casualties.forEach((r, i) => {
-    const base = htRemnantBase({ ...r, scale: M.glb ? (r.scale || 1) / HT_REMNANT_REAL.unitScale.troop : 1 }, _htRemB);
+    // The modelled figure is real size (1.8 m) and the trooper's group is drawn at scale 1 (its body is scaled by
+    // HT_TROOP_SCALE inside the group); the box fallback is built at the old 2.88 m size, so it takes HT_TROOP_SCALE.
+    const base = htRemnantBase({ ...r, scale: M.glb ? (r.scale || 1) / HT_REMNANT_REAL.unitScale.troop : HT_TROOP_SCALE }, _htRemB);
     htRemPart(M.decal, i, base, 0, 0.1, 0, 0, 0, 0);
     _htRemCol.setHex(r.side === "west" ? 0x991b1b : 0x0e7490).multiplyScalar(0.8);
     if (M.glb) {
@@ -52455,7 +52503,7 @@ function applyHairTriggerBoard(board, curPlayer = "sam") {
       let curTk = window._htCombatUnits.filter((u) => u.side === side && u.alive && u.kind === "tank").length;
       while (curTk < wantTk && curTk < 8) {
         const nk = createCnCCombatUnit(side, "tank", curTk++);
-        if (board[side === "west" ? "twin_faction" : "lily_faction"] === "heavy") nk.group.scale.setScalar(1.35);
+        if (board[side === "west" ? "twin_faction" : "lily_faction"] === "heavy") nk.group.scale.setScalar(HT_HEAVY_TANK_SCALE);
         hmRoomGroup.add(nk.group);
         window._htCombatUnits.push(nk);
       }
@@ -59471,6 +59519,36 @@ function htCmdrLoadModel(side) {
 // The body follows the rules position with this smoothing; the walk camera uses the same rate, so they stay together.
 // It follows the rules position with this smoothing; the walk camera uses the same rate, so they stay together.
 function HT_CMDR_FOLLOW(dt) { return 1 - Math.exp(-dt * 10.0); }
+/**
+ * Height of the DRAWN terrain at (x, z): the triangle of the terrain mesh under the point (a rectilinear grid with
+ * warped coordinates; quads split a-c-b / b-c-d as in buildGridIndices). The mesh samples the rules' height every
+ * ~10-25 m, so between samples it can sit metres above or below evalHairTriggerMeters. At real human scale that is
+ * enough to bury a 1.7 m figure or put a 1.6 m eye under the ground, so human-sized figures and the walk camera stand
+ * on the drawn surface. x/z still come from the rules. Falls back to the rules' height without a mesh.
+ */
+function htDrawnGroundY(x, z) {
+  const rules = evalHairTriggerMeters(x, z);
+  const pa = hmTerrainMesh && hmTerrainMesh.geometry && hmTerrainMesh.geometry.attributes.position;
+  if (!pa || pa.count < 4) return rules;
+  const n = Math.round(Math.sqrt(pa.count));
+  if (n * n !== pa.count) return rules;
+  const P = pa.array;
+  const cell = (v, at) => { // last grid index whose coordinate is <= v
+    let lo = 0, hi = n - 1;
+    if (v <= at(0) || v >= at(n - 1)) return -1;
+    while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (at(mid) <= v) lo = mid; else hi = mid; }
+    return lo;
+  };
+  const ix = cell(x, (i) => P[i * 3]);
+  const iz = cell(z, (i) => P[i * n * 3 + 2]);
+  if (ix < 0 || iz < 0) return rules;
+  const x0 = P[ix * 3], x1 = P[(ix + 1) * 3], z0 = P[iz * n * 3 + 2], z1 = P[(iz + 1) * n * 3 + 2];
+  const u = (x - x0) / (x1 - x0), v = (z - z0) / (z1 - z0);
+  const h = (iz2, ix2) => P[(iz2 * n + ix2) * 3 + 1];
+  const ha = h(iz, ix), hb = h(iz, ix + 1), hc = h(iz + 1, ix), hd = h(iz + 1, ix + 1);
+  const y = u + v <= 1 ? ha + u * (hb - ha) + v * (hc - ha) : hd + (1 - u) * (hc - hd) + (1 - v) * (hb - hd);
+  return Number.isFinite(y) ? y : rules;
+}
 /** The rules commander of a side when it has one (a human plays it), else null. */
 function htCmdrBody(side) {
   const b = htCmdr.board;
@@ -59694,7 +59772,7 @@ function htCmdrFrame(dt) {
     const m = htCmdr.meshes[s];
     const c = ht ? b[`${s}_cmdr`] : null;
     if (!c) { m.visible = false; continue; }
-    const y = evalHairTriggerMeters(c.x, c.z);
+    const y = htDrawnGroundY(c.x, c.z); // on the drawn terrain (x/z from the rules)
     m.position.set(c.x, y, c.z);
     // the stand-in figure only when this side's VRM is missing (the VRM is the body otherwise); lies down when dead
     htCmdrLoadModel(s);
@@ -59728,13 +59806,16 @@ function htCmdrFrame(dt) {
   }
   // Walk camera: the commander's eyes, looking where the mouse points.
   if (htCmdr.walkEnabled && me) {
-    // Eye height of the drawn body: the VRM is drawn at HT_AVATAR_TINY_SCALE (the view's exaggerated unit scale, as
-    // troopers are 2.9 m), eyes at about 1.45 m of model height; the stand-in figure's eyes are at 1.7 m.
-    const ownVrm = side === "east" ? vrm : vrmTwin;
-    const eyeH = htCmdr.model[side] ? 1.6 : (ownVrm && ownVrm.scene ? 1.45 * HT_AVATAR_TINY_SCALE : 1.7);
-    const eyeY = evalHairTriggerMeters(me.x, me.z) + (me.alive ? eyeH : 0.3);
-    const target = new THREE.Vector3(me.x, eyeY, me.z);
-    camera.position.lerp(target, HT_CMDR_FOLLOW(dt));
+    // Eye height: a real human's, 1.6 m above the drawn ground at the rules position (htDrawnGroundY). Every body is drawn
+    // at real scale (the commander model 1:1, the generals at HT_GENERAL_SCALE = 1, the stand-in figure ~1.9 m).
+    const eyeH = HT_CMDR_EYE_HEIGHT_M;
+    // x/z follow the rules position smoothly; the height is taken under the camera itself, so the eye stays 1.6 m
+    // above the ground it stands on (lerping the height too left it up to ~2 m off on slopes while walking).
+    const kF = HT_CMDR_FOLLOW(dt);
+    camera.position.x += (me.x - camera.position.x) * kF;
+    camera.position.z += (me.z - camera.position.z) * kF;
+    const eyeY = htDrawnGroundY(camera.position.x, camera.position.z) + (me.alive ? eyeH : 0.3);
+    camera.position.y = me.alive && Math.abs(camera.position.y - eyeY) < 3 ? eyeY : camera.position.y + (eyeY - camera.position.y) * kF;
     const ld = htDroneLookDir(0, 0, htDroneLook);
     orbitControls.target.set(camera.position.x + ld[0] * 30, camera.position.y + ld[1] * 30, camera.position.z + ld[2] * 30);
   }
@@ -59961,8 +60042,8 @@ function frame() {
     gestureEnv = lerp(gestureEnv, gestTarget, 1 - Math.exp(-dt * 1.45));
     const kBody = 1 - Math.exp(-dt * 1.7);
 
-    // Embodied 3D Hair Trigger Locomotion (5m Commander Silhouette on East Ridge!) + Continuous Ridge Patrol & Bipedal Walking Gait!
-    vrm.scene.scale.setScalar(hmRoomVisible ? HT_AVATAR_TINY_SCALE : 1.0);
+    // Embodied 3D Hair Trigger Locomotion (real-scale general on East Ridge, HT_GENERAL_SCALE) + Continuous Ridge Patrol & Bipedal Walking Gait!
+    vrm.scene.scale.setScalar(hmRoomVisible ? HT_GENERAL_SCALE : 1.0);
     const baseStageX = (!hmRoomVisible && twinOnStage) ? -0.27 : 0.0;
     // A human-commanded East: this figure IS the human's commander (HT_CMDR). It stands at the rules position (no
     // patrol, no wander), so it moves only when the human walks and stands still otherwise.
@@ -59975,7 +60056,7 @@ function frame() {
     const kLoc = lilyCmdr ? HT_CMDR_FOLLOW(dt) : (hmRoomVisible ? (1 - Math.exp(-dt * 1.6)) : (1 - Math.exp(-dt * 2.6)));
     vrm.scene.position.x = lerp(vrm.scene.position.x, targetLilyX, kLoc);
     vrm.scene.position.z = lerp(vrm.scene.position.z, targetLilyZ, kLoc);
-    const targetLilyY = hmRoomVisible ? evalHairTriggerMeters(vrm.scene.position.x, vrm.scene.position.z) : 0;
+    const targetLilyY = hmRoomVisible ? htDrawnGroundY(vrm.scene.position.x, vrm.scene.position.z) : 0;
     const stepDx = vrm.scene.position.x - prevLx, stepDz = vrm.scene.position.z - prevLz;
     const lilySpeed = Math.hypot(stepDx, stepDz) / Math.max(1e-4, dt);
     const lilyWalkBlend = clamp(lilySpeed * (hmRoomVisible ? 0.36 : 2.6), 0, 1);
@@ -60806,7 +60887,7 @@ function frame() {
             }
             if (u.cooldown <= 0) {
               u.cooldown = u.fireInterval;
-              const muzzleY = posU.y + (u.kind === "tank" ? 2.1 : 1.65);
+              const muzzleY = posU.y + (u.kind === "tank" ? 2.05 : 1.62 * HT_TROOP_SCALE);
               spawnTracer(
                 posU.x, muzzleY, posU.z,
                 tp.x + (Math.random() - 0.5) * 1.4, tp.y + 1.2, tp.z + (Math.random() - 0.5) * 1.4,
@@ -60863,7 +60944,7 @@ function frame() {
             const mvU = stepUnitWithTerrainGradient(u, posU, dx, dz, rawStepM, uMaxGrad);
             u.group.rotation.y = mvU.yaw;
           }
-          const gyU = evalHairTriggerMeters(posU.x, posU.z);
+          const gyU = htDrawnGroundY(posU.x, posU.z); // real-scale units stand on the drawn terrain
           posU.y = gyU;
           if (u.kind === "tank") {
             if (htUseNicePhysics) {
@@ -60875,7 +60956,7 @@ function frame() {
               u.group.rotation.x = clamp(-Math.atan(latSlopeT), -0.34, 0.34);
             }
           } else if (distG > stopDist) {
-            posU.y = gyU + Math.abs(Math.sin(t * 9.5 + u.spreadZ)) * 0.22;
+            posU.y = gyU + Math.abs(Math.sin(t * 9.5 + u.spreadZ)) * 0.22 * HT_TROOP_SCALE;
           }
 
           // Siege damage when ground troops or battle tanks breach enemy Fortress (< 46m)!
@@ -61145,7 +61226,7 @@ function frame() {
       twinGestureEnv = lerp(twinGestureEnv, twinSpeaking ? (0.58 + 0.32 * twinMouthSmooth) : 0.08, 1 - Math.exp(-dt * 1.4));
       const gT = Math.sin(t * 1.12 + 0.7) * twinGestureEnv;
 
-      vrmTwin.scene.scale.setScalar(hmRoomVisible ? HT_AVATAR_TINY_SCALE : 1.0);
+      vrmTwin.scene.scale.setScalar(hmRoomVisible ? HT_GENERAL_SCALE : 1.0);
       // A human-commanded West: this figure IS the human's commander (HT_CMDR), at the rules position, no patrol.
       const twinCmdr = hmRoomVisible ? htCmdrBody("west") : null;
       const twinPatrolX = hmRoomVisible && !twinCmdr ? (Math.cos(t * 0.22 + 1.4) * 6.5) : 0.0;
@@ -61156,7 +61237,7 @@ function frame() {
       const kTwinLoc = twinCmdr ? HT_CMDR_FOLLOW(dt) : (hmRoomVisible ? (1 - Math.exp(-dt * 1.6)) : (1 - Math.exp(-dt * 2.2)));
       vrmTwin.scene.position.x = lerp(vrmTwin.scene.position.x, tgtTx, kTwinLoc);
       vrmTwin.scene.position.z = lerp(vrmTwin.scene.position.z, tgtTz, kTwinLoc);
-      const tgtTy = hmRoomVisible ? evalHairTriggerMeters(vrmTwin.scene.position.x, vrmTwin.scene.position.z) : 0.0;
+      const tgtTy = hmRoomVisible ? htDrawnGroundY(vrmTwin.scene.position.x, vrmTwin.scene.position.z) : 0.0;
       const tStepDx = vrmTwin.scene.position.x - prevTx, tStepDz = vrmTwin.scene.position.z - prevTz;
       const twinSpd = Math.hypot(tStepDx, tStepDz) / Math.max(1e-4, dt);
       const twinWalkBlend = clamp(twinSpd * (hmRoomVisible ? 0.36 : 2.2), 0, 1);
