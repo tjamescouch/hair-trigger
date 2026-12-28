@@ -758,6 +758,8 @@ class ArenaGameController {
   private htWorld: Record<string, any> | null = null;
   private htTranscript: ArenaTranscriptTurn[] = [];
   private htCurrent: "sam" | "lily" | "done" = "sam";
+  /** Games started so far; the move order alternates by game index (HT_FIRST_MOVER) unless the setting pins a side. */
+  private htGameCount = 0;
   private htStats: ArenaTurboStats = {
     episodes_zipped: 0, wins: 0, losses: 0, net_points: 0, penalties: 0,
     saved_bpe_trajectories: 0, last_batch_games_per_sec: 0,
@@ -803,17 +805,31 @@ class ArenaGameController {
     };
   }
 
+  /** Count a finished game once (whichever side's action ended it) and close the match. */
+  private htFinishGame(w: Record<string, any>): void {
+    if (!w._finished) {
+      w._finished = true;
+      this.htStats.episodes_zipped += 1;
+      if (w.winner === "east") this.htStats.wins += 1;
+      else if (w.winner === "west") this.htStats.losses += 1;
+      const outcome = w.winner === "east" ? "🏆 East (Lily) wins" : (w.winner === "west" ? "💀 West wins" : "🤝 Draw");
+      this.htTranscript.push({ speaker: "narrator", name: "Referee", text: `${outcome} — final HP East ${w.lily_hp} vs West ${w.twin_hp}.`, delta: 0 });
+    }
+    this.htCurrent = "done";
+  }
+
   private htHandleRequest(payload: Record<string, unknown>): ArenaDaemonResponse {
     const op = String(payload.op || "");
     if (op === "start_match") {
       const gameKey = String(payload.game || "hair_trigger");
-      this.htWorld = createHairTriggerWorld();
+      this.htWorld = createHairTriggerWorld(undefined, { gameIndex: this.htGameCount++ });
       advanceHairTriggerRoundEconomy(this.htWorld);
-      this.htCurrent = "sam";
+      const firstSide = (this.htWorld as Record<string, any>).first_side === "east" ? "east" : "west";
+      this.htCurrent = firstSide === "east" ? "lily" : "sam";
       this.htTranscript = [{
         speaker: "narrator",
         name: "Referee",
-        text: "🚀 Hair Trigger — zero-sum match begins. Both commanders see the full board; 0 HP is defeat.",
+        text: `🚀 Hair Trigger — zero-sum match begins. Both commanders see the full board; 0 HP is defeat. ${firstSide === "east" ? "East" : "West"} moves first this game.`,
         delta: 0,
       }];
       return this.htSnapshot(gameKey);
@@ -835,7 +851,15 @@ class ArenaGameController {
       const westName = isCoop ? (this.coopPartner === "human" ? "You (Human)" : "Non-Twin LLM") : "Lily's Twin";
       this.htTranscript.push({ speaker: westSpeaker, name: westName, text: westText, thought: westThought || undefined, delta: 0 });
       this.htTranscript.push({ speaker: "narrator", name: "Referee", text: res.verdict, delta: 0 });
-      this.htCurrent = w.done ? "done" : "lily";
+      if (w.done) {
+        this.htFinishGame(w);
+      } else if (w.first_side === "east") {
+        // West answered East inside the round: the round is over.
+        advanceHairTriggerRoundEconomy(w);
+        this.htCurrent = w.done ? "done" : "lily";
+      } else {
+        this.htCurrent = "lily";
+      }
       return this.htSnapshot(gameKey, {
         last_speaker: westSpeaker,
         last_speech: westText,
@@ -855,12 +879,9 @@ class ArenaGameController {
     this.htStats.score_points = this.htStats.net_points;
     if (delta < 0) this.htStats.penalties += 1;
     if (w.done) {
-      this.htStats.episodes_zipped += 1;
-      if (w.winner === "east") this.htStats.wins += 1;
-      else if (w.winner === "west") this.htStats.losses += 1;
-      const outcome = w.winner === "east" ? "🏆 East (Lily) wins" : (w.winner === "west" ? "💀 West wins" : "🤝 Draw");
-      this.htTranscript.push({ speaker: "narrator", name: "Referee", text: `${outcome} — final HP East ${w.lily_hp} vs West ${w.twin_hp}.`, delta: 0 });
-      this.htCurrent = "done";
+      this.htFinishGame(w);
+    } else if (w.first_side === "east") {
+      this.htCurrent = "sam"; // East moved first: West answers within the same round
     } else {
       advanceHairTriggerRoundEconomy(w);
       this.htCurrent = w.done ? "done" : "sam";

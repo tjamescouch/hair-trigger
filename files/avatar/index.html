@@ -4087,7 +4087,8 @@ function syncHairTriggerEconomyHud() {
   const eSil = (hmWorldAgentTarget.lilySilos !== undefined ? ` · 🚀silos ${hmWorldAgentTarget.lilySilos}` : "") + facHud("east");
   econHud.textContent =
     `WEST ${wWatTag}${wPow}${wSil} · 🪵${wWood} · ⛏${Math.round(hmWorldAgentTarget.twinResources ?? 180)} · 🚜${wHarv} · 🛡️${wTanks} · 🚀${hmWorldAgentTarget.twinAmmo ?? 3}  |  ` +
-    `EAST ${eWatTag}${ePow}${eSil} · 🪵${eWood} · ⛏${Math.round(hmWorldAgentTarget.lilyResources ?? 180)} · 🚜${eHarv} · 🛡️${eTanks} · 🚀${hmWorldAgentTarget.lilyAmmo ?? 3}`;
+    `EAST ${eWatTag}${ePow}${eSil} · 🪵${eWood} · ⛏${Math.round(hmWorldAgentTarget.lilyResources ?? 180)} · 🚜${eHarv} · 🛡️${eTanks} · 🚀${hmWorldAgentTarget.lilyAmmo ?? 3}` +
+    (hmWorldAgentTarget.firstSide ? `  |  ▶ ${String(hmWorldAgentTarget.firstSide).toUpperCase()} moves first` : "");
   econHud.style.borderColor = (wWater <= 25 || eWater <= 25 || wPumps <= 0 || ePumps <= 0)
     ? "rgba(56,189,248,.72)"
     : "rgba(148,163,184,.26)";
@@ -7312,6 +7313,7 @@ function applyHairTriggerBoard(board, curPlayer = "sam") {
   syncHairTriggerPowerStructures(board);
   syncHairTriggerSilos(board);
   syncHairTriggerFactions(board);
+  hmWorldAgentTarget.firstSide = board.first_side || "";
   hmWorldAgentTarget.twinSilos = Array.isArray(board.twin_silos) ? board.twin_silos.filter((x) => x && x.state === "online").length : undefined;
   hmWorldAgentTarget.lilySilos = Array.isArray(board.lily_silos) ? board.lily_silos.filter((x) => x && x.state === "online").length : undefined;
   syncHairTriggerEconomyHud();
