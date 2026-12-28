@@ -52030,7 +52030,10 @@ function animateHtFactions(t, dt) {
 // converts troops. No rule removes tanks today, so tank wrecks only appear if a future rule does. The rules track
 // counts, not individual positions: the remnant goes where the view was drawing the lost unit (the drawn unit of
 // that side and kind nearest the enemy base), and that unit stops being drawn. Units the view's own skirmish
-// animation removes leave nothing. Instanced: 9 draw calls in all, whatever the number of remnants.
+// animation removes leave nothing. Instanced: 9 draw calls in all (10 with the scorch marks of the modelled
+// wrecks), whatever the number of remnants. The shapes are modelled meshes from models/remnants.glb (made in Blender
+// by src/blender/remnants.py): a bombed-out hull, turret and bent barrel, a scorch mark, and a figure lying on its
+// back whose helmet and uniform take the side's colour. Until the file loads, or if it fails, plain boxes are drawn.
 // ---------------------------------------------------------------------------------------------
 const HT_REMNANT_CAP = Object.freeze({ wreck: 200, casualty: 400 });
 const HT_REMNANT_SMOKE_LIFE = 24.0; // s: wreck smoke fades out, the hull stays for the match
@@ -52103,7 +52106,7 @@ function htCapRemnants(list, cap) {
   return drop;
 }
 
-const htRem = { prev: null, wrecks: [], casualties: [], meshes: null, parent: null, dirty: false, unplaced: 0 };
+const htRem = { prev: null, wrecks: [], casualties: [], meshes: null, parent: null, dirty: false, unplaced: 0, glb: null, glbState: "not loaded", glbError: null };
 window.htRemnants = htRem;
 
 function htClearRemnants() {
@@ -52172,7 +52175,75 @@ function ensureHtRemnantMeshes() {
   htRem.meshes.decal.renderOrder = 2;
   htRem.parent = hmRoomGroup;
   htRem.dirty = true;
+  if (htRem.glb) applyHtRemnantGlb(htRem.meshes, htRem.glb);
+  else loadHtRemnantGlb();
   return htRem.meshes;
+}
+
+// The modelled remnants are real scale, in metres: the tank wreck about 7 m long over the tracks, 3.6 m wide and
+// 2.4 m tall (a heavy tank's wreck is that times the heavy tank's 1.35), the fallen figure 1.8 m. `unitScale` is the
+// group scale at which the live units are drawn at real size; a remnant is drawn at (the unit's scale / unitScale),
+// so a heavy tank (1.35 x) leaves a 1.35 x wreck and nothing is shrunk twice. Today the live units are oversized
+// boxes drawn at group scale 1 (troop ~2.9 m, tank 5.2 x 4 m); if real-scale units are drawn by setting a group
+// scale, set unitScale to that value. `place` holds where the turret and gun of each wreck variant lie (metres).
+const HT_REMNANT_REAL = Object.freeze({
+  unitScale: Object.freeze({ tank: 1, troop: 1 }),
+  place: Object.freeze({ turretA: [-0.69, 1.82, 0.3], gunRoot: 2.0, barrelA_y: 1.75, turretB: [-1.66, 0.48, 3.1], barrelB: [-0.55, 0.25, 6.2] }),
+});
+const HT_REMNANT_GLB_URLS = ["./models/remnants.glb", "/models/remnants.glb", "../avatar/models/remnants.glb"];
+const HT_REMNANT_GLB_PARTS = ["wreck_hull", "wreck_turret", "wreck_barrel", "scorch", "soldier_tint", "soldier_base"];
+
+/** Load the modelled remnant meshes once (only when the setting first draws something); boxes stay if it fails. */
+function loadHtRemnantGlb() {
+  if (htRem.glbState !== "not loaded") return;
+  htRem.glbState = "loading";
+  const loader = new GLTFLoader();
+  const tryUrl = (i, lastErr) => {
+    if (i >= HT_REMNANT_GLB_URLS.length) {
+      htRem.glbState = "failed (box meshes drawn)";
+      htRem.glbError = String(lastErr?.message || lastErr || "not found");
+      console.warn("[remnants] remnants.glb did not load; drawing the box meshes:", htRem.glbError);
+      return;
+    }
+    loader.load(HT_REMNANT_GLB_URLS[i], (gltf) => {
+      const parts = {};
+      for (const name of HT_REMNANT_GLB_PARTS) {
+        const o = gltf.scene.getObjectByName(name);
+        if (!o?.geometry?.attributes?.position) return tryUrl(HT_REMNANT_GLB_URLS.length, new Error(`remnants.glb has no mesh "${name}"`));
+        const g = o.geometry;
+        g.applyMatrix4(o.matrixWorld); // node transforms are identity today; kept correct if that changes
+        g.computeVertexNormals();
+        parts[name] = g;
+      }
+      htRem.glb = parts;
+      htRem.glbState = `loaded from ${HT_REMNANT_GLB_URLS[i]}`;
+      if (htRem.meshes) applyHtRemnantGlb(htRem.meshes, parts);
+    }, undefined, (err) => tryUrl(i + 1, err));
+  };
+  tryUrl(0, null);
+}
+
+/** Swap the box geometry of the instanced remnant meshes for the modelled parts (same instances, caps and tint). */
+function applyHtRemnantGlb(M, parts) {
+  if (M.glb) return;
+  const wreckMat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, flatShading: true, emissive: 0x431407, emissiveIntensity: 0.04, roughness: 0.95, metalness: 0.25 });
+  const set = (m, geo, mat) => { m.geometry.dispose(); m.geometry = geo; m.material = mat; };
+  set(M.hull, parts.wreck_hull, wreckMat);
+  set(M.turret, parts.wreck_turret, wreckMat);
+  set(M.barrel, parts.wreck_barrel, wreckMat);
+  M.tread.count = 0; // both tracks (one thrown) are part of the modelled hull
+  set(M.body, parts.soldier_tint, new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.8 }));
+  set(M.limb, parts.soldier_base, new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.85 }));
+  M.head.count = 0;
+  const scorch = new THREE.InstancedMesh(parts.scorch, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }), HT_REMNANT_CAP.wreck);
+  scorch.count = 0;
+  scorch.frustumCulled = false;
+  scorch.renderOrder = 1;
+  scorch.visible = M.hull.visible;
+  (M.hull.parent || hmRoomGroup).add(scorch);
+  M.scorch = scorch;
+  Object.defineProperty(M, "glb", { value: true, enumerable: false });
+  htRem.dirty = true;
 }
 
 const _htRemM = new THREE.Matrix4();
@@ -52207,14 +52278,31 @@ function rebuildHtRemnantInstances() {
   const M = htRem.meshes;
   htRem.dirty = false;
   M.hull.count = M.turret.count = M.barrel.count = htRem.wrecks.length;
-  M.tread.count = htRem.wrecks.length * 2;
+  M.tread.count = M.glb ? 0 : htRem.wrecks.length * 2;
+  if (M.scorch) M.scorch.count = htRem.wrecks.length;
   htRem.wrecks.forEach((r, i) => {
     const s = r.seed;
-    const base = htRemnantBase(r, _htRemB);
-    htRemPart(M.tread, i * 2, base, 0, 0.42, -1.55, 0, 0, 0.04);
-    htRemPart(M.tread, i * 2 + 1, base, 0.3 * (s - 0.5), 0.38, 1.7, 0, 0.12 * (s - 0.5), -0.05); // one track thrown
+    const base = htRemnantBase(M.glb ? { ...r, scale: r.scale / HT_REMNANT_REAL.unitScale.tank } : r, _htRemB);
+    if (M.glb) {
+      htRemPart(M.scorch, i, base, 0, 0.18, 0, 0, s * 6.283, 0);
+    } else {
+      htRemPart(M.tread, i * 2, base, 0, 0.42, -1.55, 0, 0, 0.04);
+      htRemPart(M.tread, i * 2 + 1, base, 0.3 * (s - 0.5), 0.38, 1.7, 0, 0.12 * (s - 0.5), -0.05); // one track thrown
+    }
     htRemPart(M.hull, i, base, 0, 0.95, 0, 0.07 * (s - 0.5), 0, 0.09 * (0.5 - s));
-    if (s < 0.5) {
+    if (M.glb) {
+      // modelled wreck, real scale (src/blender/remnants.py: hull 7 m over the tracks, turret 3 m, gun 5 m)
+      const P = HT_REMNANT_REAL.place;
+      if (s < 0.5) {
+        const ty = (s - 0.25) * 2.4, tx = P.turretA[0], tz = P.turretA[2];
+        htRemPart(M.turret, i, base, tx, P.turretA[1], tz, 0.2, ty, -0.18);
+        htRemPart(M.barrel, i, base, tx + P.gunRoot * Math.cos(ty), P.barrelA_y, tz - P.gunRoot * Math.sin(ty), 0, ty, -0.2);
+      } else {
+        const side = s < 0.75 ? 1 : -1;
+        htRemPart(M.turret, i, base, P.turretB[0], P.turretB[1], side * P.turretB[2], 0.55 * side, 1.1 * (s - 0.5), 0.3);
+        htRemPart(M.barrel, i, base, P.barrelB[0], P.barrelB[1], side * P.barrelB[2], 0, side * 2.3, 0.08);
+      }
+    } else if (s < 0.5) {
       // turret knocked askew on the hull, barrel drooping
       const ty = (s - 0.25) * 2.4;
       htRemPart(M.turret, i, base, -0.5, 1.82, 0.35, 0.2, ty, -0.18);
@@ -52226,11 +52314,20 @@ function rebuildHtRemnantInstances() {
       htRemPart(M.barrel, i, base, -0.4, 0.25, side * 5.1, 0, side * 2.3, 0.08);
     }
   });
-  M.decal.count = M.body.count = M.head.count = htRem.casualties.length;
-  M.limb.count = htRem.casualties.length * 4;
+  M.decal.count = M.body.count = htRem.casualties.length;
+  M.head.count = M.glb ? 0 : htRem.casualties.length;
+  M.limb.count = htRem.casualties.length * (M.glb ? 1 : 4);
   htRem.casualties.forEach((r, i) => {
-    const base = htRemnantBase({ ...r, scale: 1 }, _htRemB);
+    const base = htRemnantBase({ ...r, scale: M.glb ? (r.scale || 1) / HT_REMNANT_REAL.unitScale.troop : 1 }, _htRemB);
     htRemPart(M.decal, i, base, 0, 0.1, 0, 0, 0, 0);
+    _htRemCol.setHex(r.side === "west" ? 0x991b1b : 0x0e7490).multiplyScalar(0.8);
+    if (M.glb) {
+      // the modelled figure lying on its back (stylised, no gore): uniform and helmet tinted, the rest as modelled
+      htRemPart(M.body, i, base, 0, 0.12, 0, 0, 0.5 * (r.seed - 0.5), 0);
+      htRemPart(M.limb, i, base, 0, 0.12, 0, 0, 0.5 * (r.seed - 0.5), 0);
+      M.body.setColorAt(i, _htRemCol);
+      return;
+    }
     // a figure lying on its back, arms and legs splayed (stylised, no gore)
     const sp = 0.25 * (r.seed - 0.5);
     htRemPart(M.body, i, base, 0.2, 0.26, 0, 0, 0, 0);
@@ -52239,7 +52336,6 @@ function rebuildHtRemnantInstances() {
     htRemPart(M.limb, i * 4 + 1, base, -0.85, 0.2, -0.26, 0, -0.22 + sp, 0);
     htRemPart(M.limb, i * 4 + 2, base, 0.55, 0.2, 0.82, 0, -0.75 - sp, 0);
     htRemPart(M.limb, i * 4 + 3, base, 0.5, 0.2, -0.8, 0, 0.6 - sp, 0);
-    _htRemCol.setHex(r.side === "west" ? 0x991b1b : 0x0e7490).multiplyScalar(0.8);
     M.body.setColorAt(i, _htRemCol);
     M.head.setColorAt(i, _htRemCol);
   });

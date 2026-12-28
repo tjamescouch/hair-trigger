@@ -12,6 +12,7 @@ __pycache__/
 files/avatar/music/*.mp3
 files/web/music/*.mp3
 files/web/models/*.vrm
+files/web/models/*.glb
 files/web/checkpoints/
 src/python/textarena/*_state.json
 src/python/textarena/*_ladder.json
