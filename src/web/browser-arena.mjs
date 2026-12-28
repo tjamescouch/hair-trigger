@@ -607,6 +607,41 @@ function _htFlyPerturbed(w, me, siloIdx, aim, args, kind = "silo", shot = 0) {
   return { ...aim, pts: arc.pts, hit: arc.hit, aimedHit: aim.hit, dEl: d.dEl, dAz: d.dAz };
 }
 
+/**
+ * IN-CONTEXT LEARNING AFTER EACH MATCH (opt-in). A compact recap of a finished match, built ONLY from rule-resolved
+ * facts in the world (winner, rounds, final HP, the order log's outcome kinds and HP changes). No generated or canned
+ * text. Carried into the next matches as an extra user turn BEFORE the board prompt (the board prompt itself is
+ * unchanged, so its 400-token worst case still holds); the engine's formatter evicts it when the context is full.
+ * The model was not trained with recaps; whether they help is unmeasured. No weights change (that is Sleep & Learn).
+ */
+export const HT_ICL = Object.freeze({ maxRecaps: 2, maxRecapTokens: 40 });
+
+export function hairTriggerMatchRecap(w, side = "east", { tokenizer = null, maxTokens = HT_ICL.maxRecapTokens } = {}) {
+  const me = side === "west" ? "west" : "east", opp = me === "west" ? "east" : "west";
+  const myHp = me === "west" ? "hpW" : "hpE";
+  const res = !w.winner ? "unfinished" : (w.winner === "draw" ? "drew" : (w.winner === me ? "won" : "lost"));
+  const log = w.order_log || [];
+  const count = (s) => {
+    const c = {};
+    for (const e of log) if (e.s === s) c[e.k] = (c[e.k] || 0) + 1;
+    return Object.entries(c).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).slice(0, 3).map(([k, n]) => `${k}x${n}`).join(", ");
+  };
+  // the opponent order after which my HP dropped most (rule-resolved)
+  let worst = null, prevHp = 100;
+  for (const e of log) {
+    const drop = prevHp - e[myHp];
+    if (e.s === opp && drop > 0 && (!worst || drop > worst.drop)) worst = { k: e.k, drop };
+    prevHp = e[myHp];
+  }
+  const myFinal = me === "west" ? w.twin_hp : w.lily_hp, oppFinal = me === "west" ? w.lily_hp : w.twin_hp;
+  let text = `Last match: you ${res} in ${w.round ?? "?"} rounds, HP ${myFinal} vs ${oppFinal}. You: ${count(me) || "none"}. Enemy: ${count(opp) || "none"}.`;
+  if (worst) text += ` Worst hit: enemy ${worst.k} (-${worst.drop} HP).`;
+  if (tokenizer) {
+    while (tokenizer.encode(text).length > maxTokens && text.length > 20) text = text.slice(0, -8).replace(/\s+\S*$/, "") + ".";
+  }
+  return text;
+}
+
 /** Validity of building `kind` ("silo" | "reactor" | "wind") for `side` ("west" | "east") at (x, z). */
 export function hairTriggerPlacementCheck(w, side, kind, x, z, { structures = true, extra = [] } = {}) {
   const P = HT_PLACE;
@@ -1747,6 +1782,8 @@ export function executeHairTriggerSideAction(w, side, spokenText, { precomputedA
     }
     w.last_shooter = me;
     w.action_count = (w.action_count ?? 0) + 1;
+    // per-match order log (rule-resolved outcome kind + HP after), read by the in-context-learning recap
+    w.order_log = [...(w.order_log || []).slice(-79), { r: w.round ?? 0, s: isWest ? "west" : "east", k: actionKind, hpW: w.twin_hp, hpE: w.lily_hp }];
     w.last_action_kind = actionKind;
     if (isWest) {
       w.last_west_action = actionKind;
@@ -3959,7 +3996,7 @@ export class BrowserGameCoordinator {
                 this.onGameEvent?.(this._arenaSnapshot());
                 let lastWestStreamUiMs = 0;
                 const wGen = await westEngine.generateThoughtAndReply(
-                  [{ role: "user", content: westPromptMsg }],
+                  this._htMessages("west", westPromptMsg),
                   {
                     conciseBudget: 16,
                     maxThoughtTokens: baseKey === "hair_trigger" ? 28 : 16,
@@ -3983,7 +4020,7 @@ export class BrowserGameCoordinator {
                 if (wGen?.reply && wGen.reply.trim()) westSpoken = wGen.reply.trim();
               } else {
                 const ntLine = await westEngine.generateReply(
-                  [{ role: "user", content: westPromptMsg }],
+                  this._htMessages("west", westPromptMsg),
                   { maxNewTokens: isHeavyWestCpu ? 16 : 24, temperature: 0.48, skipCaptureProbe: isHeavyWestCpu },
                 );
                 if (ntLine && ntLine.trim()) westSpoken = ntLine.trim();
@@ -4067,7 +4104,7 @@ export class BrowserGameCoordinator {
         if (isHeavyCpuFallback) {
           lilyThought = "";
           lilyText = await this.engine.generateReply(
-            [{ role: "user", content: eastPromptForLily }],
+            this._htMessages("east", eastPromptForLily),
             { maxNewTokens: baseKey === "hair_trigger" ? HT_REPLY_TOKENS : 16, temperature: 0.34, skipCaptureProbe: true, fullContext: baseKey === "hair_trigger" },
           );
         } else {
@@ -4076,7 +4113,7 @@ export class BrowserGameCoordinator {
           this.onGameEvent?.(this._arenaSnapshot());
           let lastEastStreamUiMs = 0;
           const gen = await this.engine.generateThoughtAndReply(
-            [{ role: "user", content: eastPromptForLily }],
+            this._htMessages("east", eastPromptForLily),
             {
               conciseBudget: bBudget,
               maxThoughtTokens: baseKey === "hair_trigger" ? 28 : 16,
@@ -4217,6 +4254,27 @@ export class BrowserGameCoordinator {
     return this._arenaSnapshot(effDelta);
   }
 
+  /** In-context learning after each match (opt-in, Settings); localStorage `ht_icl_after_match` = "1". */
+  _iclEnabled() {
+    if (typeof this.iclEnabled === "boolean") return this.iclEnabled;
+    try { return typeof localStorage !== "undefined" && localStorage.getItem("ht_icl_after_match") === "1"; } catch { return false; }
+  }
+
+  /** Messages for a Hair Trigger turn: recent match recaps (when ICL is on) then the unchanged board prompt. */
+  _htMessages(side, prompt) {
+    const recaps = this._iclEnabled() ? ((this._htRecaps && this._htRecaps[side]) || []) : [];
+    return [...recaps.map((t) => ({ role: "user", content: t })), { role: "user", content: prompt }];
+  }
+
+  _recordMatchRecaps(w) {
+    if (!this._iclEnabled() || !w || !w.done) return;
+    this._htRecaps = this._htRecaps || { west: [], east: [] };
+    for (const side of ["west", "east"]) {
+      const t = hairTriggerMatchRecap(w, side, { tokenizer: this.engine?.tokenizer || null });
+      this._htRecaps[side] = [...this._htRecaps[side], t].slice(-HT_ICL.maxRecaps);
+    }
+  }
+
   /** Sleep & Learn is opt-in (Settings → Neural Compute); stored as localStorage `ht_sleep_learn` = "1". */
   _sleepLearnEnabled() {
     if (typeof this.sleepLearnEnabled === "boolean") return this.sleepLearnEnabled;
@@ -4231,6 +4289,7 @@ export class BrowserGameCoordinator {
    * Rollback (Tools) restores it. Experimental: its effect on win rate has not been measured.
    */
   async _maybeSleepAndLearn(w) {
+    this._recordMatchRecaps(w);
     const exps = Array.isArray(this._htExperience) ? this._htExperience : [];
     this._htExperience = [];
     if (!exps.length || !this._sleepLearnEnabled()) return null;
