@@ -2031,6 +2031,50 @@ def program(*, x0, y0, z0, tx, ty, tz, w0, wz0, swirl, seed=0, samples=64, base_
     def pde_wave_step(u_c, u_prev, u_n, u_s, u_e, u_w, c2_c, c2_n, c2_s, c2_e, c2_w, inv_dx2, dt_pde, damp, force):
         return ((((2.0 * u_c) - u_prev) - (damp * (u_c - u_prev))) + (((dt_pde * dt_pde) * inv_dx2) * (((((0.5 * (c2_c + c2_e)) * (u_e - u_c)) - ((0.5 * (c2_c + c2_w)) * (u_c - u_w))) + ((0.5 * (c2_c + c2_n)) * (u_n - u_c))) - ((0.5 * (c2_c + c2_s)) * (u_c - u_s))))) + ((dt_pde * dt_pde) * force)
     
+    @cached
+    def swe_dry():
+        cx = CX
+        return 0.001
+    
+    def swe_vel(h, q):
+        return jnp.where(h < swe_dry(), 0.0, q / vmax(h, swe_dry()))
+    
+    def swe_hs_l(hL, bL, hR, bR):
+        return vmax(0.0, (hL + bL) - vmax(bL, bR))
+    
+    def swe_hs_r(hL, bL, hR, bR):
+        return vmax(0.0, (hR + bR) - vmax(bL, bR))
+    
+    def swe_face_a(hL, qnL, bL, hR, qnR, bR):
+        return vmax(jnp.abs(swe_vel(hL, qnL)) + jnp.sqrt(g() * swe_hs_l(hL, bL, hR, bR)), jnp.abs(swe_vel(hR, qnR)) + jnp.sqrt(g() * swe_hs_r(hL, bL, hR, bR)))
+    
+    def swe_flux_h(hL, qnL, bL, hR, qnR, bR):
+        return (0.5 * ((swe_hs_l(hL, bL, hR, bR) * swe_vel(hL, qnL)) + (swe_hs_r(hL, bL, hR, bR) * swe_vel(hR, qnR)))) - ((0.5 * swe_face_a(hL, qnL, bL, hR, qnR, bR)) * (swe_hs_r(hL, bL, hR, bR) - swe_hs_l(hL, bL, hR, bR)))
+    
+    def swe_flux_qn(hL, qnL, bL, hR, qnR, bR):
+        return (0.5 * (((((swe_hs_l(hL, bL, hR, bR) * swe_vel(hL, qnL)) * swe_vel(hL, qnL)) + (((0.5 * g()) * swe_hs_l(hL, bL, hR, bR)) * swe_hs_l(hL, bL, hR, bR))) + ((swe_hs_r(hL, bL, hR, bR) * swe_vel(hR, qnR)) * swe_vel(hR, qnR))) + (((0.5 * g()) * swe_hs_r(hL, bL, hR, bR)) * swe_hs_r(hL, bL, hR, bR)))) - ((0.5 * swe_face_a(hL, qnL, bL, hR, qnR, bR)) * ((swe_hs_r(hL, bL, hR, bR) * swe_vel(hR, qnR)) - (swe_hs_l(hL, bL, hR, bR) * swe_vel(hL, qnL))))
+    
+    def swe_flux_qn_l(hL, qnL, bL, hR, qnR, bR):
+        return swe_flux_qn(hL, qnL, bL, hR, qnR, bR) + ((0.5 * g()) * ((hL * hL) - (swe_hs_l(hL, bL, hR, bR) * swe_hs_l(hL, bL, hR, bR))))
+    
+    def swe_flux_qn_r(hL, qnL, bL, hR, qnR, bR):
+        return swe_flux_qn(hL, qnL, bL, hR, qnR, bR) + ((0.5 * g()) * ((hR * hR) - (swe_hs_r(hL, bL, hR, bR) * swe_hs_r(hL, bL, hR, bR))))
+    
+    def swe_flux_qt(hL, qnL, qtL, bL, hR, qnR, qtR, bR):
+        return (0.5 * (((swe_hs_l(hL, bL, hR, bR) * swe_vel(hL, qnL)) * swe_vel(hL, qtL)) + ((swe_hs_r(hL, bL, hR, bR) * swe_vel(hR, qnR)) * swe_vel(hR, qtR)))) - ((0.5 * swe_face_a(hL, qnL, bL, hR, qnR, bR)) * ((swe_hs_r(hL, bL, hR, bR) * swe_vel(hR, qtR)) - (swe_hs_l(hL, bL, hR, bR) * swe_vel(hL, qtL))))
+    
+    def swe_step_h(hc, qxc, qzc, bc, hw, qxw, qzw, bw, he, qxe, qze, be, hs, qxs, qzs, bs, hn, qxn, qzn, bn, dt_dx):
+        return hc - (dt_dx * (((swe_flux_h(hc, qxc, bc, he, qxe, be) - swe_flux_h(hw, qxw, bw, hc, qxc, bc)) + swe_flux_h(hc, qzc, bc, hn, qzn, bn)) - swe_flux_h(hs, qzs, bs, hc, qzc, bc)))
+    
+    def swe_step_qx(hc, qxc, qzc, bc, hw, qxw, qzw, bw, he, qxe, qze, be, hs, qxs, qzs, bs, hn, qxn, qzn, bn, dt_dx):
+        return qxc - (dt_dx * (((swe_flux_qn_l(hc, qxc, bc, he, qxe, be) - swe_flux_qn_r(hw, qxw, bw, hc, qxc, bc)) + swe_flux_qt(hc, qzc, qxc, bc, hn, qzn, qxn, bn)) - swe_flux_qt(hs, qzs, qxs, bs, hc, qzc, qxc, bc)))
+    
+    def swe_step_qz(hc, qxc, qzc, bc, hw, qxw, qzw, bw, he, qxe, qze, be, hs, qxs, qzs, bs, hn, qxn, qzn, bn, dt_dx):
+        return qzc - (dt_dx * (((swe_flux_qt(hc, qxc, qzc, bc, he, qxe, qze, be) - swe_flux_qt(hw, qxw, qzw, bw, hc, qxc, qzc, bc)) + swe_flux_qn_l(hc, qzc, bc, hn, qzn, bn)) - swe_flux_qn_r(hs, qzs, bs, hc, qzc, bc)))
+    
+    def swe_wave_speed(h, qx, qz):
+        return vmax(jnp.abs(swe_vel(h, qx)), jnp.abs(swe_vel(h, qz))) + jnp.sqrt(g() * vmax(h, 0.0))
+    
     def wx(x, y, z, w0, wz0, swirl):
         return ((w0 * (0.52 + (0.018 * y))) + ((swirl * jnp.sin((0.016 * z) + (0.022 * y))) * jnp.cos(0.012 * x))) + ((0.45 * swirl) * jnp.cos((0.009 * z) - (0.034 * y)))
     
@@ -2142,7 +2186,7 @@ def program(*, x0, y0, z0, tx, ty, tz, w0, wz0, swirl, seed=0, samples=64, base_
         return vmin(vmax(x, lo), hi)
 
     from types import SimpleNamespace
-    ns = SimpleNamespace(H=H, dt=dt, g=g, drag=drag, max_grad_tank=max_grad_tank, max_grad_harvester=max_grad_harvester, max_grad_troop=max_grad_troop, terrain_seeded=terrain_seeded, terrain=terrain, terrain_grad_x=terrain_grad_x, terrain_grad_z=terrain_grad_z, water=water, water_grad_x=water_grad_x, water_grad_z=water_grad_z, pde_c2=pde_c2, pde_wave_step=pde_wave_step, wx=wx, wy=wy, wz=wz, aim=aim, aim_objective=aim_objective, aim_init=aim_init, aim_solve=aim_solve, dx=dx, dy=dy, lap=lap, lap3=lap3, div=div, div3=div3, curl=curl, transpose=transpose, eye=eye, diag=diag, trace=trace, outer=outer, cumsum=cumsum, roll=roll, tan=tan, cosh=cosh, sinh=sinh, acos=acos, asin=asin, clamp=clamp)
+    ns = SimpleNamespace(H=H, dt=dt, g=g, drag=drag, max_grad_tank=max_grad_tank, max_grad_harvester=max_grad_harvester, max_grad_troop=max_grad_troop, terrain_seeded=terrain_seeded, terrain=terrain, terrain_grad_x=terrain_grad_x, terrain_grad_z=terrain_grad_z, water=water, water_grad_x=water_grad_x, water_grad_z=water_grad_z, pde_c2=pde_c2, pde_wave_step=pde_wave_step, swe_dry=swe_dry, swe_vel=swe_vel, swe_hs_l=swe_hs_l, swe_hs_r=swe_hs_r, swe_face_a=swe_face_a, swe_flux_h=swe_flux_h, swe_flux_qn=swe_flux_qn, swe_flux_qn_l=swe_flux_qn_l, swe_flux_qn_r=swe_flux_qn_r, swe_flux_qt=swe_flux_qt, swe_step_h=swe_step_h, swe_step_qx=swe_step_qx, swe_step_qz=swe_step_qz, swe_wave_speed=swe_wave_speed, wx=wx, wy=wy, wz=wz, aim=aim, aim_objective=aim_objective, aim_init=aim_init, aim_solve=aim_solve, dx=dx, dy=dy, lap=lap, lap3=lap3, div=div, div3=div3, curl=curl, transpose=transpose, eye=eye, diag=diag, trace=trace, outer=outer, cumsum=cumsum, roll=roll, tan=tan, cosh=cosh, sinh=sinh, acos=acos, asin=asin, clamp=clamp)
     return ns
 
 
