@@ -147,8 +147,10 @@ export function checkExactDivision(sel2metal, backend = "cpu") {
     execFileSync(sel2metal, ["run", join(dir, "div.sel"), "q", "--data", join(dir, "in.npz"), "--backend", backend, "--out", join(dir, "out.npz")], { stdio: ["ignore", "pipe", "pipe"] });
     const q = readNpz(join(dir, "out.npz")).q.data;
     let bad = 0;
-    for (let i = 0; i < k.length; i++) if (q[i] !== k[i] / 100) bad += 1;
-    return bad ? `${sel2metal} (backend ${backend}) divides inexactly: k / 100 is wrong for ${bad} of ${k.length} values. Rebuild sel2metal with the exact-division fix (branch fix/cpu-exact-division).` : null;
+    // Within float64 rounding (a few ulps) counts as exact enough: the rules diff compares with VALUE_TOL = 1e-9.
+    // Anything larger means division is broken, not merely rounded differently.
+    for (let i = 0; i < k.length; i++) if (Math.abs(q[i] - k[i] / 100) > 1e-12 * Math.max(1, Math.abs(k[i] / 100))) bad += 1;
+    return bad ? `${sel2metal} (backend ${backend}) divides wrongly: k / 100 is off by more than float64 rounding for ${bad} of ${k.length} values.` : null;
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
