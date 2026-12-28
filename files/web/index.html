@@ -44037,7 +44037,7 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
 
 // ── Building surfaces (StrataWeave, written in SEL) ──────────────────────────────────────────
-// Board-formed concrete, concrete block, corrugated steel and riveted plate come from
+// Board-formed concrete, concrete block, corrugated steel, riveted plate and glass curtain wall come from
 // /strataweave_buildings.js, generated from StrataWeave's world_fabric.sel: tileable height and
 // tone fields whose bump normals are their own SEL derivatives '[u] / '[v]. They are baked once
 // on the GPU into a 512² albedo (+ tone in alpha) and a normal texture, then laid on buildings in
@@ -44118,7 +44118,8 @@ function htBakeSurface(kind) {
         }`,
       });
       // albedo in sRGB (8-bit), tone in alpha
-      const albedoPass = pass(`${colour}\n          gl_FragColor = vec4(c, tone);`);
+      // (for glass the alpha is flipped: the panes, dark in tone, are the smooth part)
+      const albedoPass = pass(`${colour}\n          gl_FragColor = vec4(c, ${kind === "glass" ? "1.0 - tone" : "tone"});`);
       // tangent-space normal from the SEL derivatives: (-dh/du, -dh/dv, 16) normalised
       const normalPass = pass(`vec3 n = normalize(vec3(-sel_${kind}_du(u, v, ph), -sel_${kind}_dv(u, v, ph), 16.0));
           gl_FragColor = vec4(n * 0.5 + 0.5, 1.0);`);
@@ -46526,35 +46527,63 @@ function createCnCWarFactoryMesh(side) {
   return { side, group: grp, radarDish, x: wx, z: wz, spawnX: wx + rallyOffX, spawnZ: wz };
 }
 
-// Procedural skyline from the rules' map generation (`board.skyline`, HT_SKYLINE in browser-arena.mjs):
-// one InstancedMesh of boxes, rebuilt when the list changes. Footprints also block unit spawns (htPickUnitSpawn).
-let htSkylineMesh = null;
+// Procedural skyline from the rules' map generation (`board.skyline`, HT_SKYLINE in browser-arena.mjs).
+// Footprints also block unit spawns (htPickUnitSpawn). The rules make the buildings neutral; the view
+// styles each one after the side whose base is nearer: that side's tech tree (`*_faction`) picks the
+// look, glass skyscrapers for HEAVY and brutalist board-formed concrete for SWARM. Style only: the
+// footprint and height are the rules' numbers either way. One InstancedMesh per style.
+let htSkylineMesh = null;   // a Group holding the InstancedMeshes
 let htSkylineKey = "";
 let htSkyline = [];
+function htSkylineStyleFor(b, board) {
+  const tx = Number(board?.twin_x ?? -340), tz = Number(board?.twin_z ?? 0);
+  const lx = Number(board?.lily_x ?? 340), lz = Number(board?.lily_z ?? 0);
+  const nearWest = Math.hypot(b.x - tx, b.z - tz) <= Math.hypot(b.x - lx, b.z - lz);
+  const faction = nearWest ? (board?.twin_faction ?? "swarm") : (board?.lily_faction ?? "heavy");
+  return faction === "heavy" ? "glass" : "concrete";
+}
+window.htSkylineStyleFor = htSkylineStyleFor;
+const HT_SKYLINE_MATERIALS = {
+  concrete: () => htSurfaceMaterial("concrete", { color: 0x7d7a74, roughness: 0.9, metalness: 0.04, emissive: 0x1a2230, emissiveIntensity: 0.25 }),
+  // dark, smooth and partly metallic so the panes reflect the sky; the mullions take the texture's aluminium
+  glass: () => htSurfaceMaterial("glass", { roughness: 0.16, metalness: 0.7, envMapIntensity: 1.25, emissive: 0x0d1b2c, emissiveIntensity: 0.3 }),
+};
 function syncHairTriggerSkyline(board) {
   const list = Array.isArray(board?.skyline) ? board.skyline : [];
-  const key = `${board?.terrain_seed}|${list.length}|${list[0]?.x ?? ""}`;
+  const key = `${board?.terrain_seed}|${list.length}|${list[0]?.x ?? ""}|${board?.twin_faction}|${board?.lily_faction}|${board?.twin_x}|${board?.lily_x}`;
   if (key === htSkylineKey || !hmRoomGroup) return;
   htSkylineKey = key;
   htSkyline = list;
-  if (htSkylineMesh) { hmRoomGroup.remove(htSkylineMesh); htSkylineMesh.geometry.dispose(); htSkylineMesh.material.dispose(); htSkylineMesh = null; }
+  if (htSkylineMesh) {
+    hmRoomGroup.remove(htSkylineMesh);
+    for (const mesh of htSkylineMesh.children) { mesh.geometry.dispose(); mesh.material.dispose(); }
+    htSkylineMesh = null;
+  }
   if (!list.length) return;
-  const geo = new THREE.BoxGeometry(1, 1, 1);
-  geo.translate(0, 0.5, 0);
-  const mat = htSurfaceMaterial("concrete", { color: 0x7d7a74, roughness: 0.9, metalness: 0.04, emissive: 0x1a2230, emissiveIntensity: 0.25 });
-  const mesh = new THREE.InstancedMesh(geo, mat, list.length);
+  const byStyle = { concrete: [], glass: [] };
+  for (const b of list) byStyle[htSkylineStyleFor(b, board)].push(b);
+  const group = new THREE.Group();
+  group.name = "ht-skyline";
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
-  list.forEach((b, i) => {
-    q.setFromAxisAngle(up, b.rot || 0);
-    // sink 1.5 m so slopes never show a gap under the footprint
-    m.compose(new THREE.Vector3(b.x, (b.y ?? evalHairTriggerMeters(b.x, b.z)) - 1.5, b.z), q, new THREE.Vector3(b.w, b.h + 1.5, b.d));
-    mesh.setMatrixAt(i, m);
-  });
-  mesh.instanceMatrix.needsUpdate = true;
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  hmRoomGroup.add(mesh);
-  htSkylineMesh = mesh;
+  for (const [style, blds] of Object.entries(byStyle)) {
+    if (!blds.length) continue;
+    const geo = new THREE.BoxGeometry(1, 1, 1);
+    geo.translate(0, 0.5, 0);
+    const mesh = new THREE.InstancedMesh(geo, HT_SKYLINE_MATERIALS[style](), blds.length);
+    mesh.name = `ht-skyline-${style}`;
+    blds.forEach((b, i) => {
+      q.setFromAxisAngle(up, b.rot || 0);
+      // sink 1.5 m so slopes never show a gap under the footprint
+      m.compose(new THREE.Vector3(b.x, (b.y ?? evalHairTriggerMeters(b.x, b.z)) - 1.5, b.z), q, new THREE.Vector3(b.w, b.h + 1.5, b.d));
+      mesh.setMatrixAt(i, m);
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+  }
+  hmRoomGroup.add(group);
+  htSkylineMesh = group;
 }
 window.syncHairTriggerSkyline = syncHairTriggerSkyline;
 
