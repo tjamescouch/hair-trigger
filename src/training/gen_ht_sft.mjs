@@ -65,6 +65,13 @@ function reasonFor(w, side, order) {
     case "harden_silo": return `I have ${ore} ore, so I harden a silo.`;
     case "strike_silo": return `They have a known silo and I have ${ammo} missiles, so I strike it.`;
     case "strike_reactor": return `They have a running reactor and I have ${ammo} missiles, so I strike it.`;
+    case "build_drones": return `I have ${ore} ore, so I build more drones.`;
+    case "drone_strike": return `They have ${w[`${opp}_hp`]} HP and I have drones, so I send the drones in.`;
+    case "launch_decoys": return `They have ${w[`${opp}_ammo`]} missiles, so I launch decoys to soak up their interceptors.`;
+    case "rocket_barrage": return `I have ${ore} ore and ${en} energy, so I fire a rocket barrage.`;
+    case "build_laser": return `I have ${ore} ore and ${en} energy, so I build a laser.`;
+    case "precision_strike": return `They have a reactor and I have ${ammo} missiles, so I make a precision strike.`;
+    case "build_heavy_tank": return `I have ${ore} ore, so I build a heavy tank.`;
     case "ground_offensive": return `My army is stronger, ${w[`${me}_tanks`]} tanks to ${w[`${opp}_tanks`]}, so I attack.`;
     case "build_tank": return `I have ${ore} ore and ${w[`${me}_tanks`]} tanks, so I build a tank.`;
     case "train_troops": return `I have ${ore} ore and ${w[`${me}_troops`]} troops, so I train troops.`;
@@ -74,7 +81,7 @@ function reasonFor(w, side, order) {
 
 const policies = {
   smart: (w, side) => A.selectStateAwareHairTriggerAction(w, side),
-  random: () => ORDERS[Math.floor(rng() * ORDERS.length)],
+  random: () => { const names = [...A.HAIR_TRIGGER_ACTIONS]; const k = names[Math.floor(rng() * names.length)]; return `[ACTION: ${typeof k === "string" ? k : k.key || k.name}]`; },
   fire: (w, side) => ((w[`${side === "west" ? "twin" : "lily"}_ammo`] ?? 0) > 0 ? ORDERS[0] : ORDERS[9]),
 };
 const pick = () => { const r = rng(); return r < 0.5 ? "smart" : (r < 0.85 ? "random" : "fire"); };
