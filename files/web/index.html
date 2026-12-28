@@ -41629,7 +41629,7 @@ Download 337 MB anyway?`
       if (oldBtn) oldBtn.style.display = "none";
       const card = document.createElement("div");
       card.id = "kw-compute-card";
-      const hasWebGpu = Boolean(engine.gpu);
+      const hasWebGpu = Boolean(engine.gpu || engine._workerHasGpu || typeof navigator !== "undefined" && navigator.gpu);
       const dismissStartOverlay = () => {
         playOverlay.classList.add("hidden", "dismissed");
         playOverlay.style.display = "none";

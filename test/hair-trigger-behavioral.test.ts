@@ -1329,4 +1329,8 @@ describe("Hair Trigger — Behavioral Physics, Strict Command Evaluation & Unpat
     assert.ok(host.includes('<option value="ht"'), "ht is in the dropdowns");
     assert.ok(host.includes('key === "ht"') && host.includes("streamHairTriggerLily"), "select-by-key handles ht");
   });
+  it("start-card WebGPU detection also counts the worker's GPU (engine.gpu is always null on the main thread)", () => {
+    const host = readFileSync(join(repoRoot, "src", "web", "inbrowser-host.mjs"), "utf-8");
+    assert.ok(/const hasWebGpu = Boolean\(engine\.gpu \|\| engine\._workerHasGpu/.test(host));
+  });
 });
