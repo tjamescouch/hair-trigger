@@ -44510,6 +44510,7 @@ await window.__KINDERA_BOOT_PROMISE__;
       <input id="ht-vision-scale" type="range" min="0" max="2" step="0.05" value="0.1" aria-label="Vision input scale (0 = off)" style="flex:1">
       <span id="ht-vision-scale-val" style="min-width:58px;text-align:right">×0.10</span>
     </div>
+    <div id="ht-vision-scale-warn" style="color:#fbbf24;font-size:10px;margin-top:2px">Measured on 24 boards (top-down proxy frames): up to ×0.5 the orders were unchanged on 23–24/24; at ×1 the order kind changed on 5/24; at ×2 only 6/24 replies were valid orders and 1/24 matched the reference. Above ×0.5 expect degraded play.</div>
     <div style="color:#94a3b8;font-size:10px;margin-top:3px">Live: the 96×96 eye frame, pooled to 384 numbers, is added to every token's input through <code>vision0.Wv</code>. That projection is not in the checkpoint (initialised from token embeddings, adapted online) and the model was fine-tuned on text only, so effects are not trained behaviour. Blank: no visual input. Input scale multiplies the visual input; 0 turns vision off completely (same as Blank).</div>
   </div>
   <div id="ht-settings-model-section" style="margin-bottom:10px;padding-bottom:9px;border-bottom:1px solid rgba(148,163,184,.18)">
@@ -53625,7 +53626,7 @@ for (const r of document.querySelectorAll('input[name="ht-vision-mode"]')) {
   let saved = Number.parseFloat(localStorage.getItem(KEY));
   if (!Number.isFinite(saved)) saved = DEFAULT;
   sl.value = String(saved);
-  const show = () => { const v = Number(sl.value); out.textContent = v === 0 ? "off" : `×${v.toFixed(2)}`; };
+  const show = () => { const v = Number(sl.value); out.textContent = v === 0 ? "off" : `×${v.toFixed(2)}`; out.style.color = v > 0.5 ? "#fbbf24" : ""; };
   const apply = (tries = 0) => {
     fetch("/vision/scale", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ scale: Number(sl.value) }) })
       .then((r) => { if (!r.ok) throw new Error(String(r.status)); })
