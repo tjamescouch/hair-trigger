@@ -79,3 +79,56 @@ describe("Hair Trigger — regional sea level, daily tides, irregular spawns, Li
     assert.equal(lh - w.lily_hp, Math.round(A.HT_DAMAGE.dehydration * 1.5));
   });
 });
+
+describe("Hair Trigger — procedural skyline and opaque horizon mountains", async () => {
+  const A = await import("../src/web/browser-arena.mjs");
+  const { sel_terrain_seeded_js } = await import("../files/avatar/sel_ballistics_webgl.js");
+
+  it("generates seeded, clustered, non-overlapping tall buildings on dry land, clear of bases and pumps", () => {
+    let total = 0, seen = 0;
+    for (let s = 20000; s < 20040; s++) {
+      for (const seaLevel of [null, A.HT_SEA.baseLevel + A.HT_SEA.maxOffset]) {
+        const w = A.createHairTriggerWorld(s, { seaLevel });
+        assert.deepEqual(A.createHairTriggerWorld(s, { seaLevel }).skyline, w.skyline, "deterministic per seed");
+        const t = [w.terrain_seed, w.terrain_c0, w.terrain_c1, w.terrain_c2];
+        const sk = w.skyline;
+        seen++; total += sk.length;
+        for (let i = 0; i < sk.length; i++) {
+          const b = sk[i];
+          assert.ok(sel_terrain_seeded_js(b.x, b.z, ...t) > w.sea_level + A.HT_PLACE.seaMargin, "on dry land above tide");
+          assert.ok(b.h >= A.HT_SKYLINE.heightMin && b.h <= A.HT_SKYLINE.heightMax);
+          for (const p of [{ x: w.twin_x, z: w.twin_z }, { x: w.lily_x, z: w.lily_z }, { x: -455, z: -135 }, { x: 455, z: 135 }]) {
+            assert.ok(Math.hypot(b.x - p.x, b.z - p.z) >= A.HT_SKYLINE.baseClear, "clear of spawns");
+          }
+          for (let j = 0; j < i; j++) {
+            const c = sk[j];
+            assert.ok(Math.hypot(b.x - c.x, b.z - c.z) >= Math.hypot(b.w, b.d) / 2 + Math.hypot(c.w, c.d) / 2 + A.HT_SKYLINE.gap - 0.05, "no overlap");
+          }
+        }
+        if (sk.length) {
+          const b = sk[0];
+          const side = b.x < 0 ? "west" : "east";
+          if (Math.abs(b.x) >= A.HT_PLACE.minAbsX) {
+            const r = A.hairTriggerPlacementCheck(w, side, "wind", b.x, b.z, { structures: false });
+            assert.equal(r.ok, false);
+          }
+        }
+      }
+    }
+    assert.ok(total / seen >= 10, `average buildings per map ${total / seen}`);
+  });
+
+  it("board prompt stays within budget with a skyline present (skyline is not printed)", () => {
+    const w = A.createHairTriggerWorld(20001);
+    assert.ok(!A.formatHairTriggerPrompt(w, "east").includes("skyline"));
+  });
+
+  it("horizon mountains are opaque so the sun cannot show through them; view renders board.skyline", () => {
+    const html = readFileSync(join(repoRoot, "files", "avatar", "index.html"), "utf8");
+    const i = html.indexOf("const mtnMat = new THREE.ShaderMaterial({");
+    assert.ok(i > 0);
+    assert.match(html.slice(i, i + 120), /transparent: false/);
+    assert.ok(!html.includes("gl_FragColor = vec4(col, clamp(wispyOpacity"));
+    assert.ok(html.includes("syncHairTriggerSkyline(board);"));
+  });
+});

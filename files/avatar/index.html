@@ -4200,6 +4200,38 @@ function createCnCWarFactoryMesh(side) {
   return { side, group: grp, radarDish, x: wx, z: wz, spawnX: wx + rallyOffX, spawnZ: wz };
 }
 
+// Procedural skyline from the rules' map generation (`board.skyline`, HT_SKYLINE in browser-arena.mjs):
+// one InstancedMesh of boxes, rebuilt when the list changes. Footprints also block unit spawns (htPickUnitSpawn).
+let htSkylineMesh = null;
+let htSkylineKey = "";
+let htSkyline = [];
+function syncHairTriggerSkyline(board) {
+  const list = Array.isArray(board?.skyline) ? board.skyline : [];
+  const key = `${board?.terrain_seed}|${list.length}|${list[0]?.x ?? ""}`;
+  if (key === htSkylineKey || !hmRoomGroup) return;
+  htSkylineKey = key;
+  htSkyline = list;
+  if (htSkylineMesh) { hmRoomGroup.remove(htSkylineMesh); htSkylineMesh.geometry.dispose(); htSkylineMesh.material.dispose(); htSkylineMesh = null; }
+  if (!list.length) return;
+  const geo = new THREE.BoxGeometry(1, 1, 1);
+  geo.translate(0, 0.5, 0);
+  const mat = new THREE.MeshStandardMaterial({ color: 0x5b6472, roughness: 0.62, metalness: 0.35, emissive: 0x1a2230, emissiveIntensity: 0.35 });
+  const mesh = new THREE.InstancedMesh(geo, mat, list.length);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
+  list.forEach((b, i) => {
+    q.setFromAxisAngle(up, b.rot || 0);
+    // sink 1.5 m so slopes never show a gap under the footprint
+    m.compose(new THREE.Vector3(b.x, (b.y ?? evalHairTriggerMeters(b.x, b.z)) - 1.5, b.z), q, new THREE.Vector3(b.w, b.h + 1.5, b.d));
+    mesh.setMatrixAt(i, m);
+  });
+  mesh.instanceMatrix.needsUpdate = true;
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  hmRoomGroup.add(mesh);
+  htSkylineMesh = mesh;
+}
+window.syncHairTriggerSkyline = syncHairTriggerSkyline;
+
 // Irregular spawn: random point in a disc around the rally point (radius HT_UNIT_SPAWN.radius, grows on retries),
 // on dry land (mean sea + HT_UNIT_SPAWN.dryClear, above the tide), not too steep, and >= minGap from live units.
 const HT_UNIT_SPAWN = Object.freeze({ radius: 16.0, maxRadius: 40.0, dryClear: 0.75, minGap: { troop: 2.6, tank: 6.0 }, tries: 60 });
@@ -4218,6 +4250,7 @@ function htPickUnitSpawn(side, kind, cx, cz) {
     if (y < minDry) continue;
     if (!fallback) fallback = { x, z };
     if (evalHairTriggerGradient(x, z).mag > maxGrad) continue;
+    if (htSkyline.some((b) => Math.hypot(b.x - x, b.z - z) < Math.hypot(b.w, b.d) / 2 + gap)) continue;
     let clear = true;
     for (const u of live) {
       const og = (S.minGap[u.kind] ?? S.minGap.troop);
@@ -4622,8 +4655,10 @@ function buildHorizonMountainAndMistGroup() {
   const grp = new THREE.Group();
   grp.name = "ht-horizon-wispy-mountains-and-mist";
 
+  // OPAQUE on purpose: with alpha < 1 the mountains were drawn in the transparent pass and blended over the additive
+  // sun/moon sprites, so the sun showed through them. Opaque + depth write lets the sprites' depth test hide them.
   const mtnMat = new THREE.ShaderMaterial({
-    transparent: true,
+    transparent: false,
     depthWrite: true,
     depthTest: true,
     side: THREE.DoubleSide,
@@ -4675,9 +4710,9 @@ function buildHorizonMountainAndMistGroup() {
         col = mix(col, mix(u_mistCol, u_peakGlow, 0.32), clamp(baseMist * 0.82 + midBand + summitWisp, 0.0, 0.94));
 
         // Soft wispy silhouette dissolve at sea base and upper cloud-kissed ridges
-        float shoreFade = smoothstep(-1.0, 34.0, elev);
-        float wispyOpacity = mix(0.92, 0.72, v_ringLayer) * shoreFade * (0.84 + 0.16 * cloudVeil);
-        gl_FragColor = vec4(col, clamp(wispyOpacity, 0.0, 0.95));
+        // Hard cut at the sea base (the mist curtains hide it); the far ring's haze is in the colour (aerial), not alpha.
+        if (elev < 0.0) discard;
+        gl_FragColor = vec4(col, 1.0);
       }
     `,
   });
@@ -7363,6 +7398,7 @@ function applyHairTriggerBoard(board, curPlayer = "sam") {
     };
     rebuildSeededHairTriggerTerrain(craters);
   }
+  syncHairTriggerSkyline(board);
   syncHairTriggerPowerStructures(board);
   syncHairTriggerSilos(board);
   syncHairTriggerFactions(board);

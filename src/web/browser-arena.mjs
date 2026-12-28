@@ -517,6 +517,60 @@ function _htStructurePoints(w) {
   return pts;
 }
 
+/**
+ * PROCEDURAL SKYLINE (map generation). Tall buildings in `nCities` seeded clusters, stored on the world as
+ * `w.skyline = [{ x, z, y, w, d, h, rot }]` (footprint w x d m, height h m, ground y, rotation rad).
+ * Every building: ground > sea level + seaMargin (so the daily tide never reaches it), slope <= maxSlope,
+ * >= baseClear m from both bases and the water pumps (spawn areas stay open), footprints do not overlap
+ * (bounding circles + `gap`). Rules effect: a structure cannot be built inside a footprint (+ HT_PLACE.craterPad).
+ */
+export const HT_SKYLINE = Object.freeze({
+  nCitiesMin: 3, nCitiesMax: 5, perCityMin: 6, perCityMax: 14, cityRadius: 55,
+  footMin: 6, footMax: 18, heightMin: 14, heightMax: 90, gap: 3, baseClear: 90, maxSlope: 0.45,
+  centerTries: 300, buildingTries: 60,
+});
+
+export function hairTriggerGenerateSkyline(tSeed, t, sea, avoid = []) {
+  const S = HT_SKYLINE;
+  const rnd = _htMulberry32((Number(tSeed) | 0) ^ 0x51c71e55);
+  const dry = (x, z) => {
+    const y = _htTerrainY(x, z, ...t);
+    return y > sea + HT_PLACE.seaMargin && _htSlopeAt(x, z, t) <= S.maxSlope ? y : null;
+  };
+  const clearOf = (x, z, r) => avoid.every((a) => Math.hypot(x - a.x, z - a.z) >= S.baseClear + r);
+  const nCities = S.nCitiesMin + Math.floor(rnd() * (S.nCitiesMax - S.nCitiesMin + 1));
+  const centers = [];
+  for (let i = 0; i < S.centerTries && centers.length < nCities; i++) {
+    const x = (rnd() * 2 - 1) * HT_PLACE.maxAbsX;
+    const z = (rnd() * 2 - 1) * HT_PLACE.maxAbsZ;
+    if (dry(x, z) === null || !clearOf(x, z, 0)) continue;
+    if (centers.some((c) => Math.hypot(c.x - x, c.z - z) < S.cityRadius * 2.5)) continue;
+    centers.push({ x, z });
+  }
+  const out = [];
+  for (const c of centers) {
+    const n = S.perCityMin + Math.floor(rnd() * (S.perCityMax - S.perCityMin + 1));
+    let placed = 0;
+    for (let k = 0; k < S.buildingTries && placed < n; k++) {
+      const r = S.cityRadius * Math.sqrt(rnd());
+      const a = rnd() * Math.PI * 2;
+      const x = c.x + Math.cos(a) * r, z = c.z + Math.sin(a) * r;
+      const bw = S.footMin + rnd() * (S.footMax - S.footMin);
+      const bd = S.footMin + rnd() * (S.footMax - S.footMin);
+      const rad = Math.hypot(bw, bd) / 2;
+      // taller toward the city centre, heavy-tailed
+      const h = S.heightMin + (S.heightMax - S.heightMin) * Math.pow(rnd(), 1.6) * (1 - 0.5 * (r / S.cityRadius));
+      const y = dry(x, z);
+      if (y === null || !clearOf(x, z, rad)) continue;
+      if (out.some((b) => Math.hypot(b.x - x, b.z - z) < b.r + rad + S.gap)) continue;
+      out.push({ x, z, y, w: bw, d: bd, h, rot: rnd() * Math.PI, r: rad });
+      placed++;
+    }
+  }
+  const f = (v) => Number(v.toFixed(2));
+  return out.map((b) => ({ x: f(b.x), z: f(b.z), y: f(b.y), w: f(b.w), d: f(b.d), h: f(b.h), rot: Number(b.rot.toFixed(3)) }));
+}
+
 /** Validity of building `kind` ("silo" | "reactor" | "wind") for `side` ("west" | "east") at (x, z). */
 export function hairTriggerPlacementCheck(w, side, kind, x, z, { structures = true, extra = [] } = {}) {
   const P = HT_PLACE;
@@ -536,6 +590,9 @@ export function hairTriggerPlacementCheck(w, side, kind, x, z, { structures = tr
   if (kind === "reactor" && !_htIsCoastal(x, z, t, sea)) return fail(`too far from the sea (a reactor needs the shore within ${P.coastReach} m for cooling water)`);
   for (const c of w.craters || []) {
     if (Math.hypot(x - c.x, z - c.z) < (c.radius || 0) + P.craterPad) return fail("inside a bomb crater");
+  }
+  for (const b of w.skyline || []) {
+    if (Math.hypot(x - b.x, z - b.z) < Math.hypot(b.w, b.d) / 2 + P.craterPad) return fail("on top of a city building");
   }
   const pts = (structures ? _htStructurePoints(w) : []).concat(extra.map((e) => ({ x: e.x, z: e.z, label: "another structure" })));
   for (const q of pts) {
@@ -1386,6 +1443,9 @@ export function createHairTriggerWorld(seedOverride = null, { west = "swarm", ea
   const wb = _htPickBase(-1, baseRnd, tParams, sea);
   const eb = _htPickBase(1, baseRnd, tParams, sea);
   const tx = wb.x, tz = wb.z, lx = eb.x, lz = eb.z;
+  const skyline = hairTriggerGenerateSkyline(tSeed, tParams, sea, [
+    { x: tx, z: tz }, { x: lx, z: lz }, { x: -455, z: -135 }, { x: 455, z: 135 },
+  ]);
   const P = HT_POWER;
   return {
     max_rounds: HT_MAX_ROUNDS,
@@ -1431,6 +1491,7 @@ export function createHairTriggerWorld(seedOverride = null, { west = "swarm", ea
     last_meltdown: null,
     terrain_seed: tSeed,
     sea_level: Number(sea.toFixed(2)),
+    skyline,
     terrain_c0: tC0,
     terrain_c1: tC1,
     terrain_c2: tC2,
