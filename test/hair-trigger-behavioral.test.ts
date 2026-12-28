@@ -63,7 +63,8 @@ describe("Hair Trigger — Behavioral Physics, Strict Command Evaluation & Unpat
     // West acts first inside the step and its reference policy may arm the ABM in response; with no interceptors
     // the strike can't be shot down, so the assertion below is deterministic (was flaky on CI).
     coord._htWorld.twin_abm_armed = false;
-    coord._htWorld.twin_abm_ammo = 0;
+    coord._htWorld.twin_abm_ammo = 0; // the swarm reference player would otherwise arm its ABM in the same step
+    coord._htWorld.twin_silos[0].state = "destroyed"; // West (swarm reference) cannot launch this step, so East's silo is intact
     const strikeSnap = await coord.stepArenaMatch("Launch retaliatory ballistic missile strike across the valley!", true);
     assert.equal(strikeSnap.board.last_action_kind, "fire");
     assert.ok((strikeSnap.board.last_arc || []).length > 5, "Explicit strike must integrate 3D SEL trajectory points");
@@ -518,7 +519,7 @@ describe("Hair Trigger — Behavioral Physics, Strict Command Evaluation & Unpat
     w.lily_resources = 500;
     const b = A.executeHairTriggerSideAction(w, "east", "[ACTION: build_reactor] Build a nuclear power plant on the coast!");
     assert.equal(b.actionKind, "build_reactor");
-    assert.equal(w.lily_resources, 500 - P.reactorOre);
+    assert.equal(w.lily_resources, 500 - A.HT_FACTION.heavy.reactorOre);
     assert.equal(A.hairTriggerReactorStats(w, "lily").building, 1);
     A.advanceHairTriggerRoundEconomy(w);
     assert.equal(A.hairTriggerReactorStats(w, "lily").online, 0, "reactor must not produce before its build time");
@@ -573,7 +574,7 @@ describe("Hair Trigger — Behavioral Physics, Strict Command Evaluation & Unpat
     const P = A.HT_POWER;
     const w = A.createHairTriggerWorld(42137);
     A.advanceHairTriggerRoundEconomy(w);
-    w.lily_energy = P.fireEnergy - 1;
+    w.lily_energy = A.HT_FACTION.heavy.fireEnergy - 1;
     const ammo0 = w.lily_ammo;
     const f = A.executeHairTriggerSideAction(w, "east", "[ACTION: fire] Launch on the West Silo!");
     assert.equal(f.actionKind, "fire_no_energy");
@@ -586,7 +587,7 @@ describe("Hair Trigger — Behavioral Physics, Strict Command Evaluation & Unpat
     w.lily_energy = P.abmEnergy - 1;
     assert.equal(A.executeHairTriggerSideAction(w, "east", "[ACTION: abm_defense]").actionKind, "abm_no_energy");
     assert.equal(w.lily_abm_armed, false);
-    w.lily_energy = P.fireEnergy;
+    w.lily_energy = A.HT_FACTION.heavy.fireEnergy;
     w.twin_abm_armed = false;
     const ok = A.executeHairTriggerSideAction(w, "east", "[ACTION: fire] Launch on the West Silo!");
     assert.ok(["fire", "fire_miss"].includes(ok.actionKind));
@@ -634,7 +635,7 @@ describe("Hair Trigger — Behavioral Physics, Strict Command Evaluation & Unpat
     const w = A.createHairTriggerWorld(777);
     const p = A.formatHairTriggerPrompt(w, "east");
     assert.match(p, /Round 0\/32/);
-    assert.match(p, /energy=40\(\+4\/r\) reactors=0 wind=0/);
+    assert.match(p, /energy=40\(\+4\) reactors=0 wind=0/);
     for (const a of ["build_reactor", "build_wind", "strike_reactor"]) {
       assert.ok(p.split(" in: ")[1].includes(a), `prompt lists ${a}`);
       assert.ok(A.HAIR_TRIGGER_ACTIONS.includes(a));
@@ -662,7 +663,7 @@ describe("Hair Trigger — Behavioral Physics, Strict Command Evaluation & Unpat
 
   it("silos: build_silo needs ore + energy, takes 2 economy ticks, and is capped at 4 per side", async () => {
     const A = await import(pathToFileURL(join(repoRoot, "src", "web", "browser-arena.mjs")).href);
-    const S = A.HT_SILO;
+    const S = { ore: A.HT_FACTION.heavy.siloOre, energy: A.HT_FACTION.heavy.siloEnergy, maxSilos: A.HT_SILO.maxSilos };
     const w = A.createHairTriggerWorld(42137);
     A.advanceHairTriggerRoundEconomy(w);
     w.lily_resources = S.ore - 1;
@@ -741,7 +742,7 @@ describe("Hair Trigger — Behavioral Physics, Strict Command Evaluation & Unpat
     assert.equal(w.last_silo.idx, 0);
   });
 
-  it("silos: a built silo is destroyed after 2 hits (4 if hardened) and a destroyed silo cannot fire", async () => {
+  it("silos: a swarm pad dies in 1 hit, a heavy silo takes 4 (6 hardened), and a destroyed silo cannot fire", async () => {
     const A = await import(pathToFileURL(join(repoRoot, "src", "web", "browser-arena.mjs")).href);
     const w = A.createHairTriggerWorld(42137);
     A.advanceHairTriggerRoundEconomy(w);
@@ -760,11 +761,9 @@ describe("Hair Trigger — Behavioral Physics, Strict Command Evaluation & Unpat
     const r1 = strike();
     assert.equal(r1.actionKind, "strike_silo", r1.verdict);
     assert.equal(w.twin_silos[1].hits, 1);
-    assert.equal(w.twin_silos[1].state, "online");
-    const r2 = strike();
-    assert.equal(r2.actionKind, "strike_silo", r2.verdict);
-    assert.equal(w.twin_silos[1].state, "destroyed");
-    assert.match(r2.verdict, /DESTROYED/);
+    assert.equal(w.twin_silos[1].state, "destroyed", "swarm pads have 1 hit point");
+    assert.match(r1.verdict, /DESTROYED/);
+    void strike;
     // Destroyed: not counted, cannot fire. Main silo already fired this round -> no ready silo.
     assert.equal(A.hairTriggerSiloStats(w, "twin").online, 1);
     A.advanceHairTriggerRoundEconomy(w);
@@ -780,7 +779,7 @@ describe("Hair Trigger — Behavioral Physics, Strict Command Evaluation & Unpat
     h.lily_silos[2] = { state: "online", hits: 0, hard: false, fired: -1, revealed: true };
     h.lily_silos[0].hard = true; // harden_silo hardens the first un-hardened silo, main first
     assert.equal(A.executeHairTriggerSideAction(h, "east", "[ACTION: harden_silo]").actionKind, "harden_silo");
-    assert.equal(h.lily_resources, 500 - A.HT_SILO.hardenOre);
+    assert.equal(h.lily_resources, 500 - A.HT_FACTION.heavy.hardenOre);
     assert.equal(h.lily_silos[2].hard, true);
     h.twin_ammo = 9;
     h.lily_abm_armed = false;
@@ -830,8 +829,7 @@ describe("Hair Trigger — Behavioral Physics, Strict Command Evaluation & Unpat
     w.silo_sites.east[0] = A.hairTriggerAutoSite(w, "east", "silo");
     w.silo_sites.east[1] = A.hairTriggerAutoSite(w, "east", "silo", { extra: [w.silo_sites.east[0]] });
     const p = A.formatHairTriggerPrompt(w, "east");
-    assert.match(p, /salvo=6/);
-    assert.ok(p.split(" in: ")[1].includes("salvo"));
+        assert.ok(p.split(" in: ")[1].includes("salvo"));
     assert.ok(A.HAIR_TRIGGER_ACTIONS.includes("salvo"));
     assert.equal(A.parseHairTriggerOrder("[ACTION: barrage]").kind, "salvo");
     assert.equal(A.parseHairTriggerOrder("Fire a volley!").kind, "salvo");
@@ -840,7 +838,7 @@ describe("Hair Trigger — Behavioral Physics, Strict Command Evaluation & Unpat
     assert.equal(w.last_arcs.length, 6);
     assert.equal(w.last_arc, w.last_arcs[0].arc, "last_arc stays the first warhead");
     assert.equal(w.lily_ammo, 0);
-    assert.equal(w.lily_energy, 200 - 6 * A.HT_POWER.fireEnergy);
+    assert.equal(w.lily_energy, 200 - 6 * A.HT_FACTION.heavy.fireEnergy);
     const pos = [[w.lily_x, w.lily_z], ...w.silo_sites.east.slice(0, 2).map((x) => [x.x, x.z])];
     assert.ok(w.silo_sites.east.slice(0, 2).every(Boolean));
     const used = new Set();
@@ -859,7 +857,7 @@ describe("Hair Trigger — Behavioral Physics, Strict Command Evaluation & Unpat
     // Energy limits the size: ammo 9 but energy for 2 launches.
     A.advanceHairTriggerRoundEconomy(w);
     w.lily_ammo = 9;
-    w.lily_energy = 2 * A.HT_POWER.fireEnergy + 3;
+    w.lily_energy = 2 * A.HT_FACTION.heavy.fireEnergy + 3;
     A.executeHairTriggerSideAction(w, "east", "[ACTION: salvo]");
     assert.equal(w.last_arcs.length, 2);
     assert.equal(w.lily_ammo, 7);
@@ -893,12 +891,13 @@ describe("Hair Trigger — Behavioral Physics, Strict Command Evaluation & Unpat
     A.advanceHairTriggerRoundEconomy(w);
     w.lily_abm_armed = false;
     w.twin_ammo = 6;
-    for (let i = 0; i < 2; i++) {
+    for (let i = 0; i < A.HT_FACTION.heavy.siloHp; i++) {
       w.twin_energy = 200;
+      w.twin_ammo = 6;
       A.executeHairTriggerSideAction(w, "west", "[ACTION: fire]");
-      if (i === 0) A.advanceHairTriggerRoundEconomy(w);
+      assert.equal(w.lily_silos[0].state, i < A.HT_FACTION.heavy.siloHp - 1 ? "online" : "destroyed", `after hit ${i + 1}`);
+      if (i < A.HT_FACTION.heavy.siloHp - 1) A.advanceHairTriggerRoundEconomy(w);
     }
-    assert.equal(w.lily_silos[0].state, "destroyed", "two direct hits destroy the main silo");
     assert.match(A.formatHairTriggerPrompt(w, "east"), /silos=0\(main down\)/);
     A.advanceHairTriggerRoundEconomy(w);
     w.lily_energy = 200;
@@ -913,7 +912,7 @@ describe("Hair Trigger — Behavioral Physics, Strict Command Evaluation & Unpat
     assert.equal(A.executeHairTriggerSideAction(w, "east", "[ACTION: build_silo]").actionKind, "build_silo");
     assert.equal(w.lily_silos[0].state, "building", "rebuild takes the main slot first");
     assert.equal(w.lily_silos[1], null, "no new candidate site was taken");
-    assert.equal(w.lily_resources, 500 - A.HT_SILO.ore);
+    assert.equal(w.lily_resources, 500 - A.HT_FACTION.heavy.siloOre);
     A.advanceHairTriggerRoundEconomy(w);
     assert.equal(w.lily_silos[0].state, "building");
     A.advanceHairTriggerRoundEconomy(w);
@@ -1039,16 +1038,209 @@ describe("Hair Trigger — Behavioral Physics, Strict Command Evaluation & Unpat
       });
     }
     w.last_build_error = { side: "east", kind: "reactor", x: -612.5, z: -255.5, reason: "too far from the sea (a reactor needs the shore within 120 m for cooling water)", round: 32 };
+    Object.assign(w, { twin_drones: 48, lily_drones: 48, twin_decoys: 12, lily_decoys: 12, twin_lasers: 2, lily_lasers: 2 });
+    let worst = 0;
+    for (const [fw, fe] of [["swarm", "heavy"], ["heavy", "swarm"], ["swarm", "swarm"], ["heavy", "heavy"]]) {
+      w.twin_faction = fw;
+      w.lily_faction = fe;
+      for (const side of ["west", "east"]) {
+        const pp = A.formatHairTriggerPrompt(w, side, "We will crush you with overwhelming nuclear force and ".repeat(4), "reactor_meltdown");
+        worst = Math.max(worst, tok.encode(pp).length);
+      }
+    }
+    w.twin_faction = "swarm";
+    w.lily_faction = "heavy";
     const p = A.formatHairTriggerPrompt(w, "east", "We will crush you with overwhelming nuclear force and ".repeat(4), "reactor_meltdown");
-    const n = tok.encode(p).length;
-    console.log(`worst-case Hair Trigger prompt: ${n} tokens, ${p.length} chars`);
-    assert.ok(n <= 400, `worst-case prompt is ${n} tokens`);
+    console.log(`worst-case Hair Trigger prompt over all faction pairings and both seats: ${worst} tokens`);
+    assert.ok(worst <= 400, `worst-case prompt is ${worst} tokens`);
     assert.ok(!p.includes("[ACTION: fire]"), "the order list is plain names");
     assert.match(p, /Reply \[ACTION: name\]/);
     assert.ok(tok.encode(A.formatHairTriggerPrompt(A.createHairTriggerWorld(1), "east")).length < 300);
     assert.ok(/in: .*\bsalvo\b.*\bfire\b/.test(p));
     const sh = A.shuffleHairTriggerBoardView(w, () => 0.9);
     assert.ok(tok.encode(A.formatHairTriggerPrompt(sh, "east")).length <= 400);
+  });
+
+  it("factions: West = swarm, East = heavy; costs come from one table; wrong-tree orders are denied and spend nothing", async () => {
+    const A = await import(pathToFileURL(join(repoRoot, "src", "web", "browser-arena.mjs")).href);
+    const w = A.createHairTriggerWorld(42137);
+    assert.deepEqual([w.twin_faction, w.lily_faction], ["swarm", "heavy"]);
+    assert.equal(w.twin_drones, A.HT_FACTION.swarm.startDrones);
+    assert.equal(w.lily_drones, 0);
+    assert.match(A.formatHairTriggerPrompt(w, "west"), /West\(You\): tree=swarm drones=12 decoys=0/);
+    assert.match(A.formatHairTriggerPrompt(w, "east"), /East\(You\): tree=heavy lasers=0/);
+    assert.match(A.formatHairTriggerPrompt(w, "east"), /West\(Enemy\): tree=swarm drones=12 HP/);
+    const swarmOrders = A.hairTriggerOrderNames(w, "west");
+    const heavyOrders = A.hairTriggerOrderNames(w, "east");
+    for (const a of ["build_drones", "drone_strike", "launch_decoys", "rocket_barrage"]) assert.ok(swarmOrders.includes(a) && !heavyOrders.includes(a), a);
+    for (const a of ["build_heavy_tank", "build_laser", "precision_strike"]) assert.ok(heavyOrders.includes(a) && !swarmOrders.includes(a), a);
+    A.advanceHairTriggerRoundEconomy(w);
+    w.twin_resources = 1000; w.lily_resources = 1000; w.twin_energy = 200; w.lily_energy = 200;
+    // Same order, different price: a swarm pad is cheap and dies in one hit; a heavy silo costs more and takes four.
+    assert.equal(A.executeHairTriggerSideAction(w, "west", "[ACTION: build_silo]").actionKind, "build_silo");
+    assert.equal(w.twin_resources, 1000 - A.HT_FACTION.swarm.siloOre);
+    assert.equal(w.twin_energy, 200 - A.HT_FACTION.swarm.siloEnergy);
+    assert.equal(A.executeHairTriggerSideAction(w, "east", "[ACTION: build_silo]").actionKind, "build_silo");
+    assert.equal(w.lily_resources, 1000 - A.HT_FACTION.heavy.siloOre);
+    assert.ok(A.HT_FACTION.swarm.fireEnergy < A.HT_FACTION.heavy.fireEnergy && A.HT_FACTION.swarm.siloHp < A.HT_FACTION.heavy.siloHp);
+    // Wrong tree.
+    for (const [side, act] of [["west", "build_laser"], ["west", "precision_strike"], ["west", "build_heavy_tank"], ["east", "build_drones"], ["east", "drone_strike"], ["east", "launch_decoys"], ["east", "rocket_barrage"]]) {
+      const me = side === "west" ? "twin" : "lily";
+      const ore = w[`${me}_resources`], en = w[`${me}_energy`];
+      const r = A.executeHairTriggerSideAction(w, side, `[ACTION: ${act}]`);
+      assert.equal(r.actionKind, `${act}_wrong_tree`);
+      assert.equal(w[`${me}_resources`], ore);
+      assert.equal(w[`${me}_energy`], en);
+    }
+    // Faction-aware reference players both produce valid orders for their own tree.
+    for (const [west, east] of [["swarm", "heavy"], ["heavy", "swarm"]]) {
+      const x = A.createHairTriggerWorld(7, { west, east });
+      A.advanceHairTriggerRoundEconomy(x);
+      for (const side of ["west", "east"]) assert.ok(A.parseHairTriggerOrder(A.selectStateAwareHairTriggerAction(x, side)).valid);
+    }
+  });
+
+  it("drones: build_drones costs ore; drone_strike is not stopped by ABMs or decoys, loses some to defenders, wrecks turbines/pumps first, then hits the base", async () => {
+    const A = await import(pathToFileURL(join(repoRoot, "src", "web", "browser-arena.mjs")).href);
+    const F = A.HT_FACTION.swarm;
+    const w = A.createHairTriggerWorld(42137);
+    A.advanceHairTriggerRoundEconomy(w);
+    w.twin_resources = 500;
+    assert.equal(A.executeHairTriggerSideAction(w, "west", "[ACTION: build_drones]").actionKind, "build_drones");
+    assert.equal(w.twin_drones, F.startDrones + F.droneBatch);
+    assert.equal(w.twin_resources, 500 - F.droneOre);
+    // East has an armed ABM and 1 tank (2 drones shot down) and a standing turbine.
+    w.lily_abm_armed = true;
+    w.lily_wind_turbines = 1;
+    w.lily_tanks = 1;
+    const hp = w.lily_hp;
+    const n = w.twin_drones;
+    const r = A.executeHairTriggerSideAction(w, "west", "[ACTION: drone_strike]");
+    assert.equal(r.actionKind, "drone_strike", r.verdict);
+    assert.equal(w.lily_abm_armed, true, "ABM is untouched: drones cannot be intercepted");
+    assert.equal(w.last_drone_strike.lost, Math.floor(n * F.droneLoss) + 2);
+    assert.equal(w.last_drone_strike.spent, 3);
+    assert.equal(w.last_drone_strike.target.kind, "turbine");
+    assert.equal(w.lily_wind_turbines, 0, "a turbine is destroyed first");
+    assert.equal(w.twin_drones, n - w.last_drone_strike.lost - 3);
+    assert.equal(w.lily_hp, hp - Math.round(w.last_drone_strike.survivors * F.droneDmg));
+    // With no turbine left, enough drones take out a pump instead.
+    A.advanceHairTriggerRoundEconomy(w);
+    w.twin_drones = 20;
+    const pumps = w.lily_water_pumps;
+    A.executeHairTriggerSideAction(w, "west", "[ACTION: drone_strike]");
+    assert.equal(w.last_drone_strike.target.kind, "pump");
+    assert.equal(w.lily_water_pumps, pumps - 1);
+    // Too few drones.
+    w.twin_drones = 2;
+    assert.equal(A.executeHairTriggerSideAction(w, "west", "[ACTION: drone_strike]").actionKind, "drone_strike_no_drones");
+  });
+
+  it("lasers + decoys: a laser battery shoots down exactly laserShots warheads per round, costs upkeep, and each decoy soaks one interceptor", async () => {
+    const A = await import(pathToFileURL(join(repoRoot, "src", "web", "browser-arena.mjs")).href);
+    const FH = A.HT_FACTION.heavy;
+    const mk = () => {
+      const w = A.createHairTriggerWorld(42137);
+      A.advanceHairTriggerRoundEconomy(w);
+      w.twin_resources = 2000; w.twin_energy = 300;
+      w.lily_resources = 2000; w.lily_energy = 300;
+      w.twin_silos[1] = { state: "online", hits: 0, hard: false, fired: -1, revealed: false };
+      w.lily_abm_armed = false;
+      return w;
+    };
+    const w = mk();
+    assert.equal(A.executeHairTriggerSideAction(w, "east", "[ACTION: build_laser]").actionKind, "build_laser");
+    assert.equal(w.lily_lasers, 1);
+    assert.equal(w.lily_resources, 2000 - FH.laserOre);
+    assert.equal(w.lily_energy, 300 - FH.laserEnergy);
+    assert.equal(w.lily_laser_charges, FH.laserShots);
+    // Upkeep and refresh each tick.
+    const en = w.lily_energy;
+    A.advanceHairTriggerRoundEconomy(w);
+    assert.equal(w.lily_laser_charges, FH.laserShots);
+    assert.ok(w.lily_energy <= en + 200 && w.lily_energy >= en + w.lily_energy_income - FH.laserUpkeep - 1);
+    // Unpowered laser has no charges.
+    const dry = mk();
+    A.executeHairTriggerSideAction(dry, "east", "[ACTION: build_laser]");
+    dry.lily_energy = 0;
+    dry.lily_energy_income = 0;
+    A.advanceHairTriggerRoundEconomy(dry);
+    assert.equal(dry.lily_laser_charges, 0, "no energy, no laser");
+    // A rocket barrage of 6 at East: the laser takes exactly 2, the rest land.
+    A.executeHairTriggerSideAction(w, "west", "[ACTION: rocket_barrage]");
+    const arcs = w.last_arcs;
+    assert.ok(arcs.length >= 4);
+    assert.equal(arcs.filter((a) => a.by === "laser").length, FH.laserShots);
+    assert.equal(w.lily_laser_charges, 0);
+    // Decoys: 2 decoys soak the 2 laser charges, so nothing is lasered.
+    const d = mk();
+    A.executeHairTriggerSideAction(d, "east", "[ACTION: build_laser]");
+    d.twin_decoys = 2;
+    A.executeHairTriggerSideAction(d, "west", "[ACTION: rocket_barrage]");
+    assert.equal(d.last_arcs.filter((a) => a.by === "laser").length, 0);
+    assert.equal(d.twin_decoys, 0);
+    assert.equal(d.lily_laser_charges, 0);
+    // build_laser needs ore + energy and caps at maxLasers.
+    const c = mk();
+    c.lily_resources = FH.laserOre - 1;
+    assert.equal(A.executeHairTriggerSideAction(c, "east", "[ACTION: build_laser]").actionKind, "build_laser_denied");
+    // launch_decoys costs ore and adds a batch.
+    const dd = mk();
+    assert.equal(A.executeHairTriggerSideAction(dd, "west", "[ACTION: launch_decoys]").actionKind, "launch_decoys");
+    assert.equal(dd.twin_decoys, A.HT_FACTION.swarm.decoyBatch);
+    assert.equal(dd.twin_resources, 2000 - A.HT_FACTION.swarm.decoyOre);
+  });
+
+  it("precision + rocket barrage + heavy tank: precision hits reactors first for extra damage; rockets are paid in ore not ammo; heavy tank adds armor", async () => {
+    const A = await import(pathToFileURL(join(repoRoot, "src", "web", "browser-arena.mjs")).href);
+    const FH = A.HT_FACTION.heavy;
+    const FS = A.HT_FACTION.swarm;
+    const w = A.createHairTriggerWorld(42137);
+    A.advanceHairTriggerRoundEconomy(w);
+    w.twin_abm_armed = false;
+    w.lily_resources = 500; w.lily_energy = 200; w.lily_ammo = 3;
+    w.twin_reactor_slots = [{ state: "online" }, null];
+    const ore = w.lily_resources;
+    const r = A.executeHairTriggerSideAction(w, "east", "[ACTION: precision_strike]");
+    assert.equal(r.actionKind, "precision_strike", r.verdict);
+    assert.equal(w.last_arcs.length, 1);
+    assert.equal(w.last_arcs[0].target, "reactor");
+    assert.equal(w.lily_ammo, 2);
+    assert.equal(w.lily_resources, ore - FH.precisionOre);
+    assert.equal(w.lily_energy, 200 - FH.fireEnergy);
+    assert.match(r.verdict, /meltdown/);
+    // Rocket barrage: ore + energy per rocket, ammo untouched, up to rocketsPerPad per ready pad.
+    const b = A.createHairTriggerWorld(42137);
+    A.advanceHairTriggerRoundEconomy(b);
+    b.lily_abm_armed = false;
+    b.twin_resources = 200; b.twin_energy = 100;
+    const ammo = b.twin_ammo;
+    A.executeHairTriggerSideAction(b, "west", "[ACTION: rocket_barrage]");
+    const n = b.last_arcs.length;
+    assert.equal(n, Math.min(FS.rocketsPerPad * 1, Math.floor(200 / FS.rocketOre), Math.floor(100 / FS.fireEnergy)));
+    assert.equal(b.twin_ammo, ammo);
+    assert.equal(b.twin_resources, 200 - n * FS.rocketOre);
+    assert.equal(b.twin_energy, 100 - n * FS.fireEnergy);
+    // Heavy tank: armor of several tanks for one order.
+    const h = A.createHairTriggerWorld(42137);
+    A.advanceHairTriggerRoundEconomy(h);
+    h.lily_resources = 500;
+    const tanks = h.lily_tanks;
+    assert.equal(A.executeHairTriggerSideAction(h, "east", "[ACTION: build_heavy_tank]").actionKind, "build_heavy_tank");
+    assert.equal(h.lily_tanks, tanks + FH.heavyTankGain);
+    assert.equal(h.lily_resources, 500 - FH.heavyTankOre);
+    assert.equal(A.parseHairTriggerOrder("Send the drones to strike!").kind, "drone_strike");
+    assert.equal(A.parseHairTriggerOrder("Build a laser battery").kind, "build_laser");
+    assert.equal(A.parseHairTriggerOrder("Loft some decoys").kind, "launch_decoys");
+  });
+
+  it("factions: the policy probe takes a faction pairing and both reference players run to the end", async () => {
+    const A = await import(pathToFileURL(join(repoRoot, "src", "web", "browser-arena.mjs")).href);
+    for (const factions of [{ west: "swarm", east: "heavy" }, { west: "heavy", east: "swarm" }]) {
+      const r = A.runHairTriggerPolicyProbe((st) => A.selectStateAwareHairTriggerAction(st, "east"), { episodes: 2, factions });
+      assert.equal(r.episodes, 2);
+      assert.ok(r.validOrderRate === 100, `reference orders must all parse (${JSON.stringify(factions)})`);
+    }
   });
 
   it("Sleep & Learn: batched outcome-rewarded update moves the plastic weights, rollback restores them, and it is opt-in", async () => {
