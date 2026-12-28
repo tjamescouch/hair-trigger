@@ -1582,6 +1582,12 @@
     <span style="font-weight:700;color:#f8fafc;font-size:12px">⚙️ System Settings</span>
     <button id="ht-settings-close" type="button" style="background:transparent;border:none;color:#94a3b8;font-size:13px;cursor:pointer;padding:0 4px">✕</button>
   </div>
+  <div id="ht-settings-vision-section" style="margin-bottom:10px;padding-bottom:9px;border-bottom:1px solid rgba(148,163,184,.18)">
+    <div style="font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#5eead4;margin-bottom:6px">👁 Vision input (untrained)</div>
+    <label><input type="radio" name="ht-vision-mode" value="live" checked> Live eyes</label>
+    <label style="margin-left:10px"><input type="radio" name="ht-vision-mode" value="blank"> Blank eyes (diagnostic)</label>
+    <div style="color:#94a3b8;font-size:10px;margin-top:3px">Live: the 96×96 eye frame, pooled to 384 numbers, is added to every token's input through <code>vision0.Wv</code>. That projection is not in the checkpoint (initialised from token embeddings, adapted online) and the model was fine-tuned on text only, so effects are not trained behaviour. Blank: no visual input.</div>
+  </div>
   <div id="ht-settings-model-section" style="margin-bottom:10px;padding-bottom:9px;border-bottom:1px solid rgba(148,163,184,.18)">
     <div style="font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#5eead4;margin-bottom:6px">🧠 Model &amp; Simulation Agents</div>
     <div id="ht-settings-model-slot">
@@ -8658,6 +8664,13 @@ es.addEventListener("speak", (e) => {
   mic.addEventListener("pointerup", stop);
   mic.addEventListener("pointerleave", stop);
 })();
+// Vision mode toggle (Settings): live (default) / blank (diagnostic) -> in-browser runtime /vision/mode.
+for (const r of document.querySelectorAll('input[name="ht-vision-mode"]')) {
+  r.addEventListener("change", () => {
+    if (!r.checked) return;
+    fetch("/vision/mode", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode: r.value }) }).catch(() => {});
+  });
+}
 // Main-thread op timing: any handler that blocks for >100 ms is recorded (window.__htSlowOps) and shown in the frame meter.
 window.__htSlowOps = window.__htSlowOps || [];
 function htTimedOp(label, fn) {

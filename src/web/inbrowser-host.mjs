@@ -682,6 +682,13 @@ async function _bootKinderaInBrowserImpl() {
     if (route === "/world/state" || route === "/world/step") {
       return jsonResponse({ ok: true, source: "inbrowser-eye" });
     }
+    if (route === "/vision/mode") {
+      if (method === "POST") {
+        const body = (await parseBodyJson(init)) || {};
+        engine.setVisionMode(body.mode);
+      }
+      return jsonResponse({ ok: true, mode: engine.visionMode || "live", frames: engine._visionFrames || 0, untrained: true });
+    }
     if (route === "/vision/frame" && method === "POST") {
       const nowVisMs = typeof performance !== "undefined" ? performance.now() : Date.now();
       if (nowVisMs - lastVisionIngestMs < 1500) {

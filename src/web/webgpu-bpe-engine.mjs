@@ -1024,6 +1024,9 @@ export class KinderaBrowserEngine {
     this.visionFeMse = 0.0;
     this.visionSource = "mirror_viewfinder";
     this.liveRetinalVec = new Float32Array(V_DIM);
+    this._visionFrames = 0;
+    this._visionVersion = (this._visionVersion || 0) + 1;
+    if (this.visionMode !== "blank") this.visionMode = "live";
     this.paramCount = Object.values(tensors).reduce((acc, arr) => acc + arr.length, 0);
 
     if (!skipSyncLayerBuild) {
@@ -1435,6 +1438,7 @@ export class KinderaBrowserEngine {
     const emOff = (tokenId % V) * DM;
     const pOff = Math.min(pos, L - 1) * DM;
     for (let i = 0; i < DM; i++) h[i] = Em[emOff + i] + P[pOff + i];
+    this._addVisionBias(h, 1);
 
     const attnScores = new Float32Array(pos + 1);
     const attnCtx = new Float32Array(HD);
@@ -1524,6 +1528,7 @@ export class KinderaBrowserEngine {
         out[dstOff + i] = ev + pv;
       }
     }
+    this._addVisionBias(out, count);
     return out;
   }
 
@@ -1584,6 +1589,7 @@ export class KinderaBrowserEngine {
     const emOff = (tokenId % V) * DM;
     const pOff = Math.min(pos, L - 1) * DM;
     for (let i = 0; i < DM; i++) h[i] = Em[emOff + i] + P[pOff + i];
+    this._addVisionBias(h, 1);
 
     const attnScores = new Float32Array(pos + 1);
     const attnCtx = new Float32Array(HD);
@@ -2489,6 +2495,10 @@ export class KinderaBrowserEngine {
     while (matchLen < maxMatch && this.kvCachedIds[matchLen] === ctxIds[matchLen]) {
       matchLen++;
     }
+    // Cached keys/values were computed with the vision input of their time; re-prefill when it has changed.
+    const visKey = this._visionKey();
+    if (this._kvVisionKey !== visKey) matchLen = 0;
+    this._kvVisionKey = visKey;
 
     let logits = null;
     let lastFrameYieldMs = typeof performance !== "undefined" ? performance.now() : Date.now();
@@ -3281,7 +3291,66 @@ export class KinderaBrowserEngine {
     return { ok: true, reverted: [...new Set(reverted)], update_count: this.updateCount };
   }
 
+  /**
+   * VISION INPUT (layer 0). bias = liveRetinalVec [384] x vision0.Wv [384, DM], added to the input embedding
+   * (token + position) of EVERY token, which is how AGENTS.md section 4 describes the Python server path
+   * ("adds it to the input embedding"); the Python source (kindera_server.py) is not in this repo, so the exact
+   * server math could not be compared line by line. `visionMode`: "live" (default) uses the latest eye frame;
+   * "blank" (diagnostic) adds nothing, i.e. a zero retinal vector. Before the first frame the vector is zero, so
+   * live == blank until the eye has seen something.
+   * NOTE: vision0.Wv is not in the Hair Trigger checkpoints; it is initialised from token embeddings x 0.015
+   * (see hotSwapTensors) and adapted online in ingestRetinalRgba96. It was never trained.
+   */
+  _visionBias() {
+    if (this.visionMode === "blank" || !this.liveRetinalVec || !this._visionFrames) return null;
+    const wv = this.tensors?.["vision0.Wv"];
+    const DM = this.spec?.DM;
+    if (!wv || !DM) return null;
+    if (this._visionBiasCache && this._visionBiasCacheVer === this._visionVersion) return this._visionBiasCache;
+    const fp16 = wv instanceof Uint16Array;
+    const b = new Float32Array(DM);
+    const v = this.liveRetinalVec;
+    for (let r = 0; r < v.length; r++) {
+      const x = v[r];
+      if (x === 0) continue;
+      const off = r * DM;
+      for (let c = 0; c < DM; c++) b[c] += x * (fp16 ? FP16_TO_F32_LUT[wv[off + c]] : wv[off + c]);
+    }
+    this._visionBiasCache = b;
+    this._visionBiasCacheVer = this._visionVersion;
+    return b;
+  }
+
+  _addVisionBias(h, count) {
+    const b = this._visionBias();
+    if (!b) return;
+    const DM = b.length;
+    for (let s = 0; s < count; s++) for (let c = 0; c < DM; c++) h[s * DM + c] += b[c];
+  }
+
+  /** Key of the vision input currently applied; the KV cache is reused only while it is unchanged. */
+  _visionKey() {
+    return this._visionBias() ? `live:${this._visionVersion}` : "none";
+  }
+
+  setVisionMode(mode) {
+    this.visionMode = mode === "blank" ? "blank" : "live";
+    this._visionVersion = (this._visionVersion || 0) + 1;
+    if (this._worker && !this._isInsideWorker) {
+      void this._callWorker("setVisionMode", { mode: this.visionMode }).catch(() => {});
+    }
+    return this.visionMode;
+  }
+
   ingestRetinalRgba96(rgbaBytes, source = "eye_viewfinder") {
+    // With an off-thread worker the worker's engine generates the replies, so the frame is sent there too (before,
+    // only the main-thread copy was updated and the frame never reached generation).
+    if (this._worker && !this._isInsideWorker) {
+      const copy = new Uint8Array(rgbaBytes.length);
+      copy.set(rgbaBytes);
+      void this._callWorker("ingestRetina", { rgba: copy, source }).catch(() => {});
+      // keep going: the main-thread copy still generates for bootstrap weights (generateReply's worker condition)
+    }
     const wv = this.tensors["vision0.Wv"];
     const wf = this.tensors["vision0.Wf"];
     const dm = this.spec.DM;
@@ -3326,6 +3395,8 @@ export class KinderaBrowserEngine {
     }
     this.liveRetinalVec.set(patches);
     this.visionSource = source;
+    this._visionFrames = (this._visionFrames || 0) + 1;
+    this._visionVersion = (this._visionVersion || 0) + 1;
     const nf = this.lastNf;
     if (nf && nf.length === dm) {
       let nfNorm = 0;
@@ -3349,6 +3420,7 @@ export class KinderaBrowserEngine {
       }
       this.visionFeMse = mse / 384;
       this.visionUpdates += 1;
+      this._visionVersion = (this._visionVersion || 0) + 1; // Wv changed
       this.staticTensorStats.delete("vision0.Wv");
       this.staticTensorStats.delete("vision0.Wf");
     }

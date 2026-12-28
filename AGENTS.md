@@ -47,12 +47,25 @@ or tell the owner what is true.
 
 * **Terminology.** **Simulation agent**: a model running inside the game harness together with what the harness gives it (its board prompt and eye input, its memory/KV context, and the order parser/rules pipeline that turns its text into moves). Lily, the twin and the non-twin partner are simulation agents; "model" means the weights alone (e.g. `hair-trigger-lily-85m`). Hand-written reference players are not simulation agents.
 
-* **Vision is not trained and, in the browser engine, not wired in.** The 96x96 eye image is pooled to a 384-number vector and
-  meant to enter layer 0 through `vision0.Wv`. The Python server (`kindera_server.py`) adds it to the input embedding; the
-  browser engine (`webgpu-bpe-engine.mjs`) computes `liveRetinalVec` but never reads it, and updates a main-thread copy of the
-  engine rather than the worker. The Hair Trigger model was fine-tuned on text only. Until a live-vs-blank-eyes ablation shows an
-  effect, call it a text model. Plan: wire it into the worker, generate synthetic (frame, board text, order) data where the image
-  carries information the text does not, train, then ablate.
+* **Vision is wired into the browser engine but not trained** (checked 2026-12-28). The 96x96 eye image is pooled to a
+  384-number vector, `liveRetinalVec`. `liveRetinalVec · vision0.Wv` is added to every token's input embedding in the
+  engine's inference paths (`_buildTokenPosEmbedBatch`, `_stepSingleTokenCpu`, `_stepSingleTokenAsync`).
+  * Frames are forwarded to the LLM worker that generates. The KV cache is re-prefilled when the vision input changes.
+  * Settings → 👁 Vision input: live eyes (default) or blank eyes (diagnostic, no visual input).
+  * The Python server path (`kindera_server.py`) is not in this repo, so the browser math was matched to this file's
+    description ("adds it to the input embedding"), not to that source.
+  * The local Hair Trigger SFT checkpoints (`lily_ht_sft_85m.npz`, `lily_ht_v3_sel_85m.npz`, 91 tensors each) contain
+    no `vision0.*` tensors. The engine builds `vision0.Wv` at load from token embeddings ×0.015 and adapts it online.
+    The training network (`emergent_game_bpe.sel`) has no vision input. So this is a text model with an untrained
+    visual bias.
+  * **Ablation:** 24 held-out boards, `lily_ht_v3_sel_85m.npz`, same sampling seed per board, eye frames were a
+    top-down proxy render (not the in-game eye camera), `src/training/vision_ablation.mjs`.
+    * Agreement with the reference: blank 18/24, live 18/24 (one gained, one lost).
+    * Valid orders: blank 24/24, live 23/24.
+    * The order kind changed on 5/24 boards and the reply text on 9/24.
+
+    So vision perturbs the output but did not help on this small sample. Training it is the modality attenuation
+    plan.
 * **Avatar motion has three sources:** a learned 14-gesture readout from the model's layers (`motor0.Wm`, partly hand-initialised and
   read from the finished order text), keyword matching on text for some gestures, and procedural blinks, breathing, gaze and lip sync.
   Do not describe it as only one of these.
