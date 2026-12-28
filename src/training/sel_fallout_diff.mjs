@@ -24,7 +24,7 @@ import {
 import { sel_terrain_seeded_js } from "../../files/avatar/sel_ballistics_webgl.js";
 import { mulberry32, writeNpz, readNpz, findSel2Metal } from "./sel_io.mjs";
 import { buildRulesLibrary } from "./sel_rules_diff.mjs";
-import { NC, encodeCraters } from "./sel_aim_diff.mjs";
+import { NC, encodeCraters, WS_DEF } from "./sel_aim_diff.mjs";
 
 /** mutateProgram: (text) => text, to plant a bug (the test checks the diff goes red). */
 export function runFalloutDiff({ shots = 300, seed = 1, backend = "cpu", sel2metal, mutateProgram = null } = {}) {
@@ -73,7 +73,7 @@ export function runFalloutDiff({ shots = 300, seed = 1, backend = "cpu", sel2met
     inputs.PR = { data: PR, shape: [N, 3] };
     inputs.CR = { data: CR, shape: [N, NC, 5] };
     writeNpz(join(dir, "in.npz"), inputs);
-    let prog = `${buildRulesLibrary()}\n-- GENERATED: one missile and its fallout per row\nM = mis3(SH, PR, CR)\n`;
+    let prog = `${buildRulesLibrary()}\n-- GENERATED: one missile and its fallout per row\n${WS_DEF}\nM = mis3(SH, col(SH, 3), col(SH, 5), PR, CR, WSN)\n`;
     if (mutateProgram) prog = mutateProgram(prog);
     writeFileSync(join(dir, "fallout.sel"), prog);
     const t0 = performance.now();
@@ -81,9 +81,10 @@ export function runFalloutDiff({ shots = 300, seed = 1, backend = "cpu", sel2met
       { stdio: ["ignore", "pipe", "pipe"], maxBuffer: 1 << 28 });
     const selMs = performance.now() - t0;
     const M = readNpz(join(dir, "out.npz")).M.data;
+    if (M.length !== N * 8) throw new Error(`unexpected output size ${M.length}`);
     const res = { shots: N, backend, selMs, hitSame: 0, falloutSame: 0, collateralNonMin: 0, highSea: 0, examples: [] };
     for (let n = 0; n < N; n++) {
-      const m = (j) => M[n * 6 + j];
+      const m = (j) => M[n * 8 + j];
       const j = js[n];
       const hitOk = [0, 1, 2].every((k) => Number(m(k).toFixed(2)) === j.hit[k]);
       const foOk = [0, 1, 2].every((k) => m(3 + k) === j.fo[k]);

@@ -6,11 +6,12 @@ import { fileURLToPath } from "node:url";
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 // JS rulebook vs the SEL port (src/sel/hair_trigger_rules.sel + hair_trigger_aim.sel): the economy tick, the basic orders,
-// single missiles and harden_silo (stages 0-4a). Needs the sel2metal binary (SEL2METAL=/path, ../sel2metal/build/sel2metal, or on
+// single missiles, harden_silo and salvos (stages 0-4b). Needs the sel2metal binary (SEL2METAL=/path, ../sel2metal/build/sel2metal, or on
 // PATH). Without it the tests are SKIPPED with a message, never passed: nothing was compared. A binary that divides
 // wrongly (beyond float64 rounding) is an ERROR, not a skip. The missile runs are small (an aim solve per game per step is slow in SEL); the
-// larger runs are in the README.
-describe("Hair Trigger — SEL rules port vs the JS rulebook (economy, basic orders, missiles)", async () => {
+// larger runs are in the README. Runs without salvos build the program with 1 missile row per game; a run with salvos
+// needs all 24 (HT_SALVO.maxMissiles), an aim solve each per game per step, so the salvo runs are smaller still.
+describe("Hair Trigger — SEL rules port vs the JS rulebook (economy, basic orders, missiles, salvos)", async () => {
   const diff = await import(join(repoRoot, "src", "training", "sel_rules_diff.mjs"));
   const sel2metal = diff.findSel2Metal();
   const skip = sel2metal ? false : "sel2metal binary not found (set SEL2METAL=/path/to/sel2metal): JS and SEL were NOT compared";
@@ -42,13 +43,26 @@ describe("Hair Trigger — SEL rules port vs the JS rulebook (economy, basic ord
     for (const code of [1, 2, 3]) assert.ok(winners.has(code), `winner code ${code} occurs`);
   });
 
-  it("matches the JS (to float64 rounding, VALUE_TOL) with missiles: 24 random games x 4 rounds, half the orders missiles (cpu, float64)", { skip }, () => {
-    const r = diff.runRulesDiff({ games: 24, rounds: 4, seed: 5, backend: "cpu", sel2metal, mode: "full" });
+  it("matches the JS (to float64 rounding, VALUE_TOL) with missiles: 24 random games x 4 rounds, half the orders single missiles (cpu, float64)", { skip }, () => {
+    const r = diff.runRulesDiff({ games: 24, rounds: 4, seed: 5, backend: "cpu", sel2metal, mode: "full", salvoShare: 0 });
+    assert.equal(r.salvoRows, 1, "no salvo drawn, so one missile row per game");
     assert.equal(r.mismatches, 0, `first differences: ${JSON.stringify(r.examples.slice(0, 3))}`);
     // The main missile paths must occur in this small run (full coverage is checked by the larger README runs).
     for (const k of ["fire", "fire_miss", "fire_no_ammo", "fire_abm_intercepted", "fire_laser_intercepted", "cut_water", "strike_reactor", "reactor_meltdown", "strike_silo", "harden_silo"]) {
       assert.ok(r.coverage[k], `outcome ${k} was not reached`);
     }
+  });
+
+  it("matches the JS with salvos: 8 random games x 1 round, every missile order a salvo (cpu, float64)", { skip }, () => {
+    const r = diff.runRulesDiff({ games: 8, rounds: 1, seed: 7, backend: "cpu", sel2metal, mode: "full", salvoShare: 1 });
+    assert.equal(r.salvoRows, 24);
+    assert.equal(r.mismatches, 0, `first differences: ${JSON.stringify(r.examples.slice(0, 3))}`);
+    // Measured on this seed: 9 salvos, 43 missiles; base hits, misses, laser and ABM intercepts, decoys, silo hits and
+    // kills, meltdowns, a turbine; and the no-ammo and no-silo failures.
+    const t = r.salvoTally;
+    assert.ok(t.salvos >= 5 && t.missiles >= 20, JSON.stringify(t));
+    for (const k of ["base", "miss", "laser", "abm", "decoyed", "silo_hit", "silo_killed", "meltdown"]) assert.ok(t[k] > 0, `salvo missiles: no ${k} (${JSON.stringify(t)})`);
+    for (const k of ["salvo_no_ammo", "salvo_no_silo"]) assert.ok(r.coverage[k], `outcome ${k} was not reached`);
   });
 
   it("still matches the economy tick alone (stages 0-1 mode)", { skip }, () => {
@@ -75,27 +89,38 @@ describe("Hair Trigger — SEL rules port vs the JS rulebook (economy, basic ord
   });
 
   it("goes red when a bug is planted in the SEL missile rules or the aim solver", { skip }, () => {
-    const run = (from: string, to: string) => diff.runRulesDiff({ games: 16, rounds: 2, seed: 5, sel2metal, mode: "full", mutateProgram: plant(from, to) });
+    const run = (from: string, to: string) => diff.runRulesDiff({ games: 16, rounds: 2, seed: 5, sel2metal, mode: "full", salvoShare: 0, mutateProgram: plant(from, to) });
     // the fire crater radius
     assert.ok(run("select(kfire(k) > 0, 4.6,", "select(kfire(k) > 0, 4.7,").perField["crater.radius"].mismatches > 0);
-    // strike_silo points for a hit that does not destroy the silo
-    assert.ok(run("select(wskany(W) > 0, 16, 9)", "select(wskany(W) > 0, 16, 8)").perField.reward.mismatches > 0);
+    // points for a fire order that hits (strike_silo's 9 -> 8 was used before salvos joined the draw; this run no longer
+    // has a strike_silo hit that does not destroy the silo)
+    assert.ok(run("kfire(k) * select(wmiss(W) < 24, 15,", "kfire(k) * select(wmiss(W) < 24, 14,").perField.reward.mismatches > 0);
     // the pattern search's step shrink factor (all four uses): changes the search path, so the aim and the hit point.
     // (A 3% change of the loss's height weight was NOT caught on this small run: most solved shots land almost on
     // target, so the search makes the same moves and the rounded result is the same.)
-    const shrink = diff.runRulesDiff({ games: 16, rounds: 2, seed: 5, sel2metal, mode: "full", mutateProgram: (p: string) => {
+    const shrink = diff.runRulesDiff({ games: 16, rounds: 2, seed: 5, sel2metal, mode: "full", salvoShare: 0, mutateProgram: (p: string) => {
       assert.ok(p.includes("* 0.52"), "mutation target missing: * 0.52");
       return p.replaceAll("* 0.52", "* 0.5");
     } });
     assert.ok(shrink.perField["crater.x"].mismatches > 0);
   });
 
+  it("goes red when a bug is planted in the SEL salvo rules", { skip }, () => {
+    const run = (from: string, to: string) => diff.runRulesDiff({ games: 8, rounds: 1, seed: 7, sel2metal, mode: "full", salvoShare: 1, mutateProgram: plant(from, to) });
+    // points for a salvo missile that hits the base
+    assert.ok(run("select(sbh(V) > 0, 15,", "select(sbh(V) > 0, 14,").perField.reward.mismatches > 0);
+    // the radius of the spiral that spreads repeated shots at one target (changes where they land). Changing the spiral
+    // angle 2.399963 -> 2.4 was NOT caught: it moves the aim point by about half a millimetre.
+    assert.ok(run("min(14, 7 * sqrt(ktj(PG)))", "min(14, 6 * sqrt(ktj(PG)))").perField["crater.x"].mismatches > 0);
+  });
+
   it("shrapnel lands on the map's own sea level, not a fixed -8.5 m (high-sea worlds; planted old clamp goes red)", { skip }, () => {
-    const opts = { games: 24, rounds: 4, seed: 5, sel2metal, mode: "full", seaLevel: 6 };
+    // seed 4: the first seed (of 1-4) without salvos where an intercept lands where the old clamp changes the fallout
+    const opts = { games: 24, rounds: 4, seed: 4, sel2metal, mode: "full", seaLevel: 6, salvoShare: 0 };
     const r = diff.runRulesDiff(opts);
     assert.ok(r.coverage.fire_abm_intercepted || r.coverage.cut_water_abm_intercepted || Object.keys(r.coverage).some((k) => /abm_intercepted/.test(k)), "an ABM intercept (shrapnel) occurs");
     assert.equal(r.mismatches, 0, `first differences: ${JSON.stringify(r.examples.slice(0, 3))}`);
-    const old = diff.runRulesDiff({ ...opts, mutateProgram: plant("max(sea[n], terrain_seeded(", "max(0 - 8.5, terrain_seeded(") });
+    const old = diff.runRulesDiff({ ...opts, mutateProgram: plant("max(WS[n, 7], terrain_seeded(", "max(0 - 8.5 + 0 * WS[n, 7], terrain_seeded(") });
     assert.ok(old.mismatches > 0, "the pre-fix -8.5 m clamp is caught");
   });
   // ABM shrapnel on its own: the full-game runs reach an intercept only a few times per run. The old fixed -8.5 m
@@ -106,7 +131,7 @@ describe("Hair Trigger — SEL rules port vs the JS rulebook (economy, basic ord
     assert.ok(r.highSea >= 50, `too few high-sea maps (${r.highSea})`);
     assert.equal(r.hitSame, r.shots, JSON.stringify(r.examples));
     assert.equal(r.falloutSame, r.shots, JSON.stringify(r.examples));
-    const old = runFalloutDiff({ shots: 300, seed: 1, sel2metal, mutateProgram: plant("max(sea[n], terrain_seeded", "max(0 - 8.5 + 0 * sea[n], terrain_seeded") });
+    const old = runFalloutDiff({ shots: 300, seed: 1, sel2metal, mutateProgram: plant("max(WS[n, 7], terrain_seeded", "max(0 - 8.5 + 0 * WS[n, 7], terrain_seeded") });
     assert.ok(old.falloutSame < old.shots, "a fixed -8.5 m sea level for the fragments must be caught");
   });
 });

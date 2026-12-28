@@ -14,7 +14,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { createHairTriggerWorld, solvePureSelArgminAim } from "../web/browser-arena.mjs";
+import { createHairTriggerWorld, solvePureSelArgminAim, hairTriggerSeaLevel } from "../web/browser-arena.mjs";
 import { sel_terrain_seeded_js } from "../../files/avatar/sel_ballistics_webgl.js";
 import { mulberry32, writeNpz, readNpz, findSel2Metal } from "./sel_io.mjs";
 
@@ -27,9 +27,9 @@ export const NC = 15;
 export function hatDefinition(nc = NC) {
   const d2 = (i) => `((XQ[n, k] - CR[n, ${i}, 0])^2 + (ZQ[n, k] - CR[n, ${i}, 1])^2)`;
   const r2 = (i) => `max(0.5, CR[n, ${i}, 2]^2)`;
-  let h = "terrain_seeded(XQ[n, k], ZQ[n, k], tseed[n], tc0[n], tc1[n], tc2[n])";
+  let h = "terrain_seeded(XQ[n, k], ZQ[n, k], WS[n, 3], WS[n, 4], WS[n, 5], WS[n, 6])";
   for (let i = 0; i < nc; i++) h = `(${h} - CR[n, ${i}, 4] * (${d2(i)} < ${r2(i)} * 4.0) * CR[n, ${i}, 3] * exp((0 - ${d2(i)}) / (0.65 * ${r2(i)})))`;
-  return `hat(XQ, ZQ, CR)[n, k] = ${h}`;
+  return `hat(XQ, ZQ, CR, WS)[n, k] = ${h}`;
 }
 
 export function buildAimProgram(extra = "") {
@@ -41,6 +41,9 @@ export function buildAimProgram(extra = "") {
     extra,
   ].join("\n");
 }
+
+/** The per-row map inputs WSN [N, 8] (see hair_trigger_aim.sel), from the per-shot inputs of these checks. */
+export const WS_DEF = "WSN[n, j: 0..7] = (j = 0) * wind_w0[n] + (j = 1) * wind_wz0[n] + (j = 2) * wind_swirl[n] + (j = 3) * tseed[n] + (j = 4) * tc0[n] + (j = 5) * tc1[n] + (j = 6) * tc2[n] + (j = 7) * sea[n]";
 
 /** Craters as the [NC, 5] slots: right-aligned (oldest first), empty slots first. */
 export function encodeCraters(craters) {
@@ -54,7 +57,7 @@ export function encodeCraters(craters) {
 export function runAimDiff({ shots = 200, seed = 1, backend = "cpu", sel2metal, keepDir = false } = {}) {
   const rng = mulberry32(seed);
   const N = shots;
-  const cols = ["SX", "SY", "SZ", "TX", "TY", "TZ", "wind_w0", "wind_wz0", "wind_swirl", "tseed", "tc0", "tc1", "tc2"];
+  const cols = ["SX", "SY", "SZ", "TX", "TY", "TZ", "wind_w0", "wind_wz0", "wind_swirl", "tseed", "tc0", "tc1", "tc2", "sea"];
   const data = Object.fromEntries(cols.map((c) => [c, new Float64Array(N)]));
   const CR = new Float64Array(N * NC * 5);
   const js = [];
@@ -76,7 +79,7 @@ export function runAimDiff({ shots = 200, seed = 1, backend = "cpu", sel2metal, 
       craters.push({ x: tx + rng() * 60 - 30, y: 0, z: tz + rng() * 60 - 30, radius: [4.6, 8.5, 10.5, 16][kind], depth: [2.4, 3.2, 4.0, 5.5][kind] });
     }
     const v = { SX: sx, SY: sy, SZ: sz, TX: tx, TY: ty, TZ: tz, wind_w0: w.wind_w0, wind_wz0: w.wind_wz0, wind_swirl: w.wind_swirl,
-      tseed: w.terrain_seed, tc0: w.terrain_c0, tc1: w.terrain_c1, tc2: w.terrain_c2 };
+      tseed: w.terrain_seed, tc0: w.terrain_c0, tc1: w.terrain_c1, tc2: w.terrain_c2, sea: hairTriggerSeaLevel(w) };
     for (const c of cols) data[c][n] = v[c];
     CR.set(encodeCraters(craters), n * NC * 5);
     js.push(solvePureSelArgminAim(sx, sy, sz, tx, ty, tz, w.wind_w0, w.wind_wz0, w.wind_swirl, craters, w.terrain_seed, w.terrain_c0, w.terrain_c1, w.terrain_c2));
@@ -86,7 +89,7 @@ export function runAimDiff({ shots = 200, seed = 1, backend = "cpu", sel2metal, 
     const inputs = Object.fromEntries(cols.map((c) => [c, { data: data[c], shape: [N] }]));
     inputs.CR = { data: CR, shape: [N, NC, 5] };
     writeNpz(join(dir, "in.npz"), inputs);
-    writeFileSync(join(dir, "aim.sel"), buildAimProgram("AIM = aimsolve(SX, SY, SZ, TX, TY, TZ, CR)\nFIN = aimarc(SX, SY, SZ, CR, aimsolve(SX, SY, SZ, TX, TY, TZ, CR))\n"));
+    writeFileSync(join(dir, "aim.sel"), buildAimProgram(`${WS_DEF}\nAIM = aimsolve(SX, SY, SZ, TX, TY, TZ, CR, WSN)\nFIN = aimarc(SX, SY, SZ, CR, WSN, aimsolve(SX, SY, SZ, TX, TY, TZ, CR, WSN))\n`));
     const t0 = performance.now();
     execFileSync(sel2metal, ["run", join(dir, "aim.sel"), "AIM", "FIN", "--data", join(dir, "in.npz"), "--backend", backend, "--out", join(dir, "out.npz")],
       { stdio: ["ignore", "pipe", "pipe"], maxBuffer: 1 << 28 });

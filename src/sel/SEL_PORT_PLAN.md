@@ -37,6 +37,16 @@ JavaScript rulebook stays the **reference** until a differential test proves the
 
 ## Status (update when a stage lands)
 
+* **Stage 4b (salvos): done (2026-12-28).** `hairTriggerSalvoPlan` (n = min(ammo, energy / fireEnergy, 24); ready
+  silos round-robin; targets base, revealed online silos and the reactor, cycled, repeats offset on the golden-angle
+  spiral) and the salvo branch of `executeHairTriggerSideAction` (every missile its own deviation, all aimed and flown
+  against the order-time craters, then resolved in order: ABM, laser, decoy, reactor/silo/turbine impacts, base hits).
+  All missiles of a step, single shots included, are one batch of B x SM rows (`batch` in the rules), resolved by a
+  24-step loop (`sloop`). Measured on cpu: **0 of 45,120 values differ** (48 games x 2 rounds, 70% of missile orders
+  salvos, 45 salvos, 245 missiles), plus two 8-game runs with only salvos. Not reached: `salvo_no_energy`. Salvos over
+  15 missiles cannot happen in play. **Cost:** 24 rows per game make a step about 10x slower than 1 row (474 s vs 57 s
+  for 24 games x 4 rounds); the harness uses 1 row when no salvo is drawn. Also: the map inputs of the aim solver are
+  per row now (`WS`, [N, 8]) instead of globals, so one batch can mix games.
 * **Stage 4a (strike_silo, harden_silo): done (2026-12-28).** `strike_silo` (target: `_htSiloTargetIndex`, a
   revealed non-main silo, online first; hit radius `HT_SILO.hitRadius`; outcome from whether this order hit any enemy
   silo) and `harden_silo`. Measured on `--backend cpu`: **0 of 639,200 values differ** over 200 random games x 8 rounds
@@ -122,8 +132,8 @@ JavaScript rulebook stays the **reference** until a differential test proves the
   * **Speed: SEL is far slower than the JS for missiles.** 200 games x 16 steps: sel2metal process 369 s on cpu, JS
     26 s. The aim solve dominates (every step solves for every game, also when nobody fires, because both branches of a
     select are evaluated).
-* **Next: stage 4b** (salvos): up to 24 missiles per order, an aim solve each, resolved one after another (a scan
-  inside the step). Expect it to be slow in SEL (every step would solve 24 aims per game).
+* **Next: stage 5** (building silos, reactors and turbines, with the placement rules). Speed is the open problem:
+  every row of the missile batch is an aim solve per game per step, used or not.
 
 ## Design principles
 
