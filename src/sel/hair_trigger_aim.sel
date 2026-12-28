@@ -14,7 +14,8 @@
 --
 -- Shapes: shots n (one per game later); candidates k. Arc state A[t] is [N, K, 8].
 -- Craters CR [N, NC, 5]: x, z, radius, depth, occupied; slots in list order (oldest first, empty slots first).
--- Static inputs: wind_w0, wind_wz0, wind_swirl, tseed, tc0, tc1, tc2 [N].
+-- Per-row map inputs WS [N, 8]: 0 wind_w0, 1 wind_wz0, 2 wind_swirl, 3 tseed, 4 tc0, 5 tc1, 6 tc2, 7 sea (mean sea level).
+-- They are an argument, not global inputs, so the same functions run on one row per game or on one row per salvo missile.
 
 PI = 3.141592653589793
 -- Number(v.toFixed(2)): half away from zero
@@ -27,21 +28,21 @@ hyp(a, c) = sqrt((abs(a) / select(max(abs(a), abs(c)) > 0, max(abs(a), abs(c)), 
 ac(A, j)[n, k] = A[n, k, j]
 pk8(a0, a1, a2, a3, a4, a5, a6, a7)[n, k, j: 0..7] = (j = 0) * a0[n, k] + (j = 1) * a1[n, k] + (j = 2) * a2[n, k] + (j = 3) * a3[n, k] + (j = 4) * a4[n, k] + (j = 5) * a5[n, k] + (j = 6) * a6[n, k] + (j = 7) * a7[n, k]
 bk(v, M)[n, k] = v[n] + 0 * M[n, k]
-wxa(A)[n, k] = wx(A[n, k, 0], A[n, k, 1], A[n, k, 2], wind_w0[n], wind_wz0[n], wind_swirl[n])
-wya(A)[n, k] = wy(A[n, k, 0], A[n, k, 1], A[n, k, 2], wind_w0[n], wind_wz0[n], wind_swirl[n])
-wza(A)[n, k] = wz(A[n, k, 0], A[n, k, 1], A[n, k, 2], wind_w0[n], wind_wz0[n], wind_swirl[n])
+wxa(A, WS)[n, k] = wx(A[n, k, 0], A[n, k, 1], A[n, k, 2], WS[n, 0], WS[n, 1], WS[n, 2])
+wya(A, WS)[n, k] = wy(A[n, k, 0], A[n, k, 1], A[n, k, 2], WS[n, 0], WS[n, 1], WS[n, 2])
+wza(A, WS)[n, k] = wz(A[n, k, 0], A[n, k, 1], A[n, k, 2], WS[n, 0], WS[n, 1], WS[n, 2])
 ainit(SX, SY, SZ, EL, AZ, SP) = pk8(bk(SX, EL), bk(SY, EL), bk(SZ, EL), SP * cos((EL * PI) / 180) * cos((AZ * PI) / 180), SP * sin((EL * PI) / 180), SP * cos((EL * PI) / 180) * sin((AZ * PI) / 180), 1 + 0 * EL, 0 * EL)
 -- JS: px += vx * dt (position first, wind read at the old position), then vx += drag * (wx - vx) * dt.
 nxa(A) = ac(A, 0) + ac(A, 3) * dt
 nya(A) = ac(A, 1) + ac(A, 4) * dt
 nza(A) = ac(A, 2) + ac(A, 5) * dt
-gha(A, CR) = hat(nxa(A), nza(A), CR)
+gha(A, CR, WS) = hat(nxa(A), nza(A), CR, WS)
 -- GH = the ground under the new position, computed once per step and passed in (each call is lowered separately).
 hitnow(A, GH, t) = ac(A, 6) * (t > 6) * (nya(A) <= GH)
-astep2(A, t, GH) = pk8(select(ac(A, 6) > 0, nxa(A), ac(A, 0)), select(ac(A, 6) > 0, nya(A), ac(A, 1)), select(ac(A, 6) > 0, nza(A), ac(A, 2)), select(ac(A, 6) > 0, ac(A, 3) + drag * (wxa(A) - ac(A, 3)) * dt, ac(A, 3)), select(ac(A, 6) > 0, ac(A, 4) + ((0 - g) + drag * (wya(A) - ac(A, 4))) * dt, ac(A, 4)), select(ac(A, 6) > 0, ac(A, 5) + drag * (wza(A) - ac(A, 5)) * dt, ac(A, 5)), ac(A, 6) * (1 - hitnow(A, GH, t)), select(ac(A, 6) > 0, GH, ac(A, 7)))
-astep(A, CR, t) = astep2(A, t, gha(A, CR))
-arc(SX, SY, SZ, EL, AZ, SP, CR) = A[H]
-  where A[t: 0..H] = astep(A[t-1], CR, t), A[0] = ainit(SX, SY, SZ, EL, AZ, SP)
+astep2(A, t, GH, WS) = pk8(select(ac(A, 6) > 0, nxa(A), ac(A, 0)), select(ac(A, 6) > 0, nya(A), ac(A, 1)), select(ac(A, 6) > 0, nza(A), ac(A, 2)), select(ac(A, 6) > 0, ac(A, 3) + drag * (wxa(A, WS) - ac(A, 3)) * dt, ac(A, 3)), select(ac(A, 6) > 0, ac(A, 4) + ((0 - g) + drag * (wya(A, WS) - ac(A, 4))) * dt, ac(A, 4)), select(ac(A, 6) > 0, ac(A, 5) + drag * (wza(A, WS) - ac(A, 5)) * dt, ac(A, 5)), ac(A, 6) * (1 - hitnow(A, GH, t)), select(ac(A, 6) > 0, GH, ac(A, 7)))
+astep(A, CR, WS, t) = astep2(A, t, gha(A, CR, WS), WS)
+arc(SX, SY, SZ, EL, AZ, SP, CR, WS) = A[H]
+  where A[t: 0..H] = astep(A[t-1], CR, WS, t), A[0] = ainit(SX, SY, SZ, EL, AZ, SP)
 -- The JS `hit`: where it landed (ground there), or, if it never landed, the last recorded point (t = H).
 hitx(A) = r2(ac(A, 0))
 hity(A) = r2(select(ac(A, 6) > 0, max(ac(A, 7), ac(A, 1)), ac(A, 7)))
@@ -76,7 +77,7 @@ caz(Q, q) = select(qdim(q) = 1, qc(Q, 1) + qsgn(q) * qc(Q, 5), qc(Q, 1))
 csp(Q, q) = select(qdim(q) = 2, max(30, min(240, qc(Q, 2) + qsgn(q) * qc(Q, 6))), qc(Q, 2))
 -- The trial's loss L is computed ONCE (qtrial) and passed in: sel2metal lowers every function call separately, so a
 -- helper that called the trajectory itself would rebuild the 440-step scan each time it is used.
-qtrial(Q, q, SX, SY, SZ, TX, TY, TZ, CR) = sq(loss(arc(SX, SY, SZ, col1(cel(Q, q)), col1(caz(Q, q)), col1(csp(Q, q)), CR), TX, TY, TZ, col1(csp(Q, q))))
+qtrial(Q, q, SX, SY, SZ, TX, TY, TZ, CR, WS) = sq(loss(arc(SX, SY, SZ, col1(cel(Q, q)), col1(caz(Q, q)), col1(csp(Q, q)), CR, WS), TX, TY, TZ, col1(csp(Q, q))))
 qbetter(Q, L) = (1 - qc(Q, 8)) * (L < qc(Q, 3))
 -- improved flag after this trial (reset at the start of an iteration)
 qimp(Q, q, L) = max(select(qsub(q) = 0, 0, qc(Q, 7)), qbetter(Q, L))
@@ -85,10 +86,10 @@ qshrink(Q, q, L) = (1 - qc(Q, 8)) * (qsub(q) = 5) * (qimp(Q, q, L) = 0)
 qupd(Q, q, L, BT, SH) = pk9(select(BT > 0, cel(Q, q), qc(Q, 0)), select(BT > 0, caz(Q, q), qc(Q, 1)), select(BT > 0, csp(Q, q), qc(Q, 2)), select(BT > 0, L, qc(Q, 3)), select(SH > 0, qc(Q, 4) * 0.52, qc(Q, 4)), select(SH > 0, qc(Q, 5) * 0.52, qc(Q, 5)), select(SH > 0, qc(Q, 6) * 0.52, qc(Q, 6)), qimp(Q, q, L), max(qc(Q, 8), SH * (qc(Q, 6) * 0.52 < 0.08)))
 qstep(Q, q, L) = qupd(Q, q, L, qbetter(Q, L), qshrink(Q, q, L))
 qinit(GL, EL, AZ, SP) = pk9(pickk(EL, firstmin(GL)), pickk(AZ, firstmin(GL)), pickk(SP, firstmin(GL)), minl(GL), 4.0 + 0 * minl(GL), 3.2 + 0 * minl(GL), 8.0 + 0 * minl(GL), 0 * minl(GL), 0 * minl(GL))
-gridloss(SX, SY, SZ, TX, TY, TZ, CR, EL, AZ, SP) = loss(arc(SX, SY, SZ, EL, AZ, SP, CR), TX, TY, TZ, SP)
-aimgrid(SX, SY, SZ, TX, TY, TZ, CR, EL, AZ, SP) = qinit(gridloss(SX, SY, SZ, TX, TY, TZ, CR, EL, AZ, SP), EL, AZ, SP)
+gridloss(SX, SY, SZ, TX, TY, TZ, CR, WS, EL, AZ, SP) = loss(arc(SX, SY, SZ, EL, AZ, SP, CR, WS), TX, TY, TZ, SP)
+aimgrid(SX, SY, SZ, TX, TY, TZ, CR, WS, EL, AZ, SP) = qinit(gridloss(SX, SY, SZ, TX, TY, TZ, CR, WS, EL, AZ, SP), EL, AZ, SP)
 -- The solved aim [N, 9] (columns as Q). el/az/spd are the unrounded best values; the JS reports them toFixed(2).
-aimsolve(SX, SY, SZ, TX, TY, TZ, CR) = Q[96]
-  where Q[q: 0..96] = qstep(Q[q-1], q, qtrial(Q[q-1], q, SX, SY, SZ, TX, TY, TZ, CR)), Q[0] = aimgrid(SX, SY, SZ, TX, TY, TZ, CR, gel(baseaz(SX, SZ, TX, TZ)), gaz(baseaz(SX, SZ, TX, TZ)), gsp(vguess(SX, SZ, TX, TZ)))
+aimsolve(SX, SY, SZ, TX, TY, TZ, CR, WS) = Q[96]
+  where Q[q: 0..96] = qstep(Q[q-1], q, qtrial(Q[q-1], q, SX, SY, SZ, TX, TY, TZ, CR, WS)), Q[0] = aimgrid(SX, SY, SZ, TX, TY, TZ, CR, WS, gel(baseaz(SX, SZ, TX, TZ)), gaz(baseaz(SX, SZ, TX, TZ)), gsp(vguess(SX, SZ, TX, TZ)))
 -- The final arc of a solved aim QF (from aimsolve), [N, 1, 8].
-aimarc(SX, SY, SZ, CR, QF) = arc(SX, SY, SZ, col1(qc(QF, 0)), col1(qc(QF, 1)), col1(qc(QF, 2)), CR)
+aimarc(SX, SY, SZ, CR, WS, QF) = arc(SX, SY, SZ, col1(qc(QF, 0)), col1(qc(QF, 1)), col1(qc(QF, 2)), CR, WS)

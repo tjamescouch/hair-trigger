@@ -1,16 +1,16 @@
--- Hair Trigger rules in SEL. Stages 0-4a of src/sel/SEL_PORT_PLAN.md: the economy tick, the basic orders, single
--- missiles (fire, fire with explicit angle/azimuth/power, cut_water, strike_reactor, strike_silo) with laser, decoy and
--- ABM intercepts, shrapnel fallout, and impacts on reactors, silos and turbines; and harden_silo.
+-- Hair Trigger rules in SEL. Stages 0-4b of src/sel/SEL_PORT_PLAN.md: the economy tick, the basic orders, single
+-- missiles (fire, fire with explicit angle/azimuth/power, cut_water, strike_reactor, strike_silo) and salvos, with
+-- laser, decoy and ABM intercepts, shrapnel fallout, and impacts on reactors, silos and turbines; and harden_silo.
 --
 -- Mirrors, in src/web/browser-arena.mjs:
 --   advanceHairTriggerRoundEconomy (+ _htAdvancePower, hairTriggerWindOutput, _htAdvanceSilos, _htAdvanceLasers)
 --   executeHairTriggerSideAction for: silence, reject_diplomacy, hold_fire, invalid_order, harvest, pump_water,
 --     craft_ammo, build_harvester, build_tank, train_troops, build_city, abm_defense (arming), ground_offensive,
---     diplomacy, move_north, move_south, fire, cut_water, strike_reactor, strike_silo, harden_silo; and its `finalize`.
---   hairTriggerPickLaunchSilo, _htMarkFired, _htReactorTargetIndex, _htSiloTargetIndex, _htLaserOrDecoy, _htResolveReactorImpact
+--     diplomacy, move_north, move_south, fire, cut_water, strike_reactor, strike_silo, harden_silo, salvo; and its `finalize`.
+--   hairTriggerPickLaunchSilo, hairTriggerSalvoPlan, _htMarkFired, _htReactorTargetIndex, _htSiloTargetIndex, _htLaserOrDecoy, _htResolveReactorImpact
 --     (+ _htResolveReactorOnly, _htResolveSiloImpact, _htResolveTurbineImpact), simulateAbmInterceptShrapnelFallout.
 --   The aim solver and the trajectory are in hair_trigger_aim.sel.
--- NOT ported yet: salvos (stage 4b), building silos/reactors/turbines and placement (stage 5), faction specials (drones,
+-- NOT ported yet: building silos/reactors/turbines and placement (stage 5), faction specials (drones,
 -- decoy launches, lasers as orders, heavy tanks, precision), wrong-tree checks, stopping play at `done` (stage 7).
 -- The JavaScript stays the reference rulebook; src/training/sel_rules_diff.mjs runs both and compares every field.
 --
@@ -155,9 +155,6 @@ pk6(a0, a1, a2, a3, a4, a5)[b, j: 0..5] = (j = 0) * a0[b] + (j = 1) * a1[b] + (j
 pk3(a0, a1, a2)[b, j: 0..2] = (j = 0) * a0[b] + (j = 1) * a1[b] + (j = 2) * a2[b]
 -- The acting side's shot, per game: [B, 6] = SX, SY, SZ, TX, TY, TZ.
 shot(X, k, mi) = pk6(sumside(mi * sposx(X, lsilo(X))), sumside(mi * shy(X, k)), sumside(mi * sposz(X, lsilo(X))), sumside(mi * tgx(X, k)), sumside(mi * tgy(X, k)), sumside(mi * tgz(X, k)))
--- Flight parameters [B, 3]: the solved aim, or the order's own angle / azimuth (default: bearing from the launch silo to
--- the enemy base) / power.
-fparams(SH, kg, EX, QF) = pk3(select(kg = A_fire_coords, col(EX, 0), qc(QF, 0)), select(kg = A_fire_coords, select(col(EX, 2) > 0, col(EX, 1), (atan2(col(SH, 5) - col(SH, 2), col(SH, 3) - col(SH, 0)) * 180) / PI), qc(QF, 1)), select(kg = A_fire_coords, col(EX, 3), qc(QF, 2)))
 
 -- ---- the recorded trajectory (integratePureSel3dArc's `pts`), needed by the shrapnel fallout --------------------
 -- R components: 0-7 as the aim's arc, 8 = number of recorded points, 9-17 = recorded points number I-1, I, I+1.
@@ -166,13 +163,13 @@ pk18(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15, a16, 
 latch(R, PU, m, j, v) = select(PU * (ac(R, 8) = m) > 0, v, ac(R, j))
 rpush(R, GH, t) = ac(R, 6) * ((((t - 4 * floor(t / 4)) = 0) + (nya(R) <= GH)) > 0)
 rstep3(R, I, A2, PU, GH) = pk18(ac(A2, 0), ac(A2, 1), ac(A2, 2), ac(A2, 3), ac(A2, 4), ac(A2, 5), ac(A2, 6), ac(A2, 7), ac(R, 8) + PU, latch(R, PU, I - 1, 9, r2(nxa(R))), latch(R, PU, I - 1, 10, r2(max(GH, nya(R)))), latch(R, PU, I - 1, 11, r2(nza(R))), latch(R, PU, I, 12, r2(nxa(R))), latch(R, PU, I, 13, r2(max(GH, nya(R)))), latch(R, PU, I, 14, r2(nza(R))), latch(R, PU, I + 1, 15, r2(nxa(R))), latch(R, PU, I + 1, 16, r2(max(GH, nya(R)))), latch(R, PU, I + 1, 17, r2(nza(R))))
-rstep2(R, t, I, GH) = rstep3(R, I, astep2(R, t, GH), rpush(R, GH, t), GH)
-rstep(R, CR, t, I) = rstep2(R, t, I, gha(R, CR))
+rstep2(R, t, I, GH, WS) = rstep3(R, I, astep2(R, t, GH, WS), rpush(R, GH, t), GH)
+rstep(R, CR, WS, t, I) = rstep2(R, t, I, gha(R, CR, WS), WS)
 -- point 0 is the launch point (rounded); it is latched when I - 1 = 0
 rinit2(A0, SX, SY, SZ, I) = pk18(ac(A0, 0), ac(A0, 1), ac(A0, 2), ac(A0, 3), ac(A0, 4), ac(A0, 5), ac(A0, 6), ac(A0, 7), 1 + 0 * I, (I = 1) * r2(bk(SX, I)), (I = 1) * r2(bk(SY, I)), (I = 1) * r2(bk(SZ, I)), 0 * I, 0 * I, 0 * I, 0 * I, 0 * I, 0 * I)
 -- I: [N, K] index of the middle point to latch (pass -9 to latch nothing)
-arcrec(SX, SY, SZ, EL, AZ, SP, CR, I) = R[H]
-  where R[t: 0..H] = rstep(R[t-1], CR, t, I), R[0] = rinit2(ainit(SX, SY, SZ, EL, AZ, SP), SX, SY, SZ, I)
+arcrec(SX, SY, SZ, EL, AZ, SP, CR, WS, I) = R[H]
+  where R[t: 0..H] = rstep(R[t-1], CR, WS, t, I), R[0] = rinit2(ainit(SX, SY, SZ, EL, AZ, SP), SX, SY, SZ, I)
 
 -- ---- simulateAbmInterceptShrapnelFallout (24 fragments, at most 120 steps of 0.08 s) ----------------------------
 -- V8 Math.hypot with three arguments: scaled by the largest, Kahan-summed in argument order.
@@ -189,18 +186,18 @@ fdrag(i) = select(fheavy(i) > 0, 0.30, 0.55)
 -- F components: 0 x, 1 y, 2 z, 3 vx, 4 vy, 5 vz, 6 live (1 until it lands)
 fc(F, j)[n, i] = F[n, i, j]
 finit(PH, FX, FY, FZ)[n, i: 0..23, j: 0..6] = (j = 0) * PH[n, 0] + (j = 1) * PH[n, 1] + (j = 2) * PH[n, 2] + (j = 3) * (FX[n] * fcarry(i) + cos(faz(i)) * frad(i)) + (j = 4) * (FY[n] * (fcarry(i) * 0.45) + (fmod(i, 5) - 2) * 3.5) + (j = 5) * (FZ[n] * fcarry(i) + sin(faz(i)) * frad(i)) + (j = 6)
-fwx(F)[n, i] = wx(F[n, i, 0], F[n, i, 1], F[n, i, 2], wind_w0[n], wind_wz0[n], wind_swirl[n])
-fwy(F)[n, i] = wy(F[n, i, 0], F[n, i, 1], F[n, i, 2], wind_w0[n], wind_wz0[n], wind_swirl[n])
-fwz(F)[n, i] = wz(F[n, i, 0], F[n, i, 1], F[n, i, 2], wind_w0[n], wind_wz0[n], wind_swirl[n])
+fwx(F, WS)[n, i] = wx(F[n, i, 0], F[n, i, 1], F[n, i, 2], WS[n, 0], WS[n, 1], WS[n, 2])
+fwy(F, WS)[n, i] = wy(F[n, i, 0], F[n, i, 1], F[n, i, 2], WS[n, 0], WS[n, 1], WS[n, 2])
+fwz(F, WS)[n, i] = wz(F[n, i, 0], F[n, i, 1], F[n, i, 2], WS[n, 0], WS[n, 1], WS[n, 2])
 fdr(F)[n, i: 0..23] = fdrag(i) + 0 * F[n, i, 0]
 -- shrapnel lands on the water surface at the map's mean sea level (JS hairTriggerSeaLevel(w), since #50)
-fground(XX, ZZ)[n, i] = max(sea[n], terrain_seeded(XX[n, i], ZZ[n, i], tseed[n], tc0[n], tc1[n], tc2[n]))
+fground(XX, ZZ, WS)[n, i] = max(WS[n, 7], terrain_seeded(XX[n, i], ZZ[n, i], WS[n, 3], WS[n, 4], WS[n, 5], WS[n, 6]))
 -- JS order: wind at the old position; velocities first, then positions with the new velocities.
 fstep3(F, VX, VY, VZ, NX, NY, NZ, L)[n, i, j: 0..6] = (j = 0) * select(F[n, i, 6] > 0, NX[n, i], F[n, i, 0]) + (j = 1) * select(F[n, i, 6] > 0, NY[n, i], F[n, i, 1]) + (j = 2) * select(F[n, i, 6] > 0, NZ[n, i], F[n, i, 2]) + (j = 3) * select(F[n, i, 6] > 0, VX[n, i], F[n, i, 3]) + (j = 4) * select(F[n, i, 6] > 0, VY[n, i], F[n, i, 4]) + (j = 5) * select(F[n, i, 6] > 0, VZ[n, i], F[n, i, 5]) + (j = 6) * (F[n, i, 6] * (1 - L[n, i]))
-fstep2(F, VX, VY, VZ) = fstep3(F, VX, VY, VZ, fc(F, 0) + VX * 0.08, fc(F, 1) + VY * 0.08, fc(F, 2) + VZ * 0.08, fc(F, 6) * ((fc(F, 1) + VY * 0.08) <= fground(fc(F, 0) + VX * 0.08, fc(F, 2) + VZ * 0.08)))
-fstep(F) = fstep2(F, fc(F, 3) + (fwx(F) * 1.35 - fc(F, 3) * 0.12) * fdr(F) * 0.08, fc(F, 4) + ((0 - 26.5) + fwy(F) * 0.35) * 0.08, fc(F, 5) + (fwz(F) * 1.35 - fc(F, 5) * 0.12) * fdr(F) * 0.08)
-frags(PH, FX, FY, FZ) = F[120]
-  where F[t: 0..120] = fstep(F[t-1]), F[0] = finit(PH, FX, FY, FZ)
+fstep2(F, VX, VY, VZ, WS) = fstep3(F, VX, VY, VZ, fc(F, 0) + VX * 0.08, fc(F, 1) + VY * 0.08, fc(F, 2) + VZ * 0.08, fc(F, 6) * ((fc(F, 1) + VY * 0.08) <= fground(fc(F, 0) + VX * 0.08, fc(F, 2) + VZ * 0.08, WS)))
+fstep(F, WS) = fstep2(F, fc(F, 3) + (fwx(F, WS) * 1.35 - fc(F, 3) * 0.12) * fdr(F) * 0.08, fc(F, 4) + ((0 - 26.5) + fwy(F, WS) * 0.35) * 0.08, fc(F, 5) + (fwz(F, WS) * 1.35 - fc(F, 5) * 0.12) * fdr(F) * 0.08, WS)
+frags(PH, FX, FY, FZ, WS) = F[120]
+  where F[t: 0..120] = fstep(F[t-1], WS), F[0] = finit(PH, FX, FY, FZ)
 fwt(F)[n, i: 0..23] = select(i < 4, 2, 1) + 0 * F[n, i, 0]
 fnear(F, DX, DZ)[n, i] = (1 - F[n, i, 6]) * (hyp(F[n, i, 0] - DX[n], F[n, i, 2] - DZ[n]) < 165.0)
 fsums(F, NR)[n, j: 0..1] = (j = 0) * (+[i] NR[n, i] * fwt(F)[n, i]) + (j = 1) * (+[i] (1 - F[n, i, 6]) * (1 - NR[n, i]))
@@ -209,25 +206,101 @@ falloutw(S2, LEN) = pk3((LEN >= 3) * min(18, max(3, floor(0.5 + (col(S2, 0) * 1.
 falloutf(F, DX, DZ, LEN) = falloutw(fsums(F, fnear(F, DX, DZ)), LEN)
 pts3(R2, a)[n, j: 0..2] = R2[n, 0, a + j]
 -- direction from point I-1 to point I+1, normalised (tNorm >= 1e-4)
-fall2(R2, DX, DZ, LEN, TV, TN) = falloutf(frags(pts3(R2, 12), col(TV, 0) / TN, col(TV, 1) / TN, col(TV, 2) / TN), DX, DZ, LEN)
-fall1(R2, DX, DZ, LEN, TV) = fall2(R2, DX, DZ, LEN, TV, max(0.0001, hyp3(col(TV, 0), col(TV, 1), col(TV, 2))))
-fallout(R2, DX, DZ, LEN) = fall1(R2, DX, DZ, LEN, pk3(col(pts3(R2, 15), 0) - col(pts3(R2, 9), 0), col(pts3(R2, 15), 1) - col(pts3(R2, 9), 1), col(pts3(R2, 15), 2) - col(pts3(R2, 9), 2)))
+fall2(R2, DX, DZ, LEN, TV, TN, WS) = falloutf(frags(pts3(R2, 12), col(TV, 0) / TN, col(TV, 1) / TN, col(TV, 2) / TN, WS), DX, DZ, LEN)
+fall1(R2, DX, DZ, LEN, TV, WS) = fall2(R2, DX, DZ, LEN, TV, max(0.0001, hyp3(col(TV, 0), col(TV, 1), col(TV, 2))), WS)
+fallout(R2, DX, DZ, LEN, WS) = fall1(R2, DX, DZ, LEN, pk3(col(pts3(R2, 15), 0) - col(pts3(R2, 9), 0), col(pts3(R2, 15), 1) - col(pts3(R2, 9), 1), col(pts3(R2, 15), 2) - col(pts3(R2, 9), 2)), WS)
 
--- ---- the expensive part, once per step: M [B, 6] = hit x, y, z, collateralHp, citiesDamaged, unitsDamaged --------
+-- ---- the expensive part, once per step: all missiles of the order, as one batch of NS = B x SM rows -------------
+-- Row b * SM + k is missile k of game b. A salvo uses rows 0..n-1 of its game (hairTriggerSalvoPlan: n <= MAXMIS =
+-- HT_SALVO.maxMissiles); any other missile order uses row 0 (the single shot). Every row is flown, used or not: SEL
+-- evaluates both sides of a select, so one batch for both kinds is cheaper than a single shot plus a salvo.
+-- SM (rows per game) comes from the header: MAXMIS for the full rules. A program built with SM < MAXMIS plays a salvo
+-- with only its first SM missiles, so it is only correct for games that never order a salvo; the harness builds it
+-- with SM = 1 only when no salvo is drawn (and says so), because every row costs a full aim solve.
+-- MN [NS, 8] = hit x, y, z, collateralHp, citiesDamaged, unitsDamaged, defender x, z (the un-offset target, where the
+-- JS centres the fallout). Folded to MS [B, SM, 8].
 rlen(R1) = sq(ac(R1, 8))
 ridx(R1) = max(1, min(rlen(R1) - 2, floor(0.64 * (rlen(R1) - 1))))
-mis6(R1, FO) = pk6(sq(hitx(R1)), sq(hity(R1)), sq(hitz(R1)), col(FO, 0), col(FO, 1), col(FO, 2))
-mis5(R1, R2, SH) = mis6(R1, fallout(R2, col(SH, 3), col(SH, 5), rlen(R1)))
-mis4(SH, PR, R1, CR) = mis5(R1, arcrec(col(SH, 0), col(SH, 1), col(SH, 2), col1(col(PR, 0)), col1(col(PR, 1)), col1(col(PR, 2)), CR, col1(ridx(R1))), SH)
-mis3(SH, PR, CR) = mis4(SH, PR, arcrec(col(SH, 0), col(SH, 1), col(SH, 2), col1(col(PR, 0)), col1(col(PR, 1)), col1(col(PR, 2)), CR, col1(0 * col(SH, 0) - 9)), CR)
+pk8n(a0, a1, a2, a3, a4, a5, a6, a7)[b, j: 0..7] = (j = 0) * a0[b] + (j = 1) * a1[b] + (j = 2) * a2[b] + (j = 3) * a3[b] + (j = 4) * a4[b] + (j = 5) * a5[b] + (j = 6) * a6[b] + (j = 7) * a7[b]
+mis6(R1, FO, DX, DZ) = pk8n(sq(hitx(R1)), sq(hity(R1)), sq(hitz(R1)), col(FO, 0), col(FO, 1), col(FO, 2), DX, DZ)
+mis5(R1, R2, DX, DZ, WS) = mis6(R1, fallout(R2, DX, DZ, rlen(R1), WS), DX, DZ)
+mis4(SH, DX, DZ, PR, R1, CR, WS) = mis5(R1, arcrec(col(SH, 0), col(SH, 1), col(SH, 2), col1(col(PR, 0)), col1(col(PR, 1)), col1(col(PR, 2)), CR, WS, col1(ridx(R1))), DX, DZ, WS)
+-- SH [N, >=3] launch point; DX, DZ [N] the defender (fallout centre); PR [N, 3] flight elevation, azimuth, speed
+mis3(SH, DX, DZ, PR, CR, WS) = mis4(SH, DX, DZ, PR, arcrec(col(SH, 0), col(SH, 1), col(SH, 2), col1(col(PR, 0)), col1(col(PR, 1)), col1(col(PR, 2)), CR, WS, col1(0 * col(SH, 0) - 9)), CR, WS)
 -- Cannon accuracy (JS hairTriggerShotDeviation): pitch/yaw offsets in [-ACC_silo, +ACC_silo] degrees from exact
--- integer LCG arithmetic on (terrain seed, round, side, launch silo); DV [B, 3] = dEl, dAz, 0 of the acting side.
+-- integer LCG arithmetic on (terrain seed, round, side, launch silo + 4 x shot index); DV [B, 3] = dEl, dAz, 0 of the
+-- acting side for a single shot (shot index 0).
 lcgm(a) = a - 2147483647 * floor(a / 2147483647)
 hu(a) = lcgm(48271 * lcgm(48271 * a)) / 2147483647
 dvin(X, ax)[b, s: 0..1] = tseed[b] * 31 + g_rnd(X)[b] * 1009 + s * 7919 + lsilo(X)[b, s] * 104729 + ax * 1299709
 dev(X, ax) = ACC_silo * (2 * hu(dvin(X, ax)) - 1)
 DV(X, mi) = pk3(sumside(mi * dev(X, 0)), sumside(mi * dev(X, 1)), 0 * sumside(mi * dev(X, 0)))
-missile(SH, kg, EX, CR, D) = mis3(SH, fparams(SH, kg, EX, aimsolve(col(SH, 0), col(SH, 1), col(SH, 2), col(SH, 3), col(SH, 4), col(SH, 5), CR)) + D, CR)
+
+-- ---- hairTriggerSalvoPlan, per side (actor view) packed as PS [B, 2, 43], then the actor's row PG [B, 43] ----------
+-- 0-3 ready_i (online, not fired this round), 4-7 rank_i (order by last fired round, then index), 8 R = ready count,
+-- 9 n = min(ammo, floor(energy / fireEnergy), 24), 10 NT = target count, 11-25 target p (0..4) x, y, z,
+-- 26-37 launch point of own silo i (x, y + 0.6, z), 38 side, 39 round, 40 go, 41 no ammo, 42 no energy.
+-- Targets in order: the enemy base, each revealed online enemy silo (slots 1-3), the enemy reactor (_htReactorTargetIndex).
+qput(v, j0)[b, s: 0..1, j: 0..42] = (j = j0) * v[b, s]
+sre(X, i) = selig(X, select(i = 0, p_ss0(X), select(i = 1, p_ss1(X), select(i = 2, p_ss2(X), p_ss3(X)))), sfi(X, i))
+sfi(X, i) = select(i = 0, p_sf0(X), select(i = 1, p_sf1(X), select(i = 2, p_sf2(X), p_sf3(X))))
+sbef(X, j, i) = sre(X, j) * ((sfi(X, j) < sfi(X, i)) + (sfi(X, j) = sfi(X, i)) * (j < i))
+srank(X, i) = (i != 0) * sbef(X, 0, i) + (i != 1) * sbef(X, 1, i) + (i != 2) * sbef(X, 2, i) + (i != 3) * sbef(X, 3, i)
+scnt(X) = sre(X, 0) + sre(X, 1) + sre(X, 2) + sre(X, 3)
+snum(X) = min(min(p_ammo(X), floor(p_energy(X) / f_fireEnergy)), MAXMIS)
+stt(X, i) = (sw(select(i = 1, p_ss1(X), select(i = 2, p_ss2(X), p_ss3(X)))) = 2) * (sw(select(i = 1, p_sr1(X), select(i = 2, p_sr2(X), p_sr3(X)))) > 0)
+spos(X, i) = select(i = 1, 1, select(i = 2, 1 + stt(X, 1), 1 + stt(X, 1) + stt(X, 2)))
+sns(X) = stt(X, 1) + stt(X, 2) + stt(X, 3)
+shasr(X) = rtgt(X) >= 0
+-- target p, component c (0 x, 1 y, 2 z): exactly one term is non-zero for p < NT
+sbase(X, c) = select(c = 0, sw(base_x), select(c = 1, sw(p_y(X)), sw(p_z(X))))
+ssil(X, i, c) = select(c = 0, sw(sposx(X, i)), select(c = 1, sw(sposy(X, i)), sw(sposz(X, i))))
+srea(X, c) = select(c = 0, select(rtgt(X) = 1, vrea(rea_x, 1), vrea(rea_x, 0)), select(c = 1, select(rtgt(X) = 1, vrea(rea_y, 1), vrea(rea_y, 0)), select(rtgt(X) = 1, vrea(rea_z, 1), vrea(rea_z, 0))))
+stab(X, p, c) = (p = 0) * sbase(X, c) + stt(X, 1) * (spos(X, 1) = p) * ssil(X, 1, c) + stt(X, 2) * (spos(X, 2) = p) * ssil(X, 2, c) + stt(X, 3) * (spos(X, 3) = p) * ssil(X, 3, c) + shasr(X) * ((1 + sns(X)) = p) * srea(X, c)
+slau(X, i, c) = select(c = 0, sposx(X, i), select(c = 1, sposy(X, i) + 0.6, sposz(X, i)))
+sNA(X) = p_ammo(X) <= 0
+sNE(X) = (1 - sNA(X)) * (p_energy(X) < f_fireEnergy)
+sgo(X) = (1 - sNA(X)) * (1 - sNE(X)) * (scnt(X) > 0)
+splan(X) = qput(sre(X, 0), 0) + qput(sre(X, 1), 1) + qput(sre(X, 2), 2) + qput(sre(X, 3), 3) + qput(srank(X, 0), 4) + qput(srank(X, 1), 5) + qput(srank(X, 2), 6) + qput(srank(X, 3), 7) + qput(scnt(X), 8) + qput(snum(X), 9) + qput(1 + sns(X) + shasr(X), 10) + qput(stab(X, 0, 0), 11) + qput(stab(X, 0, 1), 12) + qput(stab(X, 0, 2), 13) + qput(stab(X, 1, 0), 14) + qput(stab(X, 1, 1), 15) + qput(stab(X, 1, 2), 16) + qput(stab(X, 2, 0), 17) + qput(stab(X, 2, 1), 18) + qput(stab(X, 2, 2), 19) + qput(stab(X, 3, 0), 20) + qput(stab(X, 3, 1), 21) + qput(stab(X, 3, 2), 22) + qput(stab(X, 4, 0), 23) + qput(stab(X, 4, 1), 24) + qput(stab(X, 4, 2), 25) + qput(slau(X, 0, 0), 26) + qput(slau(X, 0, 1), 27) + qput(slau(X, 0, 2), 28) + qput(slau(X, 1, 0), 29) + qput(slau(X, 1, 1), 30) + qput(slau(X, 1, 2), 31) + qput(slau(X, 2, 0), 32) + qput(slau(X, 2, 1), 33) + qput(slau(X, 2, 2), 34) + qput(slau(X, 3, 0), 35) + qput(slau(X, 3, 1), 36) + qput(slau(X, 3, 2), 37) + qput(sid(X), 38) + qput(bs(g_rnd(X)), 39) + qput(sgo(X), 40) + qput(sNA(X), 41) + qput(sNE(X), 42)
+pgr(PS, mi)[b, j] = +[s] mi[b, s] * PS[b, s, j]
+
+-- ---- the shots, per missile k [B, SM] ---------------------------------------------------------------------------
+pc(PG, j)[b, k: 0..SM - 1] = PG[b, j]
+kix(PG)[b, k: 0..SM - 1] = k + 0 * PG[b, 0]
+bsm(v)[b, k: 0..SM - 1] = v[b]
+-- launch silo of missile k: ready[k mod R]
+krr(PG) = fmod(kix(PG), max(1, pc(PG, 8)))
+ksel(PG, i) = pc(PG, i) * (pc(PG, 4 + i) = krr(PG))
+ksilo(PG) = ksel(PG, 1) + 2 * ksel(PG, 2) + 3 * ksel(PG, 3)
+klau(PG, c) = ksel(PG, 0) * pc(PG, 26 + c) + ksel(PG, 1) * pc(PG, 29 + c) + ksel(PG, 2) * pc(PG, 32 + c) + ksel(PG, 3) * pc(PG, 35 + c)
+-- target of missile k: targets[k mod NT]; the j-th repeat (j = floor(k / NT) > 0) on a 7 sqrt(j) m spiral (max 14 m)
+ktp(PG) = fmod(kix(PG), pc(PG, 10))
+ktj(PG) = floor(kix(PG) / pc(PG, 10))
+ktab(PG, c) = (ktp(PG) = 0) * pc(PG, 11 + c) + (ktp(PG) = 1) * pc(PG, 14 + c) + (ktp(PG) = 2) * pc(PG, 17 + c) + (ktp(PG) = 3) * pc(PG, 20 + c) + (ktp(PG) = 4) * pc(PG, 23 + c)
+kang(PG) = ktj(PG) * 2.399963
+krad(PG) = min(14, 7 * sqrt(ktj(PG)))
+kax(PG) = select(ktj(PG) > 0, ktab(PG, 0) + cos(kang(PG)) * krad(PG), ktab(PG, 0))
+kaz(PG) = select(ktj(PG) > 0, ktab(PG, 2) + sin(kang(PG)) * krad(PG), ktab(PG, 2))
+terk(XX, ZZ)[b, k] = terrain_seeded(XX[b, k], ZZ[b, k], tseed[b], tc0[b], tc1[b], tc2[b])
+kay(PG) = select(ktj(PG) > 0, terk(kax(PG), kaz(PG)), ktab(PG, 1))
+kdev(PG, ax) = ACC_silo * (2 * hu(bsm(tseed) * 31 + pc(PG, 39) * 1009 + pc(PG, 38) * 7919 + (ksilo(PG) + 4 * kix(PG)) * 104729 + ax * 1299709) - 1)
+-- Row inputs RW [B, SM, 14]: 0-2 launch, 3-5 aim point, 6-7 defender x, z, 8-9 dEl, dAz, 10 explicit (fire with
+-- coordinates), 11-13 explicit el, az, speed. Row 0 of a game whose order is not a salvo is the single shot.
+rput(V, c0)[b, k: 0..SM - 1, c: 0..13] = (c = c0) * V[b, k]
+r0(kg)[b, k: 0..SM - 1] = (k = 0) * (kg[b] != A_salvo)
+rsel(Z0, v, V) = select(Z0 > 0, bsm(v), V)
+-- the single shot's explicit flight (fparams): angle, azimuth (default: bearing to the enemy base), power
+exaz(SH, EX) = select(col(EX, 2) > 0, col(EX, 1), (atan2(col(SH, 5) - col(SH, 2), col(SH, 3) - col(SH, 0)) * 180) / PI)
+rowsW(PG, kg, SH, D, EX) = rput(rsel(r0(kg), col(SH, 0), klau(PG, 0)), 0) + rput(rsel(r0(kg), col(SH, 1), klau(PG, 1)), 1) + rput(rsel(r0(kg), col(SH, 2), klau(PG, 2)), 2) + rput(rsel(r0(kg), col(SH, 3), kax(PG)), 3) + rput(rsel(r0(kg), col(SH, 4), kay(PG)), 4) + rput(rsel(r0(kg), col(SH, 5), kaz(PG)), 5) + rput(rsel(r0(kg), col(SH, 3), ktab(PG, 0)), 6) + rput(rsel(r0(kg), col(SH, 5), ktab(PG, 2)), 7) + rput(rsel(r0(kg), col(D, 0), kdev(PG, 0)), 8) + rput(rsel(r0(kg), col(D, 1), kdev(PG, 1)), 9) + rput(r0(kg) * bsm(kg = A_fire_coords), 10) + rput(bsm(col(EX, 0)), 11) + rput(bsm(exaz(SH, EX)), 12) + rput(bsm(col(EX, 3)), 13)
+-- the batch: solve every row, fly it with the deviation (or the explicit flight), record it, and its fallout
+bpr(RW, QF) = pk3(select(exR(RW, 10) > 0, exR(RW, 11), qc(QF, 0)) + exR(RW, 8), select(exR(RW, 10) > 0, exR(RW, 12), qc(QF, 1)) + exR(RW, 9), select(exR(RW, 10) > 0, exR(RW, 13), qc(QF, 2)))
+bsh(RW) = pk3(exR(RW, 0), exR(RW, 1), exR(RW, 2))
+batch2(RW, CN, WN, QF) = mis3(bsh(RW), exR(RW, 6), exR(RW, 7), bpr(RW, QF), CN, WN)
+batch(RW, CN, WN) = fold8(batch2(RW, CN, WN, aimsolve(exR(RW, 0), exR(RW, 1), exR(RW, 2), exR(RW, 3), exR(RW, 4), exR(RW, 5), CN, WN)))
+-- the per-game map inputs, as the [B, 8] rows hair_trigger_aim.sel takes
+WSB[b, j: 0..7] = (j = 0) * wind_w0[b] + (j = 1) * wind_wz0[b] + (j = 2) * wind_swirl[b] + (j = 3) * tseed[b] + (j = 4) * tc0[b] + (j = 5) * tc1[b] + (j = 6) * tc2[b] + (j = 7) * sea[b]
+-- the single shot: row 0
+m0(MS)[b, j: 0..7] = MS[b, 0, j]
 mhx(M) = bs(col(M, 0))
 mhz(M) = bs(col(M, 2))
 
@@ -363,11 +436,72 @@ crd(k, W) = select(kfire(k) > 0, 2.4, select((ka(k, A_cut_water) * (wmiss(W) < 2
 -- the warhead's own crater first, then (inside the reactor check) a meltdown crater at the reactor site
 craters(X, k, mi, M, W) = crpush(crpush(crs(X), sumside(mi * kmis(k) * wimp(W)), col(M, 0), col(M, 2), sumside(mi * crr(k, W)), sumside(mi * crd(k, W))), sumside(mi * kmis(k) * wmelt(W)), sumside(mi * select(wrh0(W) > 0, vrea(rea_x, 0), vrea(rea_x, 1))), sumside(mi * select(wrh0(W) > 0, vrea(rea_z, 0), vrea(rea_z, 1))), 16 + 0 * col(M, 0), 5.5 + 0 * col(M, 0))
 
+-- ---- salvo: the missiles land one after another (executeHairTriggerSideAction, the salvo branch) -----------------
+-- Every missile was aimed and flown against the craters present when the order was given (the batch above); only the
+-- effects are sequential: each impact sees the interceptors, silos, reactors, turbines, HP and cities the earlier
+-- ones left. A loop of SM steps over the carry Z (the state); missile q acts when q < n and the salvo goes. The points
+-- are summed in Z's reward slot (set to 0 first).
+mrow(MS, q)[b, j: 0..7] = +[r] (r = q) * MS[b, r, j]
+vput(v, j0)[b, s: 0..1, j: 0..26] = (j = j0) * v[b, s]
+vv(V, j0)[b, s] = V[b, s, j0]
+sact(PG, q) = bs(col(PG, 40) * (q < col(PG, 9)))
+-- the miss is measured to the target (not the spiral-offset aim point): JS tMiss
+stm(M) = hyp(mhx(M) - bs(col(M, 6)), mhz(M) - bs(col(M, 7)))
+-- level 1 (V slots 0-7): flying, inside the hit radius, then _htLaserOrDecoy and the ABM, in JS order
+sdec(X, NR) = NR * ldany(X) * (p_decoys(X) > 0)
+slas(X, NR) = NR * ldany(X) * (p_decoys(X) <= 0) * (sw(p_lch(X)) > 0)
+sdab(X, NR) = sdec(X, NR) * (sw(p_lch(X)) <= 0)
+sarm2(X, NR) = sw(p_armed(X)) * (1 - sdab(X, NR))
+sabm(X, NR) = NR * (1 - slas(X, NR)) * (sarm2(X, NR) > 0) * ((sw(p_abm(X)) - sdab(X, NR)) > 0)
+v1(X, A, NR) = vput(A, 0) + vput(NR, 1) + vput(sdec(X, NR), 2) + vput(slas(X, NR), 3) + vput(sdab(X, NR), 4) + vput(sarm2(X, NR), 5) + vput(sabm(X, NR), 6) + vput(A * (1 - slas(X, NR)) * (1 - sabm(X, NR)), 7)
+-- level 2 (slots 8-19): what the warhead hits (_htResolveReactorImpact: reactor, then silo, then turbine), base miss
+simp(V) = vv(V, 7)
+v2(X, M, V) = V + vput(simp(V) * rnear(X, M, 0), 8) + vput(simp(V) * (1 - rnear(X, M, 0)) * rnear(X, M, 1), 9) + vput(simp(V) * rnear(X, M, 0) * (sw(p_r0s(X)) = 2) + simp(V) * (1 - rnear(X, M, 0)) * rnear(X, M, 1) * (sw(p_r1s(X)) = 2), 10) + vput(simp(V) * sn0(X, M), 11) + vput(simp(V) * (1 - sn0(X, M)) * sn1(X, M), 12) + vput(simp(V) * (1 - sn0(X, M)) * (1 - sn1(X, M)) * sn2(X, M), 13) + vput(simp(V) * (1 - sn0(X, M)) * (1 - sn1(X, M)) * (1 - sn2(X, M)) * sn3(X, M), 14) + vput(simp(V) * tn0(X, M), 15) + vput(simp(V) * (1 - tn0(X, M)) * tn1(X, M), 16) + vput(simp(V) * (1 - tn0(X, M)) * (1 - tn1(X, M)) * tn2(X, M), 17) + vput(hyp(mhx(M) - sw(base_x), mhz(M) - sw(p_z(X))), 18) + vput(simp(V) * (hyp(mhx(M) - sw(base_x), mhz(M) - sw(p_z(X))) < P_hitRadius), 19)
+smelt(V) = vv(V, 10)
+ssh(V, i) = vv(V, 11 + i)
+sth(V, i) = vv(V, 15 + i)
+sbm(V) = vv(V, 18)
+sbh(V) = vv(V, 19)
+-- level 3 (slots 20-26): the victim's HP and cities after this missile, silo kills, and the missile's points
+sdmg(V) = max(1, floor(0.5 + (D_missileMin + D_missileSpan * max(0, 1 - sbm(V) / 24)) * f_missileDmg))
+svhp(X, M, V) = select(vv(V, 6) > 0, max(0, sw(p_hp(X)) - floor(0.5 + shr(M) * tkV(X))), max(0, max(0, sw(p_hp(X)) - floor(0.5 + P_meltdownHp * smelt(V) * tkV(X))) - floor(0.5 + sbh(V) * sdmg(V) * tkV(X))))
+svci(X, M, V) = select(vv(V, 6) > 0, max(0, sw(p_cities(X)) - bs(col(M, 4))), max(0, sw(p_cities(X)) - sbh(V) * select(sbm(V) < 10, 2, 1)))
+sshany(V) = ssh(V, 0) + ssh(V, 1) + ssh(V, 2) + ssh(V, 3)
+skl(X, V, i) = skill(ssh(V, i), sw(select(i = 0, p_sh0(X), select(i = 1, p_sh1(X), select(i = 2, p_sh2(X), p_sh3(X))))), sw(select(i = 0, p_sk0(X), select(i = 1, p_sk1(X), select(i = 2, p_sk2(X), p_sk3(X))))))
+spt(V) = vv(V, 0) * select(vv(V, 3) > 0, 5, select(vv(V, 6) > 0, 6, select(sbh(V) > 0, 15, select(smelt(V) > 0, 18, select(sshany(V) > 0, select((vv(V, 23) + vv(V, 24) + vv(V, 25) + vv(V, 26)) > 0, 16, 9), select((vv(V, 8) + vv(V, 9)) > 0, 10, select((sth(V, 0) + sth(V, 1) + sth(V, 2)) > 0, 8, 0 - 2)))))))
+v3a(X, M, V) = V + vput(svhp(X, M, V), 20) + vput(svci(X, M, V), 21) + vput(skl(X, V, 0), 23) + vput(skl(X, V, 1), 24) + vput(skl(X, V, 2), 25) + vput(skl(X, V, 3), 26)
+v3(V) = V + vput(spt(V), 22)
+skill2(V, i) = vv(V, 23 + i)
+-- apply missile q (actor view; pv moves the victim's values to the victim's column)
+sapC(Z, mi, M, V) = crpush(crpush(crs(Z), sumside(mi * simp(V)), col(M, 0), col(M, 2), 4.6 + 0 * col(M, 0), 2.4 + 0 * col(M, 0)), sumside(mi * smelt(V)), sumside(mi * select(vv(V, 8) > 0, vrea(rea_x, 0), vrea(rea_x, 1))), sumside(mi * select(vv(V, 8) > 0, vrea(rea_z, 0), vrea(rea_z, 1))), 16 + 0 * col(M, 0), 5.5 + 0 * col(M, 0))
+sap(Z, mi, M, V) = setC(Z + putP(mi * (0 - vv(V, 2)), F_decoys) + putP(pv(mi, zv(Z), 0 - vv(V, 2) * (sw(p_lch(Z)) > 0) - vv(V, 3)), F_lch) + putP(pv(mi, zv(Z), (vv(V, 5) - sw(p_armed(Z))) - vv(V, 6) * vv(V, 5)), F_armed) + putP(pv(mi, zv(Z), 0 - vv(V, 4) - vv(V, 6)), F_abm) + putP(pv(mi, zv(Z), vv(V, 20) - sw(p_hp(Z))), F_hp) + putP(pv(mi, zv(Z), vv(V, 21) - sw(p_cities(Z))), F_cities) + putP(pv(mi, zv(Z), smelt(V) * (P_irradiatedRounds - sw(p_irr(Z)))), F_irr) + putP(pv(mi, zv(Z), 0 - vv(V, 8) * sw(p_r0s(Z))), F_r0s) + putP(pv(mi, zv(Z), 0 - vv(V, 8) * sw(p_r0e(Z))), F_r0e) + putP(pv(mi, zv(Z), 0 - vv(V, 9) * sw(p_r1s(Z))), F_r1s) + putP(pv(mi, zv(Z), 0 - vv(V, 9) * sw(p_r1e(Z))), F_r1e) + putP(pv(mi, zv(Z), ssh(V, 0)), F_sh0) + putP(pv(mi, zv(Z), ssh(V, 1)), F_sh1) + putP(pv(mi, zv(Z), ssh(V, 2)), F_sh2) + putP(pv(mi, zv(Z), ssh(V, 3)), F_sh3) + putP(pv(mi, zv(Z), skill2(V, 0) * (3 - sw(p_ss0(Z)))), F_ss0) + putP(pv(mi, zv(Z), skill2(V, 1) * (3 - sw(p_ss1(Z)))), F_ss1) + putP(pv(mi, zv(Z), skill2(V, 2) * (3 - sw(p_ss2(Z)))), F_ss2) + putP(pv(mi, zv(Z), skill2(V, 3) * (3 - sw(p_ss3(Z)))), F_ss3) + putP(pv(mi, zv(Z), 0 - skill2(V, 0) * sw(p_se0(Z))), F_se0) + putP(pv(mi, zv(Z), 0 - skill2(V, 1) * sw(p_se1(Z))), F_se1) + putP(pv(mi, zv(Z), 0 - skill2(V, 2) * sw(p_se2(Z))), F_se2) + putP(pv(mi, zv(Z), 0 - skill2(V, 3) * sw(p_se3(Z))), F_se3) + putP(pv(mi, zv(Z), 0 - sth(V, 0)), F_st0) + putP(pv(mi, zv(Z), 0 - sth(V, 1)), F_st1) + putP(pv(mi, zv(Z), 0 - sth(V, 2)), F_st2) + putG(sumside(mi * vv(V, 22)), F_reward), sapC(Z, mi, M, V))
+sst4(Z, mi, M, V) = sap(Z, mi, M, v3(v3a(Z, M, V)))
+sst3(Z, mi, M, V) = sst4(Z, mi, M, v2(Z, M, V))
+sst2(Z, mi, M, A) = sst3(Z, mi, M, v1(Z, A, A * (stm(M) < P_hitRadius)))
+sstep(Z, q, mi, PG, MS) = sst2(Z, mi, mrow(MS, q), sact(PG, q))
+sloop(X0, mi, PG, MS) = Z[SM]
+  where Z[q: 0..SM] = sstep(Z[q-1], q - 1, mi, PG, MS), Z[0] = X0 + putG(0 - g_reward(X0), F_reward)
+-- the acting side's own changes: ammo and energy for n missiles, the participating silos fired this round and revealed
+sgoN(PG) = col(PG, 40) * col(PG, 9)
+suse(PG, i) = col(PG, 40) * col(PG, i) * (col(PG, 4 + i) < min(col(PG, 9), col(PG, 8)))
+sout(PG) = select(col(PG, 40) > 0, O_salvo, select(col(PG, 41) > 0, O_salvo_no_ammo, select(col(PG, 42) > 0, O_salvo_no_energy, O_salvo_no_silo)))
+sown(Z, mi, PG) = Z + putP(mi * bs(0 - sgoN(PG)), F_ammo) + putP(mi * (0 - f_fireEnergy * bs(sgoN(PG))), F_energy) + putP(mi * bs(suse(PG, 0)) * (bs(g_rnd(Z)) - p_sf0(Z)), F_sf0) + putP(mi * bs(suse(PG, 1)) * (bs(g_rnd(Z)) - p_sf1(Z)), F_sf1) + putP(mi * bs(suse(PG, 2)) * (bs(g_rnd(Z)) - p_sf2(Z)), F_sf2) + putP(mi * bs(suse(PG, 3)) * (bs(g_rnd(Z)) - p_sf3(Z)), F_sf3) + putP(mi * bs(suse(PG, 0)) * (1 - p_sr0(Z)), F_sr0) + putP(mi * bs(suse(PG, 1)) * (1 - p_sr1(Z)), F_sr1) + putP(mi * bs(suse(PG, 2)) * (1 - p_sr2(Z)), F_sr2) + putP(mi * bs(suse(PG, 3)) * (1 - p_sr3(Z)), F_sr3) + putP(mi * (bs(sout(PG)) - p_last(Z)), F_last)
+-- finalize: a failed salvo scores -7 (no ammo, no energy) or -5 (no ready silo); one that goes scores its missiles'
+-- points; then the KO bonus. DEFCON drops to 2 (or stays at 1) and diplomacy goes back to hot war when it goes.
+spts(X1, PG) = select(col(PG, 40) > 0, g_reward(X1), select((col(PG, 41) + col(PG, 42)) > 0, 0 - 7, 0 - 5))
+ordSF(X, mi, sec, PG, X1) = X1 + putG(sumside(mi * fin_done(X1, X, sec)) - g_done(X1), F_done) + putG(sumside(mi * fin_win(X1, X, sec)) - g_winner(X1), F_winner) + putG(col(PG, 40) * (max(1, min(2, g_defcon(X))) - g_defcon(X)), F_defcon) + putG(0 - col(PG, 40) * g_dipl(X), F_dipl) + putG(sout(PG) - g_outcome(X1), F_outcome) + putG(spts(X1, PG) + sumside(mi * fin_pts(X1)) - g_reward(X1), F_reward)
+ordS(X, mi, sec, PG, MS) = ordSF(X, mi, sec, PG, sown(sloop(X, mi, PG, MS), mi, PG))
+selB(c, P, Q)[b, m] = select(c[b] > 0, P[b, m], Q[b, m])
+
 -- ---- the step --------------------------------------------------------------------------------------------------
 ordF(X, k, mi, sec, M, W, X1) = setC(setP(setP(X1, F_z, select(mi * kmove(k) > 0, znew(X, k), p_z(X))), F_y, select(mi * kmove(k) > 0, ynew(X, k), p_y(X))), craters(X, k, mi, M, W)) + putG(sumside(mi * fin_done(X1, X, sec)) - g_done(X), F_done) + putG(sumside(mi * fin_win(X1, X, sec)) - g_winner(X), F_winner) + putG(sumside(mi * defcon_v(X, k, W)) - g_defcon(X), F_defcon) + putG(sumside(mi * dipl_v(X, k, W)) - g_dipl(X), F_dipl) + putG(sumside(mi * wout(W)) - g_outcome(X), F_outcome) + putG(sumside(mi * (wpts(W) + fin_pts(X1))) - g_reward(X), F_reward)
 ordW(X, k, mi, sec, M, W) = ordF(X, k, mi, sec, M, W, ordI(X, k, mi, W))
 ordM(X, k, mi, sec, M) = ordW(X, k, mi, sec, M, wall(X, k, M))
-ordX(X, kg, mi, sec, EX) = ordM(X, bs(kg), mi, sec, missile(shot(X, bs(kg), mi), kg, EX, crs(X), DV(X, mi)))
 -- phase 0: economy only; 1: economy, then the first mover's order; 2: the second mover's order
-stepE(XE, X, ph, kg, a, sec, EX) = select(ph = 0, XE, ordX(select(ph = 1, XE, X), kg, mine(a), sec, EX))
+-- every order: the plan for a salvo (PG), then the batch of shots (MS), then the salvo or the other orders (ordM, with
+-- the single shot in row 0)
+stepM(XO, kg, mi, sec, PG, MS) = selB(kg = A_salvo, ordS(XO, mi, sec, PG, MS), ordM(XO, bs(kg), mi, sec, m0(MS)))
+stepO(XO, kg, mi, sec, EX, PG) = stepM(XO, kg, mi, sec, PG, batch(rowsW(PG, kg, shot(XO, bs(kg), mi), DV(XO, mi), EX), exC(crs(XO)), exW(WSB)))
+stepP(XO, kg, mi, sec, EX) = stepO(XO, kg, mi, sec, EX, pgr(splan(XO), mi))
+stepE(XE, X, ph, kg, a, sec, EX) = select(ph = 0, XE, stepP(select(ph = 1, XE, X), kg, mine(a), sec, EX))
 step(X, ph, kg, a, sec, EX) = stepE(econX(X), X, ph, kg, a, sec, EX)
