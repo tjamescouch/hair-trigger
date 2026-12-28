@@ -202,7 +202,12 @@ human (coop); hot seat (both human) has no fog.
   view sends input to `/game/ht_input`). The rules move it (`hairTriggerWalkCommander`): at most `walkSpeed` 7 m/s,
   `maxStepSec` 0.5 s per input and `walkPerRound` 150 m per round, in `subStep` 2 m steps, never into water
   (ground at or below sea + `shoreMargin` 0.5 m), never up a slope steeper than `maxSlope` 0.9, never past the map
-  edge. Deterministic: the same inputs give the same path.
+  edge. Deterministic: the same inputs give the same path. **The 👣 view is first person: the camera is the
+  commander** (at the drawn body's eye height, following the rules position every frame), and your own body is not
+  drawn in it. Other cameras show the body at the rules position: that side's general figure (East: Lily's VRM,
+  `kaldera.vrm`; West: the Twin's VRM; both female). It has no patrol or wander, stands still without input, is not
+  thrown by the view-only blast ragdoll, and lies down only when the rules kill it. A dedicated commander model can
+  replace it with one line, `HT_COMMANDER_MODEL_URL` in `files/avatar/index.html` (falls back to the VRM on error).
 - **Decapitation loses the match** (`end_reason: "decapitated"`, the other side wins). Causes, all from what the rules
   resolved: a new crater within `blastRadius` 24 m (12 m for a rocket crater), ABM shrapnel within 6 m, an enemy
   drone strike that got through with its target within 40 m, an enemy ground offensive while the avatar is within

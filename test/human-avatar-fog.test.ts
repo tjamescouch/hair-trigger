@@ -337,5 +337,20 @@ describe("Hair Trigger: human commander avatar (decapitation), walking, recon dr
     assert.ok(html.includes("AI sees the whole board; you see what your drones see"), "fog label");
     assert.ok(html.includes("/game/ht_input"), "commander input route");
     assert.ok(html.includes("htFogSees("), "fog pass");
+    // status reads the rules' alive flag / end state, and says what ended the last match once the next one opens
+    assert.ok(html.includes("commander killed (decapitated: ${mine.cause"), "dead status from the rules");
+    assert.ok(html.includes("if (mine && !mine.alive)") && html.includes("else if (mine && over)"), "alive / match-over checks");
+    assert.ok(html.includes(" · previous match: ${htCmdr.lastResult.text}"), "previous-match result");
+    assert.ok(html.includes("the old toast must not hang over it"), "toast cleared when a new match opens");
+    // embodiment: the side's VRM (female general figure) IS the human's commander: rules position, no patrol,
+    // hidden in its own first-person view, never thrown by the view-only ragdoll, lies down only when the rules kill it
+    assert.ok(html.includes("const lilyCmdr = hmRoomVisible ? htCmdrBody(\"east\") : null;") && html.includes("const twinCmdr = hmRoomVisible ? htCmdrBody(\"west\") : null;"), "VRM follows the commander");
+    assert.ok(html.includes("const lilyPatrolX = hmRoomVisible && !lilyCmdr ?") && html.includes("const twinPatrolX = hmRoomVisible && !twinCmdr ?"), "no patrol for a commander body");
+    assert.ok(html.includes("if (htCmdr.walkEnabled && htCmdr.mySide && htCmdrBody(htCmdr.mySide)) {"), "own body hidden in first person");
+    assert.ok(html.includes("const cmdrBody = htCmdrBody(who === \"lily\" ? \"east\" : \"west\");"), "no ragdoll for a commander body");
+    // one hook for a dedicated commander model, null today (the side's general VRM is the body), with a fallback
+    assert.ok(html.includes("const HT_COMMANDER_MODEL_URL = null;") && html.includes("function htCmdrLoadModel(side)"), "commander model hook");
+    // ghosts: outlined ring + post + fixed-size "last seen R#" tag
+    assert.ok(html.includes("function htCmdrGhostMarker(") && html.includes("sizeAttenuation: false") && html.includes("· last seen R${g.round}"), "readable ghosts");
   });
 });
