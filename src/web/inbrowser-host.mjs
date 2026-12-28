@@ -1124,6 +1124,8 @@ async function _bootKinderaInBrowserImpl() {
     if (!trigLbl) return;
     if (customShort) {
       trigLbl.textContent = customShort;
+      const st = document.getElementById("kw-ckpt-label");
+      if (st) { st.textContent = String(customShort).replace(/^File · /, "Loading · "); st.style.color = "#fde68a"; }
       return;
     }
     const h = engine.health();
@@ -2314,8 +2316,13 @@ async function _bootKinderaInBrowserImpl() {
           <option value="1.6b" ${activeHfTierKey === "1.6b" ? "selected" : ""}>👑 Biggest-Lily 1.61B</option>
           <option value="tiny" ${activeHfTierKey === "tiny" ? "selected" : ""}>🪶 Mini-Lily 1.87M</option>
           <option value="custom">🔗 Custom HF Repo…</option>
+          <optgroup label="Files & tools">
+            <option value="__local">📂 Load a .npz file from this computer…</option>
+            <option value="__save">💾 Save current weights as .npz</option>
+            <option value="__swarm">🌐 Connect DiLoCo swarm…</option>
+          </optgroup>
         </select>
-        <button id="kw-file-trigger" type="button" aria-haspopup="menu" aria-expanded="false" title="Load / Save local .npz checkpoint or connect DiLoCo Swarm" style="display:inline-flex;align-items:center;gap:5px;padding:5px 8px;border-radius:7px;background:rgba(15,23,36,0.95);border:1px solid ${memStatus.lowMemory ? "rgba(217,119,6,0.65)" : "rgba(148,163,184,0.32)"};color:#e2e8f0;font:600 10.5px ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer;flex-shrink:0">
+        <button id="kw-file-trigger" type="button" aria-hidden="true" tabindex="-1" aria-haspopup="menu" aria-expanded="false" title="Load / Save local .npz checkpoint or connect DiLoCo Swarm" style="display:none !important;align-items:center;gap:5px;padding:5px 8px;border-radius:7px;background:rgba(15,23,36,0.95);border:1px solid ${memStatus.lowMemory ? "rgba(217,119,6,0.65)" : "rgba(148,163,184,0.32)"};color:#e2e8f0;font:600 10.5px ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer;flex-shrink:0">
           <img src="${pillLogoSrc}" width="14" height="14" alt="" style="border-radius:3px;flex-shrink:0" />
           <span id="kw-menu-summary">File</span>
           <span style="opacity:0.6;font-size:9px">▾</span>
@@ -2339,6 +2346,14 @@ async function _bootKinderaInBrowserImpl() {
       </div>
     `;
     document.body.appendChild(bar);
+    // One control: the model dropdown. Its status line (what is loaded / loading) is the old menu label, moved here.
+    {
+      const lbl = document.getElementById("kw-ckpt-label");
+      if (lbl) {
+        lbl.style.cssText = "padding:4px 2px 0;margin:0;border:0;font-size:10.5px;line-height:1.38;color:#94a3b8;word-break:break-word";
+        bar.appendChild(lbl);
+      }
+    }
     const fileMenu = document.getElementById("kw-file-menu");
     // Portal `#kw-file-menu` directly onto `document.body` so `#ht-settings-popup`'s `overflow-y:auto` and `backdrop-filter` NEVER clip or obscure it!
     if (fileMenu && fileMenu.parentElement !== document.body) {
@@ -2515,6 +2530,13 @@ async function _bootKinderaInBrowserImpl() {
     }
     liveHfSel?.addEventListener("change", (ev) => {
       const nextKey = ev.target.value;
+      if (nextKey === "__local" || nextKey === "__save" || nextKey === "__swarm") {
+        syncLiveHfSelectUi(activeHfTierKey);
+        const targetId = nextKey === "__local" ? "kw-ckpt-input" : (nextKey === "__save" ? "kw-ckpt-export" : "kw-diloco-swarm");
+        document.getElementById(targetId)?.click();
+        return;
+      }
+      if (nextKey === "__local_current") return;
       if (nextKey === "custom") {
         syncLiveHfSelectUi(activeHfTierKey);
         void openCustomHfModal();
@@ -2532,11 +2554,28 @@ async function _bootKinderaInBrowserImpl() {
 
     void discoverAuthorHuggingFaceModels("tjamescouch");
 
+    const showLocalCheckpointOption = (name, info) => {
+      const sel = document.getElementById("kw-live-hf-select");
+      if (!sel || !info) return;
+      let opt = Array.from(sel.options).find((o) => o.value === "__local_current");
+      if (!opt) {
+        opt = document.createElement("option");
+        opt.value = "__local_current";
+        sel.insertBefore(opt, sel.firstChild);
+      }
+      const mp = Number(info.parameters || 0);
+      opt.textContent = `📂 ${name} · ${mp >= 1e9 ? (mp / 1e9).toFixed(2) + "B" : (mp / 1e6).toFixed(1) + "M"} (from this computer)`;
+      sel.value = "__local_current";
+    };
     const inp = document.getElementById("kw-ckpt-input");
     inp?.addEventListener("change", async (e) => {
       closeFileMenu();
       const f = e.target.files?.[0];
-      if (f) await loadNpzBlobIntoRuntime(f, f.name, true);
+      if (f) {
+        const info = await loadNpzBlobIntoRuntime(f, f.name, true);
+        if (info) showLocalCheckpointOption(f.name, info);
+      }
+      if (inp) inp.value = "";
       syncMenuTriggerBadge();
     });
 
@@ -2559,7 +2598,8 @@ async function _bootKinderaInBrowserImpl() {
       const f = Array.from(e.dataTransfer?.files || []).find((fl) => fl.name.toLowerCase().endsWith(".npz"));
       if (f) {
         e.preventDefault();
-        await loadNpzBlobIntoRuntime(f, f.name, true);
+        const info = await loadNpzBlobIntoRuntime(f, f.name, true);
+        if (info) showLocalCheckpointOption(f.name, info);
       }
     });
   };
