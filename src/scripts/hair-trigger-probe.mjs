@@ -2,7 +2,7 @@
 // Reproduces the README baseline tables.
 // 1) East policies vs the State-Aware West reference (West = SWARM, East = HEAVY, the default factions).
 // 2) The two faction-aware reference players against each other, in every faction pairing and seat.
-// Usage: node scripts/hair-trigger-probe.mjs [episodes=40] [rounds=HT_MAX_ROUNDS] [policies|pairings|all]
+// Usage: node scripts/hair-trigger-probe.mjs [episodes=40] [rounds=HT_MAX_ROUNDS] [policies|pairings|order|all]
 import {
   HAIR_TRIGGER_ACTIONS,
   HT_MAX_ROUNDS,
@@ -13,7 +13,7 @@ import {
 const episodes = Number(process.argv[2] || 40);
 const maxRounds = Number(process.argv[3] || HT_MAX_ROUNDS);
 const which = process.argv[4] || "all";
-const opts = { episodes, maxRounds, alternateFirstMover: true };
+const opts = { episodes, maxRounds };
 const fmt = (r) => `${r.winRate}% | ${r.lossRate}% | ${r.avgHpDiff} | ${r.avgReward >= 0 ? "+" : ""}${r.avgReward} | ${r.koFor} / ${r.koAgainst} | ${r.avgRounds} | ${r.fullLengthRate}%`;
 console.log(`${episodes} episodes, ${maxRounds} rounds, alternating first mover`);
 if (which === "all" || which === "policies") {
@@ -35,5 +35,18 @@ if (which === "all" || which === "pairings") {
   for (const [west, east] of [["swarm", "heavy"], ["heavy", "swarm"], ["swarm", "swarm"], ["heavy", "heavy"]]) {
     const r = runHairTriggerPolicyProbe((st) => selectStateAwareHairTriggerAction(st, "east"), { ...opts, factions: { west, east } });
     console.log(`| ${west} | ${east} | ${fmt(r)} |`);
+  }
+}
+if (which === "all" || which === "order") {
+  console.log("\nMove order (who acts first in a round) for the two reference players; Swarm and Heavy win rates");
+  console.log("| West | East | First mover | Swarm Win | Heavy Win | Avg HP Diff (E-W) | KO West / East | Avg Rounds |");
+  console.log("|---|---|---|---:|---:|---:|---:|---:|");
+  for (const [west, east] of [["swarm", "heavy"], ["heavy", "swarm"]]) {
+    for (const firstMover of ["west", "east"]) {
+      const r = runHairTriggerPolicyProbe((st) => selectStateAwareHairTriggerAction(st, "east"), { ...opts, factions: { west, east }, firstMover });
+      const swarm = east === "swarm" ? r.winRate : r.lossRate;
+      const heavy = east === "heavy" ? r.winRate : r.lossRate;
+      console.log(`| ${west} | ${east} | ${firstMover} first | ${swarm}% | ${heavy}% | ${r.avgHpDiff} | ${r.koAgainst} / ${r.koFor} | ${r.avgRounds} |`);
+    }
   }
 }

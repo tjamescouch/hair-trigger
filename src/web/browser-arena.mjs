@@ -1285,7 +1285,15 @@ export function formatHairTriggerPrompt(w, side = "east", opponentText = "", opp
   return `${stateLine}${buildErr}${oppLine} Reply [ACTION: name], name in: ${orders}.`;
 }
 
-export function createHairTriggerWorld(seedOverride = null, { west = "swarm", east = "heavy" } = {}) {
+/**
+ * Who acts first inside a round: "west", "east", or "alternate" (episode parity: West first on even episodes, East
+ * first on odd ones). The second mover sees, and can react to, the first mover's action within the same round. Used
+ * by `runHairTriggerPolicyProbe` (option `firstMover`) and stored on the world as `first_mover`. The interactive
+ * coordinator and the localhost arena player still always run West first; they read the value but do not reorder.
+ */
+export const HT_FIRST_MOVER = "alternate";
+
+export function createHairTriggerWorld(seedOverride = null, { west = "swarm", east = "heavy", firstMover = HT_FIRST_MOVER } = {}) {
   const tSeed = seedOverride !== null ? Number(seedOverride) : Math.floor(10000 + Math.random() * 89999);
   const tC0 = Number((0.84 + ((tSeed * 17) % 100) * 0.0042).toFixed(3));
   const tC1 = Number((0.82 + ((tSeed * 31) % 100) * 0.0044).toFixed(3));
@@ -1303,6 +1311,7 @@ export function createHairTriggerWorld(seedOverride = null, { west = "swarm", ea
     last_build_error: null,
     twin_silos: [_htNewSilo(true), null, null, null],
     lily_silos: [_htNewSilo(true), null, null, null],
+    first_mover: firstMover,
     twin_faction: west,
     lily_faction: east,
     twin_drones: HT_FACTION[west].startDrones ?? 0,
@@ -2447,7 +2456,7 @@ export function selectStateAwareHairTriggerAction(w, side = "west") {
  */
 export function runHairTriggerPolicyProbe(
   eastPolicyFn,
-  { episodes = 24, maxRounds = HT_MAX_ROUNDS, seedBase = 42000, shuffleState = false, westPolicyFn = null, alternateFirstMover = true, factions = null } = {},
+  { episodes = 24, maxRounds = HT_MAX_ROUNDS, seedBase = 42000, shuffleState = false, westPolicyFn = null, alternateFirstMover = true, factions = null, firstMover = null } = {},
 ) {
   let wins = 0;
   let losses = 0;
@@ -2470,11 +2479,13 @@ export function runHairTriggerPolicyProbe(
   const wPolicy = westPolicyFn || ((w) => selectStateAwareHairTriggerAction(w, "west"));
 
   for (let ep = 0; ep < episodes; ep++) {
-    const w = createHairTriggerWorld(seedBase + ep * 37, factions || {});
+    // Move order: explicit `firstMover`, else the legacy `alternateFirstMover` flag, defaulting to HT_FIRST_MOVER.
+    const fm = firstMover || (alternateFirstMover ? HT_FIRST_MOVER : "west");
+    const w = createHairTriggerWorld(seedBase + ep * 37, { ...(factions || {}), firstMover: fm });
     let epReward = 0;
     // Fairness: alternate which side moves first each episode, so neither seat gets a built-in
     // second-mover advantage (reacting to the opponent's move within the same round).
-    const eastFirst = alternateFirstMover && ep % 2 === 1;
+    const eastFirst = fm === "east" || (fm === "alternate" && ep % 2 === 1);
     const playWest = () => {
       const westOrder = wPolicy(w, rng);
       executeHairTriggerSideAction(w, "west", westOrder);
