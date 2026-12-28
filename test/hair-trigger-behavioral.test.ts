@@ -1121,4 +1121,10 @@ describe("Hair Trigger — Behavioral Physics, Strict Command Evaluation & Unpat
     assert.ok(/id="kw-file-trigger"[^>]*display:none !important/.test(host), "separate File button is hidden");
     assert.ok(host.includes("showLocalCheckpointOption"), "a loaded local file is shown in the dropdown");
   });
+  it("West/East eye cameras follow their commanders: no fixed 492 m clamp, and refresh a few times per second", () => {
+    const html = readFileSync(join(repoRoot, "files", "avatar", "index.html"), "utf-8");
+    assert.equal(html.includes("492.0"), false, "eye cameras must not be clamped to x=+-492");
+    const m = /const minIntervalMs = htUseUltraGfx \? (\d+) : (\d+);/.exec(html);
+    assert.ok(m && Number(m[1]) <= 300 && Number(m[2]) <= 300, "eye feeds must refresh at least every ~300 ms (each eye alternates)");
+  });
 });

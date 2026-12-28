@@ -48163,7 +48163,8 @@ function captureLilyFirstPersonRetina(forceBoth = false) {
   const lz = hmWorldAgentTarget.lily.z;
   const tx = hmWorldAgentTarget.twin.x;
   const tz = hmWorldAgentTarget.twin.z;
-  const parapetX = Math.min(lx - 24.0, 492.0);
+  // Follow the commander's real x (the old 492 m clamp pinned this camera in place whenever the commander stood past it).
+  const parapetX = Math.max(-1300.0, Math.min(1300.0, lx - 24.0));
   const groundY = Math.max(evalHairTriggerMeters(lx, lz), evalHairTriggerMeters(parapetX, lz));
   const eyeY = hasTrueHeadEye ? Math.max(_headVec.y + 11.0, groundY + 11.5) : Math.max(hmWorldAgentTarget.lily.y + 11.0, groundY + 11.5);
   lilyEyeCam.position.set(parapetX, eyeY, lz);
@@ -48257,7 +48258,7 @@ function captureLilyFirstPersonRetina(forceBoth = false) {
         }
       }
     }
-    const westParapetX = Math.max(tx + 24.0, -492.0);
+    const westParapetX = Math.max(-1300.0, Math.min(1300.0, tx + 24.0));
     const westGroundY = Math.max(evalHairTriggerMeters(tx, tz), evalHairTriggerMeters(westParapetX, tz));
     const westEyeY = hasWestHead ? Math.max(_westHeadVec.y + 11.0, westGroundY + 11.5) : Math.max(hmWorldAgentTarget.twin.y + 11.0, westGroundY + 11.5);
     westEyeCam.position.set(westParapetX, westEyeY, tz);
@@ -48639,12 +48640,13 @@ setTimeout(() => {
   let _lastRetinaCaptureMs = 0;
   setInterval(() => {
     if (!hmRoomVisible || !htShowDualEyes || _htGovPausedEyes) return;
-    const minIntervalMs = htUseUltraGfx ? 780 : 2200;
+    // Each tick refreshes ONE eye (they alternate), so each eye updates at half this rate: ~2 Hz instead of once per ~4.4 s.
+    const minIntervalMs = htUseUltraGfx ? 200 : 250;
     const nowMs = performance.now();
     if (nowMs - _lastRetinaCaptureMs < minIntervalMs) return;
     _lastRetinaCaptureMs = nowMs;
     captureLilyFirstPersonRetina();
-  }, 780);
+  }, 200);
 }, 150);
 
 function loadGltfPromise(url) {
