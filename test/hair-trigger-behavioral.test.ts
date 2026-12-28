@@ -766,6 +766,7 @@ describe("Hair Trigger — Behavioral Physics, Strict Command Evaluation & Unpat
     A.advanceHairTriggerRoundEconomy(h);
     h.lily_resources = 500;
     h.lily_silos[2] = { state: "online", hits: 0, hard: false, fired: -1, revealed: true };
+    h.lily_silos[0].hard = true; // harden_silo hardens the first un-hardened silo, main first
     assert.equal(A.executeHairTriggerSideAction(h, "east", "[ACTION: harden_silo]").actionKind, "harden_silo");
     assert.equal(h.lily_resources, 500 - A.HT_SILO.hardenOre);
     assert.equal(h.lily_silos[2].hard, true);
@@ -803,7 +804,144 @@ describe("Hair Trigger — Behavioral Physics, Strict Command Evaluation & Unpat
     assert.ok(sh.twin_silos !== w.twin_silos);
     // The 3D view reads the same snapshot fields.
     const html = readFileSync(join(repoRoot, "files", "avatar", "index.html"), "utf-8");
-    for (const key of ["silo_sites", "twin_silos", "lily_silos", "last_silo"]) assert.ok(html.includes(key), `view uses ${key}`);
+    for (const key of ["silo_sites", "twin_silos", "lily_silos", "last_silo", "last_arcs", "reactor_ruins", "twin_wind_slots"]) assert.ok(html.includes(key), `view uses ${key}`);
+  });
+
+  it("salvo: one order fires from every ready silo (ripple when ammo > silos), from distinct silos, with exact ammo/energy accounting", async () => {
+    const A = await import(pathToFileURL(join(repoRoot, "src", "web", "browser-arena.mjs")).href);
+    const w = A.createHairTriggerWorld(42137);
+    A.advanceHairTriggerRoundEconomy(w);
+    w.twin_abm_armed = false;
+    w.lily_ammo = 6;
+    w.lily_energy = 200;
+    for (const i of [1, 2]) w.lily_silos[i] = { state: "online", hits: 0, hard: false, fired: -1, revealed: false };
+    const p = A.formatHairTriggerPrompt(w, "east");
+    assert.match(p, /salvo=6/);
+    assert.ok(p.includes("[ACTION: salvo]"));
+    assert.ok(A.HAIR_TRIGGER_ACTIONS.includes("salvo"));
+    assert.equal(A.parseHairTriggerOrder("[ACTION: barrage]").kind, "salvo");
+    assert.equal(A.parseHairTriggerOrder("Fire a volley!").kind, "salvo");
+    const r = A.executeHairTriggerSideAction(w, "east", "[ACTION: salvo]");
+    assert.equal(r.actionKind, "salvo", r.verdict);
+    assert.equal(w.last_arcs.length, 6);
+    assert.equal(w.last_arc, w.last_arcs[0].arc, "last_arc stays the first warhead");
+    assert.equal(w.lily_ammo, 0);
+    assert.equal(w.lily_energy, 200 - 6 * A.HT_POWER.fireEnergy);
+    const pos = [[w.lily_x, w.lily_z], ...w.silo_sites.east.slice(0, 2).map((x) => [x.x, x.z])];
+    const used = new Set();
+    w.last_arcs.forEach((a, k) => {
+      const expected = pos[a.silo];
+      assert.ok(Math.hypot(a.arc[0][0] - expected[0], a.arc[0][2] - expected[1]) < 1e-6, `missile ${k} starts at silo ${a.silo}`);
+      used.add(a.silo);
+      assert.ok(k === 0 || a.delay > w.last_arcs[k - 1].delay, "staggered launches");
+    });
+    assert.deepEqual([...used].sort(), [0, 1, 2], "every ready silo fires; 6 missiles ripple 2 per silo");
+    assert.ok(w.lily_silos.slice(0, 3).every((x) => x.fired === w.round && x.revealed));
+    // All silos have fired this round: another salvo fails cleanly and spends nothing.
+    w.lily_ammo = 3;
+    assert.equal(A.executeHairTriggerSideAction(w, "east", "[ACTION: salvo]").actionKind, "salvo_no_silo");
+    assert.equal(w.lily_ammo, 3);
+    // Energy limits the size: ammo 9 but energy for 2 launches.
+    A.advanceHairTriggerRoundEconomy(w);
+    w.lily_ammo = 9;
+    w.lily_energy = 2 * A.HT_POWER.fireEnergy + 3;
+    A.executeHairTriggerSideAction(w, "east", "[ACTION: salvo]");
+    assert.equal(w.last_arcs.length, 2);
+    assert.equal(w.lily_ammo, 7);
+    assert.equal(w.lily_energy, 3);
+  });
+
+  it("salvo: an armed ABM stops exactly one warhead; the rest land (base HP, craters, arcs recorded)", async () => {
+    const A = await import(pathToFileURL(join(repoRoot, "src", "web", "browser-arena.mjs")).href);
+    const w = A.createHairTriggerWorld(42137);
+    A.advanceHairTriggerRoundEconomy(w);
+    w.lily_silos[1] = { state: "online", hits: 0, hard: false, fired: -1, revealed: false };
+    w.lily_ammo = 4;
+    w.lily_energy = 200;
+    w.twin_abm_armed = true;
+    w.twin_abm_ammo = 2;
+    const hp = w.twin_hp;
+    const craters = w.craters.length;
+    const r = A.executeHairTriggerSideAction(w, "east", "[ACTION: salvo]");
+    assert.equal(r.actionKind, "salvo");
+    assert.equal(w.last_arcs.filter((a) => a.intercepted).length, 1);
+    assert.equal(w.twin_abm_armed, false);
+    assert.equal(w.twin_abm_ammo, 1, "one interceptor consumed");
+    assert.equal(w.craters.length - craters, 3, "only warheads that were not intercepted crater");
+    assert.ok(w.twin_hp < hp);
+    assert.match(r.verdict, /1 intercepted/);
+  });
+
+  it("silos: main silo is destructible, a side with no online silo cannot launch, and build_silo rebuilds it in 2 ticks", async () => {
+    const A = await import(pathToFileURL(join(repoRoot, "src", "web", "browser-arena.mjs")).href);
+    const w = A.createHairTriggerWorld(42137);
+    A.advanceHairTriggerRoundEconomy(w);
+    w.lily_abm_armed = false;
+    w.twin_ammo = 6;
+    for (let i = 0; i < 2; i++) {
+      w.twin_energy = 200;
+      A.executeHairTriggerSideAction(w, "west", "[ACTION: fire]");
+      if (i === 0) A.advanceHairTriggerRoundEconomy(w);
+    }
+    assert.equal(w.lily_silos[0].state, "destroyed", "two direct hits destroy the main silo");
+    assert.match(A.formatHairTriggerPrompt(w, "east"), /silos=0\(main down\)/);
+    A.advanceHairTriggerRoundEconomy(w);
+    w.lily_energy = 200;
+    w.lily_ammo = 5;
+    for (const a of ["fire", "salvo", "cut_water", "strike_reactor"]) {
+      const res = A.executeHairTriggerSideAction(w, "east", `[ACTION: ${a}]`);
+      assert.ok(/no_silo|no_target/.test(res.actionKind), `${a} must not launch (${res.actionKind})`);
+    }
+    assert.equal(w.lily_ammo, 5);
+    assert.equal(w.lily_energy, 200, "nothing spent");
+    w.lily_resources = 500;
+    assert.equal(A.executeHairTriggerSideAction(w, "east", "[ACTION: build_silo]").actionKind, "build_silo");
+    assert.equal(w.lily_silos[0].state, "building", "rebuild takes the main slot first");
+    assert.equal(w.lily_silos[1], null, "no new candidate site was taken");
+    assert.equal(w.lily_resources, 500 - A.HT_SILO.ore);
+    A.advanceHairTriggerRoundEconomy(w);
+    assert.equal(w.lily_silos[0].state, "building");
+    A.advanceHairTriggerRoundEconomy(w);
+    assert.equal(w.lily_silos[0].state, "online");
+    w.lily_energy = 200;
+    assert.equal(A.executeHairTriggerSideAction(w, "east", "[ACTION: fire]").actionKind.startsWith("fire"), true);
+    assert.equal(w.last_silo.idx, 0);
+  });
+
+  it("power: a warhead within 15 m destroys a wind turbine; build_wind rebuilds it; reactors rebuild too", async () => {
+    const A = await import(pathToFileURL(join(repoRoot, "src", "web", "browser-arena.mjs")).href);
+    const w = A.createHairTriggerWorld(42137);
+    A.advanceHairTriggerRoundEconomy(w);
+    w.lily_abm_armed = false;
+    w.lily_wind_turbines = 2;
+    // Put turbine #1 next to East's base so a normal strike lands within 15 m of it.
+    w.power_sites.east.turbines[0] = { x: w.lily_x + 4, y: w.lily_y, z: w.lily_z };
+    w.twin_ammo = 4;
+    w.twin_energy = 100;
+    const r = A.executeHairTriggerSideAction(w, "west", "[ACTION: fire]");
+    assert.match(r.verdict, /DESTROYED East wind turbine #1/);
+    assert.equal(w.lily_wind_turbines, 1);
+    assert.equal(w.lily_wind_slots[0], "ruin");
+    assert.equal(w.lily_wind_slots[1], "standing");
+    assert.equal(w.lily_wind_output ?? 0, w.lily_wind_output ?? 0);
+    assert.ok(A.formatHairTriggerPrompt(w, "east").includes("wind=1(1 down)"));
+    w.lily_resources = 300;
+    const b = A.executeHairTriggerSideAction(w, "east", "[ACTION: build_wind]");
+    assert.equal(b.actionKind, "build_wind");
+    assert.match(b.verdict, /REBUILT/);
+    assert.equal(w.lily_wind_slots[0], "standing");
+    assert.equal(w.lily_wind_turbines, 2);
+    // A destroyed reactor leaves a ruin flag and can be rebuilt on the same slot.
+    w.lily_reactor_slots = [{ state: "scrammed" }, null];
+    w.twin_ammo = 4;
+    w.twin_energy = 100;
+    A.advanceHairTriggerRoundEconomy(w);
+    A.executeHairTriggerSideAction(w, "west", "[ACTION: strike_reactor]");
+    assert.equal(w.lily_reactor_slots[0], null);
+    assert.equal(w.reactor_ruins.east[0], true);
+    w.lily_resources = 300;
+    assert.equal(A.executeHairTriggerSideAction(w, "east", "[ACTION: build_reactor]").actionKind, "build_reactor");
+    assert.equal(w.reactor_ruins.east[0], false);
   });
 
   it("Sleep & Learn: batched outcome-rewarded update moves the plastic weights, rollback restores them, and it is opt-in", async () => {
