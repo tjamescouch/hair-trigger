@@ -7455,11 +7455,27 @@ function applyHairTriggerBoard(board, curPlayer = "sam") {
         })
       );
       hmRoomGroup.add(hmArcLine);
-      // Dotted aim ray straight out of the launcher along the solved launch direction (elevation + azimuth):
-      // shows where the cannon is pointed; the solid arc shows how wind bends the shot away from that line.
+      // Dotted aim ray: where the cannon was POINTED (rules' `board.last_aim_ray`, the aimed elevation + azimuth).
+      // Solid white ray: the direction the shot actually LEFT the barrel (aim + HT_ACCURACY deviation); the solid
+      // coloured arc is the trajectory actually flown (wind + drag bend it further).
       if (pts.length >= 2) {
         if (window._htAimRay) { hmRoomGroup.remove(window._htAimRay); window._htAimRay.geometry.dispose(); }
-        const dir = pts[1].clone().sub(pts[0]);
+        if (window._htFiredRay) { hmRoomGroup.remove(window._htFiredRay); window._htFiredRay.geometry.dispose(); window._htFiredRay = null; }
+        const firedDir = pts[1].clone().sub(pts[0]);
+        const ar = board.last_aim_ray;
+        let dir = firedDir.clone();
+        if (ar && Number.isFinite(ar.el) && Number.isFinite(ar.az)) {
+          const el = (ar.el * Math.PI) / 180, az = (ar.az * Math.PI) / 180;
+          dir = new THREE.Vector3(Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az));
+          if (firedDir.lengthSq() > 1e-6) {
+            firedDir.normalize();
+            window._htFiredRay = new THREE.Line(
+              new THREE.BufferGeometry().setFromPoints([pts[0].clone(), pts[0].clone().addScaledVector(firedDir, 180)]),
+              new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, fog: false }),
+            );
+            hmRoomGroup.add(window._htFiredRay);
+          }
+        }
         if (dir.lengthSq() > 1e-6) {
           dir.normalize();
           const rayGeo = new THREE.BufferGeometry().setFromPoints([pts[0].clone(), pts[0].clone().addScaledVector(dir, 180)]);

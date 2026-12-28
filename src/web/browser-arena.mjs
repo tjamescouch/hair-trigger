@@ -208,6 +208,8 @@ export function solvePureSelArgminAim(
     azDeg: Number(bestAz.toFixed(2)),
     speed: Number(bestSpd.toFixed(2)),
     missM: Number(missM.toFixed(2)),
+    // unrounded best values (the SEL aim port uses these; cannon accuracy perturbs them)
+    elRaw: bestEl, azRaw: bestAz, spdRaw: bestSpd,
     pts: finalArc.pts,
     hit: finalArc.hit,
   };
@@ -573,6 +575,36 @@ export function hairTriggerGenerateSkyline(tSeed, t, sea, avoid = []) {
   }
   const f = (v) => Number(v.toFixed(2));
   return out.map((b) => ({ x: f(b.x), z: f(b.z), y: f(b.y), w: f(b.w), d: f(b.d), h: f(b.h), rot: Number(b.rot.toFixed(3)) }));
+}
+
+/**
+ * CANNON ACCURACY. A fired shot does not fly exactly along the aimed launch direction: pitch (elevation) and yaw
+ * (azimuth) are each offset by a deterministic pseudo-random angle in [-tol, +tol] degrees, tol = HT_ACCURACY[kind]
+ * ("silo" for single missiles incl. explicit-angle `fire`, "rocket" for salvo/rocket barrages). The offset is a pure
+ * function of (terrain seed, round, side, launch silo, shot index), computed with exact integer LCG arithmetic so the
+ * SEL port (hair_trigger_rules.sel `dev`) gives the same numbers. The aimed direction is kept in `w.last_aim_ray`
+ * (the 3D view draws it dotted); `w.last_arc` is the trajectory actually flown.
+ */
+export const HT_ACCURACY = Object.freeze({ silo: 0.8, rocket: 2.0 });
+const _HT_LCG_M = 2147483647;
+const _htLcgMod = (a) => a - _HT_LCG_M * Math.floor(a / _HT_LCG_M);
+/** Uniform [0, 1) from a non-negative integer key (two MINSTD steps). Same formula as SEL `hu`. */
+export function hairTriggerAccuracyUnit(key) {
+  return _htLcgMod(48271 * _htLcgMod(48271 * key)) / _HT_LCG_M;
+}
+/** { dEl, dAz } in degrees, |dEl|, |dAz| <= HT_ACCURACY[kind]. sideIdx: 0 = West/twin, 1 = East/lily. */
+export function hairTriggerShotDeviation(tSeed, round, sideIdx, siloIdx, kind = "silo", shot = 0) {
+  const tol = HT_ACCURACY[kind] ?? HT_ACCURACY.silo;
+  const base = Number(tSeed) * 31 + Number(round) * 1009 + sideIdx * 7919 + (siloIdx + 4 * shot) * 104729;
+  const dev = (ax) => tol * (2 * hairTriggerAccuracyUnit(base + ax * 1299709) - 1);
+  return { dEl: dev(0), dAz: dev(1) };
+}
+function _htFlyPerturbed(w, me, siloIdx, aim, args, kind = "silo", shot = 0) {
+  const d = hairTriggerShotDeviation(w.terrain_seed ?? 0, w.round ?? 0, me === "twin" ? 0 : 1, siloIdx, kind, shot);
+  const el = aim.elRaw ?? aim.elDeg, az = aim.azRaw ?? aim.azDeg, spd = aim.spdRaw ?? aim.speed;
+  const arc = integratePureSel3dArc(args[0], args[1], args[2], el + d.dEl, az + d.dAz, spd, args[6], args[7], args[8], args[9], args[10], args[11], args[12], args[13]);
+  w.last_aim_ray = { el: Number(el.toFixed(3)), az: Number(az.toFixed(3)), dEl: Number(d.dEl.toFixed(3)), dAz: Number(d.dAz.toFixed(3)), shooter: me, x: args[0], y: args[1], z: args[2] };
+  return { ...aim, pts: arc.pts, hit: arc.hit, aimedHit: aim.hit, dEl: d.dEl, dAz: d.dAz };
 }
 
 /** Validity of building `kind` ("silo" | "reactor" | "wind") for `side` ("west" | "east") at (x, z). */
@@ -1793,7 +1825,7 @@ export function executeHairTriggerSideAction(w, side, spokenText, { precomputedA
     const pumpZ = isWest ? 135.0 : -135.0;
     const aimArgs = hairTriggerAimArgs(w, side, parsed, { ammoAlreadySpent: true, siloIdx: sIdx });
     const pumpY = aimArgs[4];
-    const aim = precomputedAim || solvePureSelArgminAim(...aimArgs);
+    const aim = _htFlyPerturbed(w, me, sIdx, precomputedAim || solvePureSelArgminAim(...aimArgs), aimArgs);
     w.last_arc = aim.pts;
     const pumpMiss = Math.hypot(aim.hit[0] - pumpX, aim.hit[2] - pumpZ);
     if (pumpMiss >= 24.0) {
@@ -1860,7 +1892,7 @@ export function executeHairTriggerSideAction(w, side, spokenText, { precomputedA
     w.defcon = Math.min(2, w.defcon);
     const site = _htGetSite(w, opp, "reactor", tIdx);
     const aimArgs = hairTriggerAimArgs(w, side, parsed, { ammoAlreadySpent: true, siloIdx: sIdx });
-    const aim = precomputedAim || solvePureSelArgminAim(...aimArgs);
+    const aim = _htFlyPerturbed(w, me, sIdx, precomputedAim || solvePureSelArgminAim(...aimArgs), aimArgs);
     w.last_arc = aim.pts;
     const rMiss = Math.hypot(aim.hit[0] - site.x, aim.hit[2] - site.z);
     if (rMiss < HT_POWER.hitRadius && _htLaserOrDecoy(w, me, opp) === "laser") {
@@ -1914,6 +1946,7 @@ export function executeHairTriggerSideAction(w, side, spokenText, { precomputedA
     const aims = Array.isArray(precomputedAim) && precomputedAim.length === plan.n
       ? precomputedAim
       : plan.shots.map((sh) => solvePureSelArgminAim(...sh.args));
+    for (let i = 0; i < aims.length; i++) aims[i] = _htFlyPerturbed(w, me, plan.shots[i].siloIdx, aims[i], plan.shots[i].args, mode === "rocket" ? "rocket" : "silo", i);
     if (mode === "rocket") w[`${me}_resources`] -= plan.n * F.rocketOre;
     else {
       w[`${me}_ammo`] -= plan.n;
@@ -2100,7 +2133,7 @@ export function executeHairTriggerSideAction(w, side, spokenText, { precomputedA
     w.defcon = Math.min(2, w.defcon);
     const site = _htSiloPos(w, opp, tIdx);
     const aimArgs = hairTriggerAimArgs(w, side, parsed, { ammoAlreadySpent: true, siloIdx: sIdx });
-    const aim = precomputedAim || solvePureSelArgminAim(...aimArgs);
+    const aim = _htFlyPerturbed(w, me, sIdx, precomputedAim || solvePureSelArgminAim(...aimArgs), aimArgs);
     w.last_arc = aim.pts;
     const sMiss = Math.hypot(aim.hit[0] - site.x, aim.hit[2] - site.z);
     if (sMiss < HT_SILO.hitRadius && _htLaserOrDecoy(w, me, opp) === "laser") {
@@ -2459,16 +2492,13 @@ export function executeHairTriggerSideAction(w, side, spokenText, { precomputedA
       ? parsed.explicitCoords.az
       : (Math.atan2(w[`${opp}_z`] - fireOrigin.z, w[`${opp}_x`] - fireOrigin.x) * 180) / Math.PI;
     const spdUse = parsed.explicitCoords.spd;
-    shot = integratePureSel3dArc(
-      fireOrigin.x, fireOrigin.y + 0.8, fireOrigin.z,
-      elUse, azUse, spdUse,
-      w.wind_w0, w.wind_wz0, w.wind_swirl, w.craters,
-      tSeed, tC0, tC1, tC2,
-    );
+    shot = _htFlyPerturbed(w, me, fireSilo, { elDeg: elUse, azDeg: azUse, speed: spdUse },
+      [fireOrigin.x, fireOrigin.y + 0.8, fireOrigin.z, 0, 0, 0, w.wind_w0, w.wind_wz0, w.wind_swirl, w.craters, tSeed, tC0, tC1, tC2]);
     aimNote = `el=${elUse.toFixed(1)}° az=${azUse.toFixed(1)}° v=${spdUse.toFixed(1)}m/s`;
   } else {
-    const solved = precomputedAim || solvePureSelArgminAim(...hairTriggerAimArgs(w, side, parsed, { ammoAlreadySpent: true, siloIdx: fireSilo }));
-    shot = solved;
+    const fireArgs = hairTriggerAimArgs(w, side, parsed, { ammoAlreadySpent: true, siloIdx: fireSilo });
+    const solved = precomputedAim || solvePureSelArgminAim(...fireArgs);
+    shot = _htFlyPerturbed(w, me, fireSilo, solved, fireArgs);
     aimNote = `SEL argmin el=${solved.elDeg}° az=${solved.azDeg}° v=${solved.speed}m/s`;
     w.last_aim = { el: solved.elDeg, az: solved.azDeg, speed: solved.speed, shooter: me };
   }
