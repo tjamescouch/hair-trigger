@@ -8848,7 +8848,17 @@ function clearSpeechQueue() {
   speaking = false;
   mouthDrive = 0;
 }
+// Speech belongs to a page someone is looking at. On a Mac, Web Speech is the
+// system speech service, which keeps reading out what it was handed after the
+// tab is hidden or closed (and the game goes on taking turns in a hidden tab).
+// So all speech stops when the page is hidden or unloaded, and nothing is queued
+// while it is hidden.
+function silenceSpeechWithPage() { clearSpeechQueue(); }
+window.addEventListener("pagehide", silenceSpeechWithPage);
+window.addEventListener("beforeunload", silenceSpeechWithPage);
+document.addEventListener("visibilitychange", () => { if (document.hidden) silenceSpeechWithPage(); });
 function speak(text, speaker = "lily") {
+  if (document.hidden) return;
   if (speaker === "narrator" && muteReferee) return;
   if ((speaker === "narrator" || speaker === "sam") && !narrateZorkDm) return;
   while (speechQueue.length > 10) speechQueue.shift(); // keep audio responsive and never minutes behind

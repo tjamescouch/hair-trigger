@@ -74,6 +74,8 @@ function broadcastSseNamed(name, payload) {
 // Browser Web Speech API synthesizer for zero-server Lily / Sam / Twin / Referee voice + mouth lip-sync!
 function speakInBrowser(text, speaker = "lily") {
   if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+  // a hidden page says nothing (the page template also cancels speech when hidden or closed)
+  if (typeof document !== "undefined" && document.hidden) return;
   const effVol = typeof window.__HT_EFFECTIVE_VOICE_VOLUME__ === "number"
     ? Math.max(0, Math.min(1, window.__HT_EFFECTIVE_VOICE_VOLUME__))
     : (typeof window.__HT_MASTER_VOLUME__ === "number" ? Math.max(0, Math.min(1, window.__HT_MASTER_VOLUME__)) : 0.45);
