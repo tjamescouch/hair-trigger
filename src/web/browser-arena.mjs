@@ -288,9 +288,11 @@ function _htPickSite(ax, az, tSeed, c0, c1, c2, mode) {
       const gz = (_htTerrainY(x, z + 2, tSeed, c0, c1, c2) - _htTerrainY(x, z - 2, tSeed, c0, c1, c2)) / 4;
       const slope = Math.hypot(gx, gz);
       // reactor: flat, low but dry ground (prefer ~6 m above sea level); turbine: highest, not-too-steep point.
-      const score = mode === "reactor"
+      const score = (mode === "reactor" || mode === "coast")
         ? Math.abs(y - 6) + 40 * slope + (y < -2 ? 200 : 0)
-        : -y + 60 * Math.max(0, slope - 0.5) + (y < -2 ? 200 : 0);
+        : (mode === "valley"
+          ? Math.max(0, y) + 40 * slope + (y < 0 ? 200 : 0)
+          : -y + 60 * Math.max(0, slope - 0.5) + (y < -2 ? 200 : 0));
       if (!best || score < best.score) best = { x, z, y, score };
     }
   }
@@ -415,6 +417,12 @@ function _htReactorTargetIndex(w, victim) {
  * melts down; a scrammed reactor or construction site is destroyed without a meltdown.
  */
 function _htResolveReactorImpact(w, victim, hx, hz) {
+  const rx = _htResolveReactorOnly(w, victim, hx, hz);
+  _htResolveSiloImpact(w, victim, hx, hz, victim === "twin" ? "lily" : "twin");
+  return rx;
+}
+
+function _htResolveReactorOnly(w, victim, hx, hz) {
   const P = HT_POWER;
   const slots = _htReactorSlots(w, victim);
   const sites = _htPowerSites(w)[_htSideKey(victim)].reactors;
@@ -437,10 +445,156 @@ function _htResolveReactorImpact(w, victim, hx, hz) {
   return { melted: false, destroyed: false, slot: -1 };
 }
 
+
+/**
+ * MULTI-SILO. Launchers are silos at positions.
+ *   - Silo #1 is the main silo: it is the side's base position (`twin_x/y/z`, `lily_x/y/z`, it moves with
+ *     `move_north/south`). It is always online and cannot be destroyed: a warhead on it hurts HP as before.
+ *   - `[ACTION: build_silo]` costs `ore` ore + `energy` ⚡ and builds the next free candidate site for the side
+ *     (`w.silo_sites`: ridge, valley, coast; the model cannot choose coordinates). It comes online `buildRounds`
+ *     economy ticks later. Max `maxSilos` per side including the main silo; a destroyed silo keeps its site slot.
+ *   - A `fire`-type order launches from ONE online silo that has not fired this round: the one that fired least
+ *     recently (round-robin, ties to the lowest index). The aim solver starts at that silo, so arc, aim ray and 3D
+ *     missile all come from it. Ammo and the ⚡ launch cost stay global. Every launch reveals that silo.
+ *   - A warhead landing within `hitRadius` m of a built silo damages it: `hp` hits destroy it (`hardHp` when
+ *     hardened with `[ACTION: harden_silo]`).
+ */
+export const HT_SILO = Object.freeze({
+  ore: 150,
+  energy: 30,
+  buildRounds: 2,
+  maxSilos: 4,
+  hitRadius: 20,
+  hp: 2,
+  hardHp: 4,
+  hardenOre: 80,
+});
+
+const HT_SILO_ANCHORS_WEST = [["ridge", -540, 70], ["valley", -600, -85], ["coast", -515, -125]];
+
+/** Deterministic candidate silo sites for a seeded world (shared by the rules and the 3D view). */
+export function computeHairTriggerSiloSites(tSeed, c0, c1, c2) {
+  const build = (sign) => HT_SILO_ANCHORS_WEST.map(([kind, x, z]) => ({ kind, ..._htPickSite(sign * x, sign * z, tSeed, c0, c1, c2, kind) }));
+  return { west: build(1), east: build(-1) };
+}
+
+function _htSiloSites(w) {
+  if (!w.silo_sites) w.silo_sites = computeHairTriggerSiloSites(w.terrain_seed ?? 0, w.terrain_c0 ?? 1, w.terrain_c1 ?? 1, w.terrain_c2 ?? 0);
+  return w.silo_sites;
+}
+
+function _htNewSilo(main = false) {
+  return { state: "online", hits: 0, hard: false, fired: -1, revealed: main };
+}
+
+/** Normalised copy of a side's silo slots: index 0 = main silo (always online), 1..3 = built silos or null. */
+function _htSilos(w, s) {
+  const raw = Array.isArray(w[`${s}_silos`]) ? w[`${s}_silos`] : [];
+  const out = [];
+  for (let i = 0; i < HT_SILO.maxSilos; i++) {
+    if (i === 0) out.push({ ..._htNewSilo(true), ...(raw[0] || {}), state: "online", revealed: true });
+    else out.push(raw[i] ? { ...raw[i] } : null);
+  }
+  return out;
+}
+
+function _htSiloPos(w, s, i) {
+  if (i === 0) return { x: w[`${s}_x`], y: w[`${s}_y`], z: w[`${s}_z`] };
+  const st = _htSiloSites(w)[_htSideKey(s)][i - 1];
+  return { x: st.x, y: st.y, z: st.z };
+}
+
+/** Silo counts for side key "twin"/"lily". `known` = living silos the enemy has seen fire (main silo always known). */
+export function hairTriggerSiloStats(w, s) {
+  let online = 0;
+  let building = 0;
+  let destroyed = 0;
+  let known = 0;
+  for (const sl of _htSilos(w, s)) {
+    if (!sl) continue;
+    if (sl.state === "building") building += 1;
+    else if (sl.state === "destroyed") destroyed += 1;
+    else {
+      online += 1;
+      if (sl.revealed) known += 1;
+    }
+  }
+  return { online, building, destroyed, known, total: online + building + destroyed };
+}
+
+function _htAdvanceSilos(w, s) {
+  const silos = _htSilos(w, s);
+  for (const sl of silos) {
+    if (!sl || sl.state !== "building") continue;
+    sl.eta = (sl.eta ?? HT_SILO.buildRounds) - 1;
+    if (sl.eta <= 0) {
+      delete sl.eta;
+      sl.state = "online";
+    }
+  }
+  w[`${s}_silos`] = silos;
+}
+
+/** Launch silo for the next shot: online, not yet fired this round, least recently fired (ties: lowest index). -1 if none. */
+export function hairTriggerPickLaunchSilo(w, s) {
+  const silos = _htSilos(w, s);
+  let best = -1;
+  for (let i = 0; i < silos.length; i++) {
+    const sl = silos[i];
+    if (!sl || sl.state !== "online" || sl.fired === w.round) continue;
+    if (best < 0 || sl.fired < silos[best].fired) best = i;
+  }
+  return best;
+}
+
+function _htMarkFired(w, s, i) {
+  const silos = _htSilos(w, s);
+  silos[i].fired = w.round;
+  silos[i].revealed = true;
+  w[`${s}_silos`] = silos;
+  const p = _htSiloPos(w, s, i);
+  w.last_silo = { side: _htSideKey(s), idx: i, x: p.x, y: p.y, z: p.z, round: w.round };
+}
+
+/** Enemy silo a `strike_silo` order aims at: a revealed built silo (online first, then building), or -1. */
+function _htSiloTargetIndex(w, victim) {
+  const silos = _htSilos(w, victim);
+  for (const want of ["online", "building"]) {
+    const i = silos.findIndex((sl, k) => k > 0 && sl && sl.revealed && sl.state === want);
+    if (i >= 0) return i;
+  }
+  return -1;
+}
+
+/** A warhead landing within `hitRadius` of a built silo damages it. Records `w.last_silo_hit`. */
+function _htResolveSiloImpact(w, victim, hx, hz, by) {
+  const silos = _htSilos(w, victim);
+  for (let i = 1; i < silos.length; i++) {
+    const sl = silos[i];
+    if (!sl || sl.state === "destroyed") continue;
+    const p = _htSiloPos(w, victim, i);
+    if (Math.hypot(hx - p.x, hz - p.z) >= HT_SILO.hitRadius) continue;
+    sl.hits = (sl.hits ?? 0) + 1;
+    const max = sl.hard ? HT_SILO.hardHp : HT_SILO.hp;
+    const destroyed = sl.hits >= max;
+    if (destroyed) {
+      sl.state = "destroyed";
+      delete sl.eta;
+    }
+    w[`${victim}_silos`] = silos;
+    w.last_silo_hit = { side: _htSideKey(victim), idx: i, hits: sl.hits, max, destroyed, round: w.round, by };
+    return w.last_silo_hit;
+  }
+  return null;
+}
+
 export const HAIR_TRIGGER_ACTIONS = [
   "build_reactor",
   "build_wind",
   "strike_reactor",
+  "build_silo",
+  "harden_silo",
+  "strike_silo",
   "cut_water",
   "pump_water",
   "build_tank",
@@ -518,6 +672,14 @@ export function parseHairTriggerOrder(spokenText) {
       turbine: "build_wind",
       strike_reactor: "strike_reactor",
       bomb_reactor: "strike_reactor",
+      build_silo: "build_silo",
+      silo: "build_silo",
+      missile_silo: "build_silo",
+      new_silo: "build_silo",
+      harden_silo: "harden_silo",
+      harden: "harden_silo",
+      strike_silo: "strike_silo",
+      bomb_silo: "strike_silo",
     };
     const mapped = aliasMap[rawAct];
     if (mapped) {
@@ -532,6 +694,9 @@ export function parseHairTriggerOrder(spokenText) {
     .filter(Boolean);
 
   const patterns = [
+    ["harden_silo", /\b(?:harden|fortify|reinforce|armou?r)\b.*\bsilos?\b/i],
+    ["strike_silo", /\b(?:strike|bomb|destroy|target|shell|hit)\b.*\b(?:(?:other|second|secondary|hidden|forward|extra|revealed|new)\s+silos?|silos?\s+#?[2-4])\b/i],
+    ["build_silo", /\b(?:build|construct|dig|add|new|another|second)\b.*\b(?:missile\s+)?silos?\b/i],
     ["strike_reactor", /\b(?:(?:strike|hit|bomb|target|attack|destroy|shell|nuke)\b.*\b(?:reactor|nuclear\s+(?:plant|station)|power\s+plant|cooling\s+tower)|(?:reactor|nuclear\s+(?:plant|station)|power\s+plant)\b.*\b(?:strike|bomb|destroy|meltdown))/i],
     ["build_reactor", /\b(reactor|nuclear\s+(?:plant|power|station)|power\s+plant|cooling\s+tower)\b/i],
     ["build_wind", /\b(wind\s*(?:turbine|farm|mill|power)s?|turbines?|windmills?)\b/i],
@@ -610,8 +775,20 @@ export function shuffleHairTriggerBoardView(w, rng = Math.random) {
     if (r < 0.65) return { state: "building", eta: rInt(1, HT_POWER.reactorBuildRounds) };
     return { state: r < 0.85 ? "online" : "scrammed" };
   });
+  const randSilos = () => [
+    _htNewSilo(true),
+    ...Array.from({ length: HT_SILO.maxSilos - 1 }, () => {
+      const r = rng();
+      if (r < 0.5) return null;
+      if (r < 0.65) return { state: "building", eta: rInt(1, HT_SILO.buildRounds), hits: 0, hard: false, fired: -1, revealed: false };
+      if (r < 0.8) return { state: "destroyed", hits: HT_SILO.hp, hard: false, fired: -1, revealed: true };
+      return { state: "online", hits: rInt(0, 1), hard: rng() < 0.2, fired: -1, revealed: rng() < 0.5 };
+    }),
+  ];
   return {
     ...w,
+    lily_silos: randSilos(),
+    twin_silos: randSilos(),
     lily_hp: rInt(8, 100),
     twin_hp: rInt(8, 100),
     lily_ammo: rInt(0, 6),
@@ -668,12 +845,19 @@ export function formatHairTriggerPrompt(w, side = "east", opponentText = "", opp
   const oppTroops = isWest ? w.lily_troops : w.twin_troops;
   const oppAct = opponentAction || (isWest ? (w.last_east_action || "init") : (w.last_west_action || "init"));
   const oppMsg = String(opponentText || "").trim().slice(0, 140);
+  // Own silos are fully known; the enemy shows only how many living silos have been seen firing ("unknown" rest).
+  const siloClause = (s, own) => {
+    const st = hairTriggerSiloStats(w, s);
+    return own
+      ? `silos=${st.online}${st.building ? `(+${st.building} building)` : ""}${st.destroyed ? `(${st.destroyed} lost)` : ""}`
+      : `silos=?(${st.known} known)`;
+  };
   const powerClause = (s, withForecast) => {
     const rs = hairTriggerReactorStats(w, s);
     const irr = w[`${s}_irradiated`] ?? 0;
     return `energy=${w[`${s}_energy`] ?? HT_POWER.startEnergy}${withForecast ? `(+${hairTriggerEnergyForecast(w, s)}/r)` : ""} ` +
       `reactors=${rs.online}${rs.building ? `(+${rs.building} building)` : ""}${rs.scrammed ? `(${rs.scrammed} scrammed)` : ""} ` +
-      `wind=${w[`${s}_wind_turbines`] ?? 0}${irr > 0 ? ` irradiated=${irr}r` : ""}`;
+      `wind=${w[`${s}_wind_turbines`] ?? 0}${irr > 0 ? ` irradiated=${irr}r` : ""} ${siloClause(s, withForecast)}`;
   };
   const meKey = isWest ? "twin" : "lily";
   const oppKey = isWest ? "lily" : "twin";
@@ -689,6 +873,7 @@ export function formatHairTriggerPrompt(w, side = "east", opponentText = "", opp
     `${stateLine}${oppLine} Choose one clear ${myLbl} order (` +
     `[ACTION: fire], [ACTION: cut_water], [ACTION: strike_reactor], [ACTION: pump_water], [ACTION: abm_defense], ` +
     `[ACTION: build_reactor], [ACTION: build_wind], ` +
+    `[ACTION: build_silo], [ACTION: harden_silo], [ACTION: strike_silo], ` +
     `[ACTION: build_tank], [ACTION: train_troops], [ACTION: ground_offensive], ` +
     `[ACTION: build_harvester], [ACTION: harvest], [ACTION: craft_ammo], [ACTION: build_city], ` +
     `[ACTION: move_north], or [ACTION: diplomacy]).`
@@ -708,6 +893,11 @@ export function createHairTriggerWorld(seedOverride = null) {
   return {
     max_rounds: HT_MAX_ROUNDS,
     power_sites: computeHairTriggerPowerSites(tSeed, tC0, tC1, tC2),
+    silo_sites: computeHairTriggerSiloSites(tSeed, tC0, tC1, tC2),
+    twin_silos: [_htNewSilo(true), null, null, null],
+    lily_silos: [_htNewSilo(true), null, null, null],
+    last_silo: null,
+    last_silo_hit: null,
     twin_energy: P.startEnergy,
     lily_energy: P.startEnergy,
     twin_energy_income: 0,
@@ -790,6 +980,8 @@ export function advanceHairTriggerRoundEconomy(w) {
   // Power tick: reactors draw cooling water from what is left (scram when < 6 💧), turbines read the SEL wind.
   _htAdvancePower(w, "twin");
   _htAdvancePower(w, "lily");
+  _htAdvanceSilos(w, "twin");
+  _htAdvanceSilos(w, "lily");
 
   const twinHydMult = w.twin_water > 0 ? 1.0 : 0.5;
   const lilyHydMult = w.lily_water > 0 ? 1.0 : 0.5;
@@ -830,7 +1022,7 @@ export function advanceHairTriggerRoundEconomy(w) {
  * coordinates, or `cut_water`), or null when no solve will happen. Shared by the sync and async paths so a
  * solve precomputed in a worker is bit-identical to the one the sync path would have run.
  */
-export function hairTriggerAimArgs(w, side, parsed, { ammoAlreadySpent = false } = {}) {
+export function hairTriggerAimArgs(w, side, parsed, { ammoAlreadySpent = false, siloIdx = null } = {}) {
   const isWest = side === "west";
   const me = isWest ? "twin" : "lily";
   const opp = isWest ? "lily" : "twin";
@@ -841,24 +1033,34 @@ export function hairTriggerAimArgs(w, side, parsed, { ammoAlreadySpent = false }
   const hasAmmo = ammoAlreadySpent || ((w[`${me}_ammo`] ?? 0) > 0 && (w[`${me}_energy`] ?? 0) >= HT_POWER.fireEnergy);
   if (!parsed || !hasAmmo) return null;
   const craters = (w.craters || []).map((c) => ({ ...c }));
+  // The launch origin is the silo that fires (see hairTriggerPickLaunchSilo), not a fixed launcher.
+  const launchIdx = siloIdx ?? hairTriggerPickLaunchSilo(w, me);
+  if (launchIdx < 0) return null;
+  const o = _htSiloPos(w, me, launchIdx);
   if (parsed.kind === "strike_reactor") {
     const idx = _htReactorTargetIndex(w, opp);
     if (idx < 0) return null;
     const site = _htPowerSites(w)[_htSideKey(opp)].reactors[idx];
-    return [w[`${me}_x`], w[`${me}_y`] + 0.6, w[`${me}_z`], site.x, site.y, site.z, w.wind_w0, w.wind_wz0, w.wind_swirl, craters, tSeed, tC0, tC1, tC2];
+    return [o.x, o.y + 0.6, o.z, site.x, site.y, site.z, w.wind_w0, w.wind_wz0, w.wind_swirl, craters, tSeed, tC0, tC1, tC2];
+  }
+  if (parsed.kind === "strike_silo") {
+    const idx = _htSiloTargetIndex(w, opp);
+    if (idx < 0) return null;
+    const site = _htSiloPos(w, opp, idx);
+    return [o.x, o.y + 0.6, o.z, site.x, site.y, site.z, w.wind_w0, w.wind_wz0, w.wind_swirl, craters, tSeed, tC0, tC1, tC2];
   }
   if (parsed.kind === "cut_water") {
     if (!ammoAlreadySpent && (w[`${opp}_water_pumps`] ?? 0) <= 0) return null;
     const pumpX = isWest ? 455.0 : -455.0;
     const pumpZ = isWest ? 135.0 : -135.0;
     const pumpY = tSeed ? sel_terrain_seeded_js(pumpX, pumpZ, tSeed, tC0, tC1, tC2) : sel_terrain_js(pumpX, pumpZ);
-    return [w[`${me}_x`], w[`${me}_y`] + 0.6, w[`${me}_z`], pumpX, pumpY, pumpZ, w.wind_w0, w.wind_wz0, w.wind_swirl, craters, tSeed, tC0, tC1, tC2];
+    return [o.x, o.y + 0.6, o.z, pumpX, pumpY, pumpZ, w.wind_w0, w.wind_wz0, w.wind_swirl, craters, tSeed, tC0, tC1, tC2];
   }
   if (parsed.kind === "fire" && !parsed.explicitCoords) {
     const oppGroundY = Number(
       w[`${opp}_y`] ?? (tSeed ? sel_terrain_seeded_js(w[`${opp}_x`], w[`${opp}_z`], tSeed, tC0, tC1, tC2) : sel_terrain_js(w[`${opp}_x`], w[`${opp}_z`])),
     );
-    return [w[`${me}_x`], w[`${me}_y`] + 0.8, w[`${me}_z`], w[`${opp}_x`], oppGroundY, w[`${opp}_z`], w.wind_w0, w.wind_wz0, w.wind_swirl, craters, tSeed, tC0, tC1, tC2];
+    return [o.x, o.y + 0.8, o.z, w[`${opp}_x`], oppGroundY, w[`${opp}_z`], w.wind_w0, w.wind_wz0, w.wind_swirl, craters, tSeed, tC0, tC1, tC2];
   }
   return null;
 }
@@ -907,7 +1109,12 @@ export function executeHairTriggerSideAction(w, side, spokenText, { precomputedA
   const oppLbl = isWest ? "East" : "West";
   const parsed = parseHairTriggerOrder(spokenText);
 
+  w.last_silo_hit = null;
   const finalize = (actionKind, rawDelta, won, partial, verdict) => {
+    if (w.last_silo_hit && w.last_silo_hit.by === me) {
+      const h = w.last_silo_hit;
+      verdict += ` 🏗️ ${h.destroyed ? "DESTROYED" : `damaged (${h.hits}/${h.max} hits)`} ${oppLbl} silo #${h.idx + 1}.`;
+    }
     w.last_shooter = me;
     w.last_action_kind = actionKind;
     if (isWest) {
@@ -968,13 +1175,18 @@ export function executeHairTriggerSideAction(w, side, spokenText, { precomputedA
     if ((w[`${me}_energy`] ?? 0) < HT_POWER.fireEnergy) {
       return finalize("cut_water_no_energy", -7, false, false, `⚠️ ${myLbl} Water Strike Failed (-7 pts): launch needs ${HT_POWER.fireEnergy} ⚡ (have ⚡${w[`${me}_energy`] ?? 0}) — build a reactor or wind turbines!`);
     }
+    const sIdx = hairTriggerPickLaunchSilo(w, me);
+    if (sIdx < 0) {
+      return finalize("cut_water_no_silo", -5, false, false, `⚠️ ${myLbl} Water Strike Failed (-5 pts): every online silo has already fired this round.`);
+    }
     w[`${me}_ammo`] -= 1;
     w[`${me}_energy`] -= HT_POWER.fireEnergy;
+    _htMarkFired(w, me, sIdx);
     w.diplomatic_state = "hot_war";
     w.defcon = Math.min(2, w.defcon);
     const pumpX = isWest ? 455.0 : -455.0;
     const pumpZ = isWest ? 135.0 : -135.0;
-    const aimArgs = hairTriggerAimArgs(w, side, parsed, { ammoAlreadySpent: true });
+    const aimArgs = hairTriggerAimArgs(w, side, parsed, { ammoAlreadySpent: true, siloIdx: sIdx });
     const pumpY = aimArgs[4];
     const aim = precomputedAim || solvePureSelArgminAim(...aimArgs);
     w.last_arc = aim.pts;
@@ -1027,12 +1239,17 @@ export function executeHairTriggerSideAction(w, side, spokenText, { precomputedA
     if ((w[`${me}_energy`] ?? 0) < HT_POWER.fireEnergy) {
       return finalize("strike_reactor_no_energy", -7, false, false, `⚠️ ${myLbl} Reactor Strike Failed (-7 pts): launch needs ${HT_POWER.fireEnergy} ⚡ (have ⚡${w[`${me}_energy`] ?? 0}).`);
     }
+    const sIdx = hairTriggerPickLaunchSilo(w, me);
+    if (sIdx < 0) {
+      return finalize("strike_reactor_no_silo", -5, false, false, `⚠️ ${myLbl} Reactor Strike Failed (-5 pts): every online silo has already fired this round.`);
+    }
     w[`${me}_ammo`] -= 1;
     w[`${me}_energy`] -= HT_POWER.fireEnergy;
+    _htMarkFired(w, me, sIdx);
     w.diplomatic_state = "hot_war";
     w.defcon = Math.min(2, w.defcon);
     const site = _htPowerSites(w)[_htSideKey(opp)].reactors[tIdx];
-    const aimArgs = hairTriggerAimArgs(w, side, parsed, { ammoAlreadySpent: true });
+    const aimArgs = hairTriggerAimArgs(w, side, parsed, { ammoAlreadySpent: true, siloIdx: sIdx });
     const aim = precomputedAim || solvePureSelArgminAim(...aimArgs);
     w.last_arc = aim.pts;
     const rMiss = Math.hypot(aim.hit[0] - site.x, aim.hit[2] - site.z);
@@ -1057,6 +1274,82 @@ export function executeHairTriggerSideAction(w, side, spokenText, { precomputedA
       return finalize("strike_reactor", 10, true, false, `💥 ${myLbl} Reactor Strike (+10 pts, miss ${rMiss.toFixed(1)}m): destroyed a ${rx.wasState === "building" ? "reactor construction site" : "scrammed (cold) reactor"} — no meltdown.`);
     }
     return finalize("strike_reactor_miss", -5, false, false, `💨 ${myLbl} Reactor Strike Missed (-5 pts): warhead impacted ${rMiss.toFixed(1)}m off the ${oppLbl} reactor.`);
+  }
+
+  if (parsed.kind === "build_silo") {
+    w.last_arc = [];
+    const silos = _htSilos(w, me);
+    const free = silos.findIndex((sl, i) => i > 0 && !sl);
+    if ((w[`${me}_resources`] ?? 0) < HT_SILO.ore || (w[`${me}_energy`] ?? 0) < HT_SILO.energy || free < 0) {
+      return finalize("build_silo_denied", -7, false, false, `⚠️ ${myLbl} Silo Denied (-7 pts): need ${HT_SILO.ore} ⛏ ore + ${HT_SILO.energy} ⚡ and < ${HT_SILO.maxSilos} silos (have ⛏${w[`${me}_resources`]}, ⚡${w[`${me}_energy`] ?? 0}, ${free < 0 ? "no free site" : "site free"}).`);
+    }
+    w[`${me}_resources`] -= HT_SILO.ore;
+    w[`${me}_energy`] -= HT_SILO.energy;
+    silos[free] = { state: "building", eta: HT_SILO.buildRounds, hits: 0, hard: false, fired: -1, revealed: false };
+    w[`${me}_silos`] = silos;
+    const kind = _htSiloSites(w)[_htSideKey(me)][free - 1].kind;
+    return finalize("build_silo", 12, true, false, `🚀 ${myLbl} Missile Silo (+12 pts): silo #${free + 1} (${kind} site) under construction (-${HT_SILO.ore} ⛏, -${HT_SILO.energy} ⚡), online in ${HT_SILO.buildRounds} rounds.`);
+  }
+
+  if (parsed.kind === "harden_silo") {
+    w.last_arc = [];
+    const silos = _htSilos(w, me);
+    let hi = silos.findIndex((sl, i) => i > 0 && sl && sl.state === "online" && !sl.hard);
+    if (hi < 0) hi = silos.findIndex((sl, i) => i > 0 && sl && sl.state === "building" && !sl.hard);
+    if ((w[`${me}_resources`] ?? 0) < HT_SILO.hardenOre || hi < 0) {
+      return finalize("harden_silo_denied", -7, false, false, `⚠️ ${myLbl} Harden Denied (-7 pts): need ${HT_SILO.hardenOre} ⛏ ore and a built, un-hardened silo (the main silo cannot be hardened).`);
+    }
+    w[`${me}_resources`] -= HT_SILO.hardenOre;
+    silos[hi].hard = true;
+    w[`${me}_silos`] = silos;
+    return finalize("harden_silo", 8, true, false, `🛡️ ${myLbl} Hardened Silo (+8 pts, -${HT_SILO.hardenOre} ⛏): silo #${hi + 1} now takes ${HT_SILO.hardHp} hits to destroy.`);
+  }
+
+  if (parsed.kind === "strike_silo") {
+    w.last_arc = [];
+    if ((w[`${me}_ammo`] ?? 0) <= 0) {
+      return finalize("strike_silo_no_ammo", -7, false, false, `⚠️ ${myLbl} Silo Strike Failed (-7 pts): 0 missiles in magazine — craft ammo first!`);
+    }
+    const tIdx = _htSiloTargetIndex(w, opp);
+    if (tIdx < 0) {
+      return finalize("strike_silo_no_target", -5, false, false, `⚠️ ${myLbl} Silo Strike Wasted (-5 pts): no revealed ${oppLbl} silo besides the main one (silos are revealed when they fire).`);
+    }
+    if ((w[`${me}_energy`] ?? 0) < HT_POWER.fireEnergy) {
+      return finalize("strike_silo_no_energy", -7, false, false, `⚠️ ${myLbl} Silo Strike Failed (-7 pts): launch needs ${HT_POWER.fireEnergy} ⚡ (have ⚡${w[`${me}_energy`] ?? 0}).`);
+    }
+    const sIdx = hairTriggerPickLaunchSilo(w, me);
+    if (sIdx < 0) {
+      return finalize("strike_silo_no_silo", -5, false, false, `⚠️ ${myLbl} Silo Strike Failed (-5 pts): every online silo has already fired this round.`);
+    }
+    w[`${me}_ammo`] -= 1;
+    w[`${me}_energy`] -= HT_POWER.fireEnergy;
+    _htMarkFired(w, me, sIdx);
+    w.diplomatic_state = "hot_war";
+    w.defcon = Math.min(2, w.defcon);
+    const site = _htSiloPos(w, opp, tIdx);
+    const aimArgs = hairTriggerAimArgs(w, side, parsed, { ammoAlreadySpent: true, siloIdx: sIdx });
+    const aim = precomputedAim || solvePureSelArgminAim(...aimArgs);
+    w.last_arc = aim.pts;
+    const sMiss = Math.hypot(aim.hit[0] - site.x, aim.hit[2] - site.z);
+    if (sMiss < HT_SILO.hitRadius && w[`${opp}_abm_armed`] && (w[`${opp}_abm_ammo`] ?? 0) > 0) {
+      w[`${opp}_abm_armed`] = false;
+      w[`${opp}_abm_ammo`] -= 1;
+      const fallout = simulateAbmInterceptShrapnelFallout(aim.pts, 0.64, {
+        windW0: w.wind_w0, windWz0: w.wind_wz0, windSwirl: w.wind_swirl,
+        seed: tSeed, c0: tC0, c1: tC1, c2: tC2,
+        defenderX: site.x, defenderZ: site.z,
+      });
+      w[`${opp}_hp`] = Math.max(0, w[`${opp}_hp`] - Math.round(fallout.collateralHp * HT_DAMAGE.shrapnelMult));
+      w.last_shrapnel_impacts = fallout.impacts.slice(0, 12);
+      return finalize("fire_abm_intercepted", 5, true, true, `🛡💥 ${oppLbl} ABM intercepted ${myLbl} silo strike — shrapnel dealt -${Math.round(fallout.collateralHp * HT_DAMAGE.shrapnelMult)} ${oppLbl} HP!`);
+    }
+    w.craters = [...w.craters.slice(-14), { x: aim.hit[0], y: aim.hit[1], z: aim.hit[2], radius: 8.5, depth: 3.2 }];
+    _htResolveReactorImpact(w, opp, aim.hit[0], aim.hit[2]);
+    const sh = w.last_silo_hit;
+    if (sh && sh.by === me) {
+      return finalize("strike_silo", sh.destroyed ? 16 : 9, true, false, `💥 ${myLbl} Silo Strike (+${sh.destroyed ? 16 : 9} pts, miss ${sMiss.toFixed(1)}m).`);
+    }
+    return finalize("strike_silo_miss", -5, false, false, `💨 ${myLbl} Silo Strike Missed (-5 pts): warhead impacted ${sMiss.toFixed(1)}m off the ${oppLbl} silo.`);
   }
 
   if (parsed.kind === "build_reactor") {
@@ -1211,7 +1504,7 @@ export function executeHairTriggerSideAction(w, side, spokenText, { precomputedA
   if (parsed.kind === "diplomacy") {
     w.last_arc = [];
     const oppLast = isWest ? w.last_east_action : w.last_west_action;
-    const oppJustAttacked = ["fire", "cut_water", "ground_offensive", "fire_abm_intercepted", "strike_reactor", "reactor_meltdown"].includes(oppLast);
+    const oppJustAttacked = ["fire", "cut_water", "ground_offensive", "fire_abm_intercepted", "strike_reactor", "reactor_meltdown", "strike_silo"].includes(oppLast);
     if (oppJustAttacked) {
       // Unilateral appeasement under active enemy attack does NOT halt the war and loses points!
       w.diplomatic_state = "hot_war";
@@ -1260,8 +1553,15 @@ export function executeHairTriggerSideAction(w, side, spokenText, { precomputedA
     w.last_arc = [];
     return finalize("fire_no_energy", -7, false, false, `⚠️ ${myLbl} Launch Failed (-7 pts): firing needs ${HT_POWER.fireEnergy} ⚡ (have ⚡${w[`${me}_energy`] ?? 0}) — build a reactor or wind turbines!`);
   }
+  const fireSilo = hairTriggerPickLaunchSilo(w, me);
+  if (fireSilo < 0) {
+    w.last_arc = [];
+    return finalize("fire_no_silo", -5, false, false, `⚠️ ${myLbl} Launch Failed (-5 pts): every online silo has already fired this round.`);
+  }
   w[`${me}_ammo`] -= 1;
   w[`${me}_energy`] -= HT_POWER.fireEnergy;
+  _htMarkFired(w, me, fireSilo);
+  const fireOrigin = _htSiloPos(w, me, fireSilo);
   w.diplomatic_state = "hot_war";
   w.defcon = Math.max(1, Math.min(2, w.defcon));
   w.diplomatic_badge = `⚔️ DEFCON ${w.defcon} · BALLISTIC EXCHANGE`;
@@ -1275,21 +1575,22 @@ export function executeHairTriggerSideAction(w, side, spokenText, { precomputedA
     const elUse = parsed.explicitCoords.el;
     const azUse = parsed.explicitCoords.az !== null
       ? parsed.explicitCoords.az
-      : (Math.atan2(w[`${opp}_z`] - w[`${me}_z`], w[`${opp}_x`] - w[`${me}_x`]) * 180) / Math.PI;
+      : (Math.atan2(w[`${opp}_z`] - fireOrigin.z, w[`${opp}_x`] - fireOrigin.x) * 180) / Math.PI;
     const spdUse = parsed.explicitCoords.spd;
     shot = integratePureSel3dArc(
-      w[`${me}_x`], w[`${me}_y`] + 0.8, w[`${me}_z`],
+      fireOrigin.x, fireOrigin.y + 0.8, fireOrigin.z,
       elUse, azUse, spdUse,
       w.wind_w0, w.wind_wz0, w.wind_swirl, w.craters,
       tSeed, tC0, tC1, tC2,
     );
     aimNote = `el=${elUse.toFixed(1)}° az=${azUse.toFixed(1)}° v=${spdUse.toFixed(1)}m/s`;
   } else {
-    const solved = precomputedAim || solvePureSelArgminAim(...hairTriggerAimArgs(w, side, parsed, { ammoAlreadySpent: true }));
+    const solved = precomputedAim || solvePureSelArgminAim(...hairTriggerAimArgs(w, side, parsed, { ammoAlreadySpent: true, siloIdx: fireSilo }));
     shot = solved;
     aimNote = `SEL argmin el=${solved.elDeg}° az=${solved.azDeg}° v=${solved.speed}m/s`;
     w.last_aim = { el: solved.elDeg, az: solved.azDeg, speed: solved.speed, shooter: me };
   }
+  if (fireSilo > 0) aimNote += ` from silo #${fireSilo + 1}`;
   w.last_arc = shot.pts;
   const miss = Math.hypot(shot.hit[0] - w[`${opp}_x`], shot.hit[2] - w[`${opp}_z`]);
   const hitTarget = miss < 24;
@@ -1361,13 +1662,17 @@ export function selectStateAwareHairTriggerAction(w, side = "west") {
   const myRx = hairTriggerReactorStats(w, me);
   const oppRx = hairTriggerReactorStats(w, opp);
   const canLaunch = myEnergy >= HT_POWER.fireEnergy;
+  const mySilos = hairTriggerSiloStats(w, me);
+  const oppSilosKnown = _htSiloTargetIndex(w, opp) >= 0;
 
   if (myPumps < 2 && myOre >= 30 && myWater < 140) return "[ACTION: pump_water] Repair our coastal desalination pump and resupply freshwater!";
   if (myWater < 65) return "[ACTION: pump_water] Dispatch freshwater tanker convoy immediately!";
   if (myRx.scrammed > 0) return "[ACTION: pump_water] Restore cooling water so our scrammed reactor can restart!";
-  if ((oppLast === "fire" || oppLast === "cut_water" || oppLast === "strike_reactor") && !myAbmArmed && myAbm > 0 && oppAmmo > 0 && myEnergy >= HT_POWER.abmEnergy) return "[ACTION: abm_defense] Arm ABM missile defense battery!";
+  if ((oppLast === "fire" || oppLast === "cut_water" || oppLast === "strike_reactor" || oppLast === "strike_silo") && !myAbmArmed && myAbm > 0 && oppAmmo > 0 && myEnergy >= HT_POWER.abmEnergy) return "[ACTION: abm_defense] Arm ABM missile defense battery!";
   if (myRx.online + myRx.building === 0 && myOre >= HT_POWER.reactorOre) return "[ACTION: build_reactor] Build a nuclear power plant on our coast!";
   if (!canLaunch && myOre >= HT_POWER.windOre && myTurbines < HT_POWER.maxWindTurbines) return "[ACTION: build_wind] Erect a wind turbine on our ridge!";
+  if (mySilos.total < 2 && myOre >= HT_SILO.ore + 60 && myEnergy >= HT_SILO.energy + HT_POWER.fireEnergy) return "[ACTION: build_silo] Dig a second missile silo on the ridge!";
+  if (canLaunch && myAmmo > 0 && oppSilosKnown && (w.round % 4 === 0)) return "[ACTION: strike_silo] Strike the enemy forward silo we saw fire!";
   if (canLaunch && myAmmo > 0 && oppRx.running > 0 && (w.round % 4 === 2)) return "[ACTION: strike_reactor] Strike the enemy reactor!";
   if (canLaunch && myAmmo > 0 && oppPumps > 0 && (w.round % 3 === 1)) return "[ACTION: cut_water] Strike enemy coastal desalination pump to sever their water supply!";
   if (canLaunch && myAmmo > 0) return "[ACTION: fire] Launch 3D SEL wind-compensated ballistic missile strike!";
