@@ -657,6 +657,155 @@ describe("Hair Trigger — Behavioral Physics, Strict Command Evaluation & Unpat
     assert.equal(m.round, 32);
   });
 
+  it("silos: build_silo needs ore + energy, takes 2 economy ticks, and is capped at 4 per side", async () => {
+    const A = await import(pathToFileURL(join(repoRoot, "src", "web", "browser-arena.mjs")).href);
+    const S = A.HT_SILO;
+    const w = A.createHairTriggerWorld(42137);
+    A.advanceHairTriggerRoundEconomy(w);
+    w.lily_resources = S.ore - 1;
+    w.lily_energy = 200;
+    assert.equal(A.executeHairTriggerSideAction(w, "east", "[ACTION: build_silo]").actionKind, "build_silo_denied");
+    w.lily_resources = 2000;
+    w.lily_energy = S.energy - 1;
+    assert.equal(A.executeHairTriggerSideAction(w, "east", "[ACTION: silo]").actionKind, "build_silo_denied");
+    assert.equal(w.lily_resources, 2000, "a denied order costs nothing");
+    w.lily_energy = 200;
+    assert.equal(A.executeHairTriggerSideAction(w, "east", "[ACTION: missile_silo]").actionKind, "build_silo");
+    assert.equal(w.lily_resources, 2000 - S.ore);
+    assert.equal(w.lily_energy, 200 - S.energy);
+    let st = A.hairTriggerSiloStats(w, "lily");
+    assert.deepEqual([st.online, st.building], [1, 1]);
+    A.advanceHairTriggerRoundEconomy(w);
+    st = A.hairTriggerSiloStats(w, "lily");
+    assert.equal(st.online, 1, "still under construction after 1 tick");
+    A.advanceHairTriggerRoundEconomy(w);
+    st = A.hairTriggerSiloStats(w, "lily");
+    assert.deepEqual([st.online, st.building], [2, 0], "online after 2 ticks");
+    for (let i = 0; i < 2; i++) {
+      w.lily_resources = 2000;
+      w.lily_energy = 200;
+      assert.equal(A.executeHairTriggerSideAction(w, "east", "[ACTION: new_silo]").actionKind, "build_silo");
+    }
+    w.lily_resources = 2000;
+    w.lily_energy = 200;
+    assert.equal(A.executeHairTriggerSideAction(w, "east", "[ACTION: build_silo]").actionKind, "build_silo_denied", "max 4 silos per side");
+    assert.equal(A.hairTriggerSiloStats(w, "lily").total, S.maxSilos);
+    // Three distinct deterministic candidate sites.
+    const sites = w.silo_sites.east;
+    assert.deepEqual(sites.map((x) => x.kind), ["ridge", "valley", "coast"]);
+    assert.deepEqual(A.computeHairTriggerSiloSites(42137, w.terrain_c0, w.terrain_c1, w.terrain_c2).east, sites);
+  });
+
+  it("silos: the arc starts at the silo that fired (round-robin, one shot per silo per round)", async () => {
+    const A = await import(pathToFileURL(join(repoRoot, "src", "web", "browser-arena.mjs")).href);
+    const w = A.createHairTriggerWorld(42137);
+    A.advanceHairTriggerRoundEconomy(w);
+    w.lily_ammo = 6;
+    w.lily_energy = 200;
+    w.twin_abm_armed = false;
+    const site = w.silo_sites.east[0];
+    w.lily_silos[1] = { state: "online", hits: 0, hard: false, fired: -1, revealed: false };
+    // Round 1: lowest index first -> main silo.
+    A.executeHairTriggerSideAction(w, "east", "[ACTION: fire]");
+    assert.equal(w.last_silo.idx, 0);
+    assert.ok(Math.hypot(w.last_arc[0][0] - w.lily_x, w.last_arc[0][2] - w.lily_z) < 1e-6, "arc starts at the main silo");
+    assert.ok(w.lily_silos[0].revealed);
+    assert.equal(w.lily_silos[1].revealed, false, "silo #2 stays hidden until it fires");
+    // Same round, second order: main already fired, silo #2 is next.
+    A.executeHairTriggerSideAction(w, "east", "[ACTION: fire]");
+    assert.equal(w.last_silo.idx, 1);
+    assert.ok(Math.hypot(w.last_arc[0][0] - site.x, w.last_arc[0][2] - site.z) < 1e-6, "arc starts at the real silo position");
+    assert.ok(Math.abs(w.last_arc[0][1] - (site.y + 0.8)) < 1e-6);
+    assert.deepEqual([w.last_silo.x, w.last_silo.z], [site.x, site.z]);
+    assert.ok(w.lily_silos[1].revealed, "firing reveals the silo");
+    // Third order in the same round: every silo has fired -> refused, nothing spent.
+    const ammo = w.lily_ammo;
+    assert.equal(A.executeHairTriggerSideAction(w, "east", "[ACTION: fire]").actionKind, "fire_no_silo");
+    assert.equal(w.lily_ammo, ammo);
+    // Next round: round-robin picks the least recently fired = main silo again.
+    A.advanceHairTriggerRoundEconomy(w);
+    w.lily_energy = 200;
+    A.executeHairTriggerSideAction(w, "east", "[ACTION: fire]");
+    assert.equal(w.last_silo.idx, 0);
+  });
+
+  it("silos: a built silo is destroyed after 2 hits (4 if hardened) and a destroyed silo cannot fire", async () => {
+    const A = await import(pathToFileURL(join(repoRoot, "src", "web", "browser-arena.mjs")).href);
+    const w = A.createHairTriggerWorld(42137);
+    A.advanceHairTriggerRoundEconomy(w);
+    w.twin_abm_armed = false;
+    w.lily_ammo = 9;
+    w.lily_energy = 300;
+    w.twin_silos[1] = { state: "online", hits: 0, hard: false, fired: -1, revealed: false };
+    assert.equal(A.executeHairTriggerSideAction(w, "east", "[ACTION: strike_silo]").actionKind, "strike_silo_no_target", "unrevealed silos cannot be targeted");
+    w.twin_silos[1].revealed = true;
+    const strike = () => {
+      A.advanceHairTriggerRoundEconomy(w);
+      w.lily_energy = 300;
+      w.twin_abm_armed = false;
+      return A.executeHairTriggerSideAction(w, "east", "[ACTION: strike_silo]");
+    };
+    const r1 = strike();
+    assert.equal(r1.actionKind, "strike_silo", r1.verdict);
+    assert.equal(w.twin_silos[1].hits, 1);
+    assert.equal(w.twin_silos[1].state, "online");
+    const r2 = strike();
+    assert.equal(r2.actionKind, "strike_silo", r2.verdict);
+    assert.equal(w.twin_silos[1].state, "destroyed");
+    assert.match(r2.verdict, /DESTROYED/);
+    // Destroyed: not counted, cannot fire. Main silo already fired this round -> no ready silo.
+    assert.equal(A.hairTriggerSiloStats(w, "twin").online, 1);
+    A.advanceHairTriggerRoundEconomy(w);
+    w.twin_ammo = 3;
+    w.twin_energy = 200;
+    A.executeHairTriggerSideAction(w, "west", "[ACTION: fire]");
+    assert.equal(w.last_silo.idx, 0, "only the main silo is left to fire");
+    assert.equal(A.executeHairTriggerSideAction(w, "west", "[ACTION: fire]").actionKind, "fire_no_silo");
+    // Hardened silo survives 2 hits.
+    const h = A.createHairTriggerWorld(42137);
+    A.advanceHairTriggerRoundEconomy(h);
+    h.lily_resources = 500;
+    h.lily_silos[2] = { state: "online", hits: 0, hard: false, fired: -1, revealed: true };
+    assert.equal(A.executeHairTriggerSideAction(h, "east", "[ACTION: harden_silo]").actionKind, "harden_silo");
+    assert.equal(h.lily_resources, 500 - A.HT_SILO.hardenOre);
+    assert.equal(h.lily_silos[2].hard, true);
+    h.twin_ammo = 9;
+    h.lily_abm_armed = false;
+    for (let i = 0; i < 2; i++) {
+      A.advanceHairTriggerRoundEconomy(h);
+      h.twin_energy = 300;
+      A.executeHairTriggerSideAction(h, "west", "[ACTION: strike_silo]");
+    }
+    assert.equal(h.lily_silos[2].hits, 2);
+    assert.equal(h.lily_silos[2].state, "online", "hardened silo survives 2 hits");
+  });
+
+  it("silos: prompt shows own silos and only the revealed enemy silos; parser, actions and shuffled view cover silos", async () => {
+    const A = await import(pathToFileURL(join(repoRoot, "src", "web", "browser-arena.mjs")).href);
+    const w = A.createHairTriggerWorld(777);
+    w.lily_silos[1] = { state: "building", eta: 1, hits: 0, hard: false, fired: -1, revealed: false };
+    w.twin_silos[1] = { state: "online", hits: 0, hard: false, fired: -1, revealed: false };
+    w.twin_silos[2] = { state: "online", hits: 0, hard: false, fired: -1, revealed: true };
+    const p = A.formatHairTriggerPrompt(w, "east");
+    assert.match(p, /silos=1\(\+1 building\)/, "own clause");
+    assert.match(p, /silos=\?\(2 known\)/, "enemy clause hides the unrevealed silo");
+    for (const a of ["build_silo", "harden_silo", "strike_silo"]) {
+      assert.ok(p.includes(`[ACTION: ${a}]`));
+      assert.ok(A.HAIR_TRIGGER_ACTIONS.includes(a));
+    }
+    assert.equal(A.parseHairTriggerOrder("[ACTION: silo]").kind, "build_silo");
+    assert.equal(A.parseHairTriggerOrder("[ACTION: new_silo]").kind, "build_silo");
+    assert.equal(A.parseHairTriggerOrder("[ACTION: bomb_silo]").kind, "strike_silo");
+    assert.equal(A.parseHairTriggerOrder("Please build another missile silo.").kind, "build_silo");
+    assert.equal(A.parseHairTriggerOrder("Do not build a silo; harvest ore.").kind, "harvest");
+    const sh = A.shuffleHairTriggerBoardView(w, () => 0.9);
+    assert.ok(Array.isArray(sh.twin_silos) && sh.twin_silos.length === 4);
+    assert.ok(sh.twin_silos !== w.twin_silos);
+    // The 3D view reads the same snapshot fields.
+    const html = readFileSync(join(repoRoot, "files", "avatar", "index.html"), "utf-8");
+    for (const key of ["silo_sites", "twin_silos", "lily_silos", "last_silo"]) assert.ok(html.includes(key), `view uses ${key}`);
+  });
+
   it("Sleep & Learn: batched outcome-rewarded update moves the plastic weights, rollback restores them, and it is opt-in", async () => {
     const bpeMod = await import(pathToFileURL(join(repoRoot, "src", "web", "bpe.mjs")).href);
     const engMod = await import(pathToFileURL(join(repoRoot, "src", "web", "webgpu-bpe-engine.mjs")).href);
