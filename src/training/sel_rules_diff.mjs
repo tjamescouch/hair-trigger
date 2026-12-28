@@ -3,7 +3,7 @@
  * Differential test: the JavaScript rulebook (src/web/browser-arena.mjs, the reference) against the SEL port
  * (src/sel/hair_trigger_rules.sel + hair_trigger_aim.sel, compiled and run by sel2metal). See src/sel/SEL_PORT_PLAN.md.
  *
- * WHAT IS COVERED (stages 0-3): the economy tick, the basic orders, and single missiles (see ORDERS). Each game starts
+ * WHAT IS COVERED (stages 0-4a): the economy tick, the basic orders, single missiles and harden_silo (see ORDERS). Each game starts
  * from a seeded world whose fields are RANDOMISED (water, pumps, reactors and their sites, turbines, silos with hits /
  * hardening / last firing round, ammo, ABMs, lasers, decoys, craters, position, diplomacy, last actions, first mover, ...;
  * some structures are placed near the targets so impacts happen). Every round is two steps:
@@ -51,10 +51,10 @@ export const ORDERS = [
   ["silence", ""], ["reject_diplomacy", "[ACTION: reject_diplomacy]"], ["hold_fire", "do not fire"],
   ["invalid_order", "xyzzy"], ["harvest"], ["pump_water"], ["craft_ammo"], ["build_harvester"], ["build_tank"],
   ["train_troops"], ["build_city"], ["abm_defense"], ["ground_offensive"], ["diplomacy"], ["move_north"], ["move_south"],
-  ["fire"], ["fire_coords", null], ["cut_water"], ["strike_reactor"],
+  ["fire"], ["fire_coords", null], ["cut_water"], ["strike_reactor"], ["strike_silo"], ["harden_silo"],
 ].map(([kind, text], i) => ({ kind, code: i + 1, text: text === undefined ? `[ACTION: ${kind}]` : text }));
 const ORDER = Object.fromEntries(ORDERS.map((o) => [o.kind, o]));
-export const MISSILE_ORDERS = ["fire", "fire_coords", "cut_water", "strike_reactor"];
+export const MISSILE_ORDERS = ["fire", "fire_coords", "cut_water", "strike_reactor", "strike_silo"];
 
 /**
  * Outcome codes (O_*): every `actionKind` that executeHairTriggerSideAction can return, ported or not, so the codes
@@ -83,8 +83,11 @@ const OUTCOME_CODE = Object.fromEntries(OUTCOMES.map((k, i) => [k, i]));
 /** `diplomacy` treats the opponent's last action as an attack when it is one of these (the list in the JS). */
 const ATTACK_KINDS = ["fire", "cut_water", "ground_offensive", "fire_abm_intercepted", "strike_reactor", "reactor_meltdown", "strike_silo", "salvo"];
 /** Outcome kinds of the ported orders that random play must reach. */
-export const BASIC_OUTCOMES = OUTCOMES.slice(1, OUTCOME_CODE.move + 1);
-export const MISSILE_OUTCOMES = OUTCOMES.slice(OUTCOME_CODE.fire, OUTCOME_CODE.reactor_meltdown + 1);
+export const BASIC_OUTCOMES = [...OUTCOMES.slice(1, OUTCOME_CODE.move + 1), "harden_silo", "harden_silo_denied"];
+export const MISSILE_OUTCOMES = [
+  ...OUTCOMES.slice(OUTCOME_CODE.fire, OUTCOME_CODE.reactor_meltdown + 1),
+  ...OUTCOMES.slice(OUTCOME_CODE.strike_silo, OUTCOME_CODE.strike_silo_laser_intercepted + 1),
+];
 
 /** Per-side state, packed at X[b, side * NP + j]. z and y are floats (two decimals); all others are integers. */
 export const SIDE_FIELDS = [
@@ -110,7 +113,7 @@ export const X_NAMES = [
 const STATIC_FIELDS = [
   { name: "lasers", shape: [2] }, { name: "laser_upkeep", shape: [2] }, { name: "laser_shots", shape: [2] },
   { name: "f_craftOre", shape: [2] }, { name: "f_craftGain", shape: [2] }, { name: "f_magazine", shape: [2] }, { name: "f_tankOre", shape: [2] },
-  { name: "f_fireEnergy", shape: [2] }, { name: "f_missileDmg", shape: [2] }, { name: "f_siloHp", shape: [2] }, { name: "f_siloHardHp", shape: [2] },
+  { name: "f_fireEnergy", shape: [2] }, { name: "f_missileDmg", shape: [2] }, { name: "f_siloHp", shape: [2] }, { name: "f_siloHardHp", shape: [2] }, { name: "f_hardenOre", shape: [2] },
   { name: "base_x", shape: [2] },
   { name: "site_x", shape: [2, 3] }, { name: "site_y", shape: [2, 3] }, { name: "site_z", shape: [2, 3] },
   { name: "sil_x", shape: [2, 3] }, { name: "sil_y", shape: [2, 3] }, { name: "sil_z", shape: [2, 3] },
@@ -267,7 +270,7 @@ function encodeStatic(w) {
     lasers: side((s) => w[`${s}_lasers`]), laser_upkeep: side((s) => F(s).laserUpkeep ?? 0), laser_shots: side((s) => F(s).laserShots ?? 0),
     f_craftOre: side((s) => F(s).craftOre), f_craftGain: side((s) => F(s).craftGain), f_magazine: side((s) => F(s).magazine),
     f_tankOre: side((s) => F(s).tankOre), f_fireEnergy: side((s) => F(s).fireEnergy), f_missileDmg: side((s) => F(s).missileDmg),
-    f_siloHp: side((s) => F(s).siloHp), f_siloHardHp: side((s) => F(s).siloHardHp), base_x: side((s) => w[`${s}_x`]),
+    f_siloHp: side((s) => F(s).siloHp), f_siloHardHp: side((s) => F(s).siloHardHp), f_hardenOre: side((s) => F(s).hardenOre), base_x: side((s) => w[`${s}_x`]),
     site_x: slots(3, (s, si, i) => tsite(si, i).x), site_y: slots(3, (s, si, i) => tsite(si, i).y), site_z: slots(3, (s, si, i) => tsite(si, i).z),
     sil_x: slots(3, (s, si, i) => ssite(si, i).x), sil_y: slots(3, (s, si, i) => ssite(si, i).y), sil_z: slots(3, (s, si, i) => ssite(si, i).z),
     rea_x: slots(2, (s, si, i) => rsite(si, i).x), rea_y: slots(2, (s, si, i) => rsite(si, i).y), rea_z: slots(2, (s, si, i) => rsite(si, i).z),

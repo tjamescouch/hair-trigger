@@ -5,8 +5,8 @@ import { fileURLToPath } from "node:url";
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 
-// JS rulebook vs the SEL port (src/sel/hair_trigger_rules.sel + hair_trigger_aim.sel): the economy tick, the basic orders
-// and single missiles (stages 0-3). Needs the sel2metal binary (SEL2METAL=/path, ../sel2metal/build/sel2metal, or on
+// JS rulebook vs the SEL port (src/sel/hair_trigger_rules.sel + hair_trigger_aim.sel): the economy tick, the basic orders,
+// single missiles and harden_silo (stages 0-4a). Needs the sel2metal binary (SEL2METAL=/path, ../sel2metal/build/sel2metal, or on
 // PATH). Without it the tests are SKIPPED with a message, never passed: nothing was compared. A binary that divides
 // inexactly is an ERROR, not a skip. The missile runs are small (an aim solve per game per step is slow in SEL); the
 // larger runs are in the README.
@@ -37,7 +37,7 @@ describe("Hair Trigger — SEL rules port vs the JS rulebook (economy, basic ord
     const r = diff.runRulesDiff({ games: 24, rounds: 4, seed: 5, backend: "cpu", sel2metal, mode: "full" });
     assert.equal(r.mismatches, 0, `first differences: ${JSON.stringify(r.examples.slice(0, 3))}`);
     // The main missile paths must occur in this small run (full coverage is checked by the larger README runs).
-    for (const k of ["fire", "fire_miss", "fire_no_ammo", "fire_abm_intercepted", "fire_laser_intercepted", "cut_water", "strike_reactor", "reactor_meltdown"]) {
+    for (const k of ["fire", "fire_miss", "fire_no_ammo", "fire_abm_intercepted", "fire_laser_intercepted", "cut_water", "strike_reactor", "reactor_meltdown", "strike_silo", "harden_silo"]) {
       assert.ok(r.coverage[k], `outcome ${k} was not reached`);
     }
   });
@@ -69,6 +69,8 @@ describe("Hair Trigger — SEL rules port vs the JS rulebook (economy, basic ord
     const run = (from: string, to: string) => diff.runRulesDiff({ games: 16, rounds: 2, seed: 5, sel2metal, mode: "full", mutateProgram: plant(from, to) });
     // the fire crater radius
     assert.ok(run("select(kfire(k) > 0, 4.6,", "select(kfire(k) > 0, 4.7,").perField["crater.radius"].mismatches > 0);
+    // strike_silo points for a hit that does not destroy the silo
+    assert.ok(run("select(wskany(W) > 0, 16, 9)", "select(wskany(W) > 0, 16, 8)").perField.reward.mismatches > 0);
     // the pattern search's step shrink factor (all four uses): changes the search path, so the aim and the hit point.
     // (A 3% change of the loss's height weight was NOT caught on this small run: most solved shots land almost on
     // target, so the search makes the same moves and the rounded result is the same.)
