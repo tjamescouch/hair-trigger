@@ -35,10 +35,28 @@ describe("Hair Trigger — regional sea level, daily tides, irregular spawns, Li
           assert.ok(y > w.sea_level + A.HT_PLACE.seaMargin, `seed ${s} ${side} base at ${y.toFixed(1)} vs sea ${w.sea_level}`);
         }
         assert.ok(w.twin_x < 0 && w.lily_x > 0);
+        assert.ok(Math.hypot(w.twin_x - w.lily_x, w.twin_z - w.lily_z) >= A.HT_BASE_SPAWN.minSeparation - 1e-9, "bases far apart");
         tx.add(Math.round(w.twin_x / 20));
       }
     }
-    assert.ok(tx.size >= 5, "base positions are not on a fixed grid");
+    assert.ok(tx.size >= 12, "bases spread over the whole half, not a strip");
+  });
+
+  it("low regional sea makes maps mostly land; high sea makes them much wetter", () => {
+    const frac = (seaLevel: number, s: number) => {
+      const w = A.createHairTriggerWorld(s, { seaLevel });
+      const t = [w.terrain_seed, w.terrain_c0, w.terrain_c1, w.terrain_c2];
+      let l = 0, n = 0;
+      for (let x = -680; x <= 680; x += 40) for (let z = -A.HT_PLACE.maxAbsZ; z <= A.HT_PLACE.maxAbsZ; z += 40) {
+        n++; if (sel_terrain_seeded_js(x, z, ...t) > w.sea_level + A.HT_PLACE.seaMargin) l++;
+      }
+      return l / n;
+    };
+    const lo = A.HT_SEA.baseLevel + A.HT_SEA.minOffset, hi = A.HT_SEA.baseLevel + A.HT_SEA.maxOffset;
+    for (const s of [10000, 10050, 10100]) {
+      assert.ok(frac(lo, s) >= 0.93, `seed ${s} low-sea land ${frac(lo, s)}`);
+      assert.ok(frac(hi, s) <= 0.75, `seed ${s} high-sea land ${frac(hi, s)}`);
+    }
   });
 
   it("placement rule uses the map's sea level (a site valid at -8.5 m is underwater when the sea is raised above it)", () => {
@@ -65,6 +83,7 @@ describe("Hair Trigger — regional sea level, daily tides, irregular spawns, Li
     assert.ok(html.includes("board.sea_level"));
     assert.ok(html.includes("function htPickUnitSpawn("));
     assert.ok(!html.includes("((idx % 3) - 1) * 5.2"), "old 3-column spawn grid removed");
+    assert.ok(html.includes("radius: 45.0, maxRadius: 110.0,"), "wide unit spawn spread");
     const web = readFileSync(join(repoRoot, "files", "web", "index.html"), "utf8");
     assert.ok(web.includes("function htPickUnitSpawn("), "files/web/index.html must be rebuilt");
   });

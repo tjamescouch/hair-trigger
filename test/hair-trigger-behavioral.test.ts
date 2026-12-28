@@ -1005,7 +1005,8 @@ describe("Hair Trigger — Behavioral Physics, Strict Command Evaluation & Unpat
     // (a nearby spot that is otherwise valid; bases are placed per seed, so search a few offsets)
     const near = [[10, 0], [-10, 0], [0, 10], [0, -10], [20, 0], [-20, 0], [0, 20], [0, -20]]
       .map(([dx, dz]) => ({ x: good.x + dx, z: good.z + dz }))
-      .find((p) => A.hairTriggerPlacementCheck(w, "west", "silo", p.x, p.z, { structures: false }).ok);
+      .find((p) => A.hairTriggerPlacementCheck(w, "west", "silo", p.x, p.z, { structures: false }).ok
+        && /too close to West silo #2/.test(A.hairTriggerPlacementCheck(w, "west", "silo", p.x, p.z).reason || ""));
     assert.ok(near, "found an otherwise-valid site next to the new silo");
     r = A.executeHairTriggerSideAction(w, "west", `Build a missile silo at ${near.x},${near.z}`);
     assert.equal(r.actionKind, "build_silo_denied");
