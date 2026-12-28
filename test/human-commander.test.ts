@@ -365,7 +365,8 @@ describe("Hair Trigger: human commander avatar (decapitation), walking and the r
     assert.ok(html.includes("const lilyPatrolX = hmRoomVisible && !lilyCmdr ?") && html.includes("const twinPatrolX = hmRoomVisible && !twinCmdr ?"), "no patrol for a commander body");
     assert.ok(html.includes("if (htCmdr.walkEnabled && htCmdr.mySide && htCmdrBody(htCmdr.mySide)) {"), "own body hidden in first person");
     assert.ok(html.includes("const cmdrBody = htCmdrBody(who === \"lily\" ? \"east\" : \"west\");"), "no ragdoll for a commander body");
-    // one hook for a dedicated commander model, null today (the side's general VRM is the body), with a fallback
-    assert.ok(html.includes("const HT_COMMANDER_MODEL_URL = null;") && html.includes("function htCmdrLoadModel(side)"), "commander model hook");
+    // one hook for the dedicated commander model (models/commander.vrm), falling back to the side's general VRM
+    assert.ok(html.includes('const HT_COMMANDER_MODEL_URL = "./models/commander.vrm";') && html.includes("function htCmdrLoadModel(side)"), "commander model hook");
+    assert.ok(html.includes("using the general figure") && html.includes('m.name === "cmdr_gear_trim"'), "fallback + side-coloured trim");
   });
 });

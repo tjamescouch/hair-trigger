@@ -3,12 +3,12 @@
  * Build Self-Contained Static Pure-Browser Bundle (`scripts/build-web.mjs` -> `web/`).
  *
  * Produces `web/index.html`, `web/inbrowser-bundle.js`, `web/favicon.svg`,
- * `web/favicon.ico`, and stages `web/models/kaldera.vrm` so Kindera runs 100% client-side in any
+ * `web/favicon.ico`, and stages `web/models/kaldera.vrm` + `web/models/commander.vrm` so Kindera runs 100% client-side in any
  * browser tab (GitHub Pages, `:5174/web/`, `npx serve web`, AND `file:///.../web/index.html`!).
  */
 
 import { execFileSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -59,10 +59,13 @@ if (existsSync(musicSrcDir)) {
   writeFileSync(join(musicDstDir, "tracks.json"), JSON.stringify({ ok: true, tracks }, null, 2), "utf-8");
 }
 
-const vrmSrc = join(avatarDir, "models", "kaldera.vrm");
-const vrmDst = join(webDir, "models", "kaldera.vrm");
-if (existsSync(vrmSrc) && !existsSync(vrmDst)) {
-  copyFileSync(vrmSrc, vrmDst);
+// kaldera.vrm: the generals / talking avatar. commander.vrm: the human commander's body (HT_COMMANDER_MODEL_URL).
+for (const name of ["kaldera.vrm", "commander.vrm"]) {
+  const vrmSrc = join(avatarDir, "models", name);
+  const vrmDst = join(webDir, "models", name);
+  if (existsSync(vrmSrc) && (!existsSync(vrmDst) || statSync(vrmDst).size !== statSync(vrmSrc).size)) {
+    copyFileSync(vrmSrc, vrmDst);
+  }
 }
 
 // Create self-contained inlineable ESM bundles for BOTH the Dedicated LLM Web Worker (`llm-worker.mjs`)

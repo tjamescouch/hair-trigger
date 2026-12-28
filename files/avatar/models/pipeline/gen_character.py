@@ -1,74 +1,43 @@
-"""Stage A: generate Kaldera's base character with MPFB2, save .blend, render preview."""
-import os
-WORK = os.environ.get("KALDERA_AVATAR_WORK", "/tmp/kaldera-avatar-work")
-os.makedirs(WORK, exist_ok=True)
+"""Stage A: generate a character's base with MPFB2, save .blend, render preview.
 
-import bpy, sys, traceback
+The character is chosen by `-- --variant NAME` (see variants.py); default kaldera.
+"""
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from variants import current, work_dir
 
-OUT_BLEND = WORK + "/kaldera_stageA.blend"
+V = current()
+WORK = work_dir(V)
+
+import bpy, traceback
+
+OUT_BLEND = WORK + f"/{V['name']}_stageA.blend"
 OUT_PREVIEW = WORK + "/preview_stageA.png"
 
 try:
     from bl_ext.blender_org.mpfb.services.humanservice import HumanService
     from bl_ext.blender_org.mpfb.services.objectservice import ObjectService
 
-    human_info = {
-        "phenotype": {
-            "gender": 0.0,          # fully female
-            "age": 0.42,            # young adult
-            "muscle": 0.45,
-            "weight": 0.47,
-            "proportions": 0.65,    # toward idealized
-            "height": 0.55,
-            "cupsize": 0.5,
-            "firmness": 0.5,
-            "race": {"asian": 0.20, "caucasian": 0.65, "african": 0.15},
-        },
-        "rig": "default",
-        "eyes": "high-poly/high-poly.mhclo",
-        "eyebrows": "eyebrow010/eyebrow010.mhclo",
-        "eyelashes": "eyelashes02/eyelashes02.mhclo",
-        "teeth": "teeth_base/teeth_base.mhclo",
-        "tongue": "tongue01/tongue01.mhclo",
-        "hair": "toigo_blunt_bob_with_bangs/toigo_blunt_bob_with_bangs.mhclo",
-        "proxy": "",
-        # subtle original-face targets for a distinct character
-        "targets": [
-            {"target": "cheek/l-cheek-bones-incr", "value": 0.35},
-            {"target": "cheek/r-cheek-bones-incr", "value": 0.35},
-            {"target": "chin/chin-bones-decr", "value": 0.2},
-            {"target": "eyes/l-eye-corner1-up", "value": 0.15},
-            {"target": "eyes/r-eye-corner1-up", "value": 0.15},
-            {"target": "mouth/mouth-scale-horiz-incr", "value": 0.15},
-            {"target": "nose/nose-scale-vert-decr", "value": 0.2},
-        ],
-        "clothes": ["female_elegantsuit01/female_elegantsuit01.mhclo"],
-        "skin_mhmat": "toigo_light_skin_with_natural_makeup/toigo_light_skin_with_natural_makeup.mhmat",
-        "skin_material_type": "ENHANCED_SSS",
-        "eyes_material_type": "MAKESKIN",
-        "skin_material_settings": {},
-        "eyes_material_settings": {},
-        "expressions": [],
-        "alternative_materials": {},
-    }
+    human_info = V["human_info"]
 
     settings = HumanService.get_default_deserialization_settings()
-    settings["subdiv_levels"] = 2
+    settings["subdiv_levels"] = V["subdiv_levels"]
 
     basemesh = HumanService.deserialize_from_dict(human_info, settings)
     print("BASEMESH:", basemesh.name)
 
     # Smooth subdivide body suit & hair meshes before VRM bake so body silhouette has zero low-poly facets
     for obj in bpy.data.objects:
-        if obj.type == 'MESH' and ("elegantsuit" in obj.name.lower() or "hair" in obj.name.lower() or "bob" in obj.name.lower()):
+        if obj.type != 'MESH':
+            continue
+        levels = [lv for key, lv in V["subdivide"].items() if key in obj.name.lower()]
+        if levels:
             sub = obj.modifiers.new(name="SmoothSubdiv", type='SUBSURF')
-            sub.levels = 2 if "elegantsuit" in obj.name.lower() else 1
+            sub.levels = max(levels)
             sub.render_levels = sub.levels
             bpy.context.view_layer.objects.active = obj
             bpy.ops.object.modifier_apply(modifier=sub.name)
 
-    # swap eye material to green (kaldera identity nod)
-    # eyes material handled via alternative materials below if needed; list what we got:
     for obj in bpy.data.objects:
         print("OBJ:", obj.name, obj.type)
 
