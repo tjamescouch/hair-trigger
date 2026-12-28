@@ -22,8 +22,9 @@
 #   --text-attenuation M     off | dropout | field-dropout | gate (modality attenuation plan; only "off" works today)
 #   --attn-schedule S        text-removal probability per SFT stage, 5 comma values (default "0,0,0.5,0.8,1.0" =
 #                            arena_daemon rungs 0-4) or "start:end" (linear over the global SFT steps)
-#   --vision-scale-max X     ramp the vision input scale from 0 to X (default off; only works once the training
-#                            network has a vision input - fails loudly today, dry-run prints the schedule)
+#   --vision-scale-max X     ramp the vision input scale from 0 to X (default 0.1; "off" or 0 disables). Only works
+#                            once the training network has a vision input - until then a real run fails loudly
+#                            unless you pass --vision-scale-max off; dry-run prints the schedule
 #   --vision-ramp R          linear | cosine | rungs (default linear). linear/cosine: over --vision-ramp-steps global
 #                            SFT steps; rungs: per SFT stage, fractions 0, 0.25, 0.5, 1, 1 of X
 #   --vision-ramp-steps N    global SFT steps to reach X (default: 2 stages' worth = 2 x --steps)
@@ -44,7 +45,7 @@ set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 WORK="./zigzag_run"; BASE=""; BACKEND="metal-f32"; STEPS=1500; LR="3e-5"; MATCHES=40; SKIP_DATA=0
 EVAL_STATES=144; ONLY=""; FROM=""; ACQUIRE=0; ATTN="off"; ATTN_SCHED=""; DRY=0; FORCE=0; BACKEND_SET=0
-VIS_MAX=""; VIS_RAMP="linear"; VIS_STEPS=""
+VIS_MAX="0.1"; VIS_RAMP="linear"; VIS_STEPS=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -61,7 +62,7 @@ while [[ $# -gt 0 ]]; do
     --acquire-gpu) ACQUIRE=1; shift;;
     --text-attenuation) ATTN="$2"; shift 2;;
     --attn-schedule) ATTN_SCHED="$2"; shift 2;;
-    --vision-scale-max) VIS_MAX="$2"; shift 2;;
+    --vision-scale-max) VIS_MAX="$2"; [[ "$VIS_MAX" == off || "$VIS_MAX" == 0 ]] && VIS_MAX=""; shift 2;;
     --vision-ramp) VIS_RAMP="$2"; shift 2;;
     --vision-ramp-steps) VIS_STEPS="$2"; shift 2;;
     --dry-run) DRY=1; shift;;

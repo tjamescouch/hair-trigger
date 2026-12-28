@@ -117,7 +117,9 @@ than the original until it is trained (step 2). Copied from the original impleme
 
 ### Vision ramp and text attenuation (`--vision-scale-max`, `--vision-ramp`, `--text-attenuation`)
 
-The vision input scale ramps from 0 to X:
+The vision input scale ramps from 0 to X. **X defaults to 0.1**; pass `--vision-scale-max off` (or 0) to disable it.
+Because the vision ramp can't take effect yet (see below), a real run needs `--vision-scale-max off` until the
+training network has a vision input.
 
 * `linear` or `cosine`: over `--vision-ramp-steps` global SFT steps (default: two stages' worth).
 * `rungs`: per SFT stage, at 0, ¼, ½, 1 and 1 of X.
