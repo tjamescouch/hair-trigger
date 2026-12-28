@@ -6271,7 +6271,33 @@ function ensureHeightMap3DRoomMounted() {
   }
 }
 
+let htCamPresetCurrent = "auto";
+// Spacebar cycles the camera modes in the order of the .ht-cam-btn buttons (auto, wide, drone, rocket, west, east).
+function htCameraPresetCycle() {
+  return [...document.querySelectorAll(".ht-cam-btn")].map((b) => b.getAttribute("data-htcam")).filter(Boolean);
+}
+function htNextCameraPreset(current, cycle = htCameraPresetCycle()) {
+  if (!cycle.length) return current;
+  const i = cycle.indexOf(current);
+  return cycle[(i + 1) % cycle.length];
+}
+function htShowCameraModeLabel(preset) {
+  let el = document.getElementById("ht-cam-mode-toast");
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "ht-cam-mode-toast";
+    el.style.cssText = "position:fixed;top:64px;left:50%;transform:translateX(-50%);z-index:130;padding:6px 14px;border-radius:8px;background:rgba(10,15,23,.88);border:1px solid rgba(253,230,138,.6);color:#fde68a;font:700 12px/1 ui-monospace,Menlo,monospace;pointer-events:none;transition:opacity .4s";
+    document.body.appendChild(el);
+  }
+  const btn = document.querySelector(`.ht-cam-btn[data-htcam="${preset}"]`);
+  el.textContent = `📷 ${btn?.getAttribute("title") || preset}`;
+  el.style.opacity = "1";
+  clearTimeout(el._hideT);
+  el._hideT = setTimeout(() => { el.style.opacity = "0"; }, 1400);
+}
+window.htNextCameraPreset = htNextCameraPreset;
 function setHairTriggerCameraPreset(preset = "wide") {
+  htCamPresetCurrent = preset;
   for (const b of document.querySelectorAll(".ht-cam-btn")) {
     const isAct = (b.getAttribute("data-htcam") || "") === preset;
     b.style.outline = isAct ? "1.5px solid #fde68a" : "none";
@@ -7866,6 +7892,19 @@ setTimeout(() => {
       setHairTriggerCameraPreset(b.getAttribute("data-htcam") || "wide");
     });
   }
+  // Spacebar: next camera mode (3D world only; ignored while typing in a field or with modifier keys).
+  window.addEventListener("keydown", (ev) => {
+    if (ev.code !== "Space" || ev.repeat || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    const ae = document.activeElement;
+    const tag = (ae?.tagName || "").toUpperCase();
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || ae?.isContentEditable) return;
+    if (tag === "BUTTON" && !ae.classList.contains("ht-cam-btn")) return; // let Space press other focused buttons
+    if (!hmRoomVisible) return;
+    ev.preventDefault();
+    const next = htNextCameraPreset(htCamPresetCurrent);
+    setHairTriggerCameraPreset(next);
+    htShowCameraModeLabel(next);
+  });
   const hudMineBtn = document.getElementById("ht-hud-mine-btn");
   if (hudMineBtn) {
     hudMineBtn.addEventListener("click", () => {
