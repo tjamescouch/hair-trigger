@@ -38889,7 +38889,7 @@ ${reply}`) : null;
     }
     if (gameKey === "hair_trigger") {
       if (!this._htWorld || this._htWorld.done) {
-        this._htWorld = createHairTriggerWorld(void 0, { ...this.htWorldOpts || {}, gameIndex: this._htGameCount || 0 });
+        this._htWorld = createHairTriggerWorld(this.htWorldOpts?.seed ?? null, { ...this.htWorldOpts || {}, gameIndex: this._htGameCount || 0 });
         this._htGameCount = (this._htGameCount || 0) + 1;
         this._htExperience = [];
       }
