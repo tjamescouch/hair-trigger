@@ -2440,7 +2440,7 @@ export class KinderaBrowserEngine {
   /**
    * Generate spoken reply tokens in-browser via incremental KV cache + WebGPU / TypedArray CPU!
    */
-  async generateReply(messages, { maxNewTokens = 44, temperature = 0.42, topP = 0.90, repPenalty = 1.16, skipCaptureProbe = false, promptOpenPrefix = '"', rawBootstrapWeights = false, prefillOnly = false, onToken = null } = {}) {
+  async generateReply(messages, { maxNewTokens = 44, temperature = 0.42, topP = 0.90, repPenalty = 1.16, skipCaptureProbe = false, promptOpenPrefix = '"', rawBootstrapWeights = false, prefillOnly = false, fullContext = false, onToken = null } = {}) {
     if (this._worker && !this._isInsideWorker && !this.isBootstrap) {
       const wOut = await this._callWorker(
         "generateReply",
@@ -2449,7 +2449,7 @@ export class KinderaBrowserEngine {
           cotEnabled: this.cotEnabled,
           temperatureOverride: this.temperatureOverride,
           systemPrompt: this.systemPrompt,
-          opts: { maxNewTokens, temperature, topP, repPenalty, skipCaptureProbe, promptOpenPrefix, rawBootstrapWeights },
+          opts: { maxNewTokens, temperature, topP, repPenalty, skipCaptureProbe, promptOpenPrefix, rawBootstrapWeights, fullContext },
         },
         {
           onStreamMsg: (d) => {
@@ -2470,8 +2470,10 @@ export class KinderaBrowserEngine {
     // so WebGL2 3D rendering on unified laptop GPUs never stalls behind back-to-back WebGPU compute kernels!
     // Neural throttle: wider inter-dispatch gaps keep WebGL2 frames flowing on unified-memory laptop GPUs.
     const gpuFramePaceMs = this.paramCount >= 300_000_000 ? 28 : (this.paramCount >= 20_000_000 ? 18 : 4);
-    const L = isHeavyCpu ? Math.min(this.calibratedContextL, 96) : this.calibratedContextL;
-    const capNew = Math.max(isHeavyCpu ? 8 : 12, Math.min(isHeavyCpu ? Math.min(maxNewTokens, 18) : maxNewTokens, Math.floor(L / 3)));
+    // `fullContext`: callers whose prompt IS the game state (Hair Trigger's ~330-token board) must not be cut to the
+    // last 96 tokens on the CPU path, or the model silently loses the board. Slower, but correct.
+    const L = (isHeavyCpu && !fullContext) ? Math.min(this.calibratedContextL, 96) : this.calibratedContextL;
+    const capNew = Math.max(isHeavyCpu ? 8 : 12, Math.min((isHeavyCpu && !fullContext) ? Math.min(maxNewTokens, 18) : maxNewTokens, Math.floor(L / 3)));
     const { promptStr, evictedText } = this._formatMessages(messages, L, capNew, { promptOpenPrefix });
     if (evictedText && this.autoSleepEnabled && this.paramCount < 400_000_000 && !isHeavyCpu) {
       await this.forceSleepConsolidate({ sleep: true, evictedText, reason: "kv_window_slide", flushKv: false });
@@ -2654,7 +2656,7 @@ export class KinderaBrowserEngine {
    */
   async generateThoughtAndReply(
     messages,
-    { maxThoughtTokens = 22, maxNewTokens = 36, conciseBudget = 0, temperature = 0.42, topP = 0.92, overrideThought = null, rawBootstrapWeights = false, onStream = null } = {},
+    { maxThoughtTokens = 22, maxNewTokens = 36, conciseBudget = 0, temperature = 0.42, topP = 0.92, overrideThought = null, rawBootstrapWeights = false, fullContext = false, onStream = null } = {},
   ) {
     if (this._worker && !this._isInsideWorker && !this.isBootstrap) {
       const wOut = await this._callWorker(
@@ -2664,7 +2666,7 @@ export class KinderaBrowserEngine {
           cotEnabled: this.cotEnabled,
           temperatureOverride: this.temperatureOverride,
           systemPrompt: this.systemPrompt,
-          opts: { maxThoughtTokens, maxNewTokens, conciseBudget, temperature, topP, overrideThought, rawBootstrapWeights },
+          opts: { maxThoughtTokens, maxNewTokens, conciseBudget, temperature, topP, overrideThought, rawBootstrapWeights, fullContext },
         },
         {
           onStreamMsg: (d) => {
@@ -2686,6 +2688,7 @@ export class KinderaBrowserEngine {
         temperature,
         topP,
         rawBootstrapWeights,
+        fullContext,
         onToken: typeof onStream === "function" ? (_piece, partial) => onStream({ phase: "reply", thought: "", reply: partial }) : null,
       });
       return { thought: "", reply };
@@ -2700,12 +2703,13 @@ export class KinderaBrowserEngine {
       }
     } else if (!this.isBootstrap || rawBootstrapWeights) {
       thought = (await this.generateReply(baseMsgs, {
-        maxNewTokens: Math.min(20, maxThoughtTokens),
+        maxNewTokens: Math.min(32, maxThoughtTokens),
         temperature: 0.16,
         topP: 0.82,
         skipCaptureProbe: true,
         promptOpenPrefix: 'Lily thought, "',
         rawBootstrapWeights: true,
+        fullContext,
         onToken: typeof onStream === "function" ? (_piece, partial) => onStream({ phase: "thought", thought: partial, reply: "" }) : null,
       })).trim();
     }
@@ -2718,6 +2722,7 @@ export class KinderaBrowserEngine {
       temperature: temperature <= 1e-4 ? 0 : Math.max(0.20, Math.min(temperature, 0.38)),
       topP: Math.min(topP, 0.88),
       rawBootstrapWeights,
+      fullContext,
       onToken: typeof onStream === "function" ? (_piece, partial) => onStream({ phase: "reply", thought, reply: partial }) : null,
     });
     return { thought, reply };
