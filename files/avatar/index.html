@@ -6405,7 +6405,7 @@ function syncHairTriggerPowerStructures(board) {
   const grp = ensureHairTriggerPowerGroup();
   const sites = board && board.power_sites;
   if (!grp || !sites || !sites.west || !sites.east) return;
-  const sig = `${htTerrainParams.seed}:${JSON.stringify(sites)}`;
+  const sig = `${htTerrainParams.seed}`; // structures are placed from the board's stored positions every sync
   if (sig !== htPowerState.sig) {
     // New world: rebuild every structure from the new sites.
     while (grp.children.length) grp.remove(grp.children[0]);
@@ -6415,7 +6415,8 @@ function syncHairTriggerPowerStructures(board) {
     htPowerState.steam = [];
     htPowerState.sig = sig;
     for (const side of ["west", "east"]) {
-      sites[side].turbines.forEach((s, i) => {
+      [0, 1, 2].forEach((i) => {
+        const s = (sites[side].turbines && sites[side].turbines[i]) || { x: 0, y: 0, z: 0 };
         const m = createWindTurbineMesh(side);
         m.group.position.set(s.x, evalHairTriggerMeters(s.x, s.z) - 0.4, s.z);
         m.group.visible = false;
@@ -6433,7 +6434,8 @@ function syncHairTriggerPowerStructures(board) {
         grp.add(tRuin);
         htPowerState.turbines.push({ side, idx: i, site: s, ruin: tRuin, ...m });
       });
-      sites[side].reactors.forEach((s, i) => {
+      [0, 1].forEach((i) => {
+        const s = (sites[side].reactors && sites[side].reactors[i]) || { x: 0, y: 0, z: 0 };
         const m = createReactorMesh(side);
         m.group.position.set(s.x, evalHairTriggerMeters(s.x, s.z) - 0.6, s.z);
         m.group.visible = false;
@@ -6466,6 +6468,21 @@ function syncHairTriggerPowerStructures(board) {
         htPowerState.reactors.push({ side, idx: i, site: s, state: null, steam, ruin, zone, ...m });
       });
     }
+  }
+  // Free placement: move every structure to the position the rules stored when it was built (kept for ruins).
+  for (const tb of htPowerState.turbines) {
+    const st = sites[tb.side].turbines && sites[tb.side].turbines[tb.idx];
+    if (!st) continue;
+    tb.site = st;
+    tb.group.position.set(st.x, evalHairTriggerMeters(st.x, st.z) - 0.4, st.z);
+    tb.ruin.position.copy(tb.group.position);
+  }
+  for (const rc of htPowerState.reactors) {
+    const st = sites[rc.side].reactors && sites[rc.side].reactors[rc.idx];
+    if (!st) continue;
+    rc.site = st;
+    rc.group.position.set(st.x, evalHairTriggerMeters(st.x, st.z) - 0.6, st.z);
+    rc.ruin.position.copy(rc.group.position);
   }
   for (const tb of htPowerState.turbines) {
     const n = Number(board[tb.side === "west" ? "twin_wind_turbines" : "lily_wind_turbines"] ?? 0);
@@ -6918,7 +6935,7 @@ function syncHairTriggerSilos(board) {
   if (!sites || !sites.west || !sites.east) return;
   if (!htSiloGroup) htSiloGroup = new THREE.Group();
   if (htSiloGroup.parent !== hmRoomGroup) hmRoomGroup.add(htSiloGroup);
-  const sig = `${htTerrainParams.seed}:${JSON.stringify(sites)}`;
+  const sig = `${htTerrainParams.seed}`;
   if (sig !== htSiloState.sig) {
     while (htSiloGroup.children.length) htSiloGroup.remove(htSiloGroup.children[0]);
     htSiloState.silos = [];
@@ -6937,7 +6954,8 @@ function syncHairTriggerSilos(board) {
     const key = sv.side === "west" ? "twin" : "lily";
     const slots = board[`${key}_silos`];
     const sl = Array.isArray(slots) ? slots[sv.idx] : null;
-    const exists = sv.idx === 0 ? true : Boolean(sl);
+    const siloSite = sv.idx === 0 ? null : (sites[sv.side] && sites[sv.side][sv.idx - 1]);
+    const exists = sv.idx === 0 ? true : Boolean(sl && siloSite);
     sv.group.visible = exists;
     if (!exists) continue;
     // Position: main silo = the side's base (it moves with the commander); others = the rules' candidate sites.
@@ -6947,8 +6965,8 @@ function syncHairTriggerSilos(board) {
       px = Number(board[`${key}_x`]);
       pz = Number(board[`${key}_z`]);
     } else {
-      px = Number(sites[sv.side][sv.idx - 1].x);
-      pz = Number(sites[sv.side][sv.idx - 1].z);
+      px = Number(siloSite.x);
+      pz = Number(siloSite.z);
     }
     sv.group.position.set(px, evalHairTriggerMeters(px, pz) - 0.15, pz);
     const state = sl ? String(sl.state) : "online";

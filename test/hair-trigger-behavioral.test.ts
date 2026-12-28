@@ -633,7 +633,7 @@ describe("Hair Trigger — Behavioral Physics, Strict Command Evaluation & Unpat
     assert.match(p, /Round 0\/32/);
     assert.match(p, /energy=40\(\+4\/r\) reactors=0 wind=0/);
     for (const a of ["build_reactor", "build_wind", "strike_reactor"]) {
-      assert.ok(p.includes(`[ACTION: ${a}]`), `prompt lists ${a}`);
+      assert.ok(p.split(" in: ")[1].includes(a), `prompt lists ${a}`);
       assert.ok(A.HAIR_TRIGGER_ACTIONS.includes(a));
     }
     assert.equal(A.parseHairTriggerOrder("[ACTION: nuclear]").kind, "build_reactor");
@@ -690,10 +690,18 @@ describe("Hair Trigger — Behavioral Physics, Strict Command Evaluation & Unpat
     w.lily_energy = 200;
     assert.equal(A.executeHairTriggerSideAction(w, "east", "[ACTION: build_silo]").actionKind, "build_silo_denied", "max 4 silos per side");
     assert.equal(A.hairTriggerSiloStats(w, "lily").total, S.maxSilos);
-    // Three distinct deterministic candidate sites.
+    // Three auto-placed, valid, mutually spaced sites that are identical in a second identical run.
     const sites = w.silo_sites.east;
-    assert.deepEqual(sites.map((x) => x.kind), ["ridge", "valley", "coast"]);
-    assert.deepEqual(A.computeHairTriggerSiloSites(42137, w.terrain_c0, w.terrain_c1, w.terrain_c2).east, sites);
+    assert.ok(sites.every((x) => x && A.hairTriggerPlacementCheck(w, "east", "silo", x.x, x.z, { structures: false }).ok));
+    for (let i = 0; i < 3; i++) for (let j = i + 1; j < 3; j++) assert.ok(Math.hypot(sites[i].x - sites[j].x, sites[i].z - sites[j].z) >= A.HT_PLACE.minSpacing);
+    const w2 = A.createHairTriggerWorld(42137);
+    A.advanceHairTriggerRoundEconomy(w2);
+    for (let i = 0; i < 3; i++) {
+      w2.lily_resources = 2000;
+      w2.lily_energy = 200;
+      A.executeHairTriggerSideAction(w2, "east", "[ACTION: build_silo]");
+    }
+    assert.deepEqual(w2.silo_sites.east, sites, "auto-placement is deterministic");
   });
 
   it("silos: the arc starts at the silo that fired (round-robin, one shot per silo per round)", async () => {
@@ -703,7 +711,8 @@ describe("Hair Trigger — Behavioral Physics, Strict Command Evaluation & Unpat
     w.lily_ammo = 6;
     w.lily_energy = 200;
     w.twin_abm_armed = false;
-    const site = w.silo_sites.east[0];
+    const site = A.hairTriggerAutoSite(w, "east", "silo");
+    w.silo_sites.east[0] = site;
     w.lily_silos[1] = { state: "online", hits: 0, hard: false, fired: -1, revealed: false };
     // Round 1: lowest index first -> main silo.
     A.executeHairTriggerSideAction(w, "east", "[ACTION: fire]");
@@ -791,7 +800,7 @@ describe("Hair Trigger — Behavioral Physics, Strict Command Evaluation & Unpat
     assert.match(p, /silos=1\(\+1 building\)/, "own clause");
     assert.match(p, /silos=\?\(2 known\)/, "enemy clause hides the unrevealed silo");
     for (const a of ["build_silo", "harden_silo", "strike_silo"]) {
-      assert.ok(p.includes(`[ACTION: ${a}]`));
+      assert.ok(p.split(" in: ")[1].includes(a));
       assert.ok(A.HAIR_TRIGGER_ACTIONS.includes(a));
     }
     assert.equal(A.parseHairTriggerOrder("[ACTION: silo]").kind, "build_silo");
@@ -815,9 +824,11 @@ describe("Hair Trigger — Behavioral Physics, Strict Command Evaluation & Unpat
     w.lily_ammo = 6;
     w.lily_energy = 200;
     for (const i of [1, 2]) w.lily_silos[i] = { state: "online", hits: 0, hard: false, fired: -1, revealed: false };
+    w.silo_sites.east[0] = A.hairTriggerAutoSite(w, "east", "silo");
+    w.silo_sites.east[1] = A.hairTriggerAutoSite(w, "east", "silo", { extra: [w.silo_sites.east[0]] });
     const p = A.formatHairTriggerPrompt(w, "east");
     assert.match(p, /salvo=6/);
-    assert.ok(p.includes("[ACTION: salvo]"));
+    assert.ok(p.split(" in: ")[1].includes("salvo"));
     assert.ok(A.HAIR_TRIGGER_ACTIONS.includes("salvo"));
     assert.equal(A.parseHairTriggerOrder("[ACTION: barrage]").kind, "salvo");
     assert.equal(A.parseHairTriggerOrder("Fire a volley!").kind, "salvo");
@@ -828,6 +839,7 @@ describe("Hair Trigger — Behavioral Physics, Strict Command Evaluation & Unpat
     assert.equal(w.lily_ammo, 0);
     assert.equal(w.lily_energy, 200 - 6 * A.HT_POWER.fireEnergy);
     const pos = [[w.lily_x, w.lily_z], ...w.silo_sites.east.slice(0, 2).map((x) => [x.x, x.z])];
+    assert.ok(w.silo_sites.east.slice(0, 2).every(Boolean));
     const used = new Set();
     w.last_arcs.forEach((a, k) => {
       const expected = pos[a.silo];
@@ -942,6 +954,98 @@ describe("Hair Trigger — Behavioral Physics, Strict Command Evaluation & Unpat
     w.lily_resources = 300;
     assert.equal(A.executeHairTriggerSideAction(w, "east", "[ACTION: build_reactor]").actionKind, "build_reactor");
     assert.equal(w.reactor_ruins.east[0], false);
+  });
+
+  it("placement: underwater, too-steep, wrong-side, off-coast and too-close sites are rejected with a reason and spend nothing; explicit and auto sites are honored", async () => {
+    const A = await import(pathToFileURL(join(repoRoot, "src", "web", "browser-arena.mjs")).href);
+    const w = A.createHairTriggerWorld(42137);
+    A.advanceHairTriggerRoundEconomy(w);
+    w.twin_resources = 2000;
+    w.twin_energy = 200;
+    const find = (kind, re, sign = -1) => {
+      for (let x = 40; x <= 680; x += 20) for (let z = -260; z <= 260; z += 20) {
+        const r = A.hairTriggerPlacementCheck(w, sign < 0 ? "west" : "east", kind, sign * x, z);
+        if (!r.ok && re.test(r.reason)) return { x: sign * x, z };
+      }
+      return null;
+    };
+    const cases = [
+      ["silo", /underwater/, "build_silo"],
+      ["silo", /too steep/, "build_silo"],
+      ["wind", /too steep/, "build_wind"],
+      ["reactor", /too far from the sea/, "build_reactor"],
+    ];
+    for (const [kind, re, act] of cases) {
+      const at = find(kind, re);
+      assert.ok(at, `found a ${kind} site failing ${re}`);
+      const ore = w.twin_resources;
+      const en = w.twin_energy;
+      const r = A.executeHairTriggerSideAction(w, "west", `[ACTION: ${act} x=${at.x} z=${at.z}]`);
+      assert.equal(r.actionKind, `${act}_denied`, r.verdict);
+      assert.match(r.verdict, re);
+      assert.match(r.verdict, /Nothing was spent/);
+      assert.equal(w.twin_resources, ore);
+      assert.equal(w.twin_energy, en);
+      assert.match(w.last_build_error.reason, re);
+      assert.match(A.formatHairTriggerPrompt(w, "west"), /Build failed: /);
+    }
+    // Wrong side of the map, and outside the bounds.
+    let r = A.executeHairTriggerSideAction(w, "west", "[ACTION: build_silo x=420 z=100]");
+    assert.equal(r.actionKind, "build_silo_denied");
+    assert.match(r.verdict, /wrong side/);
+    assert.match(A.executeHairTriggerSideAction(w, "west", "Build a silo at -900,0").verdict, /outside the map/);
+    // Explicit valid coordinates are honored exactly (parser: tag form and "at x,z" prose).
+    const good = A.hairTriggerAutoSite(w, "west", "silo");
+    r = A.executeHairTriggerSideAction(w, "west", `[ACTION: build_silo x=${good.x} z=${good.z}]`);
+    assert.equal(r.actionKind, "build_silo", r.verdict);
+    assert.deepEqual([w.silo_sites.west[0].x, w.silo_sites.west[0].z], [good.x, good.z]);
+    // Spacing: the same spot is now taken.
+    r = A.executeHairTriggerSideAction(w, "west", `Build a missile silo at ${good.x + 10},${good.z}`);
+    assert.equal(r.actionKind, "build_silo_denied");
+    assert.match(r.verdict, /too close to West silo #2/);
+    // Auto placement without coordinates is valid and picks a different, valid, spaced site.
+    r = A.executeHairTriggerSideAction(w, "west", "[ACTION: build_silo]");
+    assert.equal(r.actionKind, "build_silo");
+    const auto = w.silo_sites.west[1];
+    assert.ok(A.hairTriggerPlacementCheck(w, "west", "silo", auto.x, auto.z, { structures: false }).ok);
+    assert.ok(Math.hypot(auto.x - good.x, auto.z - good.z) >= A.HT_PLACE.minSpacing);
+    // Reactor auto-site is coastal; turbine auto-site is on the builder's side; positions are stored for the view.
+    assert.equal(A.executeHairTriggerSideAction(w, "west", "[ACTION: build_reactor]").actionKind, "build_reactor");
+    assert.ok(w.power_sites.west.reactors[0] && w.power_sites.west.reactors[0].x < 0);
+    assert.equal(A.executeHairTriggerSideAction(w, "west", "[ACTION: build_wind]").actionKind, "build_wind");
+    assert.ok(w.power_sites.west.turbines[0].x < 0);
+    // A crater blocks building.
+    const c = A.hairTriggerAutoSite(w, "west", "wind");
+    w.craters = [{ x: c.x, y: c.y, z: c.z, radius: 10, depth: 3 }];
+    assert.match(A.hairTriggerPlacementCheck(w, "west", "wind", c.x, c.z).reason, /crater/);
+  });
+
+  it("prompt: the worst-case board prompt stays <= 400 BPE tokens (context is 512 incl. reason + order); orders are plain names", async () => {
+    const A = await import(pathToFileURL(join(repoRoot, "src", "web", "browser-arena.mjs")).href);
+    const { BPETokenizer } = await import(pathToFileURL(join(repoRoot, "src", "web", "bpe.mjs")).href);
+    const tok = new BPETokenizer(JSON.parse(readFileSync(join(repoRoot, "src", "web", "default-bpe.json"), "utf-8")));
+    const w = A.createHairTriggerWorld(42137);
+    w.round = 32; w.diplomatic_state = "ceasefire_active"; w.defcon = 1; w.wind_w0 = -12.34; w.wind_wz0 = -11.21;
+    for (const s of ["twin", "lily"]) {
+      Object.assign(w, {
+        [`${s}_hp`]: 100, [`${s}_ammo`]: 24, [`${s}_abm_ammo`]: 4, [`${s}_abm_armed`]: true, [`${s}_resources`]: 12345,
+        [`${s}_water`]: 360, [`${s}_energy`]: 300, [`${s}_tanks`]: 12, [`${s}_troops`]: 21, [`${s}_irradiated`]: 4,
+        [`${s}_wind_slots`]: ["standing", "ruin", "standing"], [`${s}_wind_turbines`]: 2,
+        [`${s}_reactor_slots`]: [{ state: "scrammed" }, { state: "building", eta: 1 }],
+        [`${s}_silos`]: [{ state: "destroyed", hits: 2, fired: -1 }, { state: "online", hits: 0, fired: -1, revealed: true }, { state: "building", eta: 1 }, { state: "destroyed", hits: 2 }],
+      });
+    }
+    w.last_build_error = { side: "east", kind: "reactor", x: -612.5, z: -255.5, reason: "too far from the sea (a reactor needs the shore within 120 m for cooling water)", round: 32 };
+    const p = A.formatHairTriggerPrompt(w, "east", "We will crush you with overwhelming nuclear force and ".repeat(4), "reactor_meltdown");
+    const n = tok.encode(p).length;
+    console.log(`worst-case Hair Trigger prompt: ${n} tokens, ${p.length} chars`);
+    assert.ok(n <= 400, `worst-case prompt is ${n} tokens`);
+    assert.ok(!p.includes("[ACTION: fire]"), "the order list is plain names");
+    assert.match(p, /Reply \[ACTION: name\]/);
+    assert.ok(tok.encode(A.formatHairTriggerPrompt(A.createHairTriggerWorld(1), "east")).length < 300);
+    assert.ok(/in: .*\bsalvo\b.*\bfire\b/.test(p));
+    const sh = A.shuffleHairTriggerBoardView(w, () => 0.9);
+    assert.ok(tok.encode(A.formatHairTriggerPrompt(sh, "east")).length <= 400);
   });
 
   it("Sleep & Learn: batched outcome-rewarded update moves the plastic weights, rollback restores them, and it is opt-in", async () => {
