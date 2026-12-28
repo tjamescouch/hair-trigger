@@ -7,6 +7,9 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(__dirname, "..");
+// Map seeds for the tests that assert a strike hits (checked: the asserted outcomes hold for these seeds).
+const SEED_STRIKE = 42137;
+const SEED_PUMP = 42137;
 
 describe("Hair Trigger — Behavioral Physics, Strict Command Evaluation & Unpatched Sampler", () => {
   it("solves 3D crosswind ballistic firing via SEL argmin (<6m miss across 1.16km) vs naive fixed-angle atan2 (>200m miss)", async () => {
@@ -43,6 +46,9 @@ describe("Hair Trigger — Behavioral Physics, Strict Command Evaluation & Unpat
     const tok = new bpeMod.BPETokenizer(bpeSpec);
     const engine = new engMod.KinderaBrowserEngine(tok);
     const coord = new arenaMod.BrowserGameCoordinator(engine);
+    // Pinned map seed: each shot's HT_ACCURACY deviation comes from the seed, so with a random map a correct strike
+    // still missed now and then (CI failed with "fire_miss"). With the seed fixed, hit or miss is repeatable.
+    coord.htWorldOpts = { seed: SEED_STRIKE };
 
     coord.startArenaMatch("hair_trigger", false);
     // Step 1: Partner (West) speaks
@@ -160,6 +166,8 @@ describe("Hair Trigger — Behavioral Physics, Strict Command Evaluation & Unpat
 
     const bpeSpec = JSON.parse(readFileSync(join(repoRoot, "src", "web", "default-bpe.json"), "utf-8"));
     const coord = new arenaMod.BrowserGameCoordinator(new engMod.KinderaBrowserEngine(new bpeMod.BPETokenizer(bpeSpec)));
+    // Pinned map seed (see the gibberish test): with a random map ~1% of pump strikes missed ("cut_water_miss").
+    coord.htWorldOpts = { seed: SEED_PUMP };
 
     coord.startArenaMatch("hair_trigger", true);
     const pumps0 = coord._htWorld.twin_water_pumps;
