@@ -1130,4 +1130,11 @@ describe("Hair Trigger — Behavioral Physics, Strict Command Evaluation & Unpat
     const m = /const minIntervalMs = htUseUltraGfx \? (\d+) : (\d+);/.exec(html);
     assert.ok(m && Number(m[1]) <= 300 && Number(m[2]) <= 300, "eye feeds must refresh at least every ~300 ms (each eye alternates)");
   });
+  it("Hair Trigger Lily 85M (HF: hair-trigger-lily-85m) is the default model tier and loads through the generic HF streamer", () => {
+    const host = readFileSync(join(repoRoot, "src", "web", "inbrowser-host.mjs"), "utf-8");
+    assert.ok(host.includes("tjamescouch/hair-trigger-lily-85m/resolve/main/hair_trigger_lily_85m.npz"));
+    assert.ok(/want84mDeepLink \? \(explicitGen2Param \? "84m" : "ht"\)/.test(host), "default live tier is ht");
+    assert.ok(host.includes('<option value="ht"'), "ht is in the dropdowns");
+    assert.ok(host.includes('key === "ht"') && host.includes("streamHairTriggerLily"), "select-by-key handles ht");
+  });
 });
