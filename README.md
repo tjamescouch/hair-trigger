@@ -18,11 +18,21 @@ The model runs in the browser on WebGPU. The physics (terrain, wind field, balli
 
 ## Status: what is and isn't true today
 
-- **The model:** the default is [`tjamescouch/hair-trigger-lily-85m`](https://huggingface.co/tjamescouch/hair-trigger-lily-85m).
-  It was trained to imitate a hand-written reference player and agrees with it on 88.9% of 144 held-out boards.
-  **No win rate against any opponent has been measured.** **It was trained before the population rules** (cities, unit
-  cap, unrest; see below): it has never seen the `units=` / `unrest=` board fields and needs retraining
-  ([plan](src/training/README.md)).
+- **The model:** the default is [`tjamescouch/hair-trigger-lily-85m`](https://huggingface.co/tjamescouch/hair-trigger-lily-85m)
+  (v3, the same file as the local `lily_ht_v3_sel_85m.npz`: identical sha256). It was trained to imitate a hand-written
+  reference player and agrees with it on 85.4% of 144 held-out boards (123/144; the 88.9% quoted here before was v2's).
+  **It was trained before the population rules** (cities, unit cap, unrest; see below): it has never seen the
+  `units=` / `unrest=` board fields and needs retraining ([plan](src/training/README.md)).
+- **Win rates (measured 2026-12-28 with `src/training/eval_winrate.mjs`, rules at commit `64d6ce9`):** these rules are
+  from before the population rules. They already differ from the rules the model card says it was trained on (PR #44):
+  later changes include cannon accuracy, base placement, sea level and East taking 1.5x damage. Blank eyes, seats and first mover
+  balanced, 95% Wilson intervals.
+  **The model loses to the reference player it imitates: 7 wins, 17 losses in 24 matches (29%, 15–49%).**
+  It beats a random legal player 21 of 24 (88%, 69–96%). The reference player beats the same random player
+  195 of 200 (98%, 94–99%). The model never wrote an unparseable order (0 of 1,899 moves), but the rules refused about
+  10% of its orders (for example `drone_strike` with no drones), and they never refused the reference player's.
+  Not measured: the current rules (population, the human commander), play against humans, with vision on, or other
+  checkpoints. The details are in [docs/rules-and-engine.md](docs/rules-and-engine.md#win-rates).
 - **Playing as a human, you are on the ground:** your commander avatar walks the map in first person and can be
   killed by what the rules resolve (warheads, salvos, shrapnel, drone strikes, enemy troops); that loses the match.
   You can also fly a recon drone, which the enemy's air defences can shoot down (rules-resolved; you get a new one two
@@ -34,8 +44,10 @@ The model runs in the browser on WebGPU. The physics (terrain, wind field, balli
 - **Vision is wired in but untrained:** the eye image is added to the model's input in the browser engine. The
   checkpoints were trained on text only, and a small ablation (24 boards) showed no gain. Settings → Vision input can
   turn it off.
-- **Move order matters more than faction:** between the two reference players the second mover won every probe game
-  (it answers inside the same round), so fair comparisons alternate who moves first.
+- **Seat matters more than move order (rules at `64d6ce9`, before population):** between two reference players,
+  West (Swarm) won 88 of 100 distinct games (80–93%) and the first mover won 44 of 100 (35–54%). An earlier probe,
+  under older rules, had the second mover winning every game. Fair comparisons put each player in both seats and
+  alternate who moves first.
 - **SEL port of the rules (for GPU self-play) is partial:** the economy, basic orders, missiles, salvos and the city
   rules (population cap, hits, unrest, defection) match the JavaScript rulebook exactly in differential tests. Building, placement and faction specials are not ported yet.
 
