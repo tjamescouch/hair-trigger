@@ -2416,17 +2416,34 @@ export class BrowserGameCoordinator {
     this.stats.skill_tier = skillEloLabel(eloAfter);
 
     const factor = effDelta > 0 ? 1.24 : (effDelta < 0 ? 0.72 : 1.0);
+    const _tOp = (label, fn) => {
+      const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
+      try { return fn(); } finally {
+        const ms = (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0;
+        if (ms > 100 && typeof window !== "undefined") {
+          window.__htSlowOps = window.__htSlowOps || [];
+          window.__htSlowOps.push({ label, ms: Math.round(ms), at: Math.round(t0) });
+          if (window.__htSlowOps.length > 40) window.__htSlowOps.shift();
+          console.warn(`[hair-trigger] slow main-thread op: ${label} took ${Math.round(ms)} ms`);
+        }
+      }
+    };
     if (baseKey === "simon_says_body" && typeof this.engine.trainMotorHead === "function") {
       const targetMotor = sc.expectedGesture || "hold_still";
       this.engine.trainMotorHead(targetMotor, Math.max(1.0, Math.abs(effDelta || 4)), sc.partnerPrompt);
     }
-    if (!headless || (this.stats.episodes_zipped % 8 === 0 && effDelta !== 0)) {
-      this.engine.applyRewardWeightUpdate({
+    // No live online weight mutation on hair_trigger turns (same as the localhost server): it ran a CPU
+    // backward pass over out0.Wo + ffn.W2 on the render thread every turn and its per-move reward is not
+    // aligned with winning anyway.
+    if (baseKey === "hair_trigger") {
+      if (effDelta !== 0) this.engine.recordRlLedgerStep(effDelta, factor, `${m.gameKey}`);
+    } else if (!headless || (this.stats.episodes_zipped % 8 === 0 && effDelta !== 0)) {
+      _tOp("applyRewardWeightUpdate", () => this.engine.applyRewardWeightUpdate({
         reward: effDelta,
         actionText: lilyText,
         targetText: effDelta <= 0 ? sc.targetUtterance : "",
         factor,
-      });
+      }));
     } else if (effDelta !== 0) {
       this.engine.recordRlLedgerStep(effDelta, factor, `${m.gameKey}`);
     }
@@ -2434,7 +2451,7 @@ export class BrowserGameCoordinator {
     if (!headless) {
       // On non-Simon arena games, also let Lily's premotor readout express natural head/arm gestures!
       if (baseKey !== "simon_says_body" && typeof this.engine.predictMotorGesture === "function") {
-        const mp = this.engine.predictMotorGesture(lilyText);
+        const mp = _tOp("predictMotorGesture", () => this.engine.predictMotorGesture(lilyText));
         if (mp && mp.prob >= 0.22 && mp.gesture !== "hold_still" && mp.gesture !== "close_eyes") {
           this._emitGestureBody(mp.gesture, effDelta >= 0 ? { joy: 0.72, curiosity: 0.45 } : { curiosity: 0.62 }, effDelta >= 0 ? "joy" : "curiosity");
         }
@@ -2442,8 +2459,8 @@ export class BrowserGameCoordinator {
       this.onSpeakEvent?.({ text: lilyText, speaker: "lily" });
       if (!this.refereeMuted) this.onSpeakEvent?.({ text: verdictNote, speaker: "narrator" });
       const snap = this._arenaSnapshot(effDelta);
-      this.onGameEvent?.(snap);
-      this.onMechEvent?.(this.engine.getMechInterp());
+      _tOp("onGameEvent (final)", () => this.onGameEvent?.(snap));
+      _tOp("getMechInterp+onMechEvent", () => this.onMechEvent?.(this.engine.getMechInterp()));
       return snap;
     }
     return this._arenaSnapshot(effDelta);
