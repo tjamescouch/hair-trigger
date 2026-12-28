@@ -37658,23 +37658,39 @@ ${clean}` : clean) : null;
     this.stats.skill_elo = eloAfter;
     this.stats.skill_tier = skillEloLabel(eloAfter);
     const factor = effDelta > 0 ? 1.24 : effDelta < 0 ? 0.72 : 1;
+    const _tOp = (label, fn) => {
+      const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
+      try {
+        return fn();
+      } finally {
+        const ms = (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0;
+        if (ms > 100 && typeof window !== "undefined") {
+          window.__htSlowOps = window.__htSlowOps || [];
+          window.__htSlowOps.push({ label, ms: Math.round(ms), at: Math.round(t0) });
+          if (window.__htSlowOps.length > 40) window.__htSlowOps.shift();
+          console.warn(`[hair-trigger] slow main-thread op: ${label} took ${Math.round(ms)} ms`);
+        }
+      }
+    };
     if (baseKey === "simon_says_body" && typeof this.engine.trainMotorHead === "function") {
       const targetMotor = sc.expectedGesture || "hold_still";
       this.engine.trainMotorHead(targetMotor, Math.max(1, Math.abs(effDelta || 4)), sc.partnerPrompt);
     }
-    if (!headless || this.stats.episodes_zipped % 8 === 0 && effDelta !== 0) {
-      this.engine.applyRewardWeightUpdate({
+    if (baseKey === "hair_trigger") {
+      if (effDelta !== 0) this.engine.recordRlLedgerStep(effDelta, factor, `${m.gameKey}`);
+    } else if (!headless || this.stats.episodes_zipped % 8 === 0 && effDelta !== 0) {
+      _tOp("applyRewardWeightUpdate", () => this.engine.applyRewardWeightUpdate({
         reward: effDelta,
         actionText: lilyText,
         targetText: effDelta <= 0 ? sc.targetUtterance : "",
         factor
-      });
+      }));
     } else if (effDelta !== 0) {
       this.engine.recordRlLedgerStep(effDelta, factor, `${m.gameKey}`);
     }
     if (!headless) {
       if (baseKey !== "simon_says_body" && typeof this.engine.predictMotorGesture === "function") {
-        const mp = this.engine.predictMotorGesture(lilyText);
+        const mp = _tOp("predictMotorGesture", () => this.engine.predictMotorGesture(lilyText));
         if (mp && mp.prob >= 0.22 && mp.gesture !== "hold_still" && mp.gesture !== "close_eyes") {
           this._emitGestureBody(mp.gesture, effDelta >= 0 ? { joy: 0.72, curiosity: 0.45 } : { curiosity: 0.62 }, effDelta >= 0 ? "joy" : "curiosity");
         }
@@ -37682,8 +37698,8 @@ ${clean}` : clean) : null;
       this.onSpeakEvent?.({ text: lilyText, speaker: "lily" });
       if (!this.refereeMuted) this.onSpeakEvent?.({ text: verdictNote, speaker: "narrator" });
       const snap = this._arenaSnapshot(effDelta);
-      this.onGameEvent?.(snap);
-      this.onMechEvent?.(this.engine.getMechInterp());
+      _tOp("onGameEvent (final)", () => this.onGameEvent?.(snap));
+      _tOp("getMechInterp+onMechEvent", () => this.onMechEvent?.(this.engine.getMechInterp()));
       return snap;
     }
     return this._arenaSnapshot(effDelta);
@@ -42794,7 +42810,9 @@ function recordHairTriggerFrameGap(gapMs, nowMs) {
   window.__htFrameStats = stats;
   const el = document.getElementById("ht-frame-gap-stats");
   if (el) {
-    el.textContent = `Frames (30 s): median ${stats.medianMs} ms · p95 ${stats.p95Ms} ms · max ${stats.maxMs} ms · hitches >50 ms: ${stats.over50} · >100 ms: ${stats.over100}`;
+    const slow = (window.__htSlowOps || []).filter((o) => nowMs - o.at < 30000).sort((x, y) => y.ms - x.ms)[0];
+    const slowTxt = slow ? ` · slowest main-thread op: ${slow.label} ${slow.ms} ms` : "";
+    el.textContent = `Frames (30 s): median ${stats.medianMs} ms · p95 ${stats.p95Ms} ms · max ${stats.maxMs} ms · hitches >50 ms: ${stats.over50} · >100 ms: ${stats.over100}${slowTxt}`;
   }
 }
 
@@ -46890,8 +46908,21 @@ es.addEventListener("speak", (e) => {
     speak(payload.text, spk);
   } catch {}
 });
-es.addEventListener("game", (e) => { try { renderGameState(JSON.parse(e.data)); } catch {} });
-es.addEventListener("mech", (e) => { try { renderMechInterp(JSON.parse(e.data)); } catch {} });
+// Main-thread op timing: any handler that blocks for >100 ms is recorded (window.__htSlowOps) and shown in the frame meter.
+window.__htSlowOps = window.__htSlowOps || [];
+function htTimedOp(label, fn) {
+  const t0 = performance.now();
+  try { return fn(); } finally {
+    const ms = performance.now() - t0;
+    if (ms > 100) {
+      window.__htSlowOps.push({ label, ms: Math.round(ms), at: Math.round(t0) });
+      if (window.__htSlowOps.length > 40) window.__htSlowOps.shift();
+      console.warn(`[hair-trigger] slow main-thread op: ${label} took ${Math.round(ms)} ms`);
+    }
+  }
+}
+es.addEventListener("game", (e) => { try { htTimedOp(`game event (${Math.round(String(e.data).length / 1024)} KB)`, () => renderGameState(JSON.parse(e.data))); } catch {} });
+es.addEventListener("mech", (e) => { try { htTimedOp(`mech event (${Math.round(String(e.data).length / 1024)} KB)`, () => renderMechInterp(JSON.parse(e.data))); } catch {} });
 // EventSource auto-reconnects on drop; nothing else to do.
 
 // --- voice (Web Speech) + lip-sync ---------------------------------------
