@@ -325,6 +325,16 @@ function header(steps) {
   ].join("\n");
 }
 
+/** The header and the SEL rule files, without a recurrence (other checks add their own targets). */
+export function buildRulesLibrary(steps = 1) {
+  return [
+    header(steps),
+    readFileSync(join(SEL_DIR, "hair_trigger_ballistics.sel"), "utf8"),
+    readFileSync(join(SEL_DIR, "hair_trigger_aim.sel"), "utf8"),
+    readFileSync(join(SEL_DIR, "hair_trigger_rules.sel"), "utf8"),
+  ].join("\n");
+}
+
 /** The program sel2metal runs. mode: "full" | "nomissile" | "economy". */
 export function buildRulesProgram(steps, mode = "full") {
   const rec = {
@@ -333,10 +343,7 @@ export function buildRulesProgram(steps, mode = "full") {
     economy: "X[t: 0..T] = econX(X[t-1])",
   }[mode];
   return [
-    header(steps),
-    readFileSync(join(SEL_DIR, "hair_trigger_ballistics.sel"), "utf8"),
-    readFileSync(join(SEL_DIR, "hair_trigger_aim.sel"), "utf8"),
-    readFileSync(join(SEL_DIR, "hair_trigger_rules.sel"), "utf8"),
+    buildRulesLibrary(steps),
     "-- GENERATED: the game",
     rec,
     "X[0] = X_0",
