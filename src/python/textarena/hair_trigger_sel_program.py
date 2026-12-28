@@ -2075,6 +2075,60 @@ def program(*, x0, y0, z0, tx, ty, tz, w0, wz0, swirl, seed=0, samples=64, base_
     def swe_wave_speed(h, qx, qz):
         return vmax(jnp.abs(swe_vel(h, qx)), jnp.abs(swe_vel(h, qz))) + jnp.sqrt(g() * vmax(h, 0.0))
     
+    @cached
+    def swe_theta():
+        cx = CX
+        return 1.3
+    
+    @cached
+    def swe_wet2():
+        cx = CX
+        return 0.01
+    
+    def swe_on(hm, hc, hp):
+        return jnp.where(hm < swe_wet2(), 0.0, jnp.where(hc < swe_wet2(), 0.0, jnp.where(hp < swe_wet2(), 0.0, 1.0)))
+    
+    def swe_lim(dm, dp):
+        return jnp.where((dm * dp) < 0.0, 0.0, jnp.where((dm + dp) < 0.0, -1.0, 1.0) * (0.0 - vmax(vmax(0.0 - (swe_theta() * jnp.abs(dm)), 0.0 - (swe_theta() * jnp.abs(dp))), 0.0 - (0.5 * jnp.abs(dm + dp)))))
+    
+    def swe_rec_h(hm, hc, hp, s):
+        return hc + (((s * 0.5) * swe_on(hm, hc, hp)) * swe_lim(hc - hm, hp - hc))
+    
+    def swe_rec_b(hm, bm, hc, bc, hp, bp, s):
+        return ((hc + bc) + (((s * 0.5) * swe_on(hm, hc, hp)) * swe_lim(((hc + bc) - hm) - bm, ((hp + bp) - hc) - bc))) - swe_rec_h(hm, hc, hp, s)
+    
+    def swe_rec_q(hm, qm, hc, qc, hp, qp, s):
+        return swe_rec_h(hm, hc, hp, s) * (swe_vel(hc, qc) + (((s * 0.5) * swe_on(hm, hc, hp)) * swe_lim(swe_vel(hc, qc) - swe_vel(hm, qm), swe_vel(hp, qp) - swe_vel(hc, qc))))
+    
+    def swe2_face_h(hLL, qnLL, qtLL, bLL, hL, qnL, qtL, bL, hR, qnR, qtR, bR, hRR, qnRR, qtRR, bRR):
+        return swe_flux_h(swe_rec_h(hLL, hL, hR, 1.0), swe_rec_q(hLL, qnLL, hL, qnL, hR, qnR, 1.0), swe_rec_b(hLL, bLL, hL, bL, hR, bR, 1.0), swe_rec_h(hL, hR, hRR, -1.0), swe_rec_q(hL, qnL, hR, qnR, hRR, qnRR, -1.0), swe_rec_b(hL, bL, hR, bR, hRR, bRR, -1.0))
+    
+    def swe2_face_qn_l(hLL, qnLL, qtLL, bLL, hL, qnL, qtL, bL, hR, qnR, qtR, bR, hRR, qnRR, qtRR, bRR):
+        return swe_flux_qn_l(swe_rec_h(hLL, hL, hR, 1.0), swe_rec_q(hLL, qnLL, hL, qnL, hR, qnR, 1.0), swe_rec_b(hLL, bLL, hL, bL, hR, bR, 1.0), swe_rec_h(hL, hR, hRR, -1.0), swe_rec_q(hL, qnL, hR, qnR, hRR, qnRR, -1.0), swe_rec_b(hL, bL, hR, bR, hRR, bRR, -1.0))
+    
+    def swe2_face_qn_r(hLL, qnLL, qtLL, bLL, hL, qnL, qtL, bL, hR, qnR, qtR, bR, hRR, qnRR, qtRR, bRR):
+        return swe_flux_qn_r(swe_rec_h(hLL, hL, hR, 1.0), swe_rec_q(hLL, qnLL, hL, qnL, hR, qnR, 1.0), swe_rec_b(hLL, bLL, hL, bL, hR, bR, 1.0), swe_rec_h(hL, hR, hRR, -1.0), swe_rec_q(hL, qnL, hR, qnR, hRR, qnRR, -1.0), swe_rec_b(hL, bL, hR, bR, hRR, bRR, -1.0))
+    
+    def swe2_face_qt(hLL, qnLL, qtLL, bLL, hL, qnL, qtL, bL, hR, qnR, qtR, bR, hRR, qnRR, qtRR, bRR):
+        return swe_flux_qt(swe_rec_h(hLL, hL, hR, 1.0), swe_rec_q(hLL, qnLL, hL, qnL, hR, qnR, 1.0), swe_rec_q(hLL, qtLL, hL, qtL, hR, qtR, 1.0), swe_rec_b(hLL, bLL, hL, bL, hR, bR, 1.0), swe_rec_h(hL, hR, hRR, -1.0), swe_rec_q(hL, qnL, hR, qnR, hRR, qnRR, -1.0), swe_rec_q(hL, qtL, hR, qtR, hRR, qtRR, -1.0), swe_rec_b(hL, bL, hR, bR, hRR, bRR, -1.0))
+    
+    def swe2_src(hm, bm, hc, bc, hp, bp):
+        return ((g() * hc) * swe_on(hm, hc, hp)) * (swe_lim(((hc + bc) - hm) - bm, ((hp + bp) - hc) - bc) - swe_lim(hc - hm, hp - hc))
+    
+    def swe2_stage_h(h0, hc, fe, fw, fn, fs, dt_dx, w):
+        return (w * h0) + ((1.0 - w) * (hc - (dt_dx * (((fe - fw) + fn) - fs))))
+    
+    def swe2_stage_q(q0, qc, fe, fw, fn, fs, src, dt_dx, w):
+        return (w * q0) + ((1.0 - w) * (qc - (dt_dx * ((((fe - fw) + fn) - fs) + src))))
+    
+    @cached
+    def swe_cd():
+        cx = CX
+        return 0.0025
+    
+    def swe2_drag_q(q, h, speed, tau, dt):
+        return jnp.where(h < swe_dry(), 0.0, (q + (dt * tau)) / (1.0 + (((dt * swe_cd()) * speed) / vmax(h, swe_dry()))))
+    
     def wx(x, y, z, w0, wz0, swirl):
         return ((w0 * (0.52 + (0.018 * y))) + ((swirl * jnp.sin((0.016 * z) + (0.022 * y))) * jnp.cos(0.012 * x))) + ((0.45 * swirl) * jnp.cos((0.009 * z) - (0.034 * y)))
     
@@ -2186,7 +2240,7 @@ def program(*, x0, y0, z0, tx, ty, tz, w0, wz0, swirl, seed=0, samples=64, base_
         return vmin(vmax(x, lo), hi)
 
     from types import SimpleNamespace
-    ns = SimpleNamespace(H=H, dt=dt, g=g, drag=drag, max_grad_tank=max_grad_tank, max_grad_harvester=max_grad_harvester, max_grad_troop=max_grad_troop, terrain_seeded=terrain_seeded, terrain=terrain, terrain_grad_x=terrain_grad_x, terrain_grad_z=terrain_grad_z, water=water, water_grad_x=water_grad_x, water_grad_z=water_grad_z, pde_c2=pde_c2, pde_wave_step=pde_wave_step, swe_dry=swe_dry, swe_vel=swe_vel, swe_hs_l=swe_hs_l, swe_hs_r=swe_hs_r, swe_face_a=swe_face_a, swe_flux_h=swe_flux_h, swe_flux_qn=swe_flux_qn, swe_flux_qn_l=swe_flux_qn_l, swe_flux_qn_r=swe_flux_qn_r, swe_flux_qt=swe_flux_qt, swe_step_h=swe_step_h, swe_step_qx=swe_step_qx, swe_step_qz=swe_step_qz, swe_wave_speed=swe_wave_speed, wx=wx, wy=wy, wz=wz, aim=aim, aim_objective=aim_objective, aim_init=aim_init, aim_solve=aim_solve, dx=dx, dy=dy, lap=lap, lap3=lap3, div=div, div3=div3, curl=curl, transpose=transpose, eye=eye, diag=diag, trace=trace, outer=outer, cumsum=cumsum, roll=roll, tan=tan, cosh=cosh, sinh=sinh, acos=acos, asin=asin, clamp=clamp)
+    ns = SimpleNamespace(H=H, dt=dt, g=g, drag=drag, max_grad_tank=max_grad_tank, max_grad_harvester=max_grad_harvester, max_grad_troop=max_grad_troop, terrain_seeded=terrain_seeded, terrain=terrain, terrain_grad_x=terrain_grad_x, terrain_grad_z=terrain_grad_z, water=water, water_grad_x=water_grad_x, water_grad_z=water_grad_z, pde_c2=pde_c2, pde_wave_step=pde_wave_step, swe_dry=swe_dry, swe_vel=swe_vel, swe_hs_l=swe_hs_l, swe_hs_r=swe_hs_r, swe_face_a=swe_face_a, swe_flux_h=swe_flux_h, swe_flux_qn=swe_flux_qn, swe_flux_qn_l=swe_flux_qn_l, swe_flux_qn_r=swe_flux_qn_r, swe_flux_qt=swe_flux_qt, swe_step_h=swe_step_h, swe_step_qx=swe_step_qx, swe_step_qz=swe_step_qz, swe_wave_speed=swe_wave_speed, swe_theta=swe_theta, swe_wet2=swe_wet2, swe_on=swe_on, swe_lim=swe_lim, swe_rec_h=swe_rec_h, swe_rec_b=swe_rec_b, swe_rec_q=swe_rec_q, swe2_face_h=swe2_face_h, swe2_face_qn_l=swe2_face_qn_l, swe2_face_qn_r=swe2_face_qn_r, swe2_face_qt=swe2_face_qt, swe2_src=swe2_src, swe2_stage_h=swe2_stage_h, swe2_stage_q=swe2_stage_q, swe_cd=swe_cd, swe2_drag_q=swe2_drag_q, wx=wx, wy=wy, wz=wz, aim=aim, aim_objective=aim_objective, aim_init=aim_init, aim_solve=aim_solve, dx=dx, dy=dy, lap=lap, lap3=lap3, div=div, div3=div3, curl=curl, transpose=transpose, eye=eye, diag=diag, trace=trace, outer=outer, cumsum=cumsum, roll=roll, tan=tan, cosh=cosh, sinh=sinh, acos=acos, asin=asin, clamp=clamp)
     return ns
 
 

@@ -72,6 +72,11 @@ _SWE_STEP_ARGS = [
     "hs", "qxs", "qzs", "bs", "hn", "qxn", "qzn", "bn", "dt_dx",
 ]
 
+_SWE2_FACE_ARGS = [
+    "hLL", "qnLL", "qtLL", "bLL", "hL", "qnL", "qtL", "bL",
+    "hR", "qnR", "qtR", "bR", "hRR", "qnRR", "qtRR", "bRR",
+]
+
 FN_SPECS: List[Tuple[str, List[str]]] = [
     ("terrain_seeded", ["x", "z", "seed", "c0", "c1", "c2"]),
     ("terrain_grad_x", ["x", "z", "seed", "c0", "c1", "c2"]),
@@ -97,8 +102,18 @@ FN_SPECS: List[Tuple[str, List[str]]] = [
     ("swe_step_qx", _SWE_STEP_ARGS),
     ("swe_step_qz", _SWE_STEP_ARGS),
     ("swe_wave_speed", ["h", "qx", "qz"]),
+    # Second order (M2): MUSCL face fluxes from 4 cells along the face normal, the cell bed-slope source, the SSP-RK2
+    # stage update and the drag/wind-stress step. Same lowering as above; only the argument lists are new.
+    ("swe2_face_h", _SWE2_FACE_ARGS),
+    ("swe2_face_qn_l", _SWE2_FACE_ARGS),
+    ("swe2_face_qn_r", _SWE2_FACE_ARGS),
+    ("swe2_face_qt", _SWE2_FACE_ARGS),
+    ("swe2_src", ["hm", "bm", "hc", "bc", "hp", "bp"]),
+    ("swe2_stage_h", ["h0", "hc", "fe", "fw", "fn", "fs", "dt_dx", "w"]),
+    ("swe2_stage_q", ["q0", "qc", "fe", "fw", "fn", "fs", "src", "dt_dx", "w"]),
+    ("swe2_drag_q", ["q", "h", "speed", "tau", "dt"]),
 ]
-SWE_FNS = {name for name, _ in FN_SPECS if name.startswith("swe_")}
+SWE_FNS = {name for name, _ in FN_SPECS if name.startswith(("swe_", "swe2_"))}
 
 
 def _fmt_float_glsl(val_s: str) -> str:
