@@ -50,3 +50,54 @@ node src/training/probe_engine_ht.mjs lily_ht_85m.npz 1 8
 Reported: how often the order is valid, how often it equals the reference policy's order, and how often it
 changes when the board is shuffled (a model that ignores the board would not change). Agreement with the
 hand-written player is a ceiling for this method: the model learns to imitate it, not to beat it.
+
+## 4. Zigzag run (`zigzag.sh`): 85M → 382M → 1.61B → 382M → 85M
+
+One script runs the whole thing end to end. In order:
+
+1. Regenerates the SFT data. This is required: the rules changed in #50, #53 and #56.
+2. Fine-tunes at every size through the SEL toolchain.
+3. Evaluates each stage on held-out boards.
+
+Finished stages are skipped on re-run: each one leaves a `.done` marker next to its checkpoint in `WORK/ckpt/`.
+
+```bash
+# show every step (incl. the GPU request order) without running anything
+src/training/zigzag.sh --dry-run --base lily_ht_85m.npz --acquire-gpu
+# local Mac (Metal), real run
+HYPERCLONE_CMD='<your clone tool> --in {in} --out {out} --target {target} --dir {direction}' \
+  src/training/zigzag.sh --base lily_ht_85m.npz --work ./zz --backend metal-f32
+# resume / single stage
+src/training/zigzag.sh --base lily_ht_85m.npz --work ./zz --from sft_382m_a
+```
+
+Stages:
+
+| stage | what it does |
+|---|---|
+| `sft_85m_a` | SFT at 85M |
+| `up_382m` | clone up to 382M |
+| `sft_382m_a` | SFT at 382M |
+| `up_1610m` | clone up to 1.61B |
+| `sft_1610m` | SFT at 1.61B |
+| `down_382m` | clone down to 382M |
+| `sft_382m_b` | SFT at 382M |
+| `down_85m` | clone down to 85M |
+| `sft_85m_b` | SFT at 85M |
+
+Logs go to `WORK/logs/` (`zigzag.log` plus one log per stage), and eval JSON is written per stage.
+
+**Not included: the HyperClone up/down step.** No HyperClone implementation is in this repo (searched 2026-12-28).
+Clone stages call `HYPERCLONE_CMD`; if it is unset they stop with an error. They are never skipped or faked.
+
+**GPU (`--acquire-gpu`).** The script tries H100, then A100, L4 and T4, using the request command you supply in
+`ZZ_GPU_REQUEST_CMD` (`{gpu}` is substituted). It then switches to `--backend cuda-f32` and scales the batch size by
+GPU memory and model size.
+
+* On exit or failure it runs `ZZ_GPU_RELEASE_CMD`, then `ZZ_GPU_STATUS_CMD` (default `colab sessions`) to check that
+  the session really stopped (AGENTS.md).
+* The `colab` CLI was not installed where this was written, so no request syntax is guessed.
+
+**`--text-attenuation dropout|field-dropout|gate`** (see `MODALITY_ATTENUATION_PLAN.md`) **fails on purpose today.**
+The training network has no vision input and the checkpoints have no `vision0.*` tensors, so removing text would
+just train a blind model. The error message lists what has to be built first.
