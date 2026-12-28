@@ -1660,6 +1660,10 @@
       <span style="font-size:10.5px;font-weight:600;color:#e2e8f0">☀️ Opt-In High-DPI Shadows &amp; Retina 2×</span>
       <input id="ht-ultra-gfx-chk" type="checkbox" aria-label="Opt-In High-DPI Soft Shadows and Retina 2x Resolution" style="accent-color:#fbbf24;cursor:pointer;margin:0;width:15px;height:15px" />
     </label>
+    <label title="Procedural building surfaces written in SEL (StrataWeave): board-formed concrete, concrete block, corrugated steel and riveted plate, with bump normals from their SEL derivatives. Baked once on the GPU into textures; each textured surface then reads 6 textures per pixel. Off: plain colours." style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 8px;margin-bottom:5px;border-radius:7px;background:rgba(14,34,52,.48);border:1px solid rgba(148,163,184,.28);cursor:pointer;user-select:none">
+      <span style="font-size:10.5px;font-weight:600;color:#e2e8f0">🧱 Building Textures (SEL Concrete &amp; Steel)</span>
+      <input id="ht-building-tex-chk" type="checkbox" checked aria-label="Procedural SEL building textures" style="accent-color:#a3a3a3;cursor:pointer;margin:0;width:15px;height:15px" />
+    </label>
     <label title="Solve 2D depth-varying Shallow-Water Wave PDE (∂tt η = ∇·(gh∇η) − γ∂t η + F) compiled directly from hair_trigger_ballistics.sel on a 256×256 WebGL2 GPU ping-pong grid with coastal shoaling, headland refraction, and warhead splash waves" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 8px;margin-bottom:6px;border-radius:7px;background:rgba(14,34,52,.65);border:1px solid rgba(56,189,248,.42);cursor:pointer;user-select:none">
       <span style="font-size:10.5px;font-weight:700;color:#e0f2fe">🌊 Opt-In SEL 2D Wave PDE</span>
       <input id="ht-pde-ocean-chk" type="checkbox" aria-label="Enable Pure-SEL 2D Shallow-Water Wave PDE Solver" style="accent-color:#38bdf8;cursor:pointer;margin:0;width:15px;height:15px" />
@@ -1959,6 +1963,40 @@ renderer.toneMappingExposure = 1.05;
 const HT_SURFACE_TEX = 512;
 const HT_SURFACE_PHASE = 0.692;
 const htSurfaceBakes = new Map();
+// Settings → 🧱 Building textures. On by default; off shows the plain colours (no texture reads,
+// no bake). Switching changes shared uniforms, so no shader recompiles.
+let htUseBuildingTextures = (() => { try { return localStorage.getItem("ht_building_textures") !== "0"; } catch { return true; } })();
+const htSurfaceOn = { value: 0.0 };
+const htSurfaceUniforms = new Map();   // kind -> { swAlbedo, swNormal } shared by every material of that kind
+let htSurfaceBlank = null;
+function htSurfaceKindUniforms(kind) {
+  if (!htSurfaceUniforms.has(kind)) {
+    if (!htSurfaceBlank) {
+      htSurfaceBlank = new THREE.DataTexture(new Uint8Array([128, 128, 255, 255]), 1, 1, THREE.RGBAFormat);
+      htSurfaceBlank.needsUpdate = true;
+    }
+    htSurfaceUniforms.set(kind, { swAlbedo: { value: htSurfaceBlank }, swNormal: { value: htSurfaceBlank } });
+  }
+  return htSurfaceUniforms.get(kind);
+}
+// bake what is in use (once) and switch every surface material on or off
+function htApplyBuildingTextures() {
+  let any = false;
+  if (htUseBuildingTextures) {
+    for (const [kind, u] of htSurfaceUniforms) {
+      const bake = htBakeSurface(kind);
+      if (bake) { u.swAlbedo.value = bake.albedo; u.swNormal.value = bake.normal; any = true; }
+    }
+  }
+  htSurfaceOn.value = htUseBuildingTextures && any ? 1.0 : 0.0;
+}
+// persist: false for the frame-rate governor, which sheds for this session only (like its other sheds)
+window.htSetBuildingTextures = (on, { persist = true } = {}) => {
+  htUseBuildingTextures = Boolean(on);
+  if (persist) { try { localStorage.setItem("ht_building_textures", htUseBuildingTextures ? "1" : "0"); } catch {} }
+  htApplyBuildingTextures();
+  return htSurfaceOn.value === 1.0;
+};
 function htSrgbToLinear(c) { return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }
 function htSurfaceMid(kind) {
   const s = STRATAWEAVE_BUILDING_SURFACES[kind];
@@ -2031,17 +2069,20 @@ window.htBakeSurface = htBakeSurface;
 // A MeshStandardMaterial with a StrataWeave surface laid on in world space. `color` tints it: the
 // default is the surface's own colour; a team colour keeps its hue and takes the texture's detail.
 function htSurfaceMaterial(kind, params = {}) {
-  const bake = htBakeSurface(kind);
+  const s = STRATAWEAVE_BUILDING_SURFACES[kind];
   const mid = htSurfaceMid(kind);
   const own = new THREE.Color(...mid);   // sRGB numbers: THREE.Color takes them as sRGB
   const mat = new THREE.MeshStandardMaterial({ color: own, ...params });
   mat.name = `strataweave-${kind}`;
-  if (!bake) return mat;
+  if (!s || renderer.isHeadlessStub) return mat;
+  const shared = htSurfaceKindUniforms(kind);
+  htApplyBuildingTextures();
   const midLin = mid.map(htSrgbToLinear);
   mat.onBeforeCompile = (sh) => {
-    sh.uniforms.swAlbedo = { value: bake.albedo };
-    sh.uniforms.swNormal = { value: bake.normal };
-    sh.uniforms.swPerMetre = { value: 1.0 / bake.tile };
+    sh.uniforms.swAlbedo = shared.swAlbedo;
+    sh.uniforms.swNormal = shared.swNormal;
+    sh.uniforms.swOn = htSurfaceOn;
+    sh.uniforms.swPerMetre = { value: 1.0 / s.tile_m };
     sh.uniforms.swMid = { value: new THREE.Vector3(...midLin) };
     sh.vertexShader = "varying vec3 vSwPos;\nvarying vec3 vSwNrm;\n" + sh.vertexShader.replace(
       "#include <worldpos_vertex>",
@@ -2057,18 +2098,21 @@ function htSurfaceMaterial(kind, params = {}) {
         vSwPos = swP.xyz;
         vSwNrm = normalize(mat3(modelMatrix) * swN);
       }`);
-    sh.fragmentShader = `uniform sampler2D swAlbedo;\nuniform sampler2D swNormal;\nuniform float swPerMetre;\nuniform vec3 swMid;\nvarying vec3 vSwPos;\nvarying vec3 vSwNrm;\n` + sh.fragmentShader
+    sh.fragmentShader = `uniform sampler2D swAlbedo;\nuniform sampler2D swNormal;\nuniform float swOn;\nuniform float swPerMetre;\nuniform vec3 swMid;\nvarying vec3 vSwPos;\nvarying vec3 vSwNrm;\n` + sh.fragmentShader
       .replace("#include <map_fragment>", `#include <map_fragment>
       // triplanar: u, v along world axes, in tiles; v runs up the walls
       vec3 swN = normalize(vSwNrm);
       vec3 swW = pow(abs(swN), vec3(6.0)); swW /= (swW.x + swW.y + swW.z);
       vec2 swUvX = vSwPos.zy * swPerMetre, swUvY = vSwPos.xz * swPerMetre, swUvZ = vSwPos.xy * swPerMetre;
-      vec4 swA = texture2D(swAlbedo, swUvX) * swW.x + texture2D(swAlbedo, swUvY) * swW.y + texture2D(swAlbedo, swUvZ) * swW.z;
-      diffuseColor.rgb *= pow(swA.rgb, vec3(2.2)) / swMid;`)
+      vec4 swA = vec4(0.0);
+      if (swOn > 0.5) {
+        swA = texture2D(swAlbedo, swUvX) * swW.x + texture2D(swAlbedo, swUvY) * swW.y + texture2D(swAlbedo, swUvZ) * swW.z;
+        diffuseColor.rgb *= pow(swA.rgb, vec3(2.2)) / swMid;
+      }`)
       .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>
-      roughnessFactor = clamp(roughnessFactor * (1.2 - 0.4 * swA.a), 0.04, 1.0);`)
+      if (swOn > 0.5) roughnessFactor = clamp(roughnessFactor * (1.2 - 0.4 * swA.a), 0.04, 1.0);`)
       .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
-      {
+      if (swOn > 0.5) {
         // each projection's tangent-space normal, turned into world space along the axes
         // its u and v follow, then back into view space
         vec3 tX = texture2D(swNormal, swUvX).xyz * 2.0 - 1.0;
@@ -3257,6 +3301,8 @@ function applyHairTriggerPerfProfile({ fromGovernor = false, reasonText = "" } =
   if (ultraChk) ultraChk.checked = Boolean(htUseUltraGfx);
   const pdeChk = document.getElementById("ht-pde-ocean-chk");
   if (pdeChk) pdeChk.checked = Boolean(htUseOceanPde);
+  const buildingTexChk = document.getElementById("ht-building-tex-chk");
+  if (buildingTexChk) buildingTexChk.checked = Boolean(htUseBuildingTextures);
   const progSel = document.getElementById("ht-prog-mesh-select");
   if (progSel) progSel.value = String(htProgMeshCap);
   const govSt = document.getElementById("ht-perf-gov-status");
@@ -3341,9 +3387,11 @@ function stepHairTriggerPhysicsGovernor(frameMs) {
       htProgMeshCap = 65;
       if (hmProgressiveMesher) hmProgressiveMesher.setMaxGridCap(65, hmPendingCraters || []);
     }
+    const hadBuildingTextures = htUseBuildingTextures;
+    if (hadBuildingTextures) window.htSetBuildingTextures(false, { persist: false });
     applyHairTriggerPerfProfile({
       fromGovernor: true,
-      reasonText: `⚡ Ultra-Lean fallback (${approxFps} FPS → 65×65 mesh & 1.0× DPR)`,
+      reasonText: `⚡ Ultra-Lean fallback (${approxFps} FPS → 65×65 mesh & 1.0× DPR${hadBuildingTextures ? " · plain buildings" : ""})`,
     });
     return { shed: true, stage: 2, fps: approxFps, emaFrameMs: _htEmaFrameMs };
   }
@@ -11112,6 +11160,11 @@ function setWorkspaceView(view) {
       try { localStorage.setItem("ht_use_ultra_gfx", htUseUltraGfx ? "1" : "0"); } catch {}
       applyHairTriggerPerfProfile();
     });
+  }
+  const buildingTexChk = document.getElementById("ht-building-tex-chk");
+  if (buildingTexChk) {
+    buildingTexChk.checked = htUseBuildingTextures;
+    buildingTexChk.addEventListener("change", () => { window.htSetBuildingTextures(buildingTexChk.checked); });
   }
   const pdeChk = document.getElementById("ht-pde-ocean-chk");
   if (pdeChk) {

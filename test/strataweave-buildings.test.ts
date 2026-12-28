@@ -57,8 +57,22 @@ describe("StrataWeave building surfaces", () => {
     assert.match(page, /const mat = htSurfaceMaterial\("concrete", \{ color: 0x7d7a74[^\n]*\n  const mesh = new THREE\.InstancedMesh/);
     // the normal map is baked from the SEL derivatives, not from finite differences of the height
     assert.match(page, /normalize\(vec3\(-sel_\$\{kind\}_du\(u, v, ph\), -sel_\$\{kind\}_dv\(u, v, ph\), 16\.0\)\)/);
-    // a renderer that cannot render to a texture keeps the plain colour
-    assert.match(page, /if \(!bake\) return mat;/);
+    // the headless stub renderer keeps the plain colour
+    assert.match(page, /if \(!s \|\| renderer\.isHeadlessStub\) return mat;/);
+  });
+
+  it("Settings can turn the textures off, and the auto-disable sheds them in its last stage", () => {
+    const page = read("files/avatar/index.html");
+    assert.match(page, /id="ht-building-tex-chk" type="checkbox" checked/);
+    assert.match(page, /🧱 Building Textures \(SEL Concrete &amp; Steel\)/);
+    assert.match(page, /localStorage\.getItem\("ht_building_textures"\) !== "0"/);
+    // off: every texture read and the bump are skipped (shared uniform, no recompile)
+    assert.equal((page.match(/if \(swOn > 0\.5\)/g) || []).length, 3);
+    // nothing is baked while off
+    assert.match(page, /if \(htUseBuildingTextures\) \{\n    for \(const \[kind, u\] of htSurfaceUniforms\) \{\n      const bake = htBakeSurface\(kind\);/);
+    const gov = page.slice(page.indexOf("function stepHairTriggerPhysicsGovernor"), page.indexOf("window.stepHairTriggerPhysicsGovernor"));
+    const stage2 = gov.slice(gov.indexOf("if (_htGovShedStage < 2)"));
+    assert.match(stage2, /window\.htSetBuildingTextures\(false, \{ persist: false \}\)/);
   });
 
   it("the module is served and shipped with the web build", () => {
