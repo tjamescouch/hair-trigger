@@ -2,7 +2,7 @@
 // against boards from the real rulebook, so a remnant can only come from a count the rules lowered.
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -139,5 +139,33 @@ describe("Hair Trigger: remnants of destroyed units (opt-in)", () => {
     // instanced: one InstancedMesh per part, 9 in all
     const meshes = extract("ensureHtRemnantMeshes");
     assert.equal((meshes.match(/: inst\(/g) || []).length, 9);
+  });
+
+  it("modelled remnant meshes: a small glb with the named parts, loaded lazily, boxes kept as the fallback", () => {
+    const glbPath = join(root, "files/avatar/models/remnants.glb");
+    const size = statSync(glbPath).size;
+    assert.ok(size <= 300 * 1024, `remnants.glb is ${size} bytes (budget 300 KB)`);
+    const buf = readFileSync(glbPath);
+    assert.equal(buf.toString("ascii", 0, 4), "glTF");
+    const jsonLen = buf.readUInt32LE(12);
+    const gltf = JSON.parse(buf.toString("utf8", 20, 20 + jsonLen));
+    const names = gltf.nodes.map((n: any) => n.name);
+    for (const n of ["wreck_hull", "wreck_turret", "wreck_barrel", "scorch", "soldier_tint", "soldier_base"]) {
+      assert.ok(names.includes(n), `node ${n}`);
+      const mesh = gltf.meshes[gltf.nodes.find((x: any) => x.name === n).mesh];
+      assert.ok("COLOR_0" in mesh.primitives[0].attributes, `${n} has vertex colours`);
+    }
+    // the box meshes are still built first (the fallback); the glb only swaps geometry on the same instanced meshes
+    const ensure = extract("ensureHtRemnantMeshes");
+    assert.match(ensure, /if \(htRem\.glb\) applyHtRemnantGlb\(htRem\.meshes, htRem\.glb\);\s*else loadHtRemnantGlb\(\);/);
+    const load = extract("loadHtRemnantGlb");
+    assert.match(load, /htRem\.glbState = "failed \(box meshes drawn\)";/);
+    const apply = extract("applyHtRemnantGlb");
+    assert.match(apply, /M\.tread\.count = 0;/);
+    assert.match(apply, /new THREE\.InstancedMesh\(parts\.scorch, [^;]*HT_REMNANT_CAP\.wreck\)/, "scorch marks capped like the wrecks");
+    const rebuild = extract("rebuildHtRemnantInstances");
+    assert.match(rebuild, /M\.body\.setColorAt\(i, _htRemCol\);/, "the figure keeps the side tint");
+    // the static build ships it
+    assert.match(readFileSync(join(root, "src/scripts/build-web.mjs"), "utf8"), /copyFileSync\(remnantsSrc, join\(webDir, "models", "remnants\.glb"\)\)/);
   });
 });

@@ -68,6 +68,11 @@ for (const name of ["kaldera.vrm", "commander.vrm"]) {
   }
 }
 
+// remnants.glb: modelled wrecks and fallen figures for the opt-in "Keep destroyed units" setting
+// (made by src/blender/remnants.py). Always copied: it is small and changes when the meshes are remade.
+const remnantsSrc = join(avatarDir, "models", "remnants.glb");
+if (existsSync(remnantsSrc)) copyFileSync(remnantsSrc, join(webDir, "models", "remnants.glb"));
+
 // Create self-contained inlineable ESM bundles for BOTH the Dedicated LLM Web Worker (`llm-worker.mjs`)
 // and the main host runtime (`inbrowser-host.mjs`), marking `node:zlib` external for browser builds!
 const workerEntryPath = join(webSrcDir, "llm-worker.mjs");
