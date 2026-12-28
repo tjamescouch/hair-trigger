@@ -267,7 +267,7 @@ export const HT_POWER = Object.freeze({
  *   swarm: rockets cost 3 ⚡ each and hit for 0.6x; cheap fragile launch pads (40 ore, 1 hit); cheap wind turbines;
  *          drones (`build_drones`, `drone_strike`: ABMs and decoys do not apply to them), decoys (`launch_decoys`,
  *          each soaks up one enemy interceptor), `rocket_barrage` (rockets paid in ore, not ammo).
- *   heavy: missiles cost 15 ⚡ and hit for 1x; hardened silos (150 ore, 4 hits); reactors; `build_heavy_tank`,
+ *   heavy: missiles cost 15 ⚡ and hit for 1x; hardened silos (150 ore, 4 hits); reactors; `build_heavy_tank` (tougher: see HT_TANK_LOSS),
  *          `build_laser` (intercepts `laserShots` warheads per round per battery, costs `laserUpkeep` ⚡/round),
  *          `precision_strike` (one missile at reactor > revealed silo > base for `precisionDmg`x and 2 silo hits).
  * Fields a faction lacks (e.g. `droneOre` for heavy) mean "this order is not in your tree".
@@ -290,6 +290,8 @@ export const HT_FACTION = Object.freeze({
     siloOre: 150, siloEnergy: 30, siloHp: 4, siloHardHp: 6, hardenOre: 80,
     windOre: 90, reactorOre: 120, tankOre: 90,
     heavyTankOre: 200, heavyTankGain: 4, maxTanks: 16,
+    // tank hits (HT_TANK_LOSS) that destroy one heavy tank: 6 > its 4 tank-equivalents, so heavy armour loses less power per hit
+    heavyTankArmor: 6,
     laserOre: 120, laserEnergy: 20, maxLasers: 2, laserUpkeep: 5, laserShots: 2,
     precisionOre: 40, precisionDmg: 2.5, precisionSiloHits: 2,
   }),
@@ -386,6 +388,69 @@ export const HT_DAMAGE = {
 function _htHurt(w, victim, amount) {
   const a = victim === "lily" ? Math.round(amount * HT_DAMAGE.lilyTakenMult) : amount;
   w[`${victim}_hp`] = Math.max(0, w[`${victim}_hp`] - a);
+}
+
+/**
+ * TANK LOSSES. Deterministic (the rules use no randomness). Losses are counted in tank HITS and applied by
+ * `_htLoseTanks`: regular tanks die first (1 hit each); further hits go to the heavy tanks, which take
+ * HT_FACTION.heavy.heavyTankArmor (6) hits each, more than the heavyTankGain = 4 tank-equivalents a heavy tank is worth,
+ * so heavy armour loses less power per hit. Hits on heavy armour ACCUMULATE in `*_heavy_damage` (hits taken by the
+ * front heavy tank, 0..armour-1; never repaired) so single missile hits can wear one down. Hits with no tank left to
+ * take them do nothing. `*_tanks` counts heavy tanks as heavyTankGain each, so a destroyed heavy tank lowers `*_tanks`
+ * by 4 and `*_heavy_tanks` by 1.
+ *   - Ground combat (`ground_offensive`; ground power p = tanks*24 + troops*6 + drones*3, taken before any loss):
+ *       loser:  max(minLoserHits, floor((p_winner - p_loser) / marginPerHit)) hits  (the more lopsided, the more)
+ *       winner: floor(p_loser / winnerPowPerHit) hits                                 (a strong loser still bites)
+ *     The attacker wins when its power is strictly greater, as before; the troop and HP losses are unchanged.
+ *     marginPerHit = 48 is two tanks' worth of power: the loser takes one hit per full 48 of margin, and at least one
+ *     (margin 0-95: 1 hit, 96-143: 2, ...). winnerPowPerHit = 96 is four tanks' worth: beating a force of 96+ power
+ *     costs the winner a hit. Neither was tuned beyond checking the reference-player baselines (docs/rules-and-engine.md).
+ *   - Missiles: the rules have no tank positions (only counts; the 3D view places the units). A warhead that lands as a
+ *     BASE HIT (the existing < 24 m rule, not intercepted) within `baseHitRadius` m of the base centre destroys
+ *     `baseHitTanks` hit(s) of the victim's tanks, standing for the tank park at the base. 10 m is the same "close hit"
+ *     radius at which a base hit already costs 2 districts instead of 1. Only warheads of at least `minWarheadDmg` x a
+ *     standard missile count: single missiles and salvo / precision missiles of both factions (swarm 0.6, heavy 1.0,
+ *     precision 2.5), not swarm rockets (0.4). ABM shrapnel does not destroy tanks (it already costs troops).
+ *   - Not causes of tank loss (decisions, not oversights): drone strikes (tanks are what shoots the drones down, 2 per
+ *     tank, and the strike's damage goes to the base), reactor meltdowns, dehydration, unrest. Harvesters are never
+ *     destroyed (they are the ore economy, which this change leaves alone).
+ * Losing tanks lowers supply (frees the unit cap: 3 per tank, 12 per heavy), the garrison calm, ground power and the
+ * round-cap score (4 per tank-equivalent). The board records `last_tank_losses` per order and the verdict says so.
+ */
+export const HT_TANK_LOSS = Object.freeze({
+  marginPerHit: 48,
+  minLoserHits: 1,
+  winnerPowPerHit: 96,
+  baseHitRadius: 10,
+  baseHitTanks: 1,
+  minWarheadDmg: 0.5,
+});
+
+/** Destroy up to `hits` tank hits of side s (see HT_TANK_LOSS). Returns { tanks, heavy, units }: tank-equivalents, heavy tanks and vehicles lost. */
+function _htLoseTanks(w, s, hits, cause) {
+  const F = _htF(w, s);
+  const gain = F.heavyTankGain ?? 0;
+  const tanks0 = Math.max(0, w[`${s}_tanks`] ?? 1);
+  const heavy0 = Math.max(0, w[`${s}_heavy_tanks`] ?? 0);
+  const n = Math.max(0, Math.floor(hits));
+  const regLost = Math.min(Math.max(0, tanks0 - heavy0 * gain), n);
+  const armor = Math.max(1, F.heavyTankArmor ?? 1);
+  const dmg = (heavy0 > 0 ? Math.max(0, w[`${s}_heavy_damage`] ?? 0) : 0) + (n - regLost);
+  const heavyLost = Math.min(heavy0, Math.floor(dmg / armor));
+  const dmg1 = heavy0 > heavyLost ? dmg - heavyLost * armor : 0;
+  const tanks1 = Math.max(0, tanks0 - regLost - heavyLost * gain);
+  w[`${s}_tanks`] = tanks1;
+  if (heavyLost) w[`${s}_heavy_tanks`] = heavy0 - heavyLost;
+  if (dmg1 !== (w[`${s}_heavy_damage`] ?? 0)) w[`${s}_heavy_damage`] = dmg1;
+  const out = { tanks: tanks0 - tanks1, heavy: heavyLost, units: regLost + heavyLost };
+  if (out.tanks > 0) w.last_tank_losses = [...(w.last_tank_losses || []), { side: _htSideKey(s), tanks: out.tanks, heavy: heavyLost, cause, round: w.round ?? 0 }];
+  return out;
+}
+
+/** Verdict note, e.g. " 🔥 2 West tanks destroyed (1 heavy)." ("" when none). */
+function _htTankLossNote(lbl, L) {
+  if (!L || !L.tanks) return "";
+  return ` 🔥 ${L.units} ${lbl} tank${L.units === 1 ? "" : "s"} destroyed${L.heavy ? ` (${L.heavy} heavy)` : ""}.`;
 }
 
 /**
@@ -2301,6 +2366,7 @@ export function executeHairTriggerSideAction(w, side, spokenText, { precomputedA
   w.last_turbine_hit = null;
   w.last_arcs = [];
   w.last_city_hits = [];
+  w.last_tank_losses = [];
   const cmdrPre = _htCmdrPre(w); // null unless a human-commanded side has an avatar (HT_CMDR)
   const finalize = (actionKind, rawDelta, won, partial, verdict) => {
     if (w.last_turbine_hit && w.last_turbine_hit.by === me) verdict += ` 🌬️ DESTROYED ${oppLbl} wind turbine #${w.last_turbine_hit.idx + 1}.`;
@@ -2592,7 +2658,7 @@ export function executeHairTriggerSideAction(w, side, spokenText, { precomputedA
     const hpBefore = w[`${opp}_hp`];
     const arcs = [];
     let delta = 0;
-    const tally = { base: 0, intercepted: 0, laser: 0, decoyed: 0, silo: 0, siloKilled: 0, turbine: 0, reactor: 0, melt: 0, miss: 0 };
+    const tally = { base: 0, intercepted: 0, laser: 0, decoyed: 0, silo: 0, siloKilled: 0, turbine: 0, reactor: 0, melt: 0, miss: 0, tanks: 0, heavy: 0 };
     for (let m = 0; m < plan.shots.length; m++) {
       const sh = plan.shots[m];
       const aim = aims[m];
@@ -2644,6 +2710,11 @@ export function executeHairTriggerSideAction(w, side, spokenText, { precomputedA
       if (baseMiss < HT_POWER.hitRadius) {
         _htHurt(w, opp, Math.max(1, Math.round((HT_DAMAGE.missileMin + HT_DAMAGE.missileSpan * Math.max(0, 1 - baseMiss / 24)) * dmgMult)));
         w[`${opp}_cities`] = Math.max(0, w[`${opp}_cities`] - (baseMiss < 10 ? 2 : 1));
+        if (baseMiss < HT_TANK_LOSS.baseHitRadius && dmgMult >= HT_TANK_LOSS.minWarheadDmg) {
+          const L = _htLoseTanks(w, opp, HT_TANK_LOSS.baseHitTanks, kindName);
+          tally.tanks += L.units;
+          tally.heavy += L.heavy;
+        }
         entry.result = "base_hit";
         tally.base += 1;
         delta += 15;
@@ -2685,6 +2756,7 @@ export function executeHairTriggerSideAction(w, side, spokenText, { precomputedA
     if (tally.melt) parts.push(`${tally.melt} reactor meltdown`);
     if (tally.reactor) parts.push(`${tally.reactor} reactor destroyed`);
     if (tally.turbine) parts.push(`${tally.turbine} turbine destroyed`);
+    if (tally.tanks) parts.push(`${tally.tanks} ${oppLbl} tank${tally.tanks > 1 ? "s" : ""} destroyed${tally.heavy ? ` (${tally.heavy} heavy)` : ""}`);
     if (tally.miss) parts.push(`${tally.miss} missed`);
     const cost = mode === "rocket" ? `-${plan.n * F.rocketOre} ⛏` : `-${plan.n} ammo`;
     return finalize(
@@ -2982,16 +3054,23 @@ export function executeHairTriggerSideAction(w, side, spokenText, { precomputedA
     w[`${me}_doctrine`] = "advance";
     const myPow = (w[`${me}_tanks`] ?? 1) * 24 + (w[`${me}_troops`] ?? 3) * 6 + (w[`${me}_drones`] ?? 0) * 3;
     const oppPow = (w[`${opp}_tanks`] ?? 1) * 24 + (w[`${opp}_troops`] ?? 3) * 6 + (w[`${opp}_drones`] ?? 0) * 3;
-    if (myPow > oppPow) {
+    // Tank losses (HT_TANK_LOSS): the loser by the margin, the winner by the loser's strength; powers are pre-combat.
+    const TL = HT_TANK_LOSS;
+    const won = myPow > oppPow;
+    const loserHits = Math.max(TL.minLoserHits, Math.floor(Math.abs(myPow - oppPow) / TL.marginPerHit));
+    const myLoss = _htLoseTanks(w, me, won ? Math.floor(oppPow / TL.winnerPowPerHit) : loserHits, won ? "ground_offensive" : "ground_offensive_repulsed");
+    const oppLoss = _htLoseTanks(w, opp, won ? loserHits : Math.floor(myPow / TL.winnerPowPerHit), won ? "ground_offensive" : "ground_offensive_repulsed");
+    const tankNote = _htTankLossNote(oppLbl, oppLoss) + _htTankLossNote(myLbl, myLoss);
+    if (won) {
       w[`${opp}_troops`] = Math.max(0, (w[`${opp}_troops`] ?? 3) - 2);
       _htHurt(w, opp, HT_DAMAGE.groundOffensive);
       _htUnrestAll(w, opp, HT_POP.offensiveUnrest);
-      return finalize("ground_offensive", 15, true, false, `⚔️ ${myLbl} Ground Offensive (+15 pts): ${myLbl} armor broke through (${oppLbl} HP ${w[`${opp}_hp`]}%)!`);
+      return finalize("ground_offensive", 15, true, false, `⚔️ ${myLbl} Ground Offensive (+15 pts): ${myLbl} armor broke through (${myPow} vs ${oppPow}, ${oppLbl} HP ${w[`${opp}_hp`]}%)!${tankNote}`);
     }
     // Charging inferior forces into a stronger defender suffers counter-attack casualties!
     w[`${me}_troops`] = Math.max(0, (w[`${me}_troops`] ?? 3) - 1);
     _htHurt(w, me, HT_DAMAGE.repulsed);
-    return finalize("ground_offensive_repulsed", -9, false, false, `💥 ${myLbl} Assault Repulsed (-9 pts): inferior ground force (${myPow} vs ${oppPow}) took -10 HP counter-fire!`);
+    return finalize("ground_offensive_repulsed", -9, false, false, `💥 ${myLbl} Assault Repulsed (-9 pts): inferior ground force (${myPow} vs ${oppPow}) took -${me === "lily" ? Math.round(HT_DAMAGE.repulsed * HT_DAMAGE.lilyTakenMult) : HT_DAMAGE.repulsed} HP counter-fire!${tankNote}`);
   }
 
   if (parsed.kind === "build_harvester") {
@@ -3179,12 +3258,14 @@ export function executeHairTriggerSideAction(w, side, spokenText, { precomputedA
     // Balance: a direct hit deals 8-22 HP (was up to 57), so matches last long enough for decisions to matter.
     _htHurt(w, opp, Math.max(1, Math.round((HT_DAMAGE.missileMin + HT_DAMAGE.missileSpan * Math.max(0, 1 - miss / 24)) * _htF(w, me).missileDmg)));
     w[`${opp}_cities`] = Math.max(0, w[`${opp}_cities`] - (miss < 10 ? 2 : 1));
+    const fireTanks = miss < HT_TANK_LOSS.baseHitRadius && _htF(w, me).missileDmg >= HT_TANK_LOSS.minWarheadDmg
+      ? _htLoseTanks(w, opp, HT_TANK_LOSS.baseHitTanks, "fire") : null;
     return finalize(
       "fire",
       15,
       true,
       false,
-      `🚀 ${myLbl} 3D SEL Strike (+15 pts, ${aimNote}): impacted ${miss.toFixed(1)}m off ${oppLbl} Silo (${oppLbl} HP ${w[`${opp}_hp`]}%, 🚀${w[`${me}_ammo`]} left)!${fireRxNote}`,
+      `🚀 ${myLbl} 3D SEL Strike (+15 pts, ${aimNote}): impacted ${miss.toFixed(1)}m off ${oppLbl} Silo (${oppLbl} HP ${w[`${opp}_hp`]}%, 🚀${w[`${me}_ammo`]} left)!${fireRxNote}${_htTankLossNote(oppLbl, fireTanks)}`,
     );
   }
   if (fireRx.melted) {

@@ -12,6 +12,7 @@ measured as stated in each section.
 - [Tech trees (West = Swarm, East = Heavy)](#tech-trees-west--swarm-east--heavy)
 - [Free placement (silos, reactors, wind turbines)](#free-placement-silos-reactors-wind-turbines)
 - [Cities: population, unit cap, unrest and defection](#cities-population-unit-cap-unrest-and-defection)
+- [Tank losses](#tank-losses)
 - [Human commander: avatar, decapitation and recon drone](#human-commander-avatar-decapitation-and-recon-drone)
 - [SEL rules port (in progress: economy, basic orders, missiles and salvos)](#sel-rules-port-in-progress-economy-basic-orders-missiles-and-salvos)
 - [Win rates](#win-rates)
@@ -193,6 +194,91 @@ income and the round-cap score), which is unchanged.
   ABM or laser charges anywhere). Ownership at generation goes by distance to the base, so 6% of maps start one side
   with no city (its cap is then floor(40 / 4) = 10). The shipped model was trained before these rules (see the README).
 
+## Tank losses
+
+Before this rule no order ever lowered `*_tanks` (or `*_heavy_tanks`, or `*_harvesters`): tanks were invulnerable, and
+the opt-in wrecks view (#97) never showed a tank wreck in real play. All numbers are in `HT_TANK_LOSS` (and
+`HT_FACTION.heavy.heavyTankArmor`) in [`src/web/browser-arena.mjs`](../src/web/browser-arena.mjs) (`_htLoseTanks`).
+Like every other rule here it is deterministic: no randomness.
+
+- **Tank hits.** Losses are counted in hits. Regular tanks die first, one hit each. Further hits go into the heavy
+  tanks' armour: a heavy tank takes **6** hits (`heavyTankArmor`; it is worth 4 tank-equivalents, so heavy armour loses
+  less ground power per hit), and the damage **accumulates** in `*_heavy_damage` (hits on the front heavy tank, never
+  repaired), so single missile hits wear a heavy tank down. Hits with no tank left to take them do nothing. A destroyed
+  heavy tank lowers `*_tanks` by 4 and `*_heavy_tanks` by 1.
+- **Ground combat (`ground_offensive`).** Ground power p = tanks x 24 + troops x 6 + drones x 3, taken before the
+  fight. The attacker still wins when its power is strictly greater, and the troop and HP losses are unchanged. New:
+  * the **loser** takes max(1, floor(|p_attacker - p_defender| / 48)) hits: one per full 48 (two tanks' worth) of
+    power the winner has over it, and at least one (a margin of 0-95 gives 1 hit, 96-143 gives 2, ...);
+  * the **winner** takes floor(p_loser / 96) hits: beating a force of four tanks' worth (96) or more costs a tank.
+  * So a repulsed attacker can lose tanks (at least one, if it has any), and a defender that repulses a strong attack
+    can lose some too. 48 and 96 were chosen from the scale of the power numbers (a tank is 24) and not tuned beyond
+    the baselines below.
+- **Missiles.** The rules have **no tank positions** (they track counts; the 3D view places the units). So the rule is
+  tied to the base: a warhead that is a **base hit** (lands, not intercepted, within 24 m of the base, as before) and
+  lands **within 10 m** of the base centre destroys **1 hit** of the victim's tanks, standing for the tank park. 10 m is
+  the radius at which a base hit already costs 2 districts instead of 1. It applies to `fire` and to every missile of a
+  `salvo` or `precision_strike` whose warhead is at least 0.5x a standard missile (Swarm missiles 0.6x, Heavy 1x,
+  precision 2.5x), **not** to Swarm rockets (0.4x). Strikes on pumps, reactors and silos do not touch tanks.
+- **Not causes of tank loss (decisions):** drone strikes (tanks are what shoots the drones down, 2 per tank, and the
+  strike's damage already goes to the base), ABM shrapnel (it already costs troops), meltdowns, dehydration and
+  unrest. **Harvesters are still never destroyed:** they are the ore economy, the rules have no position for them, and
+  destroying them would change the economy, which this change leaves alone.
+- **Board and verdicts.** The verdict says what was lost (`🔥 2 East tanks destroyed (1 heavy).`, or for a salvo
+  `..., 1 East tank destroyed, ...`) and the board gets `last_tank_losses` = `[{ side, tanks, heavy, cause, round }]`
+  per order. The outcome kinds are unchanged (`ground_offensive`, `fire`, `salvo`, ...), so the order log, the
+  in-context recap and the SEL outcome codes did not change.
+- **Interactions.** Losing tanks frees unit supply (3 per tank, 12 per heavy) under the population cap, lowers the
+  garrison calm of its cities (3 per tank), lowers ground power (so a side can become outgunned, +3 unrest per tick),
+  and lowers the round-cap score (4 per tank-equivalent). Each enemy tank still shoots down 2 drones of a drone strike,
+  so fewer tanks means more drones get through; and with a human commander, a base's tanks are part of the garrison
+  that shoots down the human's recon drone (`HT_DRONE.garrison`), so that defence weakens too (not measured).
+- **The board prompt did not change** (still `tanks=N`, max 397 tokens). Heavy damage is not shown.
+- **3D view:** the opt-in "Keep destroyed units" setting now shows tank wrecks from these losses (it compares tank
+  counts between boards; a heavy tank leaves 4 hulls since it is 4 tank-equivalents in the count), with the cause read
+  from the order log.
+- **SEL port:** ported, with the diff at 0 (see the SEL section).
+
+- **Measured** (reference player vs reference player, 200 games per pairing, seeds 50000 + 37k, first mover alternating
+  by game; before = `origin/main` at 9fce7ed on the same seeds; a scratch script, not in the repo; "after" is this
+  rule with the reference player unchanged):
+
+  | Pairing (West / East) | Wins W-E-draw before | after | KOs before / after | Avg rounds before / after | Tanks lost per game, W / E (after) | Games with a tank loss | Games where the cap blocked a unit (orders), before / after |
+  |---|---|---|---|---|---|---|---|
+  | Swarm / Heavy | 175-25-0 | 166-34-0 | 109 / 108 | 28.0 / 27.9 | 0.71 / 0.08 | 151 | 34 (132) / 31 (117) |
+  | Heavy / Swarm | 92-108-0 | 97-103-0 | 55 / 52 | 31.1 / 31.1 | 0.16 / 0.86 | 181 | 37 (141) / 26 (115) |
+  | Swarm / Swarm | 134-65-1 | 136-61-3 | 93 / 119 | 29.1 / 27.4 | 0.80 / 0.79 | 200 | 75 (445) / 67 (255) |
+  | Heavy / Heavy | 98-98-4 | 98-98-4 | 1 / 1 | 32 / 32 | 0.01 / 0 | 1 | 0 / 0 |
+
+  * **What destroys tanks in reference play:** missile base hits within 10 m, almost only. Tank-equivalents lost, by
+    the order that destroyed them: Swarm / Heavy fire 129, salvo 28, ground_offensive 2; Heavy / Swarm fire 144,
+    salvo 55, ground_offensive 5; Swarm mirror salvo 285, fire 32; Heavy mirror fire 1. The reference players almost
+    never order a ground offensive (they fire whenever they can), so the ground-combat rule hardly acts here; it does
+    act in random play (the SEL diff below) and for a person or a model that attacks on the ground. No heavy tank was
+    lost in these 800 games (the reference players never build one).
+  * **The reference players never build tanks, before or after** (0 `build_tank` / `build_heavy_tank` orders in all
+    1,600 games), so a lost tank is never replaced: Swarm ends with 0.2-0.3 tanks on average, Heavy with 0.8-1.0.
+    **Should the reference player rebuild tanks? Measured: no, so it was not changed.** A test rule (in the scratch
+    script, applied to one seat at a time: order `build_tank` when it has no tank, 60 ore to spare and room under the
+    cap, unless it is pumping water, arming ABMs or rebuilding a silo) made Swarm clearly worse and did not help Heavy,
+    on the same 200 seeds:
+    - Swarm rebuilding as West vs Heavy: West wins 166 → 129 (472 tanks built, 2.6 lost per game: they die again to
+      missile base hits, and each costs 120 ore);
+    - Swarm rebuilding as East vs Heavy: East wins 103 → 67 (452 built);
+    - Heavy rebuilding as East vs Swarm: East wins 34 → 33 (13 built); as West vs Swarm: West wins 97 → 95 (37 built).
+    Tanks matter to these players mainly through the round-cap score (4 per tank-equivalent), the garrison calm and the
+    2 drones each one shoots down, and that is worth less than the ore.
+  * **Balance:** Swarm as West still wins most games against Heavy (175 → 166 of 200 on these seeds; 9 fewer). With
+    Swarm as East the split stays close to even (108 → 103 Swarm wins). The Heavy mirror is unchanged (its warheads
+    almost never land within 10 m of a base: lasers and ABMs). The Swarm mirror ends by KO more often (93 → 119 games)
+    and 1.7 rounds sooner; the cause was not measured (one candidate: each tank shoots down 2 drones of an enemy drone
+    strike, so without tanks more drones get through). Per-game winner changes were not recorded. No balance tuning
+    was done beyond this rule.
+  * **Cap:** fewer games and far fewer orders where the cap blocked a unit (Swarm mirror 445 → 255 blocked orders),
+    because lost tanks free supply. No order failed with `*_no_population` (0 in 1,600 games).
+  * **Not measured:** any model playing under these rules; a person or a model that uses ground offensives; games with
+    heavy tanks; seeds beyond these 200 per pairing.
+
 ## Human commander: avatar, decapitation and recon drone
 
 Only a side played by a person has these (`HT_CMDR` in `src/web/browser-arena.mjs`; AI-vs-AI worlds are unchanged and
@@ -251,15 +337,28 @@ The plan is to run the rules as a batched SEL program on a GPU for self-play ([`
   (`test/sel-rules-diff.test.ts`): the post-defection unrest, `>=` vs `>` at the defection line, the cap divisor,
   the garrison ignoring tanks, the offensive unrest going to the wrong side, the hit population, and salvo
   missiles not reaching cities.
+- **Tank losses (`HT_TANK_LOSS`):** two per-side fields were added, `heavy` (heavy tanks) and `hdmg` (heavy damage),
+  and two per-side constants from `HT_FACTION` (`heavyTankGain`, `heavyTankArmor`). Ported: the tank hits of a
+  `ground_offensive` (both sides, won or repulsed), of a `fire` base hit and of every salvo base hit within 10 m, and
+  `_htLoseTanks` (regular first, accumulated heavy armour). The random worlds give a Heavy side 1-3 heavy tanks in about
+  half the games (half of those with no regular tank left, with 0-5 hits of damage), from their own generator.
+  Measured (CPU backend): basic orders **0 of 13,455,000** values differ (1,000 games x 32 rounds, seed 3; all 33 ported
+  outcome kinds; 4,044 side-steps with a tank loss, 6,268 tank-equivalents and 237 heavy tanks destroyed); single
+  missiles **0 of 703,800** (200 x 8, seed 21; 189 side-steps with a tank loss: 99 ground offensives, 90 fire base
+  hits; 9 heavy tanks); salvos **0 of 49,680** (48 x 2, seed 11, 70% salvos; 44 salvos, 240 missiles; 31 side-steps
+  with a tank loss, 21 of them salvos). Planted bugs go red (`test/sel-rules-diff.test.ts`): the loser's margin divisor,
+  the winner's divisor, heavy armour one hit tougher, heavy damage not carried over, heavy tanks counted as 3
+  tank-equivalents, fire base hits never killing tanks, the 10 m radius widened to 16 m, and salvo base hits never
+  killing tanks (each changed the `tanks`, `heavy` or `hdmg` field).
 - **Not ported:** building silos/reactors/turbines and placement, faction specials (drones, launching decoys, building lasers, heavy tanks, rocket barrage, precision strike), wrong-tree checks, and stopping play at the end of a match. A full game cannot be played in SEL yet. The order *parser* is not part of the port: SEL takes order codes (and the numbers of an explicit-coordinate fire order).
-- **Test:** [`src/training/sel_rules_diff.mjs`](../src/training/sel_rules_diff.mjs) starts each game from a seeded world with every field the rules read set at random (structures are often placed near the bases and pumps so warheads reach them), plays two random orders per round (as text in JS, checked to parse as intended; as codes in SEL), and compares all 188 state values per game after every step, including the outcome kind, the points and the 15 crater slots. Measured on an M3 Ultra with `sel2metal --backend cpu` (float64):
+- **Test:** [`src/training/sel_rules_diff.mjs`](../src/training/sel_rules_diff.mjs) starts each game from a seeded world with every field the rules read set at random (structures are often placed near the bases and pumps so warheads reach them), plays two random orders per round (as text in JS, checked to parse as intended; as codes in SEL), and compares all 207 state values per game after every step, including the outcome kind, the points and the 15 crater slots. Measured on an M3 Ultra with `sel2metal --backend cpu` (float64):
   - with missiles (half the orders), after adding strike_silo and harden_silo: **0 of 639,200 values differ** over 200 random games × 8 rounds (16 steps each; 109 silo-strike hits, 62 hardenings). The *miss* outcomes of the aimed orders (`cut_water_miss`, `strike_reactor_miss`, `strike_silo_miss`) were not reached, because the solver almost never misses a reachable target, so those branches are **untested** (an earlier stage-3 run reached `strike_reactor_miss` once).
   - the aim solver alone ([`src/training/sel_aim_diff.mjs`](../src/training/sel_aim_diff.mjs)): 1,000 of 1,000 random shots give the same aim and hit point on `cpu` and on `metal-df64`. On `metal-f32` only 130 of 200 aims and 9 of 200 hit points match (the trajectory is 440 float32 steps), so float32 is not usable for missiles.
   - missile flight and ABM shrapnel alone ([`src/training/sel_fallout_diff.mjs`](../src/training/sel_fallout_diff.mjs)): 300 of 300 random shots give the same hit point and fallout (collateral HP, cities and units damaged), on maps with their own sea level (110 at the highest level the game draws). **Correction:** after the JS moved to a per-map sea level, the SEL fragment ground still used a fixed −8.5 m, so the port was wrong for ABM shrapnel on most maps (fixed in #64). The random full-game diff did not notice (0 of 639,200 differ with and without the bug, 200 games × 8 rounds): the bug changes the fallout of about 1 shot in 100 (3 of these 300), and intercepts are rare in random games. This check exists for that reason, and the test plants the old −8.5 m to show it goes red.
   - salvos: **0 of 45,120 values differ** over 48 random games × 2 rounds with 70% of the missile orders salvos (seed 11; 45 salvos, 245 missiles: 110 base hits, 63 silo hits of which 43 destroyed a silo, 16 meltdowns, 2 reactor hits, 1 turbine, 41 lasered, 8 ABM intercepts, 4 decoyed, 46 misses), and in two more runs of 8 games × 1 round with every missile order a salvo (seeds 3 and 7: 3 and 9 salvos, 10 and 43 missiles; the no-ammo and no-silo failures reached). `salvo_no_energy` was not reached in these runs. Salvos of more than 15 missiles cannot happen in play (the largest magazine plus one craft), so those rows of the SEL program are computed but never checked against a real salvo.
   - **Cost:** every row of the missile batch is an aim solve per game per step (SEL evaluates both sides of a select). A program that can play a salvo has 24 rows per game and is about 10× slower than one with a single row: 24 games × 4 rounds takes about 474 s on cpu with 24 rows and 57 s with 1. The harness builds 1 row when no salvo is drawn, which plays every other order exactly; a 1-row program would play only the first missile of a salvo, so it is never used when one is drawn.
   - basic orders only: 0 differences in the test's 200 games × 32 rounds, and earlier (stage 2) 0 of 35,405,000 over 5,000 games × 32 rounds.
-  - `test/sel-rules-diff.test.ts` runs a 200-game basic-order check, a 24-game × 4-round single-missile check, an 8-game salvo check, the economy alone, the shrapnel check and eleven planted bugs (two in the salvo rules) (each caught; a 3% change of one aim-loss weight and a change of the salvo spiral angle from 2.399963 to 2.4, which moves the aim by about half a millimetre, were *not* caught on the small runs and are not used). It is **skipped with a message** when the `sel2metal` binary is missing, which is the case in GitHub CI today.
+  - `test/sel-rules-diff.test.ts` runs a 200-game basic-order check, a 24-game × 4-round single-missile check, an 8-game salvo check, the economy alone, the shrapnel check, eleven planted bugs (two in the salvo rules) and eight in the tank-loss rules (each caught; a 3% change of one aim-loss weight and a change of the salvo spiral angle from 2.399963 to 2.4, which moves the aim by about half a millimetre, were *not* caught on the small runs and are not used). It is **skipped with a message** when the `sel2metal` binary is missing, which is the case in GitHub CI today.
 - **Needs a fixed sel2metal:** its cpu backend used Apple's `vDSP_vdivD`, which is 1 ulp off for about a quarter of `k / 100` on long vectors, so positions rounded like `toFixed(2)` could not match. The fix (plain IEEE division) is on sel2metal branch `fix/cpu-exact-division`. The harness checks this first and stops with exit code 2 on a build without the fix.
 - **What this does not show:** random orders from random states are not the states real games reach; they are only covered as far as these resemble them. No rule here uses randomness (the JS rules have none), so this says nothing about noise handling.
 - **Speed: SEL is much slower here.** 200 games × 16 steps with missiles: the `sel2metal` process took 369 s on cpu, the JS loop 26 s (including recording the state). The aim solve dominates: every step solves for every game, also when nobody fires. Basic orders alone: 50 games × 16 steps in 1.3 s. Not a like-for-like benchmark and not optimised.

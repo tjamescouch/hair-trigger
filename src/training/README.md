@@ -83,7 +83,30 @@ Retrain plan (not started; nothing on Hugging Face was changed):
    * win rates with `eval_winrate.mjs` (model-ref and model-random, at least 24 matches each), next to the
      pre-population baseline: 7/24 vs the reference and 21/24 vs random, at rules `64d6ce9`.
 4. Only then publish a new model repo (or a new revision with a card that says which rules it was trained on), and
-   update the labels in `src/web/inbrowser-host.mjs` that today say "trained before the population rules".
+   update the labels in `src/web/inbrowser-host.mjs` that today say "trained before the population and tank-loss
+   rules".
+
+### Tank losses (`HT_TANK_LOSS`): the shipped model predates them too
+
+Tanks can now be destroyed (ground combat, missile base hits within 10 m; see `docs/rules-and-engine.md#tank-losses`).
+**The board prompt did not change** (`tanks=N` as before), but the states did: in the training games of the shipped
+model no tank was ever lost, so it never saw a board where a side had lost its tanks. The reference player (the labels)
+was **not** changed: a measured test rule that rebuilt lost tanks made it play worse (see the docs).
+
+Regenerated with this change (step 1, same 16 x 40 matches, seeds 21-36; not in git) and compared with the same run on
+`origin/main` before it (9fce7ed):
+
+| | before | after |
+|---|---|---|
+| examples | 19,663 | 19,631 |
+| longest (tokens) | 430 | 430 |
+| prompts where your own side shows `tanks=0` | 0 | 6,921 (35%) |
+| prompts with `tanks=1` | 17,622 | 11,386 |
+| labels `build_tank` / `build_heavy_tank` | 0 / 0 | 0 / 0 |
+
+Labels moved by a few percent at most (e.g. pump_water 1,971 → 2,075, train_troops 350 → 294, build_reactor 3,791 →
+3,745). **Not retrained** (the shipped model is labelled "trained before the population and tank-loss rules"); the
+retrain plan above applies unchanged, with this data.
 
 ## 2. Train through SEL (`train_ht_sft_sel.py`)
 

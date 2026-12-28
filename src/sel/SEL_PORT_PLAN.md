@@ -37,6 +37,12 @@ JavaScript rulebook stays the **reference** until a differential test proves the
 
 ## Status (update when a stage lands)
 
+* **Tank losses (`HT_TANK_LOSS`): done (2026-12-28).** New per-side fields `heavy` and `hdmg` (heavy tanks, damage on
+  the front heavy tank). Ported: tank hits from `ground_offensive` (both sides), `fire` and salvo base hits within 10 m,
+  and `_htLoseTanks`. 0 differences on 1,000 x 32 basic, 200 x 8 single-missile and 48 x 2 salvo runs (numbers in
+  `docs/rules-and-engine.md`); eight planted bugs caught. JS only (like their orders): rocket barrages and drone strikes
+  (they never destroy tanks), precision strikes (they do; not ported, like the order).
+
 * **Cities (population rules, `HT_POP`): done (2026-12-28).** City slots (owner, pop, unrest; up to 5) are in the
   state and the skyline buildings are static inputs (up to 70). Ported: the population cap of `train_troops` and
   `build_tank`, city hits and shakes from every landing warhead (single missiles and salvos), the unrest from a won

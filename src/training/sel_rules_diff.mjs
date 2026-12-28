@@ -3,7 +3,8 @@
  * Differential test: the JavaScript rulebook (src/web/browser-arena.mjs, the reference) against the SEL port
  * (src/sel/hair_trigger_rules.sel + hair_trigger_aim.sel, compiled and run by sel2metal). See src/sel/SEL_PORT_PLAN.md.
  *
- * WHAT IS COVERED (stages 0-4a): the economy tick, the basic orders, single missiles and harden_silo (see ORDERS). Each game starts
+ * WHAT IS COVERED (stages 0-4b): the economy tick, the basic orders, single missiles, salvos and harden_silo (see ORDERS),
+ * the population rules, and the tank losses (HT_TANK_LOSS: ground_offensive both ways, fire and salvo base hits). Each game starts
  * from a seeded world whose fields are RANDOMISED (water, pumps, reactors and their sites, turbines, silos with hits /
  * hardening / last firing round, ammo, ABMs, lasers, decoys, craters, position, diplomacy, last actions, first mover, ...;
  * some structures are placed near the targets so impacts happen). Every round is two steps:
@@ -30,7 +31,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   createHairTriggerWorld, advanceHairTriggerRoundEconomy, executeHairTriggerSideAction, parseHairTriggerOrder,
   hairTriggerTurbineWindSpeed, hairTriggerSeaLevel, HT_POWER, HT_DAMAGE, HT_ACCURACY, HT_FACTION, HT_SILO, HT_PLACE, HT_MAX_ROUNDS, HT_SALVO,
-  HT_POP, HT_SKYLINE,
+  HT_POP, HT_SKYLINE, HT_TANK_LOSS,
 } from "../web/browser-arena.mjs";
 import { sel_terrain_seeded_js } from "../../files/avatar/sel_ballistics_webgl.js";
 import { mulberry32, writeNpz, readNpz, findSel2Metal, checkExactDivision } from "./sel_io.mjs";
@@ -100,7 +101,7 @@ export const SIDE_FIELDS = [
   "ss0", "ss1", "ss2", "ss3", "se0", "se1", "se2", "se3", "lch", "einc", "rout",
   "pumps", "cities", "harv", "ammo", "abm", "armed", "tanks", "drones", "z", "y", "stat", "last",
   "sh0", "sh1", "sh2", "sh3", "sk0", "sk1", "sk2", "sk3", "sf0", "sf1", "sf2", "sf3", "sr0", "sr1", "sr2", "sr3",
-  "decoys", "st0", "st1", "st2",
+  "decoys", "st0", "st1", "st2", "heavy", "hdmg",
 ];
 /** Per-game state at X[b, OG + j]. `outcome` / `reward` are the acting side's actionKind code and rawDelta. */
 export const GAME_FIELDS = ["rnd", "done", "winner", "defcon", "dipl", "outcome", "reward"];
@@ -125,6 +126,7 @@ export const X_NAMES = [
 const STATIC_FIELDS = [
   { name: "lasers", shape: [2] }, { name: "laser_upkeep", shape: [2] }, { name: "laser_shots", shape: [2] },
   { name: "f_craftOre", shape: [2] }, { name: "f_craftGain", shape: [2] }, { name: "f_magazine", shape: [2] }, { name: "f_tankOre", shape: [2] },
+  { name: "f_heavyGain", shape: [2] }, { name: "f_heavyArmor", shape: [2] },
   { name: "f_fireEnergy", shape: [2] }, { name: "f_missileDmg", shape: [2] }, { name: "f_siloHp", shape: [2] }, { name: "f_siloHardHp", shape: [2] }, { name: "f_hardenOre", shape: [2] },
   { name: "base_x", shape: [2] },
   { name: "site_x", shape: [2, 3] }, { name: "site_y", shape: [2, 3] }, { name: "site_z", shape: [2, 3] },
@@ -249,6 +251,18 @@ export function randomWorld(rng) {
     c.pop = cInt(0, c.pop0);
     c.unrest = crng() < 0.3 ? cInt(HT_POP.defectAt - 15, HT_POP.unrestMax) : cInt(0, HT_POP.unrestMax);
   }
+  // Heavy tanks (HT_TANK_LOSS): a HEAVY side gets 1-3 of them (each worth heavyTankGain tank-equivalents) in about half
+  // the games, half of those with no regular tanks left (so hits reach the heavy armour), and 0..armour-1 hits of
+  // damage already on the front one. Own generator, like the
+  // cities, so existing seeds keep their orders.
+  const hrng = mulberry32((w.terrain_seed * 104729) ^ 0x7a11);
+  SIDES.forEach((s) => {
+    const F = HT_FACTION[w[`${s}_faction`]];
+    const h = F.heavyTankGain && hrng() < 0.5 ? 1 + Math.floor(hrng() * 3) : 0;
+    w[`${s}_heavy_tanks`] = h;
+    if (h) w[`${s}_tanks`] = (hrng() < 0.5 ? 0 : w[`${s}_tanks`]) + h * F.heavyTankGain;
+    if (h) w[`${s}_heavy_damage`] = Math.floor(hrng() * F.heavyTankArmor);
+  });
   return w;
 }
 
@@ -274,7 +288,7 @@ export function encodeState(w, outcome = 0, reward = 0) {
       irr: w[`${s}_irradiated`], lch: w[`${s}_laser_charges`], einc: w[`${s}_energy_income`], rout: w[`${s}_reactor_output`],
       pumps: w[`${s}_water_pumps`], cities: w[`${s}_cities`], harv: w[`${s}_harvesters`], ammo: w[`${s}_ammo`],
       abm: w[`${s}_abm_ammo`], armed: w[`${s}_abm_armed`] ? 1 : 0, tanks: w[`${s}_tanks`], drones: w[`${s}_drones`],
-      z: w[`${s}_z`], y: w[`${s}_y`], stat: w[`${s}_stationary_turns`], decoys: w[`${s}_decoys`] ?? 0,
+      z: w[`${s}_z`], y: w[`${s}_y`], stat: w[`${s}_stationary_turns`], decoys: w[`${s}_decoys`] ?? 0, heavy: w[`${s}_heavy_tanks`] ?? 0, hdmg: w[`${s}_heavy_damage`] ?? 0,
       last: code(OUTCOME_CODE, si === 0 ? w.last_west_action : w.last_east_action, "outcome"),
     };
     for (let i = 0; i < 2; i++) {
@@ -324,7 +338,7 @@ function encodeStatic(w) {
   return {
     lasers: side((s) => w[`${s}_lasers`]), laser_upkeep: side((s) => F(s).laserUpkeep ?? 0), laser_shots: side((s) => F(s).laserShots ?? 0),
     f_craftOre: side((s) => F(s).craftOre), f_craftGain: side((s) => F(s).craftGain), f_magazine: side((s) => F(s).magazine),
-    f_tankOre: side((s) => F(s).tankOre), f_fireEnergy: side((s) => F(s).fireEnergy), f_missileDmg: side((s) => F(s).missileDmg),
+    f_tankOre: side((s) => F(s).tankOre), f_heavyGain: side((s) => F(s).heavyTankGain ?? 0), f_heavyArmor: side((s) => F(s).heavyTankArmor ?? 1), f_fireEnergy: side((s) => F(s).fireEnergy), f_missileDmg: side((s) => F(s).missileDmg),
     f_siloHp: side((s) => F(s).siloHp), f_siloHardHp: side((s) => F(s).siloHardHp), f_hardenOre: side((s) => F(s).hardenOre), base_x: side((s) => w[`${s}_x`]),
     site_x: slots(3, (s, si, i) => tsite(si, i).x), site_y: slots(3, (s, si, i) => tsite(si, i).y), site_z: slots(3, (s, si, i) => tsite(si, i).z),
     sil_x: slots(3, (s, si, i) => ssite(si, i).x), sil_y: slots(3, (s, si, i) => ssite(si, i).y), sil_z: slots(3, (s, si, i) => ssite(si, i).z),
@@ -359,6 +373,7 @@ function header(steps, games, rows = HT_SALVO.maxMissiles) {
     ...Object.entries(HT_SILO).filter(([, v]) => typeof v === "number").map(([k, v]) => `HS_${k} = ${v}`),
     ...Object.entries(HT_ACCURACY).map(([k, v]) => `ACC_${k} = ${v}`),
     ...Object.entries(HT_POP).filter(([, v]) => typeof v === "number").map(([k, v]) => `PO_${k} = ${v}`),
+    ...Object.entries(HT_TANK_LOSS).map(([k, v]) => `TL_${k} = ${v}`),
     `NCY = ${NCY}`,
     `NB = ${NB}`,
     ...ORDERS.map((o) => `A_${o.kind} = ${o.code}`),
@@ -485,6 +500,8 @@ export function runRulesDiff({ games = 40, rounds = 8, seed = 1, backend = "cpu"
   const stat = Object.fromEntries(STATIC_FIELDS.map((f) => [f.name, new Float64Array(B * f.shape.reduce((a, c) => a * c, 1))]));
   const jsHub = new Float64Array(B * 6);
   const salvoTally = { salvos: 0 };
+  // tank losses in the JS run (HT_TANK_LOSS): per order kind, the side-steps where tanks fell, tank-equivalents and heavy tanks lost
+  const tankTally = { sideSteps: 0, tanks: 0, heavy: 0, byOrder: {} };
   let salvoRows = HT_SALVO.maxMissiles;
   const coverage = {};
   // with salvoShare set, salvos come only from the missile draw (salvoShare 0: none)
@@ -541,7 +558,16 @@ export function runRulesDiff({ games = 40, rounds = 8, seed = 1, backend = "cpu"
         EX.set(fc.ex, (t * B + b) * 4);
       }
       texts[t * B + b] = text;
+      const tk0 = SIDES.map((s) => [w[`${s}_tanks`], w[`${s}_heavy_tanks`] ?? 0]);
       const res = executeHairTriggerSideAction(w, side, text);
+      SIDES.forEach((s, si) => {
+        const dT = tk0[si][0] - w[`${s}_tanks`];
+        if (dT <= 0) return;
+        tankTally.sideSteps += 1;
+        tankTally.tanks += dT;
+        tankTally.heavy += tk0[si][1] - (w[`${s}_heavy_tanks`] ?? 0);
+        tankTally.byOrder[o.kind] = (tankTally.byOrder[o.kind] || 0) + 1;
+      });
       const oc = code(OUTCOME_CODE, res.actionKind, "outcome");
       coverage[res.actionKind] = (coverage[res.actionKind] || 0) + 1;
       if (res.actionKind === "salvo") countSalvo(salvoTally, res.verdict);
@@ -603,7 +629,7 @@ export function runRulesDiff({ games = 40, rounds = 8, seed = 1, backend = "cpu"
     }
     let windMaxAbsDiff = 0;
     for (let k = 0; k < jsHub.length; k++) windMaxAbsDiff = Math.max(windMaxAbsDiff, Math.abs(jsHub[k] - hub[k]));
-    return { games, rounds, steps: T, mode, backend, compared, mismatches, perField, examples, coverage, salvoTally, salvoRows, windMaxAbsDiff, jsMs, selMs, js: jsX, NX, OG, OY, cityTally: cityTally(jsX, T1, B), dir: keepDir ? dir : null };
+    return { games, rounds, steps: T, mode, backend, compared, mismatches, perField, examples, coverage, salvoTally, tankTally, salvoRows, windMaxAbsDiff, jsMs, selMs, js: jsX, NX, OG, OY, cityTally: cityTally(jsX, T1, B), dir: keepDir ? dir : null };
   } finally {
     if (!keepDir) rmSync(dir, { recursive: true, force: true });
   }
@@ -647,6 +673,7 @@ function main() {
     console.log(missing.length ? `NOT REACHED: ${missing.join(" ")}` : `All ${want.length} outcome kinds of the ported orders were reached.`);
   }
   console.log(`Cities (JS side, slot-steps): ${r.cityTally.ownerChanges} owner changes (defections), ${r.cityTally.popLost} population losses, ${r.cityTally.unrestRises} unrest rises.`);
+  console.log(`Tank losses (JS side): ${r.tankTally.sideSteps} side-steps, ${r.tankTally.tanks} tank-equivalents, ${r.tankTally.heavy} heavy tanks; by order: ${JSON.stringify(r.tankTally.byOrder)}`);
   console.log(`Missile rows per game in the SEL program: ${r.salvoRows}${r.salvoRows === 1 ? " (no salvo drawn: every order but salvo uses row 0 only)" : ""}`);
   if (r.salvoTally.salvos) console.log(`Salvo missiles (JS verdicts, ${r.salvoTally.salvos} salvos): ${Object.entries(r.salvoTally).filter(([k]) => k !== "salvos").map(([k, n]) => `${k}=${n}`).join(" ")}`);
   console.log(`Time (not a like-for-like benchmark): JS ${r.jsMs.toFixed(0)} ms incl. state encoding; sel2metal process ${r.selMs.toFixed(0)} ms incl. compile and file I/O.`);
