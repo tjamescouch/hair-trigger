@@ -39894,6 +39894,68 @@ var BrowserDiLoCoSwarmClient = class {
   }
 };
 
+// web/voxday.mjs
+var VOXDAY_ROLES = Object.freeze(["user", "system"]);
+var VOXDAY_MAX_TEXT_CHARS = 600;
+var VOXDAY_HISTORY_TURNS = 6;
+var VOXDAY_MAX_NEW_TOKENS = 44;
+function voxDayTargets({ engine = null, nonTwinEngine = null } = {}) {
+  const out = [];
+  if (engine) {
+    out.push({ id: "lily", label: "Lily", engine, speaker: "lily", note: engine.isBootstrap ? "bootstrap (untrained) weights" : "" });
+    out.push({ id: "twin", label: "Twin (same weights + engine as Lily)", engine, speaker: "sam", note: "same model instance as Lily; separate VoxDay history only" });
+  }
+  if (nonTwinEngine) {
+    out.push({ id: "nontwin", label: "Non-twin partner", engine: nonTwinEngine, speaker: "sam", note: nonTwinEngine.isBootstrap ? "bootstrap (untrained) weights" : "" });
+  }
+  return out;
+}
+function normalizeVoxDayText(text) {
+  return String(text ?? "").replace(/\s+/g, " ").trim().slice(0, VOXDAY_MAX_TEXT_CHARS);
+}
+function buildVoxDayMessages(history, text, role) {
+  if (!VOXDAY_ROLES.includes(role)) throw new Error(`role must be one of ${VOXDAY_ROLES.join(", ")}`);
+  const clean = normalizeVoxDayText(text);
+  if (!clean) throw new Error("empty utterance");
+  const past = (history || []).slice(-2 * VOXDAY_HISTORY_TURNS);
+  return [...past, { role, content: clean }];
+}
+function voxDayPromptPreview(engine, messages) {
+  const L = Number(engine?.spec?.L || 512);
+  if (typeof engine?._formatMessages !== "function") return null;
+  const { promptStr } = engine._formatMessages(messages, L, VOXDAY_MAX_NEW_TOKENS);
+  const tokens = engine.tokenizer ? engine.tokenizer.encode(promptStr).length : null;
+  return { promptStr, tokens, contextLimit: L };
+}
+async function voxDaySend({ text, role = "user", targetIds = [], targets = [], histories = /* @__PURE__ */ new Map(), generate = null }) {
+  const results = [];
+  for (const id of targetIds) {
+    const t = targets.find((x) => x.id === id);
+    if (!t) {
+      results.push({ id, error: "no such model instance in this runtime" });
+      continue;
+    }
+    const hist = histories.get(id) || [];
+    let messages;
+    try {
+      messages = buildVoxDayMessages(hist, text, role);
+    } catch (e) {
+      results.push({ id, label: t.label, error: String(e.message || e) });
+      continue;
+    }
+    const preview = voxDayPromptPreview(t.engine, messages);
+    try {
+      const reply = generate ? await generate(t, messages) : await t.engine.generateReply(messages, { maxNewTokens: VOXDAY_MAX_NEW_TOKENS, temperature: 0.42 });
+      const replyText = String(reply ?? "");
+      histories.set(id, [...messages, { role: "assistant", content: replyText }].slice(-2 * VOXDAY_HISTORY_TURNS));
+      results.push({ id, label: t.label, note: t.note, speaker: t.speaker, role, reply: replyText, promptTokens: preview?.tokens ?? null, contextLimit: preview?.contextLimit ?? null });
+    } catch (e) {
+      results.push({ id, label: t.label, role, error: String(e?.message || e) });
+    }
+  }
+  return results;
+}
+
 // web/inbrowser-host.mjs
 var nativeFetch = typeof window !== "undefined" && window.fetch ? window.fetch.bind(window) : typeof globalThis.fetch === "function" ? globalThis.fetch.bind(globalThis) : null;
 var InBrowserEventSource = class _InBrowserEventSource extends EventTarget {
@@ -40210,6 +40272,7 @@ async function _bootKinderaInBrowserImpl() {
   } catch {
     setHairTriggerAimSolver(null);
   }
+  const voxDayHistories = /* @__PURE__ */ new Map();
   const coordinator = new BrowserGameCoordinator(engine, {
     nonTwinEngine,
     onBodyEvent: (b) => broadcastSseDefault(b),
@@ -40838,6 +40901,23 @@ Proceed anyway?`
         force_cpu: Boolean(engine.forceCpu),
         compute_backend: engine.backendLabel
       });
+    }
+    if (route === "/voxday/targets") {
+      return jsonResponse({ ok: true, roles: VOXDAY_ROLES, targets: voxDayTargets({ engine, nonTwinEngine }).map(({ id, label, note }) => ({ id, label, note })) });
+    }
+    if (route === "/voxday" && method === "POST") {
+      const body = await parseBodyJson(init) || {};
+      const results = await voxDaySend({
+        text: body.text,
+        role: body.role === "system" ? "system" : "user",
+        targetIds: Array.isArray(body.targets) ? body.targets.map(String) : [],
+        targets: voxDayTargets({ engine, nonTwinEngine }),
+        histories: voxDayHistories
+      });
+      if (body.speak !== false) {
+        for (const r of results) if (r.reply) broadcastSseNamed("speak", { text: r.reply, speaker: r.speaker || "lily" });
+      }
+      return jsonResponse({ ok: true, results });
     }
     if (route === "/voice/claimed") return jsonResponse({ ok: true, claimed: true });
     if (route === "/voice/referee" && method === "POST") {
@@ -42979,6 +43059,20 @@ await window.__KINDERA_BOOT_PROMISE__;
 <button id="ht-settings-btn" type="button" aria-haspopup="dialog" aria-expanded="false" title="System Settings (Model Switcher, Audio &amp; Inference Controls)" style="position:fixed;left:12px;bottom:12px;z-index:115;display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border-radius:8px;background:rgba(12,17,24,.90);border:1px solid rgba(148,163,184,.32);color:#cbd5e1;font:600 11.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer;backdrop-filter:blur(10px);box-shadow:0 6px 20px rgba(0,0,0,.55)">
   <span style="font-size:13px">⚙️</span><span>Settings</span>
 </button>
+<button id="ht-voxday-btn" type="button" aria-haspopup="dialog" aria-expanded="false" title="VoxDay: speak or type to the models" style="position:fixed;left:112px;bottom:12px;z-index:115;padding:6px 11px;border-radius:8px;background:rgba(12,17,24,.90);border:1px solid rgba(148,163,184,.32);color:#cbd5e1;font:600 11.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer">🎙 VoxDay</button>
+<div id="ht-voxday-panel" role="dialog" aria-label="VoxDay" style="display:none;position:fixed;left:112px;bottom:48px;z-index:121;width:360px;max-height:min(80vh,620px);overflow-y:auto;padding:12px 14px;border-radius:12px;background:rgba(10,15,23,.97);border:1px solid rgba(94,234,212,.38);color:#e2e8f0;font:11.5px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><b>🎙 VoxDay — talk to the models</b><button id="ht-voxday-close" type="button" style="background:transparent;border:none;color:#94a3b8;cursor:pointer">✕</button></div>
+  <div style="color:#94a3b8;font-size:10.5px;margin-bottom:6px">Replies are the models' raw output (no edits, no fallback text). These are small text models; expect rough or off-topic answers.</div>
+  <div style="margin:6px 0 2px;color:#5eead4;font-weight:700">Address</div>
+  <div id="ht-voxday-targets">(loading model list…)</div>
+  <div style="margin:8px 0 2px;color:#5eead4;font-weight:700">Role</div>
+  <label><input type="radio" name="ht-voxday-role" value="user" checked> user</label>
+  <label style="margin-left:10px"><input type="radio" name="ht-voxday-role" value="system"> system</label>
+  <div style="color:#94a3b8;font-size:10px;margin-top:3px">These models have no chat roles. <b>user</b> → <code>"…" said James.</code> <b>system</b> → the same line plus a fixed prompt line <code>"Okay, I understand." said Lily.</code> (inserted by the engine, not generated). The models were not trained to treat "system" as instructions.</div>
+  <div style="display:flex;gap:6px;margin-top:8px"><button id="ht-voxday-mic" type="button" style="padding:4px 8px">🎤 Hold to talk</button><input id="ht-voxday-text" type="text" maxlength="600" placeholder="…or type here" style="flex:1;background:#0b1220;color:#e2e8f0;border:1px solid #334155;border-radius:6px;padding:4px"><button id="ht-voxday-send" type="button">Send</button></div>
+  <div id="ht-voxday-stt-note" style="color:#94a3b8;font-size:10px;margin-top:3px">Speech-to-text: the browser's Web Speech API (in Chrome this sends audio to Google's service). Not available in every browser.</div>
+  <div id="ht-voxday-out" style="margin-top:8px"></div>
+</div>
 <div id="ht-settings-popup" role="dialog" aria-label="System Settings" style="display:none;position:fixed;left:12px;bottom:48px;z-index:120;width:338px;max-height:min(84vh,680px);overflow-y:auto;padding:12px 14px;border-radius:12px;background:rgba(10,15,23,.97);border:1px solid rgba(94,234,212,.38);box-shadow:0 16px 40px rgba(0,0,0,.82);backdrop-filter:blur(14px);color:#e2e8f0;font:11.5px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace">
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;padding-bottom:6px;border-bottom:1px solid rgba(148,163,184,.18)">
     <span style="font-weight:700;color:#f8fafc;font-size:12px">⚙️ System Settings</span>
@@ -49967,6 +50061,61 @@ es.addEventListener("speak", (e) => {
     speak(payload.text, spk);
   } catch {}
 });
+// ---- VoxDay UI (src/web/voxday.mjs does the model calls through the in-browser runtime's /voxday route) ----
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const btn = $("ht-voxday-btn"), panel = $("ht-voxday-panel");
+  if (!btn || !panel) return;
+  const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  async function loadTargets() {
+    try {
+      const r = await fetch("/voxday/targets");
+      const j = await r.json();
+      const list = Array.isArray(j.targets) ? j.targets : [];
+      $("ht-voxday-targets").innerHTML = list.length
+        ? list.map((t, i) => `<label style="display:block"><input type="checkbox" class="ht-voxday-tgt" value="${esc(t.id)}" ${i === 0 ? "checked" : ""}> ${esc(t.label)}${t.note ? ` <span style="color:#94a3b8">(${esc(t.note)})</span>` : ""}</label>`).join("")
+        : "No model instances are loaded in this runtime.";
+    } catch (e) { $("ht-voxday-targets").textContent = `Model list unavailable: ${e.message || e}`; }
+  }
+  async function send(text) {
+    const clean = String(text || "").trim();
+    if (!clean) return;
+    const targets = [...document.querySelectorAll(".ht-voxday-tgt:checked")].map((c) => c.value);
+    const role = document.querySelector('input[name="ht-voxday-role"]:checked')?.value || "user";
+    const out = $("ht-voxday-out");
+    if (!targets.length) { out.textContent = "Select at least one model."; return; }
+    out.insertAdjacentHTML("afterbegin", `<div style="color:#fbbf24">[${esc(role)}] you → ${esc(targets.join(", "))}: ${esc(clean)}</div>`);
+    try {
+      const r = await fetch("/voxday", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: clean, role, targets }) });
+      const j = await r.json();
+      for (const res of (j.results || []).slice().reverse()) {
+        out.insertAdjacentHTML("afterbegin", res.error
+          ? `<div style="color:#f87171">${esc(res.label || res.id)}: error — ${esc(res.error)}</div>`
+          : `<div><b>${esc(res.label)}</b> <span style="color:#64748b">(prompt ${res.promptTokens ?? "?"}/${res.contextLimit ?? "?"} tok)</span>: ${esc(res.reply)}</div>`);
+      }
+    } catch (e) { out.insertAdjacentHTML("afterbegin", `<div style="color:#f87171">VoxDay request failed: ${esc(e.message || e)}</div>`); }
+  }
+  btn.addEventListener("click", () => { const open = panel.style.display === "none"; panel.style.display = open ? "block" : "none"; btn.setAttribute("aria-expanded", String(open)); if (open) loadTargets(); });
+  $("ht-voxday-close").addEventListener("click", () => { panel.style.display = "none"; btn.setAttribute("aria-expanded", "false"); });
+  $("ht-voxday-send").addEventListener("click", () => { const t = $("ht-voxday-text"); send(t.value); t.value = ""; });
+  $("ht-voxday-text").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); $("ht-voxday-send").click(); } });
+  // Speech-to-text: Web Speech API only (recognition runs in the browser's own service, off the render loop).
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const mic = $("ht-voxday-mic");
+  if (!SR) { mic.disabled = true; mic.title = "Web Speech API not available in this browser; type instead."; $("ht-voxday-stt-note").textContent = "Speech-to-text unavailable in this browser (no Web Speech API). Type instead."; return; }
+  let rec = null;
+  mic.addEventListener("pointerdown", () => {
+    try {
+      rec = new SR(); rec.lang = navigator.language || "en-US"; rec.interimResults = false; rec.maxAlternatives = 1;
+      rec.onresult = (ev) => { const t = ev.results?.[0]?.[0]?.transcript || ""; $("ht-voxday-text").value = t; send(t); $("ht-voxday-text").value = ""; };
+      rec.onerror = (ev) => { $("ht-voxday-out").insertAdjacentHTML("afterbegin", `<div style="color:#f87171">Speech recognition error: ${esc(ev.error || "unknown")}</div>`); };
+      rec.start(); mic.textContent = "🔴 Listening…";
+    } catch (e) { mic.textContent = "🎤 Hold to talk"; }
+  });
+  const stop = () => { try { rec?.stop(); } catch {} mic.textContent = "🎤 Hold to talk"; };
+  mic.addEventListener("pointerup", stop);
+  mic.addEventListener("pointerleave", stop);
+})();
 // Main-thread op timing: any handler that blocks for >100 ms is recorded (window.__htSlowOps) and shown in the frame meter.
 window.__htSlowOps = window.__htSlowOps || [];
 function htTimedOp(label, fn) {
