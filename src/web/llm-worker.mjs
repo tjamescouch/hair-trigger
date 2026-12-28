@@ -21,6 +21,9 @@ export function createLlmWorkerDispatcher(postFn) {
 
     try {
       if (type === "init") {
+        if (Number.isFinite(Number(msg.sliceBudgetMs)) && Number(msg.sliceBudgetMs) > 0) {
+          globalThis.__HT_SLICE_BUDGET_MS__ = Number(msg.sliceBudgetMs);
+        }
         const spec = (msg.bpeSpec && Array.isArray(msg.bpeSpec.merges)) ? msg.bpeSpec : defaultBpeSpec;
         const tok = new BPETokenizer(spec);
         workerEngine = new KinderaBrowserEngine(tok, { forceCpu: Boolean(msg.forceCpu) });

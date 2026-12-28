@@ -380,6 +380,13 @@ async function _bootKinderaInBrowserImpl() {
 
   window.EventSource = InBrowserEventSource;
 
+  // `?slice=off` restores one GPU submission per token (for A/B frame-gap comparisons); `?slice=<ms>` sets the budget.
+  try {
+    const sliceParam = new URLSearchParams(window.location.search).get("slice");
+    if (sliceParam === "off") globalThis.__HT_SLICE_BUDGET_MS__ = 1e9;
+    else if (sliceParam && Number(sliceParam) > 0) globalThis.__HT_SLICE_BUDGET_MS__ = Number(sliceParam);
+  } catch {}
+
   // 1. Load bundled 4,096-vocab BPE merges (statically imported so even `file://` gets all 4,096 tokens!)
   let bpeSpec = (defaultBpeSpec && Array.isArray(defaultBpeSpec.merges))
     ? defaultBpeSpec

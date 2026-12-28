@@ -81,6 +81,8 @@ export class Sel2MetalWebGpuAccelerator {
     this.device = device;
     this.adapterName = adapterName || "WebGPU";
     this.spec = spec;
+    // GPU time budget per forward-pass slice (ms). `?slice=off` on the page sets a huge budget (one submission per token).
+    this.sliceBudgetMs = Number(globalThis.__HT_SLICE_BUDGET_MS__ ?? 4) || 4;
     this.planKey = `${spec.DM}_${spec.NH}_${spec.DK}_${spec.DH}_${spec.V}`;
     this.selPlan = SEL2METAL_BPE_WGSL[this.planKey] || null;
     this.pipelines = new Map();
@@ -606,11 +608,11 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid
     }
   }
 
-  _encodeSingleFusedStep(enc, includeLogits = true) {
+  _encodeSingleFusedStep(enc, includeLogits = true, b0 = 0, b1 = this.fusedLayers.length) {
     const { DM, NH, DK, DH, V } = this.spec;
     const HD = NH * DK;
     const pass = enc.beginComputePass();
-    for (let b = 0; b < this.fusedLayers.length; b++) {
+    for (let b = b0; b < b1; b++) {
       const Lyr = this.fusedLayers[b];
       pass.setPipeline(this.fusedLnPipe);
       pass.setBindGroup(0, this.lnBgHToNorm);
@@ -648,7 +650,7 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid
       pass.setBindGroup(0, Lyr.w2Step.bg);
       pass.dispatchWorkgroups(Math.max(1, DM));
     }
-    if (includeLogits) {
+    if (includeLogits && b1 >= this.fusedLayers.length) {
       pass.setPipeline(this.fusedLnPipe);
       pass.setBindGroup(0, this.lnBgHToNorm);
       pass.dispatchWorkgroups(1);
@@ -660,9 +662,15 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid
     pass.end();
   }
 
+  /**
+   * Time-sliced fused forward pass: each token's layers are split into small GPU submissions (sized from measured
+   * per-layer GPU time to stay under `sliceBudgetMs`), and we wait for each slice to finish and yield before the next.
+   * The GPU therefore never holds one long compute job, so the WebGL2 render loop can draw between slices.
+   */
   async runFusedTokensBatch(hInitBatchF32, startPos, count, readLogits = true) {
     const { DM, NH, DK, DH, V } = this.spec;
     const HD = NH * DK;
+    const NLf = this.fusedLayers.length;
     this.device.queue.writeBuffer(this.prefillHInitBuf, 0, hInitBatchF32.buffer, hInitBatchF32.byteOffset, count * DM * 4);
     const posWords = new Uint32Array(count * 8);
     for (let s = 0; s < count; s++) {
@@ -675,20 +683,39 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid
     }
     this.device.queue.writeBuffer(this.prefillPosBuf, 0, posWords);
 
-    const enc = this.device.createCommandEncoder();
-    for (let s = 0; s < count; s++) {
-      enc.copyBufferToBuffer(this.prefillHInitBuf, s * DM * 4, this.gpuHBuf, 0, DM * 4);
-      enc.copyBufferToBuffer(this.prefillPosBuf, s * 32, this.activePosParamBuf, 0, 32);
-      const isFinalWithLogits = readLogits && (s === count - 1);
-      this._encodeSingleFusedStep(enc, isFinalWithLogits);
-    }
+    const budgetMs = Number(this.sliceBudgetMs ?? 4);
+    const nowMs = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
     const totalFloats = V + DM + DH;
-    if (readLogits) {
-      enc.copyBufferToBuffer(this.universalOutBuf, 0, this.readbackBuf, 0, V * 4);
-      enc.copyBufferToBuffer(this.gpuNormBuf, 0, this.readbackBuf, V * 4, DM * 4);
-      enc.copyBufferToBuffer(this.gpuFfnBuf, 0, this.readbackBuf, (V + DM) * 4, DH * 4);
+    for (let s = 0; s < count; s++) {
+      const isFinalWithLogits = readLogits && (s === count - 1);
+      let b0 = 0;
+      while (b0 < NLf) {
+        const perLayer = this.msPerLayerEma;
+        const layersPerSlice = perLayer ? Math.max(1, Math.min(NLf, Math.floor(budgetMs / perLayer))) : 1;
+        const b1 = Math.min(NLf, b0 + layersPerSlice);
+        const lastSliceOfToken = b1 >= NLf;
+        const enc = this.device.createCommandEncoder();
+        if (b0 === 0) {
+          enc.copyBufferToBuffer(this.prefillHInitBuf, s * DM * 4, this.gpuHBuf, 0, DM * 4);
+          enc.copyBufferToBuffer(this.prefillPosBuf, s * 32, this.activePosParamBuf, 0, 32);
+        }
+        this._encodeSingleFusedStep(enc, isFinalWithLogits && lastSliceOfToken, b0, b1);
+        if (isFinalWithLogits && lastSliceOfToken) {
+          enc.copyBufferToBuffer(this.universalOutBuf, 0, this.readbackBuf, 0, V * 4);
+          enc.copyBufferToBuffer(this.gpuNormBuf, 0, this.readbackBuf, V * 4, DM * 4);
+          enc.copyBufferToBuffer(this.gpuFfnBuf, 0, this.readbackBuf, (V + DM) * 4, DH * 4);
+        }
+        const t0 = nowMs();
+        this.device.queue.submit([enc.finish()]);
+        if (!(isFinalWithLogits && lastSliceOfToken) && typeof this.device.queue.onSubmittedWorkDone === "function") {
+          await this.device.queue.onSubmittedWorkDone();
+          const ms = (nowMs() - t0) / Math.max(1, b1 - b0);
+          this.msPerLayerEma = this.msPerLayerEma ? 0.8 * this.msPerLayerEma + 0.2 * ms : ms;
+          await yieldToBrowserUi(0);
+        }
+        b0 = b1;
+      }
     }
-    this.device.queue.submit([enc.finish()]);
     this.kvValidLen = startPos + count;
     if (!readLogits) return null;
 
@@ -1171,7 +1198,7 @@ export class KinderaBrowserEngine {
         }
         this._workerPending.clear();
       };
-      const initRes = await this._callWorker("init", { bpeSpec, forceCpu: this.forceCpu });
+      const initRes = await this._callWorker("init", { bpeSpec, forceCpu: this.forceCpu, sliceBudgetMs: globalThis.__HT_SLICE_BUDGET_MS__ });
       if (this.gpu) {
         this.gpu.destroy();
         this.gpu = null;

@@ -1620,6 +1620,7 @@
       <input id="ht-auto-governor-chk" type="checkbox" checked aria-label="Automatically disable heavy physics when FPS drops" style="accent-color:#2dd4bf;cursor:pointer;margin:0;width:15px;height:15px" />
     </label>
     <div id="ht-perf-gov-status" style="font-size:9.5px;color:#5eead4;margin:0 2px 6px">Lean 60 FPS mode active — heavy physics opt-in</div>
+    <div id="ht-frame-gap-stats" aria-live="off" style="font-size:9.5px;color:#94a3b8;margin:0 2px 6px">Frames (30 s): measuring…</div>
     <label title="Opt-in extra visual physics: 3D SEL wind streamline particles, 7,200 swaying grass tufts, 96 bouncing blast boulders, per-pixel 7-mode dispersive ocean derivatives, and tree canopy wind sway" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 8px;margin-bottom:5px;border-radius:7px;background:rgba(14,34,52,.48);border:1px solid rgba(148,163,184,.28);cursor:pointer;user-select:none">
       <span style="font-size:10.5px;font-weight:600;color:#e2e8f0">🌬️ Opt-In Extra Physics (Wind, Grass &amp; Debris)</span>
       <input id="ht-nice-physics-chk" type="checkbox" aria-label="Opt-In Extra 3D Wind, Grass, Debris and Per-Pixel Ocean Physics" style="accent-color:#38bdf8;cursor:pointer;margin:0;width:15px;height:15px" />
@@ -3091,6 +3092,32 @@ function applyHairTriggerPerfProfile({ fromGovernor = false, reasonText = "" } =
   }
 }
 window.applyHairTriggerPerfProfile = applyHairTriggerPerfProfile;
+
+// --- frame-gap meter: rolling 30 s window of rAF gaps shown in Settings (and window.__htFrameStats) ---
+const _htGapWindow = [];
+let _htGapStatsLastUiMs = 0;
+function recordHairTriggerFrameGap(gapMs, nowMs) {
+  if (!Number.isFinite(gapMs) || gapMs <= 0 || gapMs > 5000) return;
+  _htGapWindow.push([nowMs, gapMs]);
+  while (_htGapWindow.length && nowMs - _htGapWindow[0][0] > 30000) _htGapWindow.shift();
+  if (nowMs - _htGapStatsLastUiMs < 1000 || _htGapWindow.length < 10) return;
+  _htGapStatsLastUiMs = nowMs;
+  const gaps = _htGapWindow.map((g) => g[1]).sort((a, b) => a - b);
+  const pick = (q) => gaps[Math.min(gaps.length - 1, Math.floor(q * gaps.length))];
+  const stats = {
+    frames: gaps.length,
+    medianMs: Number(pick(0.5).toFixed(1)),
+    p95Ms: Number(pick(0.95).toFixed(1)),
+    maxMs: Number(gaps[gaps.length - 1].toFixed(1)),
+    over50: gaps.filter((g) => g > 50).length,
+    over100: gaps.filter((g) => g > 100).length,
+  };
+  window.__htFrameStats = stats;
+  const el = document.getElementById("ht-frame-gap-stats");
+  if (el) {
+    el.textContent = `Frames (30 s): median ${stats.medianMs} ms · p95 ${stats.p95Ms} ms · max ${stats.maxMs} ms · hitches >50 ms: ${stats.over50} · >100 ms: ${stats.over100}`;
+  }
+}
 
 function stepHairTriggerPhysicsGovernor(frameMs) {
   if (!htAutoPhysicsGovernor || !Number.isFinite(frameMs) || frameMs < 4.0 || frameMs > 240.0) {
@@ -12660,6 +12687,7 @@ function frame() {
   const nowPerfMs = performance.now();
   if (_htGovLastFramePerfMs > 0 && hmRoomVisible) {
     stepHairTriggerPhysicsGovernor(nowPerfMs - _htGovLastFramePerfMs);
+    recordHairTriggerFrameGap(nowPerfMs - _htGovLastFramePerfMs, nowPerfMs);
   }
   _htGovLastFramePerfMs = nowPerfMs;
   const t = clock.getElapsedTime();
