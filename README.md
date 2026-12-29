@@ -39,6 +39,7 @@ node scripts/blue-green-serve.mjs 5174
 | [`docs/gym-pixel-env.md`](docs/gym-pixel-env.md) | Pure-pixel `gymnasium.Env` WebSocket bridge (`src/python/hair_trigger_gym.py`, zero text scaffolding) |
 | [`src/sel/SEL_PORT_PLAN.md`](src/sel/SEL_PORT_PLAN.md) | Differential port of the JS rulebook into `.sel` for batched GPU self-play |
 | [`src/training/README.md`](src/training/README.md) | Rollout generation and `sel2metal` training pipeline |
+| [`owl/product.md`](owl/product.md) | Product specification, component contracts, and behavior specs (part of [omnicompile](https://github.com/tjamescouch/omnicompile)) |
 | [`AGENTS.md`](AGENTS.md) | Scientific honesty rules and verified engineering notes |
 
 ## License
