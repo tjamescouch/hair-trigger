@@ -17,6 +17,7 @@
 
 import { BPETokenizer } from "./bpe.mjs";
 import defaultBpeSpec from "./default-bpe.json" with { type: "json" };
+import { convertHfWeightsToEngine, HfJsonTokenizer, parseSafetensorsBuffer } from "./hf2sel-loader.mjs";
 import { loadNpzTensors, loadNpzTensorsOffThread, exportNpzBytes } from "./npz.mjs";
 import { idbGet, idbSet, loadCheckpointFromIdb, saveCheckpointToIdb, savePlasticityTensorsToIdb } from "./idb-store.mjs";
 import { KinderaBrowserEngine, makeBootstrapMiniBrain } from "./webgpu-bpe-engine.mjs";
@@ -231,17 +232,21 @@ export async function resolveHuggingFaceRepoNpzFiles(repoId, revision = "main", 
     .join("/");
 
   const found = new Map();
+  const repoFiles = new Map();
   const addEntry = (rfilename, sizeBytes = 0) => {
     const rf = String(rfilename || "").trim();
-    if (!rf || !/\.npz$/i.test(rf)) return;
-    const prev = found.get(rf);
+    if (!rf) return;
     const sz = Number(sizeBytes || 0);
+    const url = `https://huggingface.co/${cleanRepo}/resolve/${encodeURIComponent(cleanRev)}/${encodePathSegments(rf)}`;
+    repoFiles.set(rf, { rfilename: rf, filename: rf.split("/").pop() || rf, sizeBytes: sz, url });
+    if (!/\.npz$/i.test(rf)) return;
+    const prev = found.get(rf);
     if (!prev || (sz > 0 && !prev.sizeBytes)) {
       found.set(rf, {
         rfilename: rf,
         filename: rf.split("/").pop() || rf,
         sizeBytes: sz > 0 ? sz : (prev?.sizeBytes || 0),
-        url: `https://huggingface.co/${cleanRepo}/resolve/${encodeURIComponent(cleanRev)}/${encodePathSegments(rf)}`,
+        url,
       });
     }
   };
@@ -290,13 +295,32 @@ export async function resolveHuggingFaceRepoNpzFiles(repoId, revision = "main", 
 
   const files = Array.from(found.values());
   if (files.length === 0) {
+    // Check if this is a standard Hugging Face `config.json` + `*.safetensors` repo for on-the-fly `hf2sel` ingestion!
+    const safetensorsList = Array.from(repoFiles.values()).filter(
+      (f) => /\.safetensors$/i.test(f.rfilename) && !/consolidated/i.test(f.rfilename),
+    );
+    if (repoFiles.has("config.json") && safetensorsList.length > 0) {
+      const totalBytes = safetensorsList.reduce((acc, f) => acc + (f.sizeBytes || 0), 0);
+      return [
+        {
+          kind: "hf2sel_safetensors",
+          rfilename: safetensorsList.length === 1 ? safetensorsList[0].rfilename : `hf2sel (${safetensorsList.length} safetensors shards)`,
+          filename: `${cleanRepo.split("/").pop() || "model"}.sel.npz`,
+          sizeBytes: totalBytes,
+          configUrl: repoFiles.get("config.json").url,
+          tokenizerUrl: repoFiles.get("tokenizer.json")?.url || "",
+          indexUrl: repoFiles.get("model.safetensors.index.json")?.url || "",
+          shards: safetensorsList,
+        },
+      ];
+    }
     if (lastStatus === 401 || lastStatus === 403) {
       throw new Error(`Private or gated repo ${cleanRepo}@${cleanRev} (HTTP ${lastStatus} — add an HF read token below)`);
     }
     if (lastStatus === 404) {
       throw new Error(`Hugging Face repo or branch not found: ${cleanRepo}@${cleanRev}`);
     }
-    throw new Error(`No .npz checkpoint found in ${cleanRepo}@${cleanRev}`);
+    throw new Error(`No .npz or .safetensors checkpoint found in ${cleanRepo}@${cleanRev}`);
   }
   return files;
 }
@@ -652,6 +676,7 @@ async function _bootKinderaInBrowserImpl() {
     });
     const info = await engine.hotSwapTensors(tensors, shapes, filename, {
       onProgress: (msg) => updateHudPill(msg),
+      customTokenizer: tokenizer,
     });
     updateHudPill();
     coordinator.clearKvOnSwap = engine.clearKvCache("checkpoint_hot_swap");
@@ -1165,8 +1190,9 @@ async function _bootKinderaInBrowserImpl() {
   const HF_GOLDEN_84M_BYTES = 340971760;
   const HF_GEN1_84M_URL = "https://huggingface.co/tjamescouch/kindera-lily-84m/resolve/v1.0-gen1/golden_lily_84m_v1.npz";
   const HF_GEN1_84M_BYTES = 337178138;
-  // The Hair Trigger fine-tune (plays the game: board -> reason + [ACTION: ...] order). Default model.
-  const HF_HT_URL = "https://huggingface.co/tjamescouch/hair-trigger-lily-85m/resolve/main/hair_trigger_lily_85m.npz";
+  // The Hair Trigger fine-tune (plays the game: board -> reason + [ACTION: ...] order). Default model (pinned to v4 sft_85m_a).
+  const HF_HT_REV = "b54091a6f4725bee4a8a9fb111c88f5ba36a9f14";
+  const HF_HT_URL = `https://huggingface.co/tjamescouch/hair-trigger-lily-85m/resolve/${HF_HT_REV}/hair_trigger_lily_85m.npz`;
   const HF_HT_BYTES = 338357786;
   const HF_BIGGEST_16B_URL = "https://huggingface.co/tjamescouch/kindera-biggest-lily-1.6b/resolve/main/biggest_lily_1.61b_fp16.npz";
   const HF_BIGGEST_16B_BYTES = 3224818816;
@@ -1655,11 +1681,111 @@ async function _bootKinderaInBrowserImpl() {
     return hfDownloadPromise;
   }
 
+  async function streamHuggingFaceSafetensorsEntry(entry, repoId, revision, tierKey, { hfToken = "", displayLabel = "" } = {}) {
+    if (hfDownloading && hfDownloadPromise) return hfDownloadPromise;
+    hfDownloading = true;
+    hfDownloadPromise = (async () => {
+      try {
+        const headers = hfToken ? { Authorization: `Bearer ${hfToken.trim()}` } : undefined;
+        const fOpts = { mode: "cors", credentials: "omit", ...(headers ? { headers } : {}) };
+        updateHudPill(`hf2sel: fetching ${repoId} config.json…`);
+        const cfgRes = await nativeFetch(entry.configUrl, fOpts);
+        if (!cfgRes.ok) throw new Error(`Failed to fetch config.json (HTTP ${cfgRes.status})`);
+        const cfg = await cfgRes.json();
+
+        let hfTokJson = null;
+        let customTok = null;
+        if (entry.tokenizerUrl) {
+          try {
+            const tr = await nativeFetch(entry.tokenizerUrl, fOpts);
+            if (tr.ok) {
+              hfTokJson = await tr.json();
+              customTok = new HfJsonTokenizer(hfTokJson);
+            }
+          } catch {}
+        }
+
+        let shardsToFetch = entry.shards;
+        if (entry.indexUrl && entry.shards.length > 1) {
+          try {
+            const ir = await nativeFetch(entry.indexUrl, fOpts);
+            if (ir.ok) {
+              const idxJson = await ir.json();
+              const wanted = new Set(Object.values(idxJson?.weight_map || {}));
+              const filtered = entry.shards.filter((s) => wanted.has(s.rfilename) || wanted.has(s.filename));
+              if (filtered.length > 0) shardsToFetch = filtered;
+            }
+          } catch {}
+        }
+
+        const mergedWeights = new Map();
+        for (let i = 0; i < shardsToFetch.length; i++) {
+          const sh = shardsToFetch[i];
+          const shardLabel = shardsToFetch.length > 1 ? `${sh.filename} (${i + 1}/${shardsToFetch.length})` : sh.filename;
+          const blob = await streamBlobChunked(sh.url, sh.sizeBytes || 0, (pct, rec, tot) => {
+            const mb = (rec / (1024 * 1024)).toFixed(1);
+            const totMb = tot > 0 ? `${(tot / (1024 * 1024)).toFixed(1)} MB` : "stream";
+            updateHudPill(`hf2sel streaming ${shardLabel}: ${pct}% (${mb}/${totMb})…`);
+            syncMenuTriggerBadge(tot > 0 ? `HF · ${pct}%` : `HF · ${mb}MB`);
+          }, { label: `${displayLabel} · ${shardLabel}`, hfToken });
+          showTopLoadProgress({
+            title: `🧬 hf2sel lowering ${shardLabel} -> .sel tensors…`,
+            pct: 96,
+            sub: "Converting safetensors (BF16/F16/F32) into Selection Calculus layout…",
+          });
+          const ab = await blob.arrayBuffer();
+          const partMap = parseSafetensorsBuffer(ab);
+          for (const [k, v] of partMap.entries()) mergedWeights.set(k, v);
+        }
+
+        const converted = convertHfWeightsToEngine(cfg, mergedWeights, { maxContextLen: 512 });
+        const info = await engine.hotSwapTensors(
+          converted.tensors,
+          converted.shapes,
+          entry.filename,
+          {
+            hfSpec: converted.hfSpec,
+            customTokenizer: customTok,
+            hfTokenizerJson: hfTokJson,
+            selSource: converted.selSource,
+            onProgress: (msg) => updateHudPill(msg),
+          },
+        );
+        updateHudPill();
+        syncMenuTriggerBadge();
+        coordinator.clearKvOnSwap = engine.clearKvCache("hf2sel_hot_swap");
+        broadcastSseNamed("mech", engine.getMechInterp());
+        broadcastSseNamed("game", coordinator.getState());
+        if (tierKey) {
+          registerCustomHfSelectOption(tierKey, displayLabel);
+          syncLiveHfSelectUi(tierKey);
+        }
+        showTopLoadProgress({
+          title: `✓ ${displayLabel} Active (${converted.family}.sel)`,
+          pct: 100,
+          sub: `${(info.parameters >= 1e9 ? `${(info.parameters / 1e9).toFixed(2)}B` : `${(info.parameters / 1e6).toFixed(1)}M`)} params · ${engine.backendLabel}`,
+          done: true,
+        });
+        return info;
+      } catch (err) {
+        const msg = String(err?.message || err);
+        updateHudPill(`hf2sel load failed: ${msg}`);
+        showTopLoadProgress({ title: "⚠️ hf2sel Load Failed", pct: 100, sub: msg, error: true });
+        syncMenuTriggerBadge();
+        return null;
+      } finally {
+        hfDownloading = false;
+        hfDownloadPromise = null;
+      }
+    })();
+    return hfDownloadPromise;
+  }
+
   let sessionHfToken = "";
   async function loadCustomHfSpec(rawInput, { hfToken = sessionHfToken, selectedRfilename = "" } = {}) {
     const parsed = parseCustomHfInput(rawInput);
     if (!parsed) {
-      throw new Error("Enter owner/repo (e.g. tjamescouch/kindera-lily-84m), a Hugging Face URL, or a direct .npz URL.");
+      throw new Error("Enter owner/repo (e.g. HuggingFaceTB/SmolLM2-135M-Instruct or tjamescouch/kindera-lily-84m), a Hugging Face URL, or a direct .npz URL.");
     }
     if (hfToken) sessionHfToken = hfToken.trim();
     try { window.localStorage?.setItem("kindera_last_custom_hf", String(rawInput).trim()); } catch {}
@@ -1677,6 +1803,23 @@ async function _bootKinderaInBrowserImpl() {
       fetchFn: nativeFetch,
       hfToken: sessionHfToken,
     });
+    if (files.length === 1 && files[0].kind === "hf2sel_safetensors") {
+      const entry = files[0];
+      const revSuffix = parsed.revision && parsed.revision !== "main" ? `@${parsed.revision}` : "";
+      const key = `hf2sel::${parsed.repoId}@${parsed.revision}`;
+      const shortLabel = `🧬 ${parsed.repoId.split("/").pop()}${revSuffix} (hf2sel)`;
+      dynamicHfModels.set(key, {
+        repoId: parsed.repoId,
+        hf2selEntry: entry,
+        revision: parsed.revision,
+        sizeBytes: entry.sizeBytes || 0,
+        label: shortLabel,
+      });
+      return await streamHuggingFaceSafetensorsEntry(entry, parsed.repoId, parsed.revision, key, {
+        hfToken: sessionHfToken,
+        displayLabel: shortLabel,
+      });
+    }
     const hint = (selectedRfilename || parsed.fileHint || "").trim();
     let chosen = null;
     if (hint) {
@@ -1731,8 +1874,10 @@ async function _bootKinderaInBrowserImpl() {
 
       const presetRepos = [
         { label: "lily-84m (Gen-2)", val: "tjamescouch/kindera-lily-84m" },
-        { label: "lily-84m@v1.0-gen1", val: "tjamescouch/kindera-lily-84m@v1.0-gen1" },
         { label: "biggest-lily-1.6b", val: "tjamescouch/kindera-biggest-lily-1.6b" },
+        { label: "SmolLM2-135M (hf2sel)", val: "HuggingFaceTB/SmolLM2-135M-Instruct" },
+        { label: "Qwen2.5-0.5B (hf2sel)", val: "Qwen/Qwen2.5-0.5B-Instruct" },
+        { label: "gpt2 (hf2sel)", val: "openai-community/gpt2" },
       ];
       for (const [, m] of dynamicHfModels) {
         if (m.repoId && m.repoId.includes("/") && !presetRepos.some((p) => p.val === m.repoId)) {
@@ -1747,7 +1892,7 @@ async function _bootKinderaInBrowserImpl() {
             <button id="kw-chf-close" type="button" aria-label="Close" style="background:transparent;border:0;color:#94a3b8;font-size:14px;cursor:pointer;padding:2px 6px">✕</button>
           </div>
           <div style="font-size:11px;color:#94a3b8;margin-bottom:8px">
-            Paste any <b>owner/repo</b>, <b>owner/repo@branch</b>, full <b>huggingface.co/…</b> link, or direct <b>.npz</b> URL:
+            Paste any <b>owner/repo</b> (<b>.npz</b> or standard Hugging Face <b>safetensors</b> via <b>hf2sel</b>), <b>owner/repo@branch</b>, or direct URL:
           </div>
           <div style="display:flex;gap:6px;margin-bottom:8px">
             <input id="kw-chf-input" type="text" spellcheck="false" autocomplete="off" value="${lastInput.replace(/"/g, "&quot;")}" placeholder="owner/repo@branch or https://huggingface.co/..." style="flex:1;min-width:0;padding:8px 10px;border-radius:8px;background:rgba(15,23,36,0.96);border:1px solid rgba(94,234,212,0.45);color:#f8fafc;font:600 11.5px ui-monospace,Menlo,monospace;outline:none" />
