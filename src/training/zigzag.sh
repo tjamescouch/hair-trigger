@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
 # Zigzag training runner: 85M -> 382M -> 1.61B -> 382M -> 85M, fine-tuning on Hair Trigger SFT data at every size.
 #
-# What this script does itself: data regeneration (gen_ht_sft.mjs + tok_ht_sft.mjs), per-stage SFT through the SEL
-# toolchain (train_ht_sft_sel.py -> emergent_game_bpe.sel -> sel2metal), per-stage held-out eval (eval_states.mjs),
+# What this script does itself: data regeneration (gen_ht_sft.mjs + tok_ht_sft.mjs), HyperClone up/down weight surgery
+# (hyperclone.py --dir up|down, overridable via HYPERCLONE_CMD), per-stage SFT through the SEL toolchain
+# (train_ht_sft_sel.py -> emergent_game_bpe.sel -> sel2metal), per-stage held-out eval (eval_states.mjs),
 # resume/skip of completed stages, dry-run, logs, Metal/CUDA backend choice, optional GPU acquisition.
-# What it does NOT contain: the HyperClone up/down weight surgery. No HyperClone script exists in this repo (searched
-# 2026-12-28); point HYPERCLONE_CMD at yours. Without it the clone stages FAIL LOUDLY (nothing is faked).
 #
 # Usage: src/training/zigzag.sh [options]
 #   --work DIR               output dir (default ./zigzag_run); checkpoints, data, logs, .done markers live here
@@ -32,8 +31,8 @@
 #   --force                  re-run stages even if their .done marker exists
 #
 # Environment:
-#   HYPERCLONE_CMD   command template for clone stages; {in} {out} {target} {direction} are substituted, e.g.
-#                    HYPERCLONE_CMD='python3 ~/x/hyperclone.py --in {in} --out {out} --target {target} --dir {direction}'
+#   HYPERCLONE_CMD   command template for clone stages; {in} {out} {target} {direction} are substituted. Defaults to:
+#                    python3 "$REPO/src/training/hyperclone.py" --in '{in}' --out '{out}' --target '{target}' --dir '{direction}'
 #   EI_PURE_SEL, SEL2METAL   as in src/training/README.md (passed through to train_ht_sft_sel.py)
 #   ZZ_GPU_REQUEST_CMD       template to request a GPU, {gpu} substituted (e.g. your `colab` CLI create command);
 #                            must exit 0 on success. The colab CLI is not installed on the machine this was written
@@ -43,8 +42,8 @@
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-WORK="./zigzag_run"; BASE=""; BACKEND="metal-f32"; STEPS=1500; LR="3e-5"; MATCHES=40; SKIP_DATA=0
-EVAL_STATES=144; ONLY=""; FROM=""; ACQUIRE=0; ATTN="off"; ATTN_SCHED=""; DRY=0; FORCE=0; BACKEND_SET=0
+WORK="./zigzag_run"; BASE=""; BACKEND="metal-f32"; STEPS=1500; CHUNK_STEPS=500; LR="3e-5"; MATCHES=40; SKIP_DATA=0
+EVAL_STATES=144; EVAL_MODE="auto"; ONLY=""; FROM=""; ACQUIRE=0; ATTN="off"; ATTN_SCHED=""; DRY=0; FORCE=0; BACKEND_SET=0
 VIS_MAX="0.1"; VIS_RAMP="linear"; VIS_STEPS=""
 
 while [[ $# -gt 0 ]]; do
@@ -53,10 +52,12 @@ while [[ $# -gt 0 ]]; do
     --base) BASE="$2"; shift 2;;
     --backend) BACKEND="$2"; BACKEND_SET=1; shift 2;;
     --steps) STEPS="$2"; shift 2;;
+    --chunk-steps) CHUNK_STEPS="$2"; shift 2;;
     --lr) LR="$2"; shift 2;;
     --matches) MATCHES="$2"; shift 2;;
     --skip-data) SKIP_DATA=1; shift;;
     --eval-states) EVAL_STATES="$2"; shift 2;;
+    --eval-mode) EVAL_MODE="$2"; shift 2;;
     --only) ONLY="$2"; shift 2;;
     --from) FROM="$2"; shift 2;;
     --acquire-gpu) ACQUIRE=1; shift;;
@@ -167,11 +168,22 @@ if [[ $ACQUIRE -eq 1 ]]; then
     log "GPU $g not available, trying next"
   done
   [[ $DRY -eq 1 || "$GPU" != "local" ]] || die "no GPU obtained (tried H100, A100, L4, T4)"
-  [[ $BACKEND_SET -eq 1 ]] || BACKEND="cuda-f32"
+  [[ $BACKEND_SET -eq 1 ]] || BACKEND="cuda-tc"
   log "GPU: $GPU, backend $BACKEND"
 fi
 
-# batch size by GPU memory and model size (local Metal: the trainer default 16 for 85M)
+# batch size by GPU memory and model size (local Metal: the trainer default 16 for 85M; ZZ_GPU overrides auto-detect)
+if [[ "$GPU" == "local" && "$BACKEND" == cuda* ]] && command -v nvidia-smi >/dev/null 2>&1; then
+  gname="$(nvidia-smi --query-gpu=name --format=csv,noheader 2>/dev/null | head -n1 || true)"
+  case "$gname" in
+    *H100*|*H200*) GPU="H100";;
+    *A100*)        GPU="A100";;
+    *L4*|*L40*)    GPU="L4";;
+    *T4*)          GPU="T4";;
+  esac
+  [[ "$GPU" != "local" ]] && log "detected NVIDIA GPU '$gname' -> batch tier $GPU"
+fi
+[[ -n "${ZZ_GPU:-}" ]] && GPU="$ZZ_GPU"
 batch_for() {
   local size="$1" b
   case "$GPU" in H100) b=16;; A100) b=12;; L4) b=6;; T4) b=4;; *) b=16;; esac
@@ -179,14 +191,29 @@ batch_for() {
   (( b < 1 )) && b=1
   echo "$b"
 }
+eval_batch_for() {
+  local size="$1"
+  case "$size" in 85m) echo 36;; 382m) echo 18;; 1610m) echo 6;; *) echo 16;; esac
+}
 
-# ---- data regeneration (rules changed since #50/#53/#56; old data does not match the game) ---------------------
+# ---- data regeneration (16 shards in parallel across CPU cores; rules changed since #50/#53/#56/#92/#105) -------
 TOK="$DATADIR/ht_sft_tok.jsonl"
 if [[ $SKIP_DATA -eq 0 ]]; then
-  for i in $(seq 0 15); do
-    run "data shard $i" node "$REPO/src/training/gen_ht_sft.mjs" "$DATADIR/part_$i.jsonl" "$MATCHES" "$((i + 21))" "$((i * MATCHES))"
-  done
-  if [[ $DRY -eq 1 ]]; then echo "[dry-run] cat $DATADIR/part_*.jsonl > $DATADIR/ht_sft.jsonl" >&2; else cat "$DATADIR"/part_*.jsonl > "$DATADIR/ht_sft.jsonl"; fi
+  if [[ $DRY -eq 1 ]]; then
+    for i in $(seq 0 15); do
+      echo "[dry-run] data shard $i (parallel): node '$REPO/src/training/gen_ht_sft.mjs' '$DATADIR/part_$i.jsonl' $MATCHES $((i + 21)) $((i * MATCHES)) &" >&2
+    done
+    echo "[dry-run] wait && cat $DATADIR/part_*.jsonl > $DATADIR/ht_sft.jsonl" >&2
+  else
+    log "generating 16 SFT data shards ($MATCHES matches each) in parallel..."
+    pids=()
+    for i in $(seq 0 15); do
+      node "$REPO/src/training/gen_ht_sft.mjs" "$DATADIR/part_$i.jsonl" "$MATCHES" "$((i + 21))" "$((i * MATCHES))" >"$LOGDIR/gen_part_$i.log" 2>&1 &
+      pids+=("$!")
+    done
+    for pid in "${pids[@]}"; do wait "$pid"; done
+    cat "$DATADIR"/part_*.jsonl > "$DATADIR/ht_sft.jsonl"
+  fi
   run "tokenize" node "$REPO/src/training/tok_ht_sft.mjs" "$DATADIR/ht_sft.jsonl" "$TOK"
 else
   [[ $DRY -eq 1 || -s "$TOK" ]] || die "--skip-data but $TOK missing"
@@ -206,17 +233,22 @@ for st in "${STAGES[@]}"; do
   [[ $DRY -eq 1 || -s "$inp" ]] || die "$name: input checkpoint missing: ${inp:-<--base not set>}"
   slog="$LOGDIR/$name.log"
   if [[ "$kind" == "clone" ]]; then
-    if [[ -z "${HYPERCLONE_CMD:-}" ]]; then
-      [[ $DRY -eq 1 ]] && { echo "[dry-run] $name: HYPERCLONE_CMD unset -> a real run would STOP here ($dir to $size)" >&2; continue; }
-      die "$name needs HYPERCLONE_CMD ({in} {out} {target} {direction}); no HyperClone implementation is bundled"
-    fi
-    c="${HYPERCLONE_CMD//\{in\}/$inp}"; c="${c//\{out\}/$outp}"; c="${c//\{target\}/$size}"; c="${c//\{direction\}/$dir}"
+    hc_tpl="${HYPERCLONE_CMD:-python3 '$REPO/src/training/hyperclone.py' --in '{in}' --out '{out}' --target '{target}' --dir '{direction}'}"
+    c="${hc_tpl//\{in\}/$inp}"; c="${c//\{out\}/$outp}"; c="${c//\{target\}/$size}"; c="${c//\{direction\}/$dir}"
     run "$name ($dir -> $size)" bash -c "$c >>'$slog' 2>&1"
   else
-    run "$name (SFT $size, batch $(batch_for "$size"), $BACKEND)" bash -c "python3 '$REPO/src/training/train_ht_sft_sel.py' --base '$inp' --data '$TOK' --out '$outp' --steps $STEPS --chunk-steps 50 --batch $(batch_for "$size") --lr $LR --backend $BACKEND >>'$slog' 2>&1"
+    run "$name (SFT $size, batch $(batch_for "$size"), chunk $CHUNK_STEPS, $BACKEND)" bash -c "python3 '$REPO/src/training/train_ht_sft_sel.py' --base '$inp' --data '$TOK' --out '$outp' --steps $STEPS --chunk-steps $CHUNK_STEPS --batch $(batch_for "$size") --lr $LR --backend $BACKEND >>'$slog' 2>&1"
     if [[ "$EVAL_STATES" -gt 0 ]]; then
       per=$(( (EVAL_STATES + 11) / 12 ))
-      run "$name eval ($EVAL_STATES held-out boards)" bash -c "for i in \$(seq 0 11); do node '$REPO/src/training/eval_states.mjs' '$outp' \$i 12 $per > '$LOGDIR/${name}_ev_'\$i'.json' & done; wait"
+      use_gpu_eval=0
+      if [[ "$EVAL_MODE" == "gpu" ]]; then use_gpu_eval=1
+      elif [[ "$EVAL_MODE" == "auto" && ( "$BACKEND" == cuda* || "$BACKEND" == metal* ) ]]; then use_gpu_eval=1
+      fi
+      if [[ $use_gpu_eval -eq 1 ]]; then
+        run "$name GPU eval ($EVAL_STATES held-out boards via $BACKEND)" bash -c "python3 '$REPO/src/training/eval_states_sel_gpu.py' --npz '$outp' --n-shards 12 --per-shard $per --batch $(eval_batch_for "$size") --backend $BACKEND --out-prefix '$LOGDIR/${name}_ev_' >>'$slog' 2>&1"
+      else
+        run "$name CPU eval ($EVAL_STATES held-out boards)" bash -c "for i in \$(seq 0 11); do FULLCTX=1 node '$REPO/src/training/eval_states.mjs' '$outp' \$i 12 $per > '$LOGDIR/${name}_ev_'\$i'.json' & done; wait"
+      fi
     fi
   fi
   [[ $DRY -eq 1 ]] || { touch "$done_mark"; log "done $name -> $outp"; }

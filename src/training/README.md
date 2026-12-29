@@ -173,13 +173,16 @@ One script runs the whole thing end to end. In order:
 Finished stages are skipped on re-run: each one leaves a `.done` marker next to its checkpoint in `WORK/ckpt/`.
 
 ```bash
+# Google Colab one-command convenience script (installs deps, builds sel2metal CUDA=1, fetches base 85M, runs zigzag):
+!git clone https://github.com/tjamescouch/hair-trigger.git /content/hair-trigger
+!bash /content/hair-trigger/src/training/colab_zigzag.sh
+
 # show every step (incl. the GPU request order) without running anything
-src/training/zigzag.sh --dry-run --base lily_ht_85m.npz --acquire-gpu
-# local Mac (Metal), real run
-HYPERCLONE_CMD='<your clone tool> --in {in} --out {out} --target {target} --dir {direction}' \
-  src/training/zigzag.sh --base lily_ht_85m.npz --work ./zz --backend metal-f32
+src/training/zigzag.sh --dry-run --vision-scale-max off --base lily_ht_85m.npz --acquire-gpu
+# local Mac (Metal), real run (uses src/training/hyperclone.py --dir up|down by default)
+src/training/zigzag.sh --vision-scale-max off --base lily_ht_85m.npz --work ./zz --backend metal-f32
 # resume / single stage
-src/training/zigzag.sh --base lily_ht_85m.npz --work ./zz --from sft_382m_a
+src/training/zigzag.sh --vision-scale-max off --base lily_ht_85m.npz --work ./zz --from sft_382m_a
 ```
 
 Stages:
@@ -198,8 +201,15 @@ Stages:
 
 Logs go to `WORK/logs/` (`zigzag.log` plus one log per stage), and eval JSON is written per stage.
 
-**Not included: the HyperClone up/down step.** No HyperClone implementation is in this repo (searched 2026-12-28).
-Clone stages call `HYPERCLONE_CMD`; if it is unset they stop with an error. They are never skipped or faked.
+**HyperClone up/down step (`hyperclone.py`).** Clone stages invoke `src/training/hyperclone.py --dir up|down --target <size>`
+by default (overridable via `HYPERCLONE_CMD`). `--dir up` performs function-preserving 2x-width twin duplication with
+interior identity layers (`85m=11L → 382m=13L → 1610m=14L`); `--dir down` performs exact block-half folding
+(`1610m=14L → 382m=13L → 85m=11L`, exact algebraic left-inverse at step 0).
+
+**Google Colab (`colab_zigzag.sh`).** Run `bash src/training/colab_zigzag.sh` in a Colab GPU notebook (A100/H100
+recommended for the 1.61B rung). If Google Drive is mounted at `/content/drive/MyDrive`, checkpoints and `.done` markers
+are stored in `/content/drive/MyDrive/hair_trigger_zigzag` automatically so disconnected Colab sessions resume where they
+stopped. Remember to disconnect & delete the Colab GPU runtime when finished.
 
 **GPU (`--acquire-gpu`).** The script tries H100, then A100, L4 and T4, using the request command you supply in
 `ZZ_GPU_REQUEST_CMD` (`{gpu}` is substituted). It then switches to `--backend cuda-f32` and scales the batch size by

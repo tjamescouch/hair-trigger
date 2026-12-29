@@ -1528,7 +1528,19 @@ export function parseHairTriggerOrder(spokenText) {
     const mapped = aliasMap[rawAct];
     if (mapped) {
       const cd = HT_COORD_KINDS.has(mapped) ? _htExtractCoords(low) : null;
-      return { kind: mapped, valid: mapped !== "reject_diplomacy", negated: mapped === "reject_diplomacy", ...(cd ? { coords: cd } : {}) };
+      const mAngT = /(?:angle|elev(?:ation)?)\s*[:=]?\s*(-?\d+(?:\.\d+)?)/i.exec(low);
+      const mAzT = /(?:azimuth|az|bearing|heading)\s*[:=]?\s*(-?\d+(?:\.\d+)?)/i.exec(low);
+      const mPowT = /(?:power|velocity|speed|force)\s*[:=]?\s*(\d+(?:\.\d+)?)/i.exec(low);
+      const expC = (mAngT && mPowT)
+        ? { el: Number(mAngT[1]), az: mAzT ? Number(mAzT[1]) : null, spd: Number(mPowT[1]) }
+        : null;
+      return {
+        kind: mapped,
+        valid: mapped !== "reject_diplomacy",
+        negated: mapped === "reject_diplomacy",
+        ...(cd ? { coords: cd } : {}),
+        ...(expC ? { explicitCoords: expC } : {}),
+      };
     }
   }
 
@@ -1721,9 +1733,9 @@ export const HT_CMDR = Object.freeze({
   walkSpeed: 7,
   maxStepSec: 0.5,
   walkPerRound: 150,
-  subStep: 2,
+  subStep: 1,
   shoreMargin: 0.5,
-  maxSlope: 0.9,
+  maxSlope: 1.15,
   maxAbsX: 1400,
   maxAbsZ: 1200,
   reconSpeed: 60,
@@ -1776,12 +1788,22 @@ export function hairTriggerDisableCommander(w, side) {
   delete w[`${side}_recon`];
 }
 
-function _htCmdrGroundOk(w, x, z) {
+function _htCmdrGroundOk(w, x, z, fromX = null, fromZ = null) {
   const C = HT_CMDR;
   if (Math.abs(x) > C.maxAbsX || Math.abs(z) > C.maxAbsZ) return "edge of the map";
   const t = _htTP(w);
-  if (_htTerrainY(x, z, ...t) <= hairTriggerSeaLevel(w) + C.shoreMargin) return "water";
-  if (_htSlopeAt(x, z, t) > C.maxSlope) return "too steep";
+  const y1 = _htTerrainY(x, z, ...t);
+  if (y1 <= hairTriggerSeaLevel(w) + C.shoreMargin) return "water";
+  const sl1 = _htSlopeAt(x, z, t);
+  if (sl1 > C.maxSlope) {
+    // Allow descending or easing off an already-steep perch onto flatter/lower ground so a commander never gets trapped!
+    if (fromX !== null && fromZ !== null) {
+      const y0 = _htTerrainY(fromX, fromZ, ...t);
+      const sl0 = _htSlopeAt(fromX, fromZ, t);
+      if (y1 <= y0 + 0.05 && sl1 <= Math.max(sl0, C.maxSlope * 1.45)) return null;
+    }
+    return "too steep";
+  }
   return null;
 }
 
@@ -1826,15 +1848,29 @@ export function hairTriggerWalkCommander(w, side, dx, dz, dtSec) {
   let budget = Math.min(C.walkSpeed * dt, Math.max(0, C.walkPerRound - (c.walked ?? 0)));
   if (len < 1e-9 || budget <= 0) return { ok: true, x: c.x, z: c.z, moved: 0, left: Math.max(0, C.walkPerRound - (c.walked ?? 0)), blocked: budget <= 0 && len > 0 ? "walk budget used up this round" : null };
   const ux = dx / len, uz = dz / len;
+  // Slide cleanly along diagonal contour lines or shorelines (±30°, ±60°, ±85°, plus axis projections)
+  const rot = (ang) => {
+    const ca = Math.cos(ang), sa = Math.sin(ang);
+    return [ux * ca - uz * sa, ux * sa + uz * ca];
+  };
+  const slideDirs = [
+    [ux, uz],
+    rot(0.5236), rot(-0.5236),   // ±30°
+    rot(1.0472), rot(-1.0472),   // ±60°
+    [ux, 0], [0, uz],
+    rot(1.4835), rot(-1.4835),   // ±85° contour slide
+  ];
   let moved = 0, blocked = null;
   while (budget > 1e-9) {
     const st = Math.min(C.subStep, budget);
-    const tries = [[ux * st, uz * st], [ux * st, 0], [0, uz * st]];
     let stepped = false;
-    for (const [sx, sz] of tries) {
+    for (const [rx, rz] of slideDirs) {
+      const sx = rx * st, sz = rz * st;
       if (Math.hypot(sx, sz) < 1e-6) continue;
-      const why = _htCmdrGroundOk(w, c.x + sx, c.z + sz);
-      if (why) { blocked = why; continue; }
+      // Only slide in directions within 88° of intended input (never walk backwards)
+      if (rx * ux + rz * uz < 0.03) continue;
+      const why = _htCmdrGroundOk(w, c.x + sx, c.z + sz, c.x, c.z);
+      if (why) { if (!blocked) blocked = why; continue; }
       c.x += sx; c.z += sz;
       moved += Math.hypot(sx, sz);
       stepped = true;
@@ -2319,8 +2355,9 @@ export function setHairTriggerAimSolver(fn) {
  */
 export async function executeHairTriggerSideActionAsync(w, side, spokenText) {
   let precomputedAim = null;
-  if (_hairTriggerAsyncAimSolver && HT_SALVO_KINDS[parseHairTriggerOrder(spokenText).kind]) {
-    const plan = hairTriggerSalvoPlan(w, side, HT_SALVO_KINDS[parseHairTriggerOrder(spokenText).kind]);
+  const parsed0 = parseHairTriggerOrder(spokenText);
+  if (_hairTriggerAsyncAimSolver && HT_SALVO_KINDS[parsed0.kind] && !parsed0.explicitCoords) {
+    const plan = hairTriggerSalvoPlan(w, side, HT_SALVO_KINDS[parsed0.kind]);
     if (plan) {
       try {
         precomputedAim = await Promise.all(plan.shots.map((sh) => _hairTriggerAsyncAimSolver(sh.args)));
@@ -2328,8 +2365,8 @@ export async function executeHairTriggerSideActionAsync(w, side, spokenText) {
         precomputedAim = null;
       }
     }
-  } else if (_hairTriggerAsyncAimSolver) {
-    const args = hairTriggerAimArgs(w, side, parseHairTriggerOrder(spokenText));
+  } else if (_hairTriggerAsyncAimSolver && !parsed0.explicitCoords) {
+    const args = hairTriggerAimArgs(w, side, parsed0);
     if (args) {
       try {
         precomputedAim = await _hairTriggerAsyncAimSolver(args);
@@ -2635,9 +2672,30 @@ export function executeHairTriggerSideAction(w, side, spokenText, { precomputedA
     if (!plan) {
       return finalize(`${kindName}_no_silo`, -5, false, false, `⚠️ ${myLbl} ${kindName} Failed (-5 pts): no online silo is ready (none standing, or all fired this round).`);
     }
-    const aims = Array.isArray(precomputedAim) && precomputedAim.length === plan.n
-      ? precomputedAim
-      : plan.shots.map((sh) => solvePureSelArgminAim(...sh.args));
+    let aims;
+    if (parsed.explicitCoords) {
+      const elUse = parsed.explicitCoords.el;
+      const azUse = parsed.explicitCoords.az !== null
+        ? parsed.explicitCoords.az
+        : (Math.atan2(w[`${opp}_z`] - _htSiloPos(w, me, plan.shots[0].siloIdx).z, w[`${opp}_x`] - _htSiloPos(w, me, plan.shots[0].siloIdx).x) * 180) / Math.PI;
+      const spdUse = parsed.explicitCoords.spd;
+      // Skill-aimed manual salvo: every missile/rocket launches along your manually aimed straight barrel line
+      // plus deterministic multi-shot salvo pattern dispersion + HT_ACCURACY cannon spread (no auto-aim solver!).
+      aims = plan.shots.map((sh, idx) => {
+        const j = Math.floor(idx / Math.max(1, plan.ready.length));
+        const spiralAng = idx * 2.399963;
+        const spiralDeg = idx === 0 ? 0 : Math.min(1.8, 0.75 * Math.sqrt(j + 1));
+        return {
+          elDeg: elUse + Math.sin(spiralAng) * spiralDeg,
+          azDeg: azUse + Math.cos(spiralAng) * spiralDeg,
+          speed: spdUse,
+        };
+      });
+    } else {
+      aims = Array.isArray(precomputedAim) && precomputedAim.length === plan.n
+        ? precomputedAim
+        : plan.shots.map((sh) => solvePureSelArgminAim(...sh.args));
+    }
     for (let i = 0; i < aims.length; i++) aims[i] = _htFlyPerturbed(w, me, plan.shots[i].siloIdx, aims[i], plan.shots[i].args, mode === "rocket" ? "rocket" : "silo", i);
     if (mode === "rocket") w[`${me}_resources`] -= plan.n * F.rocketOre;
     else {
