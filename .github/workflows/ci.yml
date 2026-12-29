@@ -15,6 +15,10 @@ jobs:
         working-directory: src
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python3 -m pip install --quiet numpy
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest

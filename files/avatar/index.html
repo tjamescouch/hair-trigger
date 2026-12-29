@@ -3739,7 +3739,7 @@ const HT_BIOME_STYLES = {
     fogHex: 0x1a3548, fogDensity: 0.00018,
     waterOffset: 0.0, hasWater: true,
     skyHorizon: [0.36, 0.58, 0.72], skyTop: [0.05, 0.16, 0.34], skyGlow: [0.38, 0.24, 0.10],
-    shallowCol: [0.08, 0.62, 0.64], deepCol: [0.018, 0.12, 0.28], skyReflect: [0.42, 0.68, 0.82],
+    shallowCol: [0.10, 0.72, 0.70], deepCol: [0.015, 0.11, 0.27], seabedCol: [0.78, 0.69, 0.46], skyReflect: [0.42, 0.68, 0.82],
     eyeSkyTop: [38, 98, 158], eyeSkyBot: [128, 184, 212],
   },
   desert: {
@@ -3747,7 +3747,7 @@ const HT_BIOME_STYLES = {
     fogHex: 0x3b2316, fogDensity: 0.00021,
     waterOffset: 0.0, hasWater: true,
     skyHorizon: [0.56, 0.33, 0.17], skyTop: [0.16, 0.09, 0.08], skyGlow: [0.34, 0.16, 0.04],
-    shallowCol: [0.14, 0.48, 0.44], deepCol: [0.04, 0.16, 0.20], skyReflect: [0.58, 0.36, 0.20],
+    shallowCol: [0.14, 0.54, 0.50], deepCol: [0.032, 0.14, 0.22], seabedCol: [0.68, 0.50, 0.31], skyReflect: [0.58, 0.36, 0.20],
     eyeSkyTop: [96, 56, 38], eyeSkyBot: [182, 118, 72],
   },
   jungle: {
@@ -3755,7 +3755,7 @@ const HT_BIOME_STYLES = {
     fogHex: 0x142822, fogDensity: 0.00022,
     waterOffset: 0.0, hasWater: true,
     skyHorizon: [0.22, 0.38, 0.32], skyTop: [0.04, 0.11, 0.14], skyGlow: [0.18, 0.24, 0.10],
-    shallowCol: [0.06, 0.42, 0.34], deepCol: [0.015, 0.11, 0.14], skyReflect: [0.24, 0.42, 0.36],
+    shallowCol: [0.08, 0.50, 0.38], deepCol: [0.015, 0.11, 0.14], seabedCol: [0.36, 0.38, 0.22], skyReflect: [0.24, 0.42, 0.36],
     eyeSkyTop: [32, 68, 62], eyeSkyBot: [92, 138, 118],
   },
   volcanic: {
@@ -3763,7 +3763,7 @@ const HT_BIOME_STYLES = {
     fogHex: 0x151118, fogDensity: 0.00021,
     waterOffset: 0.0, hasWater: true,
     skyHorizon: [0.24, 0.10, 0.11], skyTop: [0.025, 0.028, 0.048], skyGlow: [0.28, 0.07, 0.03],
-    shallowCol: [0.065, 0.205, 0.255], deepCol: [0.015, 0.042, 0.078], skyReflect: [0.24, 0.12, 0.115],
+    shallowCol: [0.075, 0.28, 0.34], deepCol: [0.015, 0.042, 0.082], seabedCol: [0.22, 0.20, 0.23], skyReflect: [0.24, 0.12, 0.115],
     eyeSkyTop: [78, 52, 58], eyeSkyBot: [132, 86, 90],
   },
   arctic: {
@@ -3771,7 +3771,7 @@ const HT_BIOME_STYLES = {
     fogHex: 0x1a2636, fogDensity: 0.00019,
     waterOffset: 0.0, hasWater: true,
     skyHorizon: [0.28, 0.40, 0.54], skyTop: [0.04, 0.08, 0.18], skyGlow: [0.14, 0.26, 0.32],
-    shallowCol: [0.14, 0.42, 0.56], deepCol: [0.02, 0.08, 0.19], skyReflect: [0.36, 0.50, 0.66],
+    shallowCol: [0.16, 0.52, 0.66], deepCol: [0.018, 0.075, 0.19], seabedCol: [0.38, 0.46, 0.54], skyReflect: [0.36, 0.50, 0.66],
     eyeSkyTop: [46, 72, 108], eyeSkyBot: [122, 156, 192],
   },
   martian: {
@@ -3779,7 +3779,7 @@ const HT_BIOME_STYLES = {
     fogHex: 0x2c1614, fogDensity: 0.00022,
     waterOffset: 0.0, hasWater: true,
     skyHorizon: [0.46, 0.21, 0.16], skyTop: [0.11, 0.05, 0.08], skyGlow: [0.32, 0.10, 0.05],
-    shallowCol: [0.20, 0.14, 0.18], deepCol: [0.07, 0.04, 0.08], skyReflect: [0.44, 0.22, 0.18],
+    shallowCol: [0.26, 0.22, 0.28], deepCol: [0.06, 0.038, 0.085], seabedCol: [0.54, 0.24, 0.17], skyReflect: [0.44, 0.22, 0.18],
     eyeSkyTop: [88, 42, 44], eyeSkyBot: [158, 84, 66],
   },
 };
@@ -3845,6 +3845,7 @@ function htApplyWaterLevel() {
   const off = htWaterOffsetTotal();
   if (hmOceanUniforms && hmOceanUniforms.u_waterOffset) hmOceanUniforms.u_waterOffset.value = off;
   if (hmHorizonMistUniforms && hmHorizonMistUniforms.u_seaLevel) hmHorizonMistUniforms.u_seaLevel.value = -8.5 + off;
+  if (hmTerrainMesh?.material?.userData?.htSeaLevel) hmTerrainMesh.material.userData.htSeaLevel.value = -8.5 + off;
 }
 window.htTideOffset = htTideOffset;
 // FAR-FIELD OCEAN FLOW: VISUAL FORCING (not solved, and nothing the rules resolve). One 2-D velocity field drives the
@@ -4099,9 +4100,10 @@ function htDnApplyState(identity) {
   }
   // Ocean: tint water colors + move the specular highlight with the sun (moonlight at night).
   if (hmOceanUniforms) {
-    const sc = bStyle.shallowCol, dc = bStyle.deepCol, rc = bStyle.skyReflect;
+    const sc = bStyle.shallowCol, dc = bStyle.deepCol, rc = bStyle.skyReflect, sbc = bStyle.seabedCol || sc;
     if (hmOceanUniforms.u_shallowCol) hmOceanUniforms.u_shallowCol.value.set(sc[0] * tD.x, sc[1] * tD.y, sc[2] * tD.z);
     if (hmOceanUniforms.u_deepCol) hmOceanUniforms.u_deepCol.value.set(dc[0] * tD.x, dc[1] * tD.y, dc[2] * tD.z);
+    if (hmOceanUniforms.u_seabedCol) hmOceanUniforms.u_seabedCol.value.set(sbc[0] * tD.x, sbc[1] * tD.y, sbc[2] * tD.z);
     if (hmOceanUniforms.u_skyReflect) hmOceanUniforms.u_skyReflect.value.set(rc[0] * tD.x, rc[1] * tD.y, rc[2] * tD.z);
     if (hmOceanUniforms.u_sunDir && hmOceanUniforms.u_sunCol) {
       if (identity) {
@@ -5512,6 +5514,9 @@ function applyActiveBiomeAtmosphere() {
     if (hmTerrainMesh.material.bumpMap) { try { hmTerrainMesh.material.bumpMap.dispose(); } catch {} }
     const bIdx = { desert: 0, beach: 0, jungle: 1, arctic: 2, volcanic: 3, martian: 3 }[htTerrainParams.biome] ?? 3;
     if (hmTerrainMesh.material.userData?.htNearBiome) hmTerrainMesh.material.userData.htNearBiome.value = bIdx;
+    if (hmTerrainMesh.material.userData?.htSeaLevel) hmTerrainMesh.material.userData.htSeaLevel.value = -8.5 + htWaterOffsetTotal();
+    if (hmTerrainMesh.material.userData?.htShallowCol) hmTerrainMesh.material.userData.htShallowCol.value.set(...bStyle.shallowCol);
+    if (hmTerrainMesh.material.userData?.htDeepCol) hmTerrainMesh.material.userData.htDeepCol.value.set(...bStyle.deepCol);
     hmTerrainMesh.material.map = diffTex;
     hmTerrainMesh.material.bumpMap = bumpTex;
     hmTerrainMesh.material.bumpScale = 1.65;
@@ -5529,6 +5534,7 @@ function applyActiveBiomeAtmosphere() {
     if (hmOceanUniforms.u_waterOffset) hmOceanUniforms.u_waterOffset.value = htWaterOffsetTotal();
     if (hmOceanUniforms.u_shallowCol) hmOceanUniforms.u_shallowCol.value.set(...bStyle.shallowCol);
     if (hmOceanUniforms.u_deepCol) hmOceanUniforms.u_deepCol.value.set(...bStyle.deepCol);
+    if (hmOceanUniforms.u_seabedCol) hmOceanUniforms.u_seabedCol.value.set(...(bStyle.seabedCol || bStyle.shallowCol));
     if (hmOceanUniforms.u_skyReflect) hmOceanUniforms.u_skyReflect.value.set(...bStyle.skyReflect);
   }
   if (hmOceanPdeState) hmOceanPdeState.needsSeed = true;
@@ -6026,10 +6032,19 @@ function ensureHeightMap3DRoomMounted() {
 
   const hmTerrainMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.90, metalness: 0.06, flatShading: false });
   const hmNearBiomeUniform = { value: 3.0 };
+  const hmTerrainSeaUniform = { value: -8.5 + htWaterOffsetTotal() };
+  const hmTerrainShallowUniform = { value: new THREE.Vector3(...((HT_BIOME_STYLES[htTerrainParams.biome] || HT_BIOME_STYLES.volcanic).shallowCol)) };
+  const hmTerrainDeepUniform = { value: new THREE.Vector3(...((HT_BIOME_STYLES[htTerrainParams.biome] || HT_BIOME_STYLES.volcanic).deepCol)) };
   hmTerrainMat.userData.htNearBiome = hmNearBiomeUniform;
+  hmTerrainMat.userData.htSeaLevel = hmTerrainSeaUniform;
+  hmTerrainMat.userData.htShallowCol = hmTerrainShallowUniform;
+  hmTerrainMat.userData.htDeepCol = hmTerrainDeepUniform;
   if (!renderer.isHeadlessStub) {
     hmTerrainMat.onBeforeCompile = (sh) => {
       sh.uniforms.uHtNearBiome = hmNearBiomeUniform;
+      sh.uniforms.uHtSeaLevel = hmTerrainSeaUniform;
+      sh.uniforms.uHtShallowCol = hmTerrainShallowUniform;
+      sh.uniforms.uHtDeepCol = hmTerrainDeepUniform;
       sh.vertexShader = "varying vec3 vHtWPos;\nvarying vec3 vHtWNrm;\n" + sh.vertexShader.replace(
         "#include <worldpos_vertex>",
         `#include <worldpos_vertex>
@@ -6037,6 +6052,9 @@ function ensureHeightMap3DRoomMounted() {
         vHtWNrm = normalize(mat3(modelMatrix) * objectNormal);`
       );
       sh.fragmentShader = `uniform float uHtNearBiome;
+uniform float uHtSeaLevel;
+uniform vec3 uHtShallowCol;
+uniform vec3 uHtDeepCol;
 varying vec3 vHtWPos;
 varying vec3 vHtWNrm;
 float htTrHash(vec2 p) {
@@ -6125,10 +6143,25 @@ float htTrDetailH(vec2 wp, float slope, float biome, float wMed, float wFine, fl
           // Crisp close-range mineral/soil albedo contrast + subtle warm/cool pebble hue variation
           vec3 htTint = mix(vec3(0.94, 0.96, 1.03), vec3(1.05, 1.01, 0.94), clamp(0.5 + htDetH * 1.4, 0.0, 1.0));
           diffuseColor.rgb *= htTint * clamp(1.0 + htDetH * (0.30 + 0.18 * htNearMicro), 0.68, 1.36);
+        }
+        // Wet shoreline swash band + underwater seabed absorption when terrain dips near/below live sea level
+        float htSubDepth = uHtSeaLevel - vHtWPos.y;
+        float htWetBand = smoothstep(-0.75, 0.12, htSubDepth);
+        if (htWetBand > 0.001) {
+          diffuseColor.rgb *= mix(1.0, 0.56, htWetBand);
+          if (htSubDepth > 0.0) {
+            vec3 htAbsorb = exp(-vec3(0.36, 0.11, 0.07) * min(htSubDepth, 24.0));
+            float htBedDepthM = smoothstep(0.0, 16.0, htSubDepth);
+            vec3 htWaterVeil = mix(uHtShallowCol, uHtDeepCol, htBedDepthM);
+            diffuseColor.rgb = mix(diffuseColor.rgb * htAbsorb, htWaterVeil, clamp(1.0 - exp(-htSubDepth * 0.22), 0.0, 0.92));
+          }
         }`)
         .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>
         if (htNearMed > 0.001) {
           roughnessFactor = clamp(roughnessFactor - htDetH * 0.16 * htNearFine, 0.30, 1.0);
+        }
+        if (htWetBand > 0.001) {
+          roughnessFactor = mix(roughnessFactor, 0.22, htWetBand * 0.85);
         }`)
         .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
         if (htNearMed > 0.001) {
@@ -6141,7 +6174,7 @@ float htTrDetailH(vec2 wp, float slope, float biome, float wMed, float wFine, fl
           normal = normalize(mix(normal, normalize((viewMatrix * vec4(wN, 0.0)).xyz), clamp(htNearMed * 0.94, 0.0, 0.96)));
         }`);
     };
-    hmTerrainMat.customProgramCacheKey = () => "ht-terrain-nearfield-v1";
+    hmTerrainMat.customProgramCacheKey = () => "ht-terrain-nearfield-v2";
   }
   hmTerrainMesh = new THREE.Mesh(
     new THREE.BufferGeometry(),
@@ -7199,6 +7232,7 @@ float htTrDetailH(vec2 wp, float slope, float biome, float wMed, float wFine, fl
     u_noGroundDiscard: { value: new URLSearchParams(location.search).get("noground") === "1" ? 1.0 : 0.0 },
     u_shallowCol: { value: new THREE.Vector3(...initB.shallowCol) },
     u_deepCol: { value: new THREE.Vector3(...initB.deepCol) },
+    u_seabedCol: { value: new THREE.Vector3(...(initB.seabedCol || initB.shallowCol)) },
     u_skyReflect: { value: new THREE.Vector3(...initB.skyReflect) },
     u_heightTex: { value: oceanHeightTex },
     u_bedTex: { value: oceanBedTex },
@@ -7296,6 +7330,7 @@ float htTrDetailH(vec2 wp, float slope, float biome, float wMed, float wFine, fl
       uniform float u_noGroundDiscard;
       uniform vec3 u_shallowCol;
       uniform vec3 u_deepCol;
+      uniform vec3 u_seabedCol;
       uniform vec3 u_skyReflect;
       uniform sampler2D u_heightTex;
       uniform sampler2D u_bedTex;
@@ -7436,14 +7471,42 @@ float htTrDetailH(vec2 wp, float slope, float biome, float wMed, float wFine, fl
         dhdz += (nCoarse.z * 1.45 * coarseAtten + nd.z * 0.95 * detailAtten) * streamBoost;
         vec3 nrm = normalize(vec3(-dhdx * 1.65, 1.0, -dhdz * 1.65));
         vec3 viewDir = normalize(cameraPosition - v_worldPos);
-        float fresnel = pow(1.0 - max(0.0, dot(nrm, viewDir)), 2.9);
-        float waterDepth = max(0.0, waveH - landH);
-        float depthM = smoothstep(0.0, 22.0, max(0.0, waveH - landHSmooth));
-        vec3 col = mix(u_shallowCol, u_deepCol, depthM);
+        float cosTheta = max(0.0, dot(nrm, viewDir));
+        // Schlick Fresnel with real air->water F0 = 0.02 so shallow water stays translucent instead of turning into a white mirror at eye height!
+        float fresnel = 0.02 + 0.98 * pow(1.0 - cosTheta, 4.2);
+        float smoothDepth = max(0.0, waveH - landHSmooth);
+        // Slant optical path length through the water column (Snell refraction angle underwater is steeper than grazing air ray)
+        float refrCos = sqrt(max(0.22, 1.0 - 0.5625 * (1.0 - cosTheta * cosTheta)));
+        float opticalDepth = smoothDepth / refrCos;
+
+        // 1. Procedural refracted seabed relief + sun-dappled shallow caustics visible beneath the water surface
+        vec2 refrPos = v_worldPos.xz + nrm.xz * min(smoothDepth, 6.0) * 0.85;
+        float bedSandRip = 0.5 + 0.5 * sin(refrPos.x * 1.35 + refrPos.y * 0.85 + htNoiseG(refrPos * 0.22).x * 4.2);
+        float bedPebble = htNoiseG(refrPos * 0.55 + vec2(13.1, 7.7)).x;
+        float bedDetail = 0.72 + 0.16 * bedSandRip + 0.22 * bedPebble;
+        // Dual-lattice animated underwater caustic web on shallow sandbars & reefs (< 11 m depth)
+        vec2 cUv1 = refrPos * 0.28 + vec2(u_time * 0.18, -u_time * 0.13);
+        vec2 cUv2 = mat2(0.8, -0.6, 0.6, 0.8) * (refrPos * 0.31) + vec2(-u_time * 0.15, u_time * 0.17);
+        float causRaw = 1.0 - abs(htNoiseG(cUv1).x + htNoiseG(cUv2).x - 1.0);
+        float caustics = pow(clamp(causRaw, 0.0, 1.0), 4.0) * (1.0 - smoothstep(0.4, 11.0, smoothDepth)) * clamp(u_sunDir.y * 1.7, 0.18, 1.0) * detailAtten;
+        vec3 seabedLit = u_seabedCol * bedDetail * (0.76 + 0.34 * max(0.15, u_sunDir.y)) + u_sunCol * caustics * 0.48;
+
+        // 2. Beer-Lambert spectral absorption (red attenuates first, green/cyan carries across shallow shelves, deep cobalt in channels)
+        vec3 transmittance = exp(-vec3(0.44, 0.135, 0.088) * min(opticalDepth, 32.0));
+        float scatterDepthM = smoothstep(0.35, 24.0, smoothDepth);
+        vec3 waterBody = mix(u_shallowCol, u_deepCol, scatterDepthM);
+        // Subtle turquoise reef-shelf backscatter boost in 0.6..9 m shallows
+        float shelfGlow = smoothstep(0.15, 2.2, smoothDepth) * (1.0 - smoothstep(3.5, 13.5, smoothDepth));
+        waterBody = mix(waterBody, u_shallowCol * 1.16, shelfGlow * 0.38);
+
+        vec3 underWaterCol = seabedLit * transmittance + waterBody * (1.0 - transmittance);
+        vec3 col = underWaterCol;
         // Subtle sunlit/moonlit current ripple sheen so ripples pop even at night or away from direct sun glare
         float rippleHighlight = smoothstep(0.52, 0.92, nCoarse.x) * smoothstep(0.12, 1.1, sp) * coarseAtten;
         col += mix(u_shallowCol, vec3(0.55, 0.80, 0.92), 0.55) * rippleHighlight * 0.24;
-        col = mix(col, u_skyReflect, clamp(fresnel * 0.74, 0.0, 0.80));
+        // Suppress sky-mirror washout in thin coastal shallows (< 2.5 m) so the underwater colour transition pops from first-person beaches
+        float shallowClear = mix(0.42, 1.0, smoothstep(0.25, 3.8, smoothDepth));
+        col = mix(col, u_skyReflect, clamp(fresnel * 0.68 * shallowClear, 0.0, 0.72));
         vec3 sunDir = u_sunDir;
         float spec = pow(max(0.0, dot(reflect(-sunDir, nrm), viewDir)), 36.0);
         col += u_sunCol * spec * 0.68 * gradAtten;
