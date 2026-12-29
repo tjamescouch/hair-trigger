@@ -1401,6 +1401,40 @@ export function hairTriggerSalvoPlan(w, side, mode = "salvo") {
   return { n, mode, ready, shots, stagger: Math.min(HT_SALVO.staggerSec, HT_SALVO.maxStaggerTotal / Math.max(1, n)) };
 }
 
+export const HT_COMMANDER_SYSTEM_PROMPT =
+  "You command an island fortress in Hair Trigger (32 rounds; 0 enemy HP or dead enemy leader wins). " +
+  "Economy & defense: harvest/build_harvester gathers ore; pump_water cools reactors (0 water causes dehydration & reactor scram); " +
+  "build_reactor and build_wind generate energy; craft_ammo builds warheads; build_silo adds silos; abm_defense, build_laser, and launch_decoys block missiles; " +
+  "units=used/cap is capped by cities and unrest>=80 defects. " +
+  "Offense: fire launches 1 warhead, salvo launches all ready silos, strike_silo/strike_reactor/cut_water cripple enemy infrastructure, snipe targets a spotted leader@x,z. " +
+  "Check your ore, water, energy, ammo, drones, and units=used/cap so your order is affordable. " +
+  "Reply with ONE brief tactical sentence citing board stats, ending with [ACTION: <name>] chosen strictly from `name in:`.";
+
+export const HT_SYSTEM_PROMPT_PRESETS = [
+  {
+    id: "ht_commander",
+    label: "🎯 Hair Trigger Commander (Universal Default for HF / VLM)",
+    prompt: HT_COMMANDER_SYSTEM_PROMPT,
+  },
+  {
+    id: "ht_salvo_rush",
+    label: "⚔️ Salvo & Infrastructure Strike Doctrine",
+    prompt:
+      "You command an aggressive island fortress in Hair Trigger. Build energy (build_reactor/build_wind), cooling water (pump_water), extra silos (build_silo), and warheads (craft_ammo), then overwhelm enemy defenses with strike_reactor, cut_water, and multi-silo salvo. Only pick an affordable order from `name in:`. Reply in one short tactical sentence ending with [ACTION: <name>].",
+  },
+  {
+    id: "ht_fortress_abm",
+    label: "🛡️ ABM & Laser Eco-Fortress Doctrine",
+    prompt:
+      "You command a fortified island base in Hair Trigger. Keep ABM armed (abm_defense) or lasers online (build_laser), maintain water>=20 and positive energy, protect city unrest, and counter-attack once ammo and silos exceed the enemy's. Only pick an affordable order from `name in:`. Reply in one short tactical sentence ending with [ACTION: <name>].",
+  },
+  {
+    id: "blank",
+    label: "✕ Blank (Raw Board Only · Best for Fine-Tuned Lily 85M)",
+    prompt: "",
+  },
+];
+
 export const HAIR_TRIGGER_ACTIONS = [
   "build_reactor",
   "build_wind",
@@ -4706,7 +4740,7 @@ export class BrowserGameCoordinator {
       if (eng) {
         const isHeavyCpu = !eng.gpu && !eng._workerHasGpu && !eng._worker && eng.paramCount >= 20_000_000;
         if (!isHeavyCpu && typeof eng.generateThoughtAndReply === "function") {
-          const g = await eng.generateThoughtAndReply(this._htMessages(side, promptMsg), {
+          const g = await eng.generateThoughtAndReply(this._htMessages(side, promptMsg, eng), {
             conciseBudget: 12,
             maxThoughtTokens: 24,
             maxNewTokens: HT_REPLY_TOKENS,
@@ -4716,7 +4750,7 @@ export class BrowserGameCoordinator {
           if (g?.thought) this.onThoughtEvent?.({ active: true, text: g.thought.trim(), durationMs: 3600, side });
           spoken = String(g?.reply || "").trim();
         } else {
-          spoken = String(await eng.generateReply(this._htMessages(side, promptMsg), {
+          spoken = String(await eng.generateReply(this._htMessages(side, promptMsg, eng), {
             maxNewTokens: HT_REPLY_TOKENS,
             temperature: 0.38,
             skipCaptureProbe: true,
@@ -5505,7 +5539,7 @@ export class BrowserGameCoordinator {
                 this.onGameEvent?.(this._arenaSnapshot());
                 let lastWestStreamUiMs = 0;
                 const wGen = await westEngine.generateThoughtAndReply(
-                  this._htMessages("west", westPromptMsg),
+                  this._htMessages("west", westPromptMsg, westEngine),
                   {
                     conciseBudget: 16,
                     maxThoughtTokens: baseKey === "hair_trigger" ? 28 : 16,
@@ -5529,7 +5563,7 @@ export class BrowserGameCoordinator {
                 if (wGen?.reply && wGen.reply.trim()) westSpoken = wGen.reply.trim();
               } else {
                 const ntLine = await westEngine.generateReply(
-                  this._htMessages("west", westPromptMsg),
+                  this._htMessages("west", westPromptMsg, westEngine),
                   { maxNewTokens: isHeavyWestCpu ? 16 : 24, temperature: 0.48, skipCaptureProbe: isHeavyWestCpu },
                 );
                 if (ntLine && ntLine.trim()) westSpoken = ntLine.trim();
@@ -5619,7 +5653,7 @@ export class BrowserGameCoordinator {
         if (isHeavyCpuFallback) {
           lilyThought = "";
           lilyText = await this.engine.generateReply(
-            this._htMessages("east", eastPromptForLily),
+            this._htMessages("east", eastPromptForLily, this.engine),
             { maxNewTokens: baseKey === "hair_trigger" ? HT_REPLY_TOKENS : 16, temperature: 0.34, skipCaptureProbe: true, fullContext: baseKey === "hair_trigger" },
           );
         } else {
@@ -5628,7 +5662,7 @@ export class BrowserGameCoordinator {
           this.onGameEvent?.(this._arenaSnapshot());
           let lastEastStreamUiMs = 0;
           const gen = await this.engine.generateThoughtAndReply(
-            this._htMessages("east", eastPromptForLily),
+            this._htMessages("east", eastPromptForLily, this.engine),
             {
               conciseBudget: bBudget,
               maxThoughtTokens: baseKey === "hair_trigger" ? 28 : 16,
@@ -5785,10 +5819,26 @@ export class BrowserGameCoordinator {
     try { return typeof localStorage !== "undefined" && localStorage.getItem("ht_icl_after_match") === "1"; } catch { return false; }
   }
 
-  /** Messages for a Hair Trigger turn: recent match recaps (when ICL is on) then the unchanged board prompt. */
-  _htMessages(side, prompt) {
+  /**
+   * Messages for a Hair Trigger turn:
+   *   - Optional user-configured `this.systemPrompt`, OR automatic `HT_COMMANDER_SYSTEM_PROMPT` when running an
+   *     instruction-tuned Hugging Face model (`eng.spec.isHfArch === true`, e.g. SmolVLM-256M-Instruct) unless the user
+   *     explicitly opted into blank raw-board mode (`this.systemPromptForceBlank === true`).
+   *   - Fine-tuned `Hair Trigger Lily 85M` (`isHfArch === false`) gets no default system prompt unless the user sets one,
+   *     preserving its exact raw-board SFT distribution.
+   *   - Followed by recent match recaps (when ICL is on) and the live board prompt.
+   */
+  _htMessages(side, prompt, eng = this.engine) {
     const recaps = this._iclEnabled() ? ((this._htRecaps && this._htRecaps[side]) || []) : [];
-    return [...recaps.map((t) => ({ role: "user", content: t })), { role: "user", content: prompt }];
+    const customSys = String(this.systemPrompt || "").trim();
+    const effSys = customSys
+      ? customSys
+      : (!this.systemPromptForceBlank && Boolean(eng?.spec?.isHfArch) ? HT_COMMANDER_SYSTEM_PROMPT : "");
+    return [
+      ...(effSys ? [{ role: "system", content: effSys }] : []),
+      ...recaps.map((t) => ({ role: "user", content: t })),
+      { role: "user", content: prompt },
+    ];
   }
 
   _recordMatchRecaps(w) {

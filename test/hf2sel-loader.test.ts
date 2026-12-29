@@ -310,15 +310,41 @@ print(json.dumps(lg[-1].tolist()))
   }
 });
 
-test("HfJsonTokenizer round-trips ByteLevel and Metaspace vocabularies", () => {
+test("HfJsonTokenizer round-trips ByteLevel, Metaspace, and SmolVLM special chat tokens (<|im_start|>, <end_of_utterance>)", () => {
   const tok = new HfJsonTokenizer({
     model: {
-      vocab: { H: 0, i: 1, "\u0120": 2, w: 3, o: 4, Hi: 5, "\u0120wo": 6 },
-      merges: ["H i", "\u0120 w", "\u0120w o"],
+      vocab: { H: 0, i: 1, "\u0120": 2, w: 3, o: 4, Hi: 5, "\u0120wo": 6, S: 10, y: 11, s: 12, ":": 13, "\u0120Hi": 14 },
+      merges: ["H i", "\u0120 w", "\u0120w o", "\u0120 H", "\u0120H i"],
     },
-    added_tokens: [{ id: 7, content: "<|endoftext|>", special: true }],
+    added_tokens: [
+      { id: 7, content: "<|endoftext|>", special: true },
+      { id: 8, content: "<|im_start|>", special: true },
+      { id: 9, content: "<end_of_utterance>", special: true },
+    ],
   });
   const ids = tok.encode("Hi wo");
   assert.deepEqual(ids, [5, 6]);
   assert.equal(tok.decode([5, 6, 7]), "Hi wo");
+
+  // Special tokens MUST stay atomic IDs (8 and 9), never fractured into '<', '|', 'im_start', etc.
+  const chatIds = tok.encode("<|im_start|>S: Hi<end_of_utterance>");
+  assert.equal(chatIds[0], 8);
+  assert.equal(chatIds[chatIds.length - 1], 9);
+  assert.equal(tok.eosTokenIds.has(9), true);
+
+  // Verify SmolVLM native chat formatting in KinderaBrowserEngine
+  const eng = new KinderaBrowserEngine(new BPETokenizer(defaultBpeSpec));
+  eng.tokenizer = tok;
+  eng.spec.isHfArch = true;
+  eng.hfSpec = { arch: "smolvlm" };
+  const fmt = eng._formatMessages(
+    [
+      { role: "system", content: "Play Hair Trigger." },
+      { role: "user", content: "[Round 1/32] Reply [ACTION: harvest]." },
+    ],
+    1024,
+    56,
+  );
+  assert.ok(fmt.promptStr.startsWith("<|im_start|>System: Play Hair Trigger.<end_of_utterance>\n"));
+  assert.ok(fmt.promptStr.includes("User: [Round 1/32] Reply [ACTION: harvest].<end_of_utterance>\nAssistant:"));
 });

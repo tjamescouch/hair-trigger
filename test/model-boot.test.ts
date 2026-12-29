@@ -15,20 +15,42 @@ async function bootstrapEngine(): Promise<any> {
   return new KinderaBrowserEngine(new BPETokenizer(spec));
 }
 
-describe("boot model: the Hair Trigger Lily 85M is the default, and placeholder play is labelled", () => {
-  it("planDefaultModelBoot: no ?model= loads the 85M on Pages and on localhost; explicit choices are respected", async () => {
+describe("boot model: SmolVLM 256M Instruct is the default, and placeholder play is labelled", () => {
+  it("planDefaultModelBoot: no ?model= loads SmolVLM 256M on Pages and localhost; explicit choices (?model=ht, 84m, etc.) are respected", async () => {
     const { planDefaultModelBoot: plan } = await import(webUrl("inbrowser-host.mjs"));
-    assert.equal(plan({}).kind, "ht", "hosted (GitHub Pages), no params");
-    assert.equal(plan({ isLocalHost: true }).kind, "local-then-ht", "localhost: cached / default.npz first, then the 85M");
-    assert.equal(plan({ isXrHeadset: true }).kind, "cache-only", "headset: no 338 MB download unless asked");
+    assert.equal(plan({}).kind, "smolvlm", "hosted (GitHub Pages), no params -> SmolVLM 256M Instruct");
+    assert.equal(plan({ isLocalHost: true }).kind, "local-then-smolvlm", "localhost: cached / default.npz first, then SmolVLM 256M");
+    assert.equal(plan({ isXrHeadset: true }).kind, "cache-only", "headset: no ~500 MB download unless asked");
+    assert.equal(plan({ isXrHeadset: true, modelParam: "smolvlm" }).kind, "smolvlm");
     assert.equal(plan({ isXrHeadset: true, modelParam: "ht" }).kind, "ht");
     for (const p of ["tiny", "bootstrap", "mini", "0"]) assert.equal(plan({ modelParam: p }).kind, "tiny", p);
-    for (const p of ["ht", "hair-trigger", "hair-trigger-lily-85m", "hf", "1"]) assert.equal(plan({ modelParam: p, isLocalHost: true }).kind, "ht", p);
+    for (const p of ["smolvlm", "smolvlm-256m", "smolvlm-256m-instruct", "vlm", "hf2sel", "hf", "1"]) {
+      assert.equal(plan({ modelParam: p, isLocalHost: true }).kind, "smolvlm", p);
+    }
+    for (const p of ["ht", "hair-trigger", "hair-trigger-lily-85m", "lily-ht"]) {
+      assert.equal(plan({ modelParam: p, isLocalHost: true }).kind, "ht", p);
+    }
     for (const p of ["84m", "85m", "gen2", "sawtooth"]) assert.equal(plan({ modelParam: p }).kind, "84m", p);
     assert.equal(plan({ modelParam: "gen1" }).kind, "gen1");
     assert.equal(plan({ modelParam: "1.6b" }).kind, "1.6b");
     assert.equal(plan({ npzParam: "https://example.org/x.npz", modelParam: "ht" }).kind, "npz");
-    assert.equal(plan({}).label, "Hair Trigger Lily 85M");
+    assert.equal(plan({}).label, "SmolVLM 256M Instruct");
+  });
+
+  it("injects universal HT_COMMANDER_SYSTEM_PROMPT automatically for hf2sel/VLM engines while keeping raw board default for Lily 85M", async () => {
+    const A = await import(webUrl("browser-arena.mjs"));
+    const lilyEng = await bootstrapEngine();
+    lilyEng.isBootstrap = false;
+    const coord = new A.BrowserGameCoordinator(lilyEng);
+    const lilyMsgs = coord._htMessages("east", "Board state...", lilyEng);
+    assert.equal(lilyMsgs.some((m: any) => m.role === "system"), false, "Lily 85M raw-board SFT has no default system prompt");
+
+    // Simulate an hf2sel engine (e.g. SmolVLM-256M-Instruct)
+    const hfEng = { ...lilyEng, spec: { ...lilyEng.spec, isHfArch: true }, hfSpec: { arch: "smolvlm" } };
+    const hfMsgs = coord._htMessages("east", "Board state...", hfEng);
+    assert.equal(hfMsgs[0]?.role, "system", "HF/VLM engine automatically receives system prompt");
+    assert.equal(hfMsgs[0]?.content, A.HT_COMMANDER_SYSTEM_PROMPT);
+    assert.ok(Array.isArray(A.HT_SYSTEM_PROMPT_PRESETS) && A.HT_SYSTEM_PROMPT_PRESETS.length >= 3);
   });
 
   it("the boot load does not wait for a start-card click (the default game boot hides that card by itself)", () => {

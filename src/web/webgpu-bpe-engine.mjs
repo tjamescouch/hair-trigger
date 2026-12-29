@@ -268,6 +268,12 @@ export class Sel2MetalWebGpuAccelerator {
           }
         }
       }
+      if (tensors[`attn${b}.RmsW`]) putWeight(`L${b}.attnNormW`, tensors[`attn${b}.RmsW`], false);
+      else if (tensors[`attn${b}.LnW`]) putWeight(`L${b}.attnNormW`, tensors[`attn${b}.LnW`], false);
+      if (tensors[`attn${b}.LnB`]) putWeight(`L${b}.attnNormB`, tensors[`attn${b}.LnB`], false);
+      if (tensors[`ffn${b}.RmsW`]) putWeight(`L${b}.ffnNormW`, tensors[`ffn${b}.RmsW`], false);
+      else if (tensors[`ffn${b}.LnW`]) putWeight(`L${b}.ffnNormW`, tensors[`ffn${b}.LnW`], false);
+      if (tensors[`ffn${b}.LnB`]) putWeight(`L${b}.ffnNormB`, tensors[`ffn${b}.LnB`], false);
       putWeight(`L${b}.Wo_flat`, woFlat, this.hasFp16Trunk);
       putWeight(`L${b}.W1`, tensors[`ffn${b}.W1`], this.hasFp16Trunk);
       if (tensors[`ffn${b}.Wu`]) putWeight(`L${b}.Wu`, tensors[`ffn${b}.Wu`], this.hasFp16Trunk);
@@ -276,6 +282,9 @@ export class Sel2MetalWebGpuAccelerator {
       putWeight(`L${b}.b2`, tensors[`ffn${b}.b2`], false);
       await yieldToBrowserUi();
     }
+    if (tensors["out0.RmsW"]) putWeight("out0.normW", tensors["out0.RmsW"], false);
+    else if (tensors["out0.LnW"]) putWeight("out0.normW", tensors["out0.LnW"], false);
+    if (tensors["out0.LnB"]) putWeight("out0.normB", tensors["out0.LnB"], false);
     putWeight("out0.Wo", tensors["out0.Wo"], this.hasFp16Trunk);
     await yieldToBrowserUi();
 
@@ -391,10 +400,16 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid
     this.fusedOwnedBuffers = [];
     this.hasFusedDecode = false;
     this.kvValidLen = 0;
-    if (this.spec.isHfArch) return;
     try {
-      const { DM, NH, DK, DH, NL, V, L } = this.spec;
+      const {
+        DM, NH, NKV = NH, DK, DH, NL, V, L,
+        isHfArch = false, normKind = "layernorm_noaffine", posKind = "learned",
+        ffnKind = "relu", eps = 1e-5, ropeTheta = 10000.0,
+      } = this.spec;
       const HD = NH * DK;
+      const KV_HD = NKV * DK;
+      const NG = Math.max(1, Math.floor(NH / NKV));
+      const qkvRows = HD + 2 * KV_HD;
       const lCap = Math.max(64, Number(L) || 512);
       const PREFILL_BATCH = 8;
       this.prefillBatchCap = PREFILL_BATCH;
@@ -413,55 +428,178 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid
       this.gpuHBuf = ownBuf(DM * 4, ST);
       this.gpuH2Buf = ownBuf(DM * 4, ST);
       this.gpuNormBuf = ownBuf(DM * 4, ST);
-      this.gpuQkvBuf = ownBuf(3 * HD * 4, ST);
+      this.gpuQkvBuf = ownBuf(qkvRows * 4, ST);
       this.gpuAttnCtxBuf = ownBuf(HD * 4, ST);
       this.gpuAttnScoresBuf = ownBuf(NH * lCap * 4, ST);
       this.gpuFfnBuf = ownBuf(DH * 4, ST);
-      this.dummyAuxBuf = ownBuf(16, ST, new Float32Array(4));
+      this.gpuFfnUpBuf = (ffnKind === "swiglu" || ffnKind === "geglu") ? ownBuf(DH * 4, ST) : null;
+      this.dummyAuxBuf = ownBuf(Math.max(16, DM * 4), ST, new Float32Array(Math.max(4, DM)));
+      const onesW = new Float32Array(Math.max(4, DM));
+      onesW.fill(1.0);
+      this.onesWeightBuf = ownBuf(Math.max(16, DM * 4), ST, onesW);
 
       this.prefillHInitBuf = ownBuf(PREFILL_BATCH * DM * 4, GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST);
       this.prefillPosBuf = ownBuf(PREFILL_BATCH * 32, GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST);
       this.activePosParamBuf = ownBuf(32, UN | GPUBufferUsage.COPY_DST);
 
-      this.gpuKvK = Array.from({ length: NL }, () => ownBuf(lCap * HD * 4, ST));
-      this.gpuKvV = Array.from({ length: NL }, () => ownBuf(lCap * HD * 4, ST));
+      this.gpuKvK = Array.from({ length: NL }, () => ownBuf(lCap * KV_HD * 4, ST));
+      this.gpuKvV = Array.from({ length: NL }, () => ownBuf(lCap * KV_HD * 4, ST));
 
-      const paramLnBuf = ownBuf(16, UN, new Uint32Array([DM, 0, 0, 0]));
-      const paramQkvBuf = ownBuf(16, UN, new Uint32Array([3 * HD, DM, 0, 0]));
+      // normMode: 0 = layernorm_noaffine, 1 = layernorm_affine, 2 = rmsnorm, 3 = rmsnorm_unit ((1 + w) * rms)
+      const normMode = !isHfArch ? 0 : (normKind === "layernorm_affine" ? 1 : (normKind === "rmsnorm_unit" ? 3 : 2));
+      const normParamArr = new ArrayBuffer(16);
+      const normParamU32 = new Uint32Array(normParamArr);
+      const normParamF32 = new Float32Array(normParamArr);
+      normParamU32[0] = DM;
+      normParamU32[1] = normMode;
+      normParamF32[2] = Number(eps || 1e-5);
+      normParamU32[3] = 0;
+      const paramLnBuf = ownBuf(16, UN, normParamU32);
+
+      const paramQkvPlainBuf = ownBuf(16, UN, new Uint32Array([qkvRows, DM, 0, 0]));
+      const paramQkvBiasBuf = ownBuf(16, UN, new Uint32Array([qkvRows, DM, 1, 0]));
       const paramWoBuf = ownBuf(16, UN, new Uint32Array([DM, HD, 1, 0]));
-      const paramW1Buf = ownBuf(16, UN, new Uint32Array([DH, DM, 2, 0]));
+      const isGatedFfn = ffnKind === "swiglu" || ffnKind === "geglu";
+      const isGeluFfn = ffnKind === "gelu";
+      const paramW1Buf = ownBuf(16, UN, new Uint32Array([DH, DM, isGatedFfn ? 0 : (isGeluFfn ? 1 : 2), 0]));
+      const paramWuBuf = isGatedFfn ? ownBuf(16, UN, new Uint32Array([DH, DM, 0, 0])) : null;
+      const ffnActMode = ffnKind === "swiglu" ? 0 : (ffnKind === "geglu" ? 1 : 2);
+      const paramFfnActBuf = (isGatedFfn || isGeluFfn) ? ownBuf(16, UN, new Uint32Array([DH, ffnActMode, 0, 0])) : null;
       const paramW2Buf = ownBuf(16, UN, new Uint32Array([DM, DH, 1, 0]));
       const paramOutBuf = ownBuf(16, UN, new Uint32Array([V, DM, 0, 0]));
       const paramVecAddBuf = ownBuf(16, UN, new Uint32Array([DM, 0, 0, 0]));
 
+      // Precomputed RoPE invFreq = 1 / theta^(2*i / DK) for i in 0..DK/2-1
+      if (posKind === "rope") {
+        const halfDk = Math.max(1, DK >> 1);
+        const invFreq = new Float32Array(Math.max(4, halfDk));
+        for (let i = 0; i < halfDk; i++) {
+          invFreq[i] = 1.0 / Math.pow(Number(ropeTheta || 10000.0), (2 * i) / DK);
+        }
+        this.ropeInvFreqBuf = ownBuf(invFreq.byteLength, ST, invFreq);
+        const ropeMod = this.device.createShaderModule({
+          code: `
+struct PosParams { pos: u32, hd: u32, nh: u32, dk: u32, lCap: u32, kvHd: u32, nkv: u32, ng: u32 };
+@group(0) @binding(0) var<uniform> p: PosParams;
+@group(0) @binding(1) var<storage, read> invFreq: array<f32>;
+@group(0) @binding(2) var<storage, read_write> qkv: array<f32>;
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+  let halfDk = p.dk >> 1u;
+  let totalHeads = p.nh + p.nkv;
+  let idx = gid.x;
+  if (idx >= totalHeads * halfDk) { return; }
+  let headIdx = idx / halfDk;
+  let pairIdx = idx - headIdx * halfDk;
+  let ang = f32(p.pos) * invFreq[pairIdx];
+  let cs = cos(ang);
+  let sn = sin(ang);
+  var base: u32 = 0u;
+  if (headIdx < p.nh) {
+    base = headIdx * p.dk;
+  } else {
+    base = p.hd + (headIdx - p.nh) * p.dk;
+  }
+  let v1 = qkv[base + pairIdx];
+  let v2 = qkv[base + halfDk + pairIdx];
+  qkv[base + pairIdx] = v1 * cs - v2 * sn;
+  qkv[base + halfDk + pairIdx] = v2 * cs + v1 * sn;
+}`,
+        });
+        this.fusedRopePipe = this.device.createComputePipeline({
+          layout: "auto",
+          compute: { module: ropeMod, entryPoint: "main" },
+        });
+        this.fusedRopeBg = this.device.createBindGroup({
+          layout: this.fusedRopePipe.getBindGroupLayout(0),
+          entries: [
+            { binding: 0, resource: { buffer: this.activePosParamBuf } },
+            { binding: 1, resource: { buffer: this.ropeInvFreqBuf } },
+            { binding: 2, resource: { buffer: this.gpuQkvBuf } },
+          ],
+        });
+      } else {
+        this.fusedRopePipe = null;
+        this.fusedRopeBg = null;
+      }
+
+      if (isGatedFfn || isGeluFfn) {
+        const ffnActMod = this.device.createShaderModule({
+          code: `
+struct FfnParams { n: u32, mode: u32, p0: u32, p1: u32 };
+@group(0) @binding(0) var<uniform> params: FfnParams;
+@group(0) @binding(1) var<storage, read_write> gateOrPre: array<f32>;
+@group(0) @binding(2) var<storage, read> upVec: array<f32>;
+fn gelu_exact_approx(x: f32) -> f32 {
+  let c = 0.7978845608028654 * (x + 0.044715 * x * x * x);
+  let cl = clamp(c, -12.0, 12.0);
+  return 0.5 * x * (1.0 + tanh(cl));
+}
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+  let i = gid.x;
+  if (i >= params.n) { return; }
+  let g = gateOrPre[i];
+  if (params.mode == 0u) {
+    let sig = 1.0 / (1.0 + exp(-g));
+    gateOrPre[i] = (g * sig) * upVec[i];
+  } else if (params.mode == 1u) {
+    gateOrPre[i] = gelu_exact_approx(g) * upVec[i];
+  } else {
+    gateOrPre[i] = gelu_exact_approx(g);
+  }
+}`,
+        });
+        this.fusedFfnActPipe = this.device.createComputePipeline({
+          layout: "auto",
+          compute: { module: ffnActMod, entryPoint: "main" },
+        });
+        this.fusedFfnActBg = this.device.createBindGroup({
+          layout: this.fusedFfnActPipe.getBindGroupLayout(0),
+          entries: [
+            { binding: 0, resource: { buffer: paramFfnActBuf } },
+            { binding: 1, resource: { buffer: this.gpuFfnBuf } },
+            { binding: 2, resource: { buffer: this.gpuFfnUpBuf || this.dummyAuxBuf } },
+          ],
+        });
+      } else {
+        this.fusedFfnActPipe = null;
+        this.fusedFfnActBg = null;
+      }
+
       const lnMod = this.device.createShaderModule({
         code: `
-struct LnParams { dm: u32, p0: u32, p1: u32, p2: u32 };
+struct LnParams { dm: u32, mode: u32, eps: f32, p2: u32 };
 @group(0) @binding(0) var<uniform> params: LnParams;
 @group(0) @binding(1) var<storage, read> x: array<f32>;
-@group(0) @binding(2) var<storage, read_write> outVec: array<f32>;
+@group(0) @binding(2) var<storage, read> w: array<f32>;
+@group(0) @binding(3) var<storage, read> b: array<f32>;
+@group(0) @binding(4) var<storage, read_write> outVec: array<f32>;
 var<workgroup> wgSum: array<f32, 256>;
 @compute @workgroup_size(256)
 fn main(@builtin(local_invocation_id) lid: vec3<u32>) {
   let tid = lid.x;
   let dm = params.dm;
-  var s: f32 = 0.0;
-  var i: u32 = tid;
-  loop {
-    if (i >= dm) { break; }
-    s = s + x[i];
-    i = i + 256u;
-  }
-  wgSum[tid] = s;
-  workgroupBarrier();
-  for (var stride: u32 = 128u; stride > 0u; stride = stride >> 1u) {
-    if (tid < stride) { wgSum[tid] = wgSum[tid] + wgSum[tid + stride]; }
+  var mean: f32 = 0.0;
+  if (params.mode < 2u) {
+    var s: f32 = 0.0;
+    var i0: u32 = tid;
+    loop {
+      if (i0 >= dm) { break; }
+      s = s + x[i0];
+      i0 = i0 + 256u;
+    }
+    wgSum[tid] = s;
+    workgroupBarrier();
+    for (var stride: u32 = 128u; stride > 0u; stride = stride >> 1u) {
+      if (tid < stride) { wgSum[tid] = wgSum[tid] + wgSum[tid + stride]; }
+      workgroupBarrier();
+    }
+    mean = wgSum[0] / f32(dm);
     workgroupBarrier();
   }
-  let mean = wgSum[0] / f32(dm);
-  workgroupBarrier();
   var sq: f32 = 0.0;
-  i = tid;
+  var i: u32 = tid;
   loop {
     if (i >= dm) { break; }
     let d = x[i] - mean;
@@ -474,11 +612,20 @@ fn main(@builtin(local_invocation_id) lid: vec3<u32>) {
     if (tid < stride) { wgSum[tid] = wgSum[tid] + wgSum[tid + stride]; }
     workgroupBarrier();
   }
-  let inv = inverseSqrt(wgSum[0] / f32(dm) + 1e-5);
+  let inv = inverseSqrt(wgSum[0] / f32(dm) + params.eps);
   i = tid;
   loop {
     if (i >= dm) { break; }
-    outVec[i] = (x[i] - mean) * inv;
+    let normed = (x[i] - mean) * inv;
+    if (params.mode == 0u) {
+      outVec[i] = normed;
+    } else if (params.mode == 1u) {
+      outVec[i] = normed * w[i] + b[i];
+    } else if (params.mode == 3u) {
+      outVec[i] = normed * (1.0 + w[i]);
+    } else {
+      outVec[i] = normed * w[i];
+    }
     i = i + 256u;
   }
 }`,
@@ -510,7 +657,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
 
       const kvWriteMod = this.device.createShaderModule({
         code: `
-struct PosParams { pos: u32, hd: u32, nh: u32, dk: u32, lCap: u32, p0: u32, p1: u32, p2: u32 };
+struct PosParams { pos: u32, hd: u32, nh: u32, dk: u32, lCap: u32, kvHd: u32, nkv: u32, ng: u32 };
 @group(0) @binding(0) var<uniform> p: PosParams;
 @group(0) @binding(1) var<storage, read> qkv: array<f32>;
 @group(0) @binding(2) var<storage, read_write> kvK: array<f32>;
@@ -518,10 +665,10 @@ struct PosParams { pos: u32, hd: u32, nh: u32, dk: u32, lCap: u32, p0: u32, p1: 
 @compute @workgroup_size(64)
 fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   let d = gid.x;
-  if (d < p.hd) {
-    let dst = min(p.pos, p.lCap - 1u) * p.hd + d;
+  if (d < p.kvHd) {
+    let dst = min(p.pos, p.lCap - 1u) * p.kvHd + d;
     kvK[dst] = qkv[p.hd + d];
-    kvV[dst] = qkv[2u * p.hd + d];
+    kvV[dst] = qkv[p.hd + p.kvHd + d];
   }
 }`,
       });
@@ -532,7 +679,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
 
       const attnMod = this.device.createShaderModule({
         code: `
-struct PosParams { pos: u32, hd: u32, nh: u32, dk: u32, lCap: u32, p0: u32, p1: u32, p2: u32 };
+struct PosParams { pos: u32, hd: u32, nh: u32, dk: u32, lCap: u32, kvHd: u32, nkv: u32, ng: u32 };
 @group(0) @binding(0) var<uniform> p: PosParams;
 @group(0) @binding(1) var<storage, read> qkv: array<f32>;
 @group(0) @binding(2) var<storage, read> kvK: array<f32>;
@@ -545,6 +692,8 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid
   let hIdx = wid.x;
   let tid = lid.x;
   let qOff = hIdx * p.dk;
+  let kvIdx = hIdx / max(1u, p.ng);
+  let kvHeadOff = kvIdx * p.dk;
   let scBase = hIdx * p.lCap;
   let invSqrtDk = inverseSqrt(f32(p.dk));
   let maxPos = min(p.pos, p.lCap - 1u);
@@ -553,7 +702,7 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid
   var j: u32 = tid;
   loop {
     if (j > maxPos) { break; }
-    let kOff = j * p.hd + qOff;
+    let kOff = j * p.kvHd + kvHeadOff;
     var dotVal: f32 = 0.0;
     for (var d: u32 = 0u; d < p.dk; d = d + 1u) {
       dotVal = dotVal + qkv[qOff + d] * kvK[kOff + d];
@@ -597,7 +746,7 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid
     if (d >= p.dk) { break; }
     var acc: f32 = 0.0;
     for (var jj: u32 = 0u; jj <= maxPos; jj = jj + 1u) {
-      acc = acc + (scores[scBase + jj] * invSum) * kvV[jj * p.hd + qOff + d];
+      acc = acc + (scores[scBase + jj] * invSum) * kvV[jj * p.kvHd + kvHeadOff + d];
     }
     attnCtx[qOff + d] = acc;
     d = d + 64u;
@@ -626,26 +775,35 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid
         return { pipe, bg };
       };
 
-      this.lnBgHToNorm = this.device.createBindGroup({
-        layout: this.fusedLnPipe.getBindGroupLayout(0),
-        entries: [
-          { binding: 0, resource: { buffer: paramLnBuf } },
-          { binding: 1, resource: { buffer: this.gpuHBuf } },
-          { binding: 2, resource: { buffer: this.gpuNormBuf } },
-        ],
-      });
-      this.lnBgH2ToNorm = this.device.createBindGroup({
-        layout: this.fusedLnPipe.getBindGroupLayout(0),
-        entries: [
-          { binding: 0, resource: { buffer: paramLnBuf } },
-          { binding: 1, resource: { buffer: this.gpuH2Buf } },
-          { binding: 2, resource: { buffer: this.gpuNormBuf } },
-        ],
-      });
+      const mkNormBg = (inBuf, wKey, bKey, outBuf) => {
+        const wBuf = (wKey && this.weightBuffers.get(wKey)) || this.onesWeightBuf;
+        const bBuf = (bKey && this.weightBuffers.get(bKey)) || this.dummyAuxBuf;
+        return this.device.createBindGroup({
+          layout: this.fusedLnPipe.getBindGroupLayout(0),
+          entries: [
+            { binding: 0, resource: { buffer: paramLnBuf } },
+            { binding: 1, resource: { buffer: inBuf } },
+            { binding: 2, resource: { buffer: wBuf } },
+            { binding: 3, resource: { buffer: bBuf } },
+            { binding: 4, resource: { buffer: outBuf } },
+          ],
+        });
+      };
+
+      this.lnBgOutToNorm = mkNormBg(this.gpuHBuf, "out0.normW", "out0.normB", this.gpuNormBuf);
 
       this.fusedLayers = [];
       for (let b = 0; b < NL; b++) {
-        const qkvStep = mkMatVecBg(`L${b}.Wqkv`, paramQkvBuf, this.gpuNormBuf, this.dummyAuxBuf, this.gpuQkvBuf);
+        const ln1Bg = mkNormBg(this.gpuHBuf, `L${b}.attnNormW`, `L${b}.attnNormB`, this.gpuNormBuf);
+        const ln2Bg = mkNormBg(this.gpuH2Buf, `L${b}.ffnNormW`, `L${b}.ffnNormB`, this.gpuNormBuf);
+        const bqkvBuf = this.weightBuffers.get(`L${b}.bqkv`);
+        const qkvStep = mkMatVecBg(
+          `L${b}.Wqkv`,
+          bqkvBuf ? paramQkvBiasBuf : paramQkvPlainBuf,
+          this.gpuNormBuf,
+          bqkvBuf || this.dummyAuxBuf,
+          this.gpuQkvBuf,
+        );
         const kvWriteBg = this.device.createBindGroup({
           layout: this.fusedKvWritePipe.getBindGroupLayout(0),
           entries: [
@@ -666,19 +824,43 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid
             { binding: 5, resource: { buffer: this.gpuAttnCtxBuf } },
           ],
         });
-        const woStep = mkMatVecBg(`L${b}.Wo_flat`, paramWoBuf, this.gpuAttnCtxBuf, this.gpuHBuf, this.gpuH2Buf);
-        const w1Step = mkMatVecBg(`L${b}.W1`, paramW1Buf, this.gpuNormBuf, this.weightBuffers.get(`L${b}.b1`), this.gpuFfnBuf);
+        const boBuf = this.weightBuffers.get(`L${b}.bo`);
+        const addBoBg = boBuf ? this.device.createBindGroup({
+          layout: this.fusedVecAddPipe.getBindGroupLayout(0),
+          entries: [
+            { binding: 0, resource: { buffer: paramVecAddBuf } },
+            { binding: 1, resource: { buffer: this.gpuHBuf } },
+            { binding: 2, resource: { buffer: boBuf } },
+            { binding: 3, resource: { buffer: this.gpuHBuf } },
+          ],
+        }) : null;
+        // Note: WebGPU forbids binding the same buffer as read & read_write in one dispatch; write H + bo into H2 first if bo exists!
+        const addBoSafeBg = boBuf ? this.device.createBindGroup({
+          layout: this.fusedVecAddPipe.getBindGroupLayout(0),
+          entries: [
+            { binding: 0, resource: { buffer: paramVecAddBuf } },
+            { binding: 1, resource: { buffer: this.gpuHBuf } },
+            { binding: 2, resource: { buffer: boBuf } },
+            { binding: 3, resource: { buffer: this.gpuNormBuf } },
+          ],
+        }) : null;
+        void addBoBg;
+        const woStep = mkMatVecBg(`L${b}.Wo_flat`, paramWoBuf, this.gpuAttnCtxBuf, boBuf ? this.gpuNormBuf : this.gpuHBuf, this.gpuH2Buf);
+        const w1Step = mkMatVecBg(`L${b}.W1`, paramW1Buf, this.gpuNormBuf, this.weightBuffers.get(`L${b}.b1`) || this.dummyAuxBuf, this.gpuFfnBuf);
+        const wuStep = (isGatedFfn && this.weightBuffers.get(`L${b}.Wu`))
+          ? mkMatVecBg(`L${b}.Wu`, paramWuBuf, this.gpuNormBuf, this.dummyAuxBuf, this.gpuFfnUpBuf)
+          : null;
         const addB2Bg = this.device.createBindGroup({
           layout: this.fusedVecAddPipe.getBindGroupLayout(0),
           entries: [
             { binding: 0, resource: { buffer: paramVecAddBuf } },
             { binding: 1, resource: { buffer: this.gpuH2Buf } },
-            { binding: 2, resource: { buffer: this.weightBuffers.get(`L${b}.b2`) } },
+            { binding: 2, resource: { buffer: this.weightBuffers.get(`L${b}.b2`) || this.dummyAuxBuf } },
             { binding: 3, resource: { buffer: this.gpuNormBuf } },
           ],
         });
         const w2Step = mkMatVecBg(`L${b}.W2`, paramW2Buf, this.gpuFfnBuf, this.gpuNormBuf, this.gpuHBuf);
-        this.fusedLayers.push({ qkvStep, kvWriteBg, attnBg, woStep, w1Step, addB2Bg, w2Step });
+        this.fusedLayers.push({ ln1Bg, ln2Bg, qkvStep, kvWriteBg, attnBg, addBoSafeBg, woStep, w1Step, wuStep, addB2Bg, w2Step });
       }
       this.fusedOutStep = mkMatVecBg("out0.Wo", paramOutBuf, this.gpuNormBuf, this.dummyAuxBuf, this.universalOutBuf);
       this.fusedLcap = lCap;
@@ -689,38 +871,65 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid
   }
 
   _encodeSingleFusedStep(enc, includeLogits = true, b0 = 0, b1 = this.fusedLayers.length) {
-    const { DM, NH, DK, DH, V } = this.spec;
+    const { DM, NH, NKV = NH, DK, DH, V } = this.spec;
     const HD = NH * DK;
+    const KV_HD = NKV * DK;
+    const qkvRows = HD + 2 * KV_HD;
+    const halfDk = Math.max(1, DK >> 1);
     const pass = enc.beginComputePass();
     for (let b = b0; b < b1; b++) {
       const Lyr = this.fusedLayers[b];
       pass.setPipeline(this.fusedLnPipe);
-      pass.setBindGroup(0, this.lnBgHToNorm);
+      pass.setBindGroup(0, Lyr.ln1Bg);
       pass.dispatchWorkgroups(1);
 
       pass.setPipeline(Lyr.qkvStep.pipe);
       pass.setBindGroup(0, Lyr.qkvStep.bg);
-      pass.dispatchWorkgroups(Math.max(1, 3 * HD));
+      pass.dispatchWorkgroups(Math.max(1, qkvRows));
+
+      if (this.fusedRopePipe && this.fusedRopeBg) {
+        pass.setPipeline(this.fusedRopePipe);
+        pass.setBindGroup(0, this.fusedRopeBg);
+        pass.dispatchWorkgroups(Math.max(1, Math.ceil(((NH + NKV) * halfDk) / 64)));
+      }
 
       pass.setPipeline(this.fusedKvWritePipe);
       pass.setBindGroup(0, Lyr.kvWriteBg);
-      pass.dispatchWorkgroups(Math.max(1, Math.ceil(HD / 64)));
+      pass.dispatchWorkgroups(Math.max(1, Math.ceil(KV_HD / 64)));
 
       pass.setPipeline(this.fusedAttnPipe);
       pass.setBindGroup(0, Lyr.attnBg);
       pass.dispatchWorkgroups(Math.max(1, NH));
+
+      if (Lyr.addBoSafeBg) {
+        pass.setPipeline(this.fusedVecAddPipe);
+        pass.setBindGroup(0, Lyr.addBoSafeBg);
+        pass.dispatchWorkgroups(Math.max(1, Math.ceil(DM / 64)));
+      }
 
       pass.setPipeline(Lyr.woStep.pipe);
       pass.setBindGroup(0, Lyr.woStep.bg);
       pass.dispatchWorkgroups(Math.max(1, DM));
 
       pass.setPipeline(this.fusedLnPipe);
-      pass.setBindGroup(0, this.lnBgH2ToNorm);
+      pass.setBindGroup(0, Lyr.ln2Bg);
       pass.dispatchWorkgroups(1);
 
       pass.setPipeline(Lyr.w1Step.pipe);
       pass.setBindGroup(0, Lyr.w1Step.bg);
       pass.dispatchWorkgroups(Math.max(1, DH));
+
+      if (Lyr.wuStep) {
+        pass.setPipeline(Lyr.wuStep.pipe);
+        pass.setBindGroup(0, Lyr.wuStep.bg);
+        pass.dispatchWorkgroups(Math.max(1, DH));
+      }
+
+      if (this.fusedFfnActPipe && this.fusedFfnActBg) {
+        pass.setPipeline(this.fusedFfnActPipe);
+        pass.setBindGroup(0, this.fusedFfnActBg);
+        pass.dispatchWorkgroups(Math.max(1, Math.ceil(DH / 64)));
+      }
 
       pass.setPipeline(this.fusedVecAddPipe);
       pass.setBindGroup(0, Lyr.addB2Bg);
@@ -732,7 +941,7 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid
     }
     if (includeLogits && b1 >= this.fusedLayers.length) {
       pass.setPipeline(this.fusedLnPipe);
-      pass.setBindGroup(0, this.lnBgHToNorm);
+      pass.setBindGroup(0, this.lnBgOutToNorm);
       pass.dispatchWorkgroups(1);
 
       pass.setPipeline(this.fusedOutStep.pipe);
@@ -748,8 +957,10 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid
    * The GPU therefore never holds one long compute job, so the WebGL2 render loop can draw between slices.
    */
   async runFusedTokensBatch(hInitBatchF32, startPos, count, readLogits = true) {
-    const { DM, NH, DK, DH, V } = this.spec;
+    const { DM, NH, NKV = NH, DK, DH, V } = this.spec;
     const HD = NH * DK;
+    const KV_HD = NKV * DK;
+    const NG = Math.max(1, Math.floor(NH / NKV));
     const NLf = this.fusedLayers.length;
     this.device.queue.writeBuffer(this.prefillHInitBuf, 0, hInitBatchF32.buffer, hInitBatchF32.byteOffset, count * DM * 4);
     const posWords = new Uint32Array(count * 8);
@@ -760,6 +971,9 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid
       posWords[o + 2] = NH;
       posWords[o + 3] = DK;
       posWords[o + 4] = this.fusedLcap;
+      posWords[o + 5] = KV_HD;
+      posWords[o + 6] = NKV;
+      posWords[o + 7] = NG;
     }
     this.device.queue.writeBuffer(this.prefillPosBuf, 0, posWords);
 
@@ -1693,7 +1907,7 @@ export class KinderaBrowserEngine {
   }
 
   _buildTokenPosEmbedBatch(tokenIds, startPos) {
-    const { DM, V, L } = this.spec;
+    const { DM, V, L, posKind = "learned", embedScale = 1.0 } = this.spec;
     const Em = this.tensors["embed0.Em"];
     const P = this.tensors["posenc0.P"];
     const emFp16 = Em instanceof Uint16Array;
@@ -1705,9 +1919,13 @@ export class KinderaBrowserEngine {
       const pOff = Math.min(startPos + s, L - 1) * DM;
       const dstOff = s * DM;
       for (let i = 0; i < DM; i++) {
-        const ev = emFp16 ? FP16_TO_F32_LUT[Em[emOff + i]] : Em[emOff + i];
-        const pv = pFp16 ? FP16_TO_F32_LUT[P[pOff + i]] : P[pOff + i];
-        out[dstOff + i] = ev + pv;
+        const ev = (emFp16 ? FP16_TO_F32_LUT[Em[emOff + i]] : Em[emOff + i]) * embedScale;
+        if (posKind === "rope") {
+          out[dstOff + i] = ev;
+        } else {
+          const pv = pFp16 ? FP16_TO_F32_LUT[P[pOff + i]] : P[pOff + i];
+          out[dstOff + i] = ev + pv;
+        }
       }
     }
     this._addVisionBias(out, count);
@@ -2648,10 +2866,84 @@ export class KinderaBrowserEngine {
   }
 
   /**
-   * Format chat messages into BigBabyTalk native storybook dialogue (`"..." said Sam.\n"..." said Lily.\n"`).
+   * Format chat messages into either:
+   *   - Native instruction-tuned Hugging Face templates when `this.spec.isHfArch` is true:
+   *       * SmolVLM / Idefics3 (`<|im_start|>System: ...<end_of_utterance>\nUser: ...<end_of_utterance>\nAssistant:`)
+   *       * ChatML (`<|im_start|>system\n...<|im_end|>\n<|im_start|>user\n...<|im_end|>\n<|im_start|>assistant\n`)
+   *       * Generic Instruct (`System: ...\n\nUser: ...\nAssistant:`)
+   *   - BigBabyTalk native storybook dialogue (`"..." said James.\n"..." said Lily.\n"`) for Lily `.npz` models.
    */
   _formatMessages(messages, contextLimit, reserveNew, { promptOpenPrefix = '"' } = {}) {
     const budget = Math.max(32, contextLimit - reserveNew - 4);
+    if (this.spec?.isHfArch) {
+      const tokMap = this.tokenizer?.tokenToId;
+      const hasEou = Boolean(this.hfSpec?.arch === "smolvlm" || (tokMap && tokMap.has("<end_of_utterance>")));
+      const hasImStart = Boolean(tokMap && tokMap.has("<|im_start|>"));
+      const hasImEnd = Boolean(tokMap && tokMap.has("<|im_end|>"));
+
+      let sysText = "";
+      const dialogTurns = [];
+      for (const m of messages || []) {
+        const role = String(m.role || "");
+        const content = sanitizeText(m.content || "").trim();
+        if (!content) continue;
+        if (role === "system") {
+          sysText = sysText ? `${sysText}\n${content}` : content;
+        } else if (role === "user") {
+          dialogTurns.push({ role: "user", content });
+        } else if (role === "assistant" || role === "thought") {
+          dialogTurns.push({ role: "assistant", content });
+        }
+      }
+
+      const fmtTurn = (role, text, isFirstWithImStart = false) => {
+        if (hasEou) {
+          const pfx = isFirstWithImStart && hasImStart ? "<|im_start|>" : "";
+          const lbl = role === "system" ? "System" : (role === "assistant" ? "Assistant" : "User");
+          return `${pfx}${lbl}: ${text}<end_of_utterance>`;
+        }
+        if (hasImStart && hasImEnd) {
+          return `<|im_start|>${role}\n${text}<|im_end|>`;
+        }
+        const lbl = role === "system" ? "System" : (role === "assistant" ? "Assistant" : "User");
+        return `${lbl}: ${text}`;
+      };
+      const assistantOpen = hasEou
+        ? "Assistant:"
+        : ((hasImStart && hasImEnd) ? "<|im_start|>assistant\n" : "Assistant:");
+
+      const sysFormatted = sysText ? fmtTurn("system", sysText.slice(0, 900), true) : "";
+      const sysTokLen = sysFormatted ? (this.tokenizer.encode(sysFormatted).length + 2) : 0;
+      const openTokLen = this.tokenizer.encode(assistantOpen).length + 2;
+      let used = sysTokLen + openTokLen;
+
+      const keptDialog = [];
+      const evicted = [];
+      for (let i = dialogTurns.length - 1; i >= 0; i--) {
+        const formatted = fmtTurn(dialogTurns[i].role, dialogTurns[i].content, false);
+        const tLen = this.tokenizer.encode(formatted).length + 2;
+        if (keptDialog.length > 0 && used + tLen > budget) {
+          evicted.unshift(formatted);
+        } else {
+          keptDialog.unshift({ role: dialogTurns[i].role, content: dialogTurns[i].content });
+          used += tLen;
+        }
+      }
+
+      const finalLines = [];
+      if (sysFormatted) {
+        finalLines.push(sysFormatted);
+      }
+      for (let i = 0; i < keptDialog.length; i++) {
+        finalLines.push(fmtTurn(keptDialog[i].role, keptDialog[i].content, !sysFormatted && i === 0));
+      }
+      if (!finalLines.length) {
+        finalLines.push(fmtTurn("user", "Hello!", true));
+      }
+      finalLines.push(assistantOpen);
+      return { promptStr: finalLines.join("\n"), evictedText: evicted.join("\n") };
+    }
+
     const userSpeaker = (!this.isBootstrap && Number(this.spec?.L || 0) >= 512) ? "James" : "Sam";
     const turns = [];
     for (const m of messages || []) {
@@ -2813,8 +3105,14 @@ export class KinderaBrowserEngine {
 
       // Anti-silence guard before first word character
       if (!hasAlnum) {
-        for (const ch of ['"', "\n"]) {
+        const silenceChars = this.spec?.isHfArch ? ["\n"] : ['"', "\n"];
+        for (const ch of silenceChars) {
           for (const bId of this.tokenizer.encode(ch)) lg[bId] -= 6.5;
+        }
+        if (this.tokenizer?.eosTokenIds) {
+          for (const eid of this.tokenizer.eosTokenIds) {
+            if (eid >= 0 && eid < V) lg[eid] -= 6.5;
+          }
         }
       }
 
@@ -2855,24 +3153,61 @@ export class KinderaBrowserEngine {
         }
       }
 
+      if (this.tokenizer?.eosTokenIds?.has(nxt)) {
+        break;
+      }
       genIds.push(nxt);
       let piece = this.tokenizer.decode([nxt]);
       if (step === 0) piece = piece.replace(/^\s+/, "");
-      if (piece.includes("\n") || piece.includes('"')) {
-        const cutP = piece.split("\n")[0].split('"')[0];
-        if (cutP) {
-          pieces.push(cutP);
+      if (this.spec?.isHfArch) {
+        // Instruction-tuned HF models: allow quotes and multi-clause reason + `[ACTION: order]`; stop once `[ACTION: ...]` closes and a newline arrives (or double newline / User: turn marker).
+        if (piece) {
+          const joinedAfter = pieces.join("") + piece;
+          const actionClosedMatch = /\[ACTION:\s*[a-z_][a-z0-9_\s=.,()-]*\]/i.exec(joinedAfter);
+          if (/\n\s*(?:User|System|Assistant|<\|im_start\|>|<end_of_utterance>):?/i.test(joinedAfter)) {
+            const cleaned = joinedAfter.split(/\n\s*(?:User|System|Assistant|<\|im_start\|>|<end_of_utterance>)/i)[0];
+            pieces.length = 0;
+            pieces.push(cleaned);
+            if (typeof onToken === "function") {
+              try { onToken("", cleaned.trim(), step); } catch {}
+            }
+            break;
+          }
+          if (actionClosedMatch && piece.includes("\n")) {
+            const cutP = piece.split("\n")[0];
+            if (cutP) pieces.push(cutP);
+            if (typeof onToken === "function") {
+              try { onToken(cutP, pieces.join("").trim(), step); } catch {}
+            }
+            break;
+          }
+          pieces.push(piece);
+          if (/[A-Za-z0-9]/.test(piece)) hasAlnum = true;
           if (typeof onToken === "function") {
-            try { onToken(cutP, pieces.join("").trim(), step); } catch {}
+            try { onToken(piece, pieces.join("").trim(), step); } catch {}
+          }
+          // Once `[ACTION: <order>]` closes cleanly, stop promptly so the order resolves without extra trailing chatter!
+          if (/\[ACTION:\s*[a-z_]+\s*\]/i.test(pieces.join(""))) {
+            break;
           }
         }
-        break;
-      }
-      if (piece) {
-        pieces.push(piece);
-        if (/[A-Za-z0-9]/.test(piece)) hasAlnum = true;
-        if (typeof onToken === "function") {
-          try { onToken(piece, pieces.join("").trim(), step); } catch {}
+      } else {
+        if (piece.includes("\n") || piece.includes('"')) {
+          const cutP = piece.split("\n")[0].split('"')[0];
+          if (cutP) {
+            pieces.push(cutP);
+            if (typeof onToken === "function") {
+              try { onToken(cutP, pieces.join("").trim(), step); } catch {}
+            }
+          }
+          break;
+        }
+        if (piece) {
+          pieces.push(piece);
+          if (/[A-Za-z0-9]/.test(piece)) hasAlnum = true;
+          if (typeof onToken === "function") {
+            try { onToken(piece, pieces.join("").trim(), step); } catch {}
+          }
         }
       }
       logits = await this._stepSingleTokenAsync(nxt, curPos);
@@ -2942,6 +3277,30 @@ export class KinderaBrowserEngine {
       if (wOut?.lastMotorReadout) this.lastMotorReadout = wOut.lastMotorReadout;
       if (wOut?.backendLabel) this.backendLabel = `${wOut.backendLabel} · WebWorker`;
       return { thought: String(wOut?.thought || ""), reply: String(wOut?.reply || "") };
+    }
+    if (this.spec?.isHfArch) {
+      // Instruction-tuned HF models (SmolVLM, SmolLM2, Qwen2.5, Llama, Gemma): run a single native Assistant turn
+      // instead of BigBabyTalk's `"Lily thought, \""` storybook wrapper, and surface any pre-`[ACTION: ...]` reasoning in the thought bubble!
+      const hfMaxTokens = Math.max(maxNewTokens, 56);
+      const reply = await this.generateReply(messages, {
+        maxNewTokens: hfMaxTokens,
+        temperature: temperature <= 1e-4 ? 0 : Math.max(0.18, Math.min(temperature, 0.38)),
+        topP: Math.min(topP, 0.90),
+        rawBootstrapWeights,
+        fullContext,
+        onToken: typeof onStream === "function"
+          ? (_piece, partial) => {
+              const actIdx = partial.search(/\[ACTION:/i);
+              const liveThought = actIdx > 0 ? partial.slice(0, actIdx).replace(/\s+/g, " ").trim() : "";
+              onStream({ phase: "reply", thought: liveThought, reply: partial });
+            }
+          : null,
+      });
+      const actIdx = reply.search(/\[ACTION:/i);
+      const extractedThought = typeof overrideThought === "string" && overrideThought.trim()
+        ? overrideThought.trim()
+        : (actIdx > 0 ? reply.slice(0, actIdx).replace(/\s+/g, " ").trim() : "");
+      return { thought: extractedThought, reply };
     }
     if (!this.cotEnabled) {
       const reply = await this.generateReply(messages, {

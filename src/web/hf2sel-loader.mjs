@@ -252,7 +252,7 @@ function pickTensor(weightMap, keys, required = true) {
  * Convert parsed HuggingFace `config.json` + `weightMap` (`Map<string, { data: Float32Array, shape: number[] }>`)
  * into `{ family, selSource, tensors, shapes, hfSpec }` ready for `KinderaBrowserEngine.hotSwapTensors`.
  */
-export function convertHfWeightsToEngine(cfg, weightMap, { maxContextLen = 512 } = {}) {
+export function convertHfWeightsToEngine(cfg, weightMap, { maxContextLen = 1024 } = {}) {
   const rawFamily = detectHfFamily(cfg);
   const isVlmContainer = rawFamily === "vlm" || rawFamily === "smolvlm";
   const tcfg = isVlmContainer ? (cfg.text_config || cfg) : cfg;
@@ -480,6 +480,7 @@ export class HfJsonTokenizer {
       this.idToToken[idx] = tok;
     }
     this.specialTokens = [];
+    this.eosTokenIds = new Set();
     for (const at of (tokJson?.added_tokens || [])) {
       if (typeof at?.content === "string" && typeof at?.id === "number") {
         this.tokenToId.set(at.content, at.id);
@@ -487,6 +488,16 @@ export class HfJsonTokenizer {
         if (at.special) this.specialTokens.push(at.content);
       }
     }
+    for (const eosStr of ["<end_of_utterance>", "<|im_end|>", "<|endoftext|>", "<|eot_id|>", "</s>", "<eos>"]) {
+      const eid = this.tokenToId.get(eosStr);
+      if (typeof eid === "number") this.eosTokenIds.add(eid);
+    }
+    const sortedSpecials = [...new Set(this.specialTokens)]
+      .filter((t) => t.length >= 2)
+      .sort((a, b) => b.length - a.length);
+    this._specialSplitRe = sortedSpecials.length
+      ? new RegExp(`(${sortedSpecials.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "g")
+      : null;
     this.vocabSize = Math.max(this.idToToken.length, this.tokenToId.size);
 
     this.mergeRanks = new Map();
@@ -532,11 +543,10 @@ export class HfJsonTokenizer {
     return word;
   }
 
-  encode(text) {
-    const s = String(text ?? "");
+  _encodePlainChunk(s, isFirstChunk = false) {
     if (!s) return [];
     if (this.isMetaspace) {
-      const norm = ("\u2581" + s.replace(/ /g, "\u2581"));
+      const norm = ((isFirstChunk ? "\u2581" : "") + s.replace(/ /g, "\u2581"));
       const syms = this._bpeWord(Array.from(norm));
       const ids = [];
       for (const tok of syms) {
@@ -570,6 +580,27 @@ export class HfJsonTokenizer {
         if (this._cache.size < 50_000) this._cache.set(piece, cached);
       }
       for (let i = 0; i < cached.length; i++) out.push(cached[i]);
+    }
+    return out;
+  }
+
+  encode(text) {
+    const s = String(text ?? "");
+    if (!s) return [];
+    if (!this._specialSplitRe) return this._encodePlainChunk(s, true);
+    const parts = s.split(this._specialSplitRe);
+    const out = [];
+    let plainCount = 0;
+    for (const part of parts) {
+      if (!part) continue;
+      const spId = this.tokenToId.get(part);
+      if (spId !== undefined && this.specialTokens.includes(part)) {
+        out.push(spId);
+      } else {
+        const chunkIds = this._encodePlainChunk(part, plainCount === 0 && out.length === 0);
+        plainCount++;
+        for (let i = 0; i < chunkIds.length; i++) out.push(chunkIds[i]);
+      }
     }
     return out;
   }

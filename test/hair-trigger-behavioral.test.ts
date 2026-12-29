@@ -1476,11 +1476,12 @@ describe("Hair Trigger — Behavioral Physics, Strict Command Evaluation & Unpat
     const m = /const minIntervalMs = htUseUltraGfx \? (\d+) : (\d+);/.exec(html);
     assert.ok(m && Number(m[1]) <= 300 && Number(m[2]) <= 300, "eye feeds must refresh at least every ~300 ms (each eye alternates)");
   });
-  it("Hair Trigger Lily 85M (HF: hair-trigger-lily-85m) is the default model tier and loads through the generic HF streamer", () => {
+  it("SmolVLM 256M Instruct (HF: HuggingFaceTB/SmolVLM-256M-Instruct) is the default model tier via hf2sel, with Hair Trigger Lily 85M available as ht", () => {
     const host = readFileSync(join(repoRoot, "src", "web", "inbrowser-host.mjs"), "utf-8");
-    assert.ok(/tjamescouch\/hair-trigger-lily-85m\/resolve\/[^/]+\/hair_trigger_lily_85m\.npz/.test(host));
-    assert.ok(/want84mDeepLink \? \(explicitGen2Param \? "84m" : "ht"\)/.test(host), "default live tier is ht");
-    assert.ok(host.includes('<option value="ht"'), "ht is in the dropdowns");
+    assert.ok(host.includes('const HF_SMOLVLM_REPO = "HuggingFaceTB/SmolVLM-256M-Instruct"'));
+    assert.ok(/wantSmolVlmDeepLink \? "smolvlm"/.test(host), "default live tier is smolvlm");
+    assert.ok(host.includes('<option value="smolvlm"') && host.includes('<option value="ht"'), "smolvlm and ht are in the dropdowns");
+    assert.ok(host.includes('key === "smolvlm"') && host.includes("streamSmolVlm256M"), "select-by-key handles smolvlm");
     assert.ok(host.includes('key === "ht"') && host.includes("streamHairTriggerLily"), "select-by-key handles ht");
   });
   it("start-card WebGPU detection also counts the worker's GPU (engine.gpu is always null on the main thread)", () => {

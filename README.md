@@ -18,8 +18,13 @@ The model runs in the browser on WebGPU. The physics (terrain, wind field, balli
 
 ## Status: what is and isn't true today
 
-- **The model:** the default is [`tjamescouch/hair-trigger-lily-85m`](https://huggingface.co/tjamescouch/hair-trigger-lily-85m)
-  (v3, the same file as the local `lily_ht_v3_sel_85m.npz`: identical sha256). It was trained to imitate a hand-written
+- **The default model (`SmolVLM-256M-Instruct` via `hf2sel`):** by default, the browser streams Apache-2.0
+  [`HuggingFaceTB/SmolVLM-256M-Instruct`](https://huggingface.co/HuggingFaceTB/SmolVLM-256M-Instruct) directly from
+  Hugging Face (`safetensors` → Selection Calculus tensors + fused WebGPU `RMSNorm` + `RoPE` + `GQA` + `SwiGLU`, zero
+  Python or PyTorch required), instructed automatically with the universal **Hair Trigger Commander** system prompt
+  (`HT_COMMANDER_SYSTEM_PROMPT`, with one-click doctrine presets in the System Prompt bar and Context Inspector).
+- **The SFT fine-tune (`Hair Trigger Lily 85M`, `?model=ht`):** [`tjamescouch/hair-trigger-lily-85m`](https://huggingface.co/tjamescouch/hair-trigger-lily-85m)
+  (available in the model dropdown or via `?model=ht`, raw board without a system prompt) was trained to imitate a hand-written
   reference player and agrees with it on 85.4% of 144 held-out boards (123/144; the 88.9% quoted here before was v2's).
   **It was trained before the population rules** (cities, unit cap, unrest; see below): it has never seen the
   `units=` / `unrest=` board fields and needs retraining ([plan](src/training/README.md)).
