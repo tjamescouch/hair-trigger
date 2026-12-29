@@ -35,4 +35,8 @@ describe("Shallow-water ocean — bounded look (visual only)", () => {
     assert.match(html, /uniform sampler2D u_bedTex;/);
     assert.match(html, /landHSmooth = mix\(max\(bs, -64\.0\)/);
   });
+  it("open-boundary seed matches far-field surface and updates forcing before seeding (no startup dam-break ring)", () => {
+    assert.match(html, /etaInit = mix\(u_eta0, boundaryEta\(wp\), taper\)/);
+    assert.match(html, /htSweSetForcing\(st, w0, wz0\);\s*htSweSeed\(st\);/);
+  });
 });

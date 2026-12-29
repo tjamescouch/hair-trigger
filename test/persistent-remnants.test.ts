@@ -23,11 +23,11 @@ const fns = new Function(
 const arenaUrl = pathToFileURL(join(root, "src/web/browser-arena.mjs")).href;
 
 describe("Hair Trigger: remnants of destroyed units (opt-in)", () => {
-  it("the setting is off by default, lives in Settings and is saved like the other view settings", () => {
-    assert.match(page, /let htKeepRemnants = \(\(\) => \{ try \{ return localStorage\.getItem\("ht_keep_remnants"\) === "1"; \} catch \{ return false; \} \}\)\(\);/);
+  it("the setting is on by default, lives in Settings and is saved like the other view settings", () => {
+    assert.match(page, /let htKeepRemnants = \(\(\) => \{ try \{ return localStorage\.getItem\("ht_keep_remnants"\) !== "0"; \} catch \{ return true; \} \}\)\(\);/);
     const input = page.match(/<input id="ht-keep-remnants-chk"[^>]*>/);
     assert.ok(input, "checkbox present");
-    assert.ok(!/\bchecked\b/.test(input![0]), "unchecked in the markup");
+    assert.ok(/\bchecked\b/.test(input![0]), "checked by default in the markup");
     const settings = page.slice(page.indexOf("🔬 Physics, World &amp; View"), page.indexOf("ht-keep-remnants-chk") + 30);
     assert.ok(settings.length > 30 && settings.length < 20000, "inside the Physics, World & View settings block");
     assert.match(page, /localStorage\.setItem\("ht_keep_remnants", htKeepRemnants \? "1" : "0"\)/);

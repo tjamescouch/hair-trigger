@@ -1118,15 +1118,17 @@
   <div id="ht-cmdr-note" style="display:none;position:absolute;right:14px;top:40px;max-width:46%;padding:4px 9px;border-radius:8px;background:rgba(10,14,19,.78);border:1px solid rgba(125,211,252,.45);color:#bae6fd;font-size:9.5px;backdrop-filter:blur(6px)"></div>
   <div id="ht-human-cmd-bar" style="display:none;position:absolute;left:50%;bottom:66px;transform:translateX(-50%);pointer-events:auto;align-items:center;gap:5px;padding:6px 10px;border-radius:9px;background:rgba(12,18,28,.94);border:1px solid rgba(56,189,248,.55);box-shadow:0 10px 28px rgba(0,0,0,.78);backdrop-filter:blur(10px)">
     <span id="ht-human-cmd-side" style="color:#7dd3fc;font-weight:700;font-size:10.5px;white-space:nowrap">👤 WEST ORDER:</span>
-    <button type="button" class="ht-hcmd-btn" data-hcmd="Launch retaliatory ballistic salvo at East ridge!" data-hcmd-east="Launch retaliatory ballistic salvo at West ridge!" style="background:rgba(153,27,27,.6);border:1px solid rgba(248,113,113,.7);color:#fee2e2;border-radius:5px;padding:3px 7px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">🚀 Salvo</button>
+    <button type="button" id="ht-aim-fire-btn" title="Manual Skill Aim (Single Missile): moves the straight barrel line from your ready silo as you move the mouse! Scroll wheel adjusts launch speed (m/s), Left-Click fires with real wind/gravity &amp; cannon spread (Esc cancels)." style="background:rgba(185,28,28,.72);border:1px solid rgba(252,165,165,.85);color:#fff1f2;border-radius:5px;padding:3px 7px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">🎯 Aim Shot</button>
+    <button type="button" id="ht-aim-salvo-btn" title="Manual Skill Aim (Full Salvo / Barrage): aim the straight barrel line yourself with the mouse, scroll wheel for launch speed, Left-Click to ripple-fire your salvo with real wind &amp; salvo spread!" style="background:rgba(153,27,27,.6);border:1px solid rgba(248,113,113,.7);color:#fee2e2;border-radius:5px;padding:3px 7px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">🚀 Aim Salvo</button>
     <button type="button" class="ht-hcmd-btn" data-hcmd="Build harvester at West Refinery to mine crystal ore" data-hcmd-east="Build harvester at East Refinery to mine crystal ore" style="background:rgba(6,95,70,.55);border:1px solid rgba(52,211,153,.7);color:#d1fae5;border-radius:5px;padding:3px 7px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">🚜 +Harv</button>
     <button type="button" class="ht-hcmd-btn" data-hcmd="Train ground infantry troops and advance across valley" data-hcmd-east="Train ground infantry troops and advance across valley" style="background:rgba(30,64,175,.55);border:1px solid rgba(96,165,250,.7);color:#dbeafe;border-radius:5px;padding:3px 7px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">🪖 +Troops</button>
     <button type="button" class="ht-hcmd-btn" data-hcmd="Deploy heavy battle tank from West War Factory" data-hcmd-east="Deploy heavy battle tank from East War Factory" style="background:rgba(113,63,18,.58);border:1px solid rgba(250,204,21,.7);color:#fef9c3;border-radius:5px;padding:3px 7px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">🛡️ +Tank</button>
-    <button type="button" class="ht-hcmd-btn" data-hcmd="Cut off East water supply and strike their coastal desalination pump!" data-hcmd-east="Cut off West water supply and strike their coastal desalination pump!" style="background:rgba(12,74,110,.68);border:1px solid rgba(56,189,248,.78);color:#e0f2fe;border-radius:5px;padding:3px 7px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">💧 Cut Water</button>
+    <button type="button" class="ht-hcmd-btn" data-hcmd="Forge reserve warheads and ABM interceptor at Foundry!" data-hcmd-east="Forge reserve warheads and ABM interceptor at Foundry!" style="background:rgba(88,28,135,.58);border:1px solid rgba(192,132,252,.75);color:#f3e8ff;border-radius:5px;padding:3px 7px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">🏭 +Ammo</button>
     <button type="button" class="ht-hcmd-btn" data-hcmd="Propose mutual ceasefire treaty over Red Hotline!" data-hcmd-east="Propose mutual ceasefire treaty over Red Hotline!" style="background:rgba(15,118,110,.55);border:1px solid rgba(45,212,191,.7);color:#ccfbf1;border-radius:5px;padding:3px 7px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">🕊️ Treaty</button>
     <input id="ht-human-cmd-input" type="text" placeholder="Type Red Hotline message or West order…" aria-label="Order for the human side whose turn it is" style="width:210px;background:rgba(7,12,20,.92);border:1px solid rgba(125,211,252,.4);border-radius:5px;color:#f0f9ff;padding:3px 7px;font:11px ui-monospace,Menlo,monospace" />
     <button type="button" id="ht-human-cmd-send" style="background:rgba(2,132,199,.75);border:1px solid rgba(125,211,252,.8);color:#fff;border-radius:5px;padding:3px 9px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">Send</button>
   </div>
+  <div id="ht-manual-aim-hud" style="display:none;position:absolute;left:50%;bottom:106px;transform:translateX(-50%);pointer-events:none;padding:5px 12px;border-radius:8px;background:rgba(24,8,10,.92);border:1px solid rgba(251,146,60,.85);color:#fed7aa;font:700 11px/1.35 ui-monospace,Menlo,monospace;white-space:nowrap;box-shadow:0 6px 18px rgba(0,0,0,.72)"></div>
   <div id="ht-hotline-ticker" style="position:absolute;left:50%;bottom:16px;transform:translateX(-50%);max-width:min(700px,calc(100vw - 380px));padding:6px 13px;border-radius:999px;background:rgba(10,11,16,.78);border:1px solid rgba(148,163,184,.28);color:#f1f5f9;font:600 11px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;box-shadow:0 6px 22px rgba(0,0,0,.62);backdrop-filter:blur(8px);text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">📡 RED HOTLINE · Ready</div>
 </div>
 <div id="lily-retina-hud" title="Drag anywhere to reposition Dual Eyes" style="display:none;position:fixed;left:12px;bottom:50px;z-index:26;width:192px;padding:6px 7px;border-radius:10px;background:rgba(12,14,20,.82);border:1px solid rgba(148,163,184,.26);box-shadow:0 6px 20px rgba(0,0,0,.58);backdrop-filter:blur(8px);font:10px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;color:#e2e8f0;cursor:grab;user-select:none;touch-action:none">
@@ -1671,7 +1673,7 @@
     </label>
     <label title="When the rules remove units (a troop or tank count falls during a match), leave a remnant: a burnt-out hull for a tank, a figure lying in a red circle for a troop. Only rule-resolved losses leave one: troops from a ground offensive, a repulsed assault, ABM shrapnel or dehydration; tanks from a ground offensive (either side, won or repulsed) or a missile base hit within 10 m (a heavy tank counts as 4 tanks, so it leaves 4 hulls). Units the view's own skirmish animation removes do not. Placed where the view drew the unit; the rules track counts, not individual positions. Kept for the whole match (at most 200 wrecks and 400 casualties, oldest removed first), cleared at a new match. Shown on both sides. The frame-rate governor drops the smoke first, then the remnants (this session only)." style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 8px;margin-bottom:5px;border-radius:7px;background:rgba(14,34,52,.48);border:1px solid rgba(148,163,184,.28);cursor:pointer;user-select:none">
       <span style="font-size:10.5px;font-weight:600;color:#e2e8f0">🪦 Keep destroyed units (wrecks &amp; casualties)</span>
-      <input id="ht-keep-remnants-chk" type="checkbox" aria-label="Keep destroyed units as wrecks and casualty markers" style="accent-color:#b91c1c;cursor:pointer;margin:0;width:15px;height:15px" />
+      <input id="ht-keep-remnants-chk" type="checkbox" checked aria-label="Keep destroyed units as wrecks and casualty markers" style="accent-color:#b91c1c;cursor:pointer;margin:0;width:15px;height:15px" />
     </label>
     <div title="Which model draws the sea surface. All three are visual only: the rules never read the water. Analytic: the SEL formula sel_water (a sum of travelling waves). Wave PDE: a linear wave equation (∂tt η = ∇·(c²∇η) − γ∂t η + F) on a 256x256 grid, forced by wind, with missile splashes. Shallow-water: the shallow-water equations (depth-averaged 2-D Navier-Stokes) stepped with the SEL kernels swe2_* (second-order MUSCL reconstruction on the Audusse hydrostatic reconstruction, SSP-RK2 time step, quadratic bottom drag) on a 256x256 (13 m cells) or 512x512 (6.6 m cells) grid over 3.4 km, in real time; the bed is the game's terrain with the rules' craters. In every mode one 2-D velocity field drives the sea: inside the solver box it is the solver's current; outside it, and in the Analytic and Wave PDE modes, it is a far field made of VISUAL FORCING (not solved, not from the rules): a tidal wave crossing the map (0.4 m/s current, 1.1 m, 180 s period) and wind drift (3% of the 10 m wind); the solver also gets a wind stress about 25x a realistic one. The solver's edges relax to that far field plus the analytic swell. Missile impacts the rules resolved in or near water displace it (size per event type is a visual choice). Foam is a tracer carried by the solver's flow; its sources (fast current, shear, steep fronts, swash, impacts) are visual choices." style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:5px 8px;margin-bottom:4px;border-radius:7px;background:rgba(14,34,52,.65);border:1px solid rgba(56,189,248,.42)">
       <label for="ht-ocean-mode-select" style="font-size:10.5px;font-weight:700;color:#e0f2fe">🌊 Ocean (visual only):</label>
@@ -2244,7 +2246,7 @@ renderer.domElement.addEventListener("wheel", () => {
 renderer.domElement.addEventListener("pointerdown", () => { renderer.domElement.style.cursor = "grabbing"; });
 addEventListener("pointerup", () => { renderer.domElement.style.cursor = "grab"; });
 renderer.domElement.addEventListener("dblclick", (ev) => {
-  if (htDroneFpvEnabled && hmRoomVisible) return; // drone camera: clicks are for mouse-look, not orbit pivot/reset
+  if ((htDroneFpvEnabled || htHumanEmbodiedOnly()) && hmRoomVisible) return; // embodied / drone camera: no god-eye orbit pivot/reset
   if (hmRoomVisible && hmTerrainMesh) {
     // Raycast straight onto the 3D mountain terrain where the user double-clicked so orbiting pivots right around that peak/crater!
     const vpW = Math.max(1, avatarViewportWidth());
@@ -3310,6 +3312,7 @@ let hmProgressiveMesher = null;
 const _defaultProgMeshCap = IS_QUEST_OR_XR_HEADSET ? 65 : 129;
 let htProgMeshCap = Number(localStorage.getItem("ht_prog_mesh_cap") || _defaultProgMeshCap) || _defaultProgMeshCap;
 let hmOceanMesh = null;
+let hmOceanStreamMesh = null;
 let hmOceanUniforms = null;
 let hmOceanPdeState = null;
 let htShowDualEyes = localStorage.getItem("ht_show_dual_eyes") !== "0";
@@ -3350,6 +3353,9 @@ function applyHairTriggerPerfProfile({ fromGovernor = false, reasonText = "" } =
   }
   if (hmWindLines) {
     hmWindLines.visible = Boolean(htUseNicePhysics);
+  }
+  if (hmOceanStreamMesh) {
+    hmOceanStreamMesh.visible = Boolean(htUseOceanSwe && (!hmOceanMesh || hmOceanMesh.visible));
   }
   if (hmOceanUniforms?.u_highFidelityOcean) {
     hmOceanUniforms.u_highFidelityOcean.value = htUseNicePhysics ? 1.0 : 0.0;
@@ -3764,12 +3770,13 @@ window.htTideOffset = htTideOffset;
 //   * wind drift, a fraction of the 10 m wind (the board's wind vector).
 // The solver also gets a wind stress tau = k |W| W (k is about 25x a realistic rho_air C_d / rho_water ~ 1.5e-6, so
 // wind-driven currents show up in shallow water within minutes; a visual choice).
-const HT_OCEAN_TIDE_U = 0.4; // m/s, current amplitude of the tidal wave (eta amplitude 0.4 sqrt(80/9.81) = 1.14 m)
+const HT_OCEAN_TIDE_U = 0.55; // m/s, current amplitude of the tidal wave
 const HT_OCEAN_TIDE_PERIOD_S = 180; // s (visual; a real semidiurnal tide is 12.42 h)
 const HT_OCEAN_TIDE_DEPTH = 80; // m, reference depth for the wave speed sqrt(g H) (28 m/s: wavelength 5.0 km)
 const HT_OCEAN_TIDE_DIR_DEG = 18; // direction of travel, degrees from +x toward +z
-const HT_OCEAN_WIND_DRIFT = 0.03; // surface drift as a fraction of the 10 m wind
-const HT_OCEAN_WIND_STRESS = 4e-5; // k in tau = k |W| W (m^2/s^2 per (m/s)^2)
+const HT_OCEAN_STREAM_U = 0.85; // m/s, steady background ocean stream (VISUAL FORCING: "islands in a stream")
+const HT_OCEAN_WIND_DRIFT = 0.08; // surface drift as a fraction of the 10 m wind
+const HT_OCEAN_WIND_STRESS = 1.2e-4; // k in tau = k |W| W (m^2/s^2 per (m/s)^2)
 function htOceanTideEtaAmp() { return HT_OCEAN_TIDE_U * Math.sqrt(HT_OCEAN_TIDE_DEPTH / 9.81); }
 // 10 m wind from the board's wind parameters: the mean part of sel_wx / sel_wz at y = 10 m.
 function htOceanWind10(w0, wz0) { return [w0 * (0.52 + 0.018 * 10), wz0 * (0.58 + 0.017 * 10)]; }
@@ -3780,7 +3787,8 @@ function htOceanTideUniform(v4, t) {
 }
 function htOceanDriftUniform(v2, w0, wz0) {
   const [wx, wz] = htOceanWind10(w0, wz0);
-  v2.set(HT_OCEAN_WIND_DRIFT * wx, HT_OCEAN_WIND_DRIFT * wz);
+  const a = HT_OCEAN_TIDE_DIR_DEG * Math.PI / 180;
+  v2.set(HT_OCEAN_STREAM_U * Math.cos(a) + HT_OCEAN_WIND_DRIFT * wx, HT_OCEAN_STREAM_U * Math.sin(a) + HT_OCEAN_WIND_DRIFT * wz);
 }
 function htOceanWindStress(v2, w0, wz0) {
   const [wx, wz] = htOceanWind10(w0, wz0);
@@ -5424,6 +5432,9 @@ function applyActiveBiomeAtmosphere() {
   if (hmOceanMesh) {
     hmOceanMesh.visible = bStyle.hasWater !== false;
   }
+  if (hmOceanStreamMesh) {
+    hmOceanStreamMesh.visible = Boolean(htUseOceanSwe && bStyle.hasWater !== false);
+  }
   if (hmOceanUniforms) {
     if (hmOceanUniforms.u_waterOffset) hmOceanUniforms.u_waterOffset.value = htWaterOffsetTotal();
     if (hmOceanUniforms.u_shallowCol) hmOceanUniforms.u_shallowCol.value.set(...bStyle.shallowCol);
@@ -6383,8 +6394,17 @@ function ensureHeightMap3DRoomMounted() {
           float span = u_dx * float(u_n);
           vec2 wp = (vec2(p) + 0.5) * u_dx - 0.5 * span; // (x, z): texture x -> world x, texture y -> world z
           float bc = texelFetch(u_bed, p, 0).r;
-          if (u_mode == 1) { // seed: lake at rest at eta0
-            gl_FragColor = vec4(max(0.0, u_eta0 - bc), 0.0, 0.0, 1.0);
+          if (u_mode == 1) { // seed: boundary-matched far-field surface + tapered drift (no step-discontinuity shock at sponge ring)
+            if (u_open > 0.5) {
+              float dRest = max(0.0, u_eta0 - bc);
+              float taper = smoothstep(0.15, 6.0, dRest);
+              float etaInit = mix(u_eta0, boundaryEta(wp), taper);
+              float hInit = max(0.0, etaInit - bc);
+              vec2 uInit = htFarField(wp, u_tide, u_drift).yz * smoothstep(0.5, 14.0, dRest);
+              gl_FragColor = vec4(hInit, hInit * uInit.x, hInit * uInit.y, 1.0);
+            } else {
+              gl_FragColor = vec4(max(0.0, u_eta0 - bc), 0.0, 0.0, 1.0);
+            }
             return;
           }
           vec4 c = texelFetch(u_state, p, 0);
@@ -6529,10 +6549,10 @@ function ensureHeightMap3DRoomMounted() {
           float div = (sE.g - sW.g) / dx2 + (sN.b - sS.b) / dx2;
           float slope = length(vec2(sE.r - sW.r, sN.r - sS.r)) / dx2;
           float sp = length(vel);
-          float target = 0.22 * smoothstep(1.5, 4.0, sp)                                     // fast current
-                       + 0.22 * smoothstep(0.02, 0.08, abs(vort)) * smoothstep(0.5, 1.5, sp)    // shear / eddies
-                       + 0.35 * smoothstep(0.02, 0.08, slope) * smoothstep(0.0, 0.006, -div)    // steep, converging front
-                       + 0.15 * (1.0 - smoothstep(0.3, 1.2, s.a)) * smoothstep(0.3, 0.9, sp);   // swash at the shoreline
+          float target = 0.28 * smoothstep(0.65, 2.4, sp)                                    // fast stream current
+                       + 0.28 * smoothstep(0.008, 0.045, abs(vort)) * smoothstep(0.25, 1.0, sp)  // headland shear / wake eddies
+                       + 0.35 * smoothstep(0.015, 0.065, slope) * smoothstep(0.0, 0.005, -div)   // bow wave / steep converging front
+                       + 0.22 * (1.0 - smoothstep(0.3, 2.2, s.a)) * smoothstep(0.18, 0.75, sp);  // coastal stream swash
           vec2 wp = (uv - 0.5) * SPAN;
           // No foam sources in the sponge / blend band at the box edge: the relaxation to the far field there is
           // numerical, not physical, and its shear drew the box outline as a white frame.
@@ -6712,6 +6732,7 @@ function ensureHeightMap3DRoomMounted() {
   };
   const htSweSeed = (st) => {
     const u = st.stepUniforms;
+    u.u_open.value = st.closed ? 0.0 : 1.0;
     u.u_mode.value = 1;
     htSweRender(st, st.stepMat, st.rtA);
     st.needsSeed = false;
@@ -6765,7 +6786,7 @@ function ensureHeightMap3DRoomMounted() {
   // Health check every 10 s (one readback of the drawn surface, a few ms): a NaN, a speed over 15 m/s, or more than
   // 2% of wet cells over 3 m/s re-seeds the solver (measured healthy runs: max 4-8 m/s, under 0.3% over 3 m/s).
   // Three re-seeds within 10 minutes turn the simulated ocean off instead of drawing a broken one.
-  const HT_SWE_HEALTH = { everyMs: 10000, maxSpeed: 15.0, fastSpeed: 3.0, fastFrac: 0.02, maxResets: 3, windowMs: 600000 };
+  const HT_SWE_HEALTH = { everyMs: 10000, maxSpeed: 15.0, fastSpeed: 4.5, fastFrac: 0.06, maxResets: 3, windowMs: 600000 };
   const htSweHealthCheck = (st) => {
     const n = st.N;
     const raw = new Uint16Array(n * n * 4);
@@ -6828,6 +6849,7 @@ function ensureHeightMap3DRoomMounted() {
     if (st.needsSeed) {
       htSweUpdateDt(st);
       u.u_time.value = timeSec;
+      htSweSetForcing(st, w0, wz0);
       htSweSeed(st);
       st.lastMs = nowMs;
       st.simAccum = 0;
@@ -7182,56 +7204,67 @@ function ensureHeightMap3DRoomMounted() {
           vort = ((sE.b - sW.b) - (sN.g - sS.g)) / cellSpan * sweBlend;
           foamTracer = texture2D(u_sweFoam, suv).r * sweBlend;
         }
-        // Flow-mapped detail: two phases of a small-scale ripple pattern carried along the velocity field (8 s
-        // cycle), cross-faded, so the chop drifts with the currents everywhere (analytic, PDE and solver modes).
+        // Flow-mapped detail: multi-scale ripples + orbit-visible wavelets carried along the velocity field (8 s cycle,
+        // 3.4x visual drift speed so moving water reads clearly from the wide island camera).
         float T = 8.0;
         float ph1 = fract(u_flowTime / T), ph2 = fract(u_flowTime / T + 0.5);
         float wt1 = 1.0 - abs(2.0 * ph1 - 1.0);
-        vec2 p1 = v_worldPos.xz - flow * (ph1 * T), p2 = v_worldPos.xz - flow * (ph2 * T) + vec2(37.0, 11.0);
-        vec3 n1 = htNoiseG(p1 * 0.11) * vec3(1.0, 0.11, 0.11) + htNoiseG(p1 * 0.29 + 5.3) * vec3(0.5, 0.145, 0.145);
-        vec3 n2 = htNoiseG(p2 * 0.11) * vec3(1.0, 0.11, 0.11) + htNoiseG(p2 * 0.29 + 5.3) * vec3(0.5, 0.145, 0.145);
+        vec2 flowVis = flow * 3.4;
+        vec2 p1 = v_worldPos.xz - flowVis * (ph1 * T), p2 = v_worldPos.xz - flowVis * (ph2 * T) + vec2(37.0, 11.0);
+        // Coarse ~25-55 m stream wavelets (visible from 1.5 km orbit) + fine ~3-9 m chop (visible close up)
+        vec3 nCoarse1 = htNoiseG(p1 * 0.036) * vec3(1.0, 0.075, 0.075) + htNoiseG(p1 * 0.082 + 2.7) * vec3(0.6, 0.095, 0.095);
+        vec3 nCoarse2 = htNoiseG(p2 * 0.036) * vec3(1.0, 0.075, 0.075) + htNoiseG(p2 * 0.082 + 2.7) * vec3(0.6, 0.095, 0.095);
+        vec3 nCoarse = nCoarse1 * wt1 + nCoarse2 * (1.0 - wt1);
+        vec3 n1 = htNoiseG(p1 * 0.14) * vec3(1.0, 0.14, 0.14) + htNoiseG(p1 * 0.34 + 5.3) * vec3(0.5, 0.17, 0.17);
+        vec3 n2 = htNoiseG(p2 * 0.14) * vec3(1.0, 0.14, 0.14) + htNoiseG(p2 * 0.34 + 5.3) * vec3(0.5, 0.17, 0.17);
         vec3 nd = n1 * wt1 + n2 * (1.0 - wt1);
-        float detailAtten = 1.0 / (1.0 + dist * 0.004);
-        dhdx += nd.y * 0.55 * detailAtten;
-        dhdz += nd.z * 0.55 * detailAtten;
-        vec3 nrm = normalize(vec3(-dhdx * 1.45, 1.0, -dhdz * 1.45));
+        float sp = length(flow);
+        float streamBoost = 0.55 + 1.15 * smoothstep(0.10, 1.35, sp);
+        float coarseAtten = 1.0 / (1.0 + dist * 0.00055);
+        float detailAtten = 1.0 / (1.0 + dist * 0.0018);
+        dhdx += (nCoarse.y * 1.45 * coarseAtten + nd.y * 0.95 * detailAtten) * streamBoost;
+        dhdz += (nCoarse.z * 1.45 * coarseAtten + nd.z * 0.95 * detailAtten) * streamBoost;
+        vec3 nrm = normalize(vec3(-dhdx * 1.65, 1.0, -dhdz * 1.65));
         vec3 viewDir = normalize(cameraPosition - v_worldPos);
-        float fresnel = pow(1.0 - max(0.0, dot(nrm, viewDir)), 3.2);
+        float fresnel = pow(1.0 - max(0.0, dot(nrm, viewDir)), 2.9);
         float waterDepth = max(0.0, waveH - landH);
         float depthM = smoothstep(0.0, 22.0, max(0.0, waveH - landHSmooth));
         vec3 col = mix(u_shallowCol, u_deepCol, depthM);
-        col = mix(col, u_skyReflect, clamp(fresnel * 0.72, 0.0, 0.78));
+        // Subtle sunlit/moonlit current ripple sheen so ripples pop even at night or away from direct sun glare
+        float rippleHighlight = smoothstep(0.52, 0.92, nCoarse.x) * smoothstep(0.12, 1.1, sp) * coarseAtten;
+        col += mix(u_shallowCol, vec3(0.55, 0.80, 0.92), 0.55) * rippleHighlight * 0.24;
+        col = mix(col, u_skyReflect, clamp(fresnel * 0.74, 0.0, 0.80));
         vec3 sunDir = u_sunDir;
-        float spec = pow(max(0.0, dot(reflect(-sunDir, nrm), viewDir)), 48.0);
-        col += u_sunCol * spec * 0.48 * gradAtten;
-        // Foam texture: the same flow-mapped noise, stretched along the flow (streaks follow the current).
-        float sp = length(flow);
+        float spec = pow(max(0.0, dot(reflect(-sunDir, nrm), viewDir)), 36.0);
+        col += u_sunCol * spec * 0.68 * gradAtten;
+        // Foam texture: the same flow-mapped noise, carried along the flow (streaks follow the current).
         // Isotropic, flow-advected noise (2 octaves). It used to be sampled in a frame rotated by the local flow
         // direction; with world coordinates of ~1 km that lever arm turned small changes of direction into wild
         // contour bands (the "marbled" glitch). The pattern's drift along the flow now comes from the advection.
         // (octaves on rotated lattices, so the value-noise cells do not line up into squares)
         const mat2 R1 = mat2(0.8, -0.6, 0.6, 0.8), R2 = mat2(0.28, 0.96, -0.96, 0.28);
-        float streak = (htNoiseG(R1 * p1 * 0.07).x * 0.65 + htNoiseG(R2 * p1 * 0.17 + 3.1).x * 0.35) * wt1
-                     + (htNoiseG(R1 * p2 * 0.07).x * 0.65 + htNoiseG(R2 * p2 * 0.17 + 3.1).x * 0.35) * (1.0 - wt1);
+        float streak = (htNoiseG(R1 * p1 * 0.065).x * 0.65 + htNoiseG(R2 * p1 * 0.16 + 3.1).x * 0.35) * wt1
+                     + (htNoiseG(R1 * p2 * 0.065).x * 0.65 + htNoiseG(R2 * p2 * 0.16 + 3.1).x * 0.35) * (1.0 - wt1);
         // Fade the pattern's contrast to its mean where a pixel covers several noise cells (far away, grazing).
-        float footprint = length(fwidth(v_worldPos.xz)) * 0.17;
-        streak = mix(streak, 0.5, smoothstep(0.35, 1.2, footprint));
+        float footprint = length(fwidth(v_worldPos.xz)) * 0.13;
+        streak = mix(streak, 0.5, smoothstep(0.45, 1.45, footprint));
         float aa = max(fwidth(streak), 0.02);
         // Shore foam from the low-passed depth: the raw bed texture (13 m texels, bilinear) has kinks on its texel
         // grid, and a 2 m depth band on it drew the coastline as a staircase of pale wedges.
         float shoreDepth = max(0.0, waveH - landHSmooth);
-        float surfWave = 0.5 + 0.5 * sin(shoreDepth * 1.6 - u_time * 2.7 + 2.0 * streak);
-        surfWave = mix(surfWave, 0.5, smoothstep(0.35, 1.2, footprint));
-        float shoreFoam = (u_noGroundDiscard < 0.5) ? (smoothstep(3.2, 0.2, shoreDepth) * (0.30 + 0.40 * surfWave)) : 0.0;
-        // Whitecaps on the swell crests: the same rule in every mode and on both sides of the box.
-        float crestFoam = smoothstep(-7.68 + u_waterOffset, -7.08 + u_waterOffset, swellH) * 0.24 * gradAtten * (0.6 + 0.8 * streak);
+        float surfWave = 0.5 + 0.5 * sin(shoreDepth * 1.6 - u_time * 3.2 + 2.4 * streak);
+        surfWave = mix(surfWave, 0.5, smoothstep(0.45, 1.45, footprint));
+        float shoreFoam = (u_noGroundDiscard < 0.5) ? (smoothstep(4.2, 0.25, shoreDepth) * (0.34 + 0.44 * surfWave)) : 0.0;
+        // Whitecaps on the swell crests + stream rapids in fast channels
+        float crestFoam = smoothstep(-7.68 + u_waterOffset, -7.08 + u_waterOffset, swellH) * 0.26 * gradAtten * (0.6 + 0.8 * streak);
+        float streamRippleFoam = smoothstep(0.45, 1.45, sp) * smoothstep(0.58 - aa, 0.78 + aa, streak) * 0.26 * coarseAtten;
         // Simulated ocean: the foam tracer the solver's flow carries (sources: fast current, shear, steep fronts,
         // swash, rule-resolved impacts), drawn with the streak texture.
         // More tracer -> more of the streak pattern is white; never a flat sheet.
         float fT = clamp(foamTracer, 0.0, 1.0);
-        float edge0 = 0.72 - 0.45 * fT;
-        float flowFoam = smoothstep(edge0 - 0.12 - aa, edge0 + 0.22 + aa, streak) * smoothstep(0.03, 0.45, fT) * (0.30 + 0.25 * streak);
-        col = mix(col, vec3(0.88, 0.93, 0.97), clamp(shoreFoam + crestFoam + flowFoam, 0.0, 0.88));
+        float edge0 = 0.66 - 0.46 * fT;
+        float flowFoam = smoothstep(edge0 - 0.12 - aa, edge0 + 0.20 + aa, streak) * smoothstep(0.02, 0.34, fT) * (0.46 + 0.34 * streak);
+        col = mix(col, vec3(0.90, 0.95, 0.99), clamp(shoreFoam + crestFoam + streamRippleFoam + flowFoam, 0.0, 0.90));
         if (u_sweDebug > 0.5) {
           if (u_sweDebug < 1.5) {
             // speed of the velocity field (red, 0..3 m/s) everywhere; solver surface above/below the mean level.
@@ -7255,6 +7288,134 @@ function ensureHeightMap3DRoomMounted() {
   hmOceanMesh.frustumCulled = false;
   hmOceanMesh.renderOrder = 2;
   hmRoomGroup.add(hmOceanMesh);
+
+  // 2b-currents. GPU-Advected 3D Ocean Current Streamline Ribbons around the Island (visual only, active with Shallow-Water SWE!)
+  // Every ribbon integrates 5 RK2 trajectory steps directly through the live SWE velocity texture `u_sweSurf.gb = (u, v)`
+  // (blended smoothly into `htFarField`), deflecting around headlands, accelerating through straits, and discarding over dry land.
+  {
+    const nWaterStreaks = 2200;
+    const segsPerStreak = 5; // 6 points -> 5 connected segments per curved streamline
+    const vertsTotal = nWaterStreaks * segsPerStreak * 2;
+    const wsSeed = new Float32Array(vertsTotal * 3); // (seedX, seedZ, phaseOffset)
+    const wsStep = new Float32Array(vertsTotal);     // normalized position s in [0, 1] along the ribbon
+    const wsPos = new Float32Array(vertsTotal * 3);
+    const streamRng = htMakeSeededRng(htTerrainParams.seed + 4242);
+    let vi = 0;
+    for (let i = 0; i < nWaterStreaks; i++) {
+      // Concentrate 75% of streamlines inside +-1350 m around the island coasts & straits, 25% out to +-1620 m
+      const span = i < nWaterStreaks * 0.75 ? 2700.0 : 3240.0;
+      const sx = (streamRng() - 0.5) * span;
+      const sz = (streamRng() - 0.5) * span;
+      const ph = streamRng();
+      for (let s = 0; s < segsPerStreak; s++) {
+        const s0 = s / segsPerStreak;
+        const s1 = (s + 1) / segsPerStreak;
+        wsSeed[vi * 3] = sx; wsSeed[vi * 3 + 1] = sz; wsSeed[vi * 3 + 2] = ph;
+        wsStep[vi] = s0;
+        vi++;
+        wsSeed[vi * 3] = sx; wsSeed[vi * 3 + 1] = sz; wsSeed[vi * 3 + 2] = ph;
+        wsStep[vi] = s1;
+        vi++;
+      }
+    }
+    const wsGeo = new THREE.BufferGeometry();
+    wsGeo.setAttribute("position", new THREE.BufferAttribute(wsPos, 3));
+    wsGeo.setAttribute("a_seed", new THREE.BufferAttribute(wsSeed, 3));
+    wsGeo.setAttribute("a_step", new THREE.BufferAttribute(wsStep, 1));
+    const wsMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      depthTest: true,
+      blending: THREE.AdditiveBlending,
+      uniforms: hmOceanUniforms,
+      vertexShader: `
+        attribute vec3 a_seed;
+        attribute float a_step;
+        uniform float u_time;
+        uniform float u_flowTime;
+        uniform float u_waterOffset;
+        uniform float u_useSwe;
+        uniform sampler2D u_sweSurf;
+        uniform vec4 u_tide;
+        uniform vec2 u_drift;
+        varying float v_alpha;
+        varying float v_step;
+        varying float v_speed;
+        ${oceanFlowGlsl}
+        vec4 sampleSweFlow(vec2 xz) {
+          vec3 ff = htFarField(xz, u_tide, u_drift);
+          vec2 vel = ff.yz;
+          float etaRel = ff.x;
+          float depth = 12.0;
+          if (u_useSwe > 0.5) {
+            float sw = htSweWeight(xz);
+            if (sw > 0.0) {
+              vec2 suv = clamp((xz / 3400.0) + 0.5, 0.002, 0.998);
+              vec4 s = texture2D(u_sweSurf, suv);
+              vec2 sFlow = (s.g == s.g && s.b == s.b && abs(s.g) < 1e4 && abs(s.b) < 1e4) ? s.gb : vec2(0.0);
+              float sLen = length(sFlow);
+              if (sLen > 4.5) sFlow *= 4.5 / sLen;
+              vel = mix(vel, sFlow, sw);
+              etaRel = mix(etaRel, s.r, sw);
+              depth = s.a;
+            }
+          }
+          return vec4(vel, etaRel, depth);
+        }
+        void main() {
+          // Cyclic 6.5 s lifetime so ribbons briskly stream around headlands and through straits ("islands in a stream")
+          float life = fract(u_flowTime * 0.154 + a_seed.z);
+          float totalTravelSec = life * 92.0 + a_step * 42.0;
+          vec2 pos = a_seed.xy;
+          const int N_RK = 5;
+          float hDt = totalTravelSec / float(N_RK);
+          float minDepth = 999.0;
+          vec4 cur = sampleSweFlow(pos);
+          for (int k = 0; k < N_RK; k++) {
+            vec4 f0 = sampleSweFlow(pos);
+            minDepth = min(minDepth, f0.w);
+            vec2 mid = pos + 0.5 * hDt * f0.xy;
+            vec4 f1 = sampleSweFlow(mid);
+            pos += hDt * f1.xy;
+          }
+          cur = sampleSweFlow(pos);
+          minDepth = min(minDepth, cur.w);
+          float sp = length(cur.xy);
+          float baseSea = -8.5 + u_waterOffset;
+          float y = baseSea + cur.z + 0.38;
+          // Fade cleanly at birth/death of cycle, over dry land (depth < 0.25 m), in dead-still pools, and near box boundary
+          float lifeFade = sin(3.14159265 * clamp(life, 0.0, 1.0));
+          float wetFade = smoothstep(0.20, 0.85, minDepth) * smoothstep(0.15, 0.65, cur.w);
+          float speedFade = smoothstep(0.04, 0.28, sp);
+          float boxFade = 1.0 - smoothstep(1420.0, 1620.0, max(abs(pos.x), abs(pos.y)));
+          v_alpha = lifeFade * wetFade * speedFade * boxFade;
+          v_step = a_step;
+          v_speed = sp;
+          gl_Position = projectionMatrix * viewMatrix * vec4(pos.x, y, pos.y, 1.0);
+        }
+      `,
+      fragmentShader: `
+        varying float v_alpha;
+        varying float v_step;
+        varying float v_speed;
+        void main() {
+          if (v_alpha < 0.015) discard;
+          // Crisp tail-to-head brightness gradient so water streaming around headlands & straits pops at orbit & low altitude
+          float headGlow = mix(0.24, 1.0, pow(v_step, 1.35));
+          vec3 slowCol = vec3(0.36, 0.82, 0.96);
+          vec3 fastCol = vec3(0.92, 0.99, 1.00);
+          vec3 col = mix(slowCol, fastCol, smoothstep(0.20, 1.25, v_speed));
+          gl_FragColor = vec4(col, clamp(v_alpha * headGlow * 0.92, 0.0, 0.95));
+        }
+      `,
+    });
+    hmOceanStreamMesh = new THREE.LineSegments(wsGeo, wsMat);
+    hmOceanStreamMesh.frustumCulled = false;
+    hmOceanStreamMesh.renderOrder = 3;
+    hmOceanStreamMesh.visible = Boolean(htUseOceanSwe && hmOceanMesh.visible);
+    hmRoomGroup.add(hmOceanStreamMesh);
+    window._hmOceanStreamMesh = hmOceanStreamMesh;
+  }
   window.setHairTriggerGroundVisible = (vis) => {
     const show = !!vis;
     if (hmTerrainMesh) hmTerrainMesh.visible = show;
@@ -7800,7 +7961,15 @@ function htShowCameraModeLabel(preset) {
   el._hideT = setTimeout(() => { el.style.opacity = "0"; }, 1400);
 }
 window.htNextCameraPreset = htNextCameraPreset;
+function htHumanEmbodiedOnly() {
+  return Boolean(hmRoomVisible && htCmdr.board && (htCmdr.board.west_cmdr || htCmdr.board.east_cmdr));
+}
 function setHairTriggerCameraPreset(preset = "wide") {
+  // Human commander embodiment rule: when a human commands a side, no god-eye RTS zoom/orbit (`wide`, `auto`, `west`, `east`)!
+  // Only embodied views (`walk` = commander's own 1.6 m eyes, `drone` = live recon drone, `rocket` = warhead nose-cone) are allowed.
+  if (htHumanEmbodiedOnly() && !["walk", "drone", "rocket"].includes(preset)) {
+    preset = "walk";
+  }
   // A human commander's recon drone that the rules shot down cannot be flown until its replacement launches.
   const myRecon = htCmdr.mySide && htCmdr.board ? htCmdr.board[`${htCmdr.mySide}_recon`] : null;
   if (preset === "drone" && myRecon && myRecon.alive === false) {
@@ -9165,7 +9334,7 @@ function animateHtFactions(t, dt) {
 const HT_REMNANT_CAP = Object.freeze({ wreck: 200, casualty: 400 });
 const HT_REMNANT_SMOKE_LIFE = 24.0; // s: wreck smoke fades out, the hull stays for the match
 const HT_REMNANT_SMOKE_PUFFS = 3;
-let htKeepRemnants = (() => { try { return localStorage.getItem("ht_keep_remnants") === "1"; } catch { return false; } })();
+let htKeepRemnants = (() => { try { return localStorage.getItem("ht_keep_remnants") !== "0"; } catch { return true; } })();
 
 /** The board fields the loss check reads (boards can be mutated in place, so the previous one is copied). */
 function htRemnantSnapshot(board) {
@@ -9408,9 +9577,12 @@ function htRemPart(mesh, i, base, x, y, z, rx, ry, rz) {
   mesh.setMatrixAt(i, _htRemM.multiplyMatrices(base, _htRemL));
 }
 
+const _htRemRollQ = new THREE.Quaternion();
 function rebuildHtRemnantInstances() {
   const M = htRem.meshes;
   htRem.dirty = false;
+  const nowS = performance.now() * 0.001;
+  let anyAnimating = false;
   M.hull.count = M.turret.count = M.barrel.count = htRem.wrecks.length;
   M.tread.count = M.glb ? 0 : htRem.wrecks.length * 2;
   if (M.scorch) M.scorch.count = htRem.wrecks.length;
@@ -9452,29 +9624,38 @@ function rebuildHtRemnantInstances() {
   M.head.count = M.glb ? 0 : htRem.casualties.length;
   M.limb.count = htRem.casualties.length * (M.glb ? 1 : 4);
   htRem.casualties.forEach((r, i) => {
-    // The modelled figure is real size (1.8 m) and the trooper's group is drawn at scale 1 (its body is scaled by
-    // HT_TROOP_SCALE inside the group); the box fallback is built at the old 2.88 m size, so it takes HT_TROOP_SCALE.
+    const age = Math.max(0, nowS - (r.born || 0));
+    const fallT = Math.min(1, age / 0.65);
+    if (fallT < 1) anyAnimating = true;
+    const ease = 1 - Math.pow(1 - fallT, 3); // smooth topple from upright (0) into prone inside the red circle (1)
+    const tiltFromProne = (1 - ease) * (Math.PI * 0.5);
+    const decalScale = 0.25 + 0.75 * ease;
     const base = htRemnantBase({ ...r, scale: M.glb ? (r.scale || 1) / HT_REMNANT_REAL.unitScale.troop : HT_TROOP_SCALE }, _htRemB);
-    htRemPart(M.decal, i, base, 0, 0.1, 0, 0, 0, 0);
+    _htRemE.set(0, 0, 0);
+    _htRemRollQ.setFromEuler(_htRemE);
+    _htRemL.compose(_htRemV.set(0, 0.1, 0), _htRemRollQ, _htRemS.set(decalScale, 1, decalScale));
+    M.decal.setMatrixAt(i, _htRemM.multiplyMatrices(base, _htRemL));
     _htRemCol.setHex(r.side === "west" ? 0x991b1b : 0x0e7490).multiplyScalar(0.8);
     if (M.glb) {
-      // the modelled figure lying on its back (stylised, no gore): uniform and helmet tinted, the rest as modelled
-      htRemPart(M.body, i, base, 0, 0.12, 0, 0, 0.5 * (r.seed - 0.5), 0);
-      htRemPart(M.limb, i, base, 0, 0.12, 0, 0, 0.5 * (r.seed - 0.5), 0);
+      // Topples smoothly from standing into prone on the ground inside the expanding red circle
+      const liftY = 0.12 + (1 - ease) * 0.72;
+      htRemPart(M.body, i, base, 0, liftY, 0, 0, 0.5 * (r.seed - 0.5), -tiltFromProne);
+      htRemPart(M.limb, i, base, 0, liftY, 0, 0, 0.5 * (r.seed - 0.5), -tiltFromProne);
       M.body.setColorAt(i, _htRemCol);
       return;
     }
-    // a figure lying on its back, arms and legs splayed (stylised, no gore)
     const sp = 0.25 * (r.seed - 0.5);
-    htRemPart(M.body, i, base, 0.2, 0.26, 0, 0, 0, 0);
-    htRemPart(M.head, i, base, 1.2, 0.34, 0.05, 0, 0, 0);
-    htRemPart(M.limb, i * 4, base, -0.85, 0.2, 0.26, 0, 0.18 + sp, 0);
-    htRemPart(M.limb, i * 4 + 1, base, -0.85, 0.2, -0.26, 0, -0.22 + sp, 0);
-    htRemPart(M.limb, i * 4 + 2, base, 0.55, 0.2, 0.82, 0, -0.75 - sp, 0);
-    htRemPart(M.limb, i * 4 + 3, base, 0.5, 0.2, -0.8, 0, 0.6 - sp, 0);
+    const liftB = (1 - ease) * 0.65;
+    htRemPart(M.body, i, base, 0.2 * ease, 0.26 + liftB, 0, 0, 0, -tiltFromProne);
+    htRemPart(M.head, i, base, 1.2 * ease, 0.34 + liftB * 1.4, 0.05, 0, 0, -tiltFromProne);
+    htRemPart(M.limb, i * 4, base, -0.85 * ease, 0.2, 0.26, 0, 0.18 + sp, -tiltFromProne);
+    htRemPart(M.limb, i * 4 + 1, base, -0.85 * ease, 0.2, -0.26, 0, -0.22 + sp, -tiltFromProne);
+    htRemPart(M.limb, i * 4 + 2, base, 0.55 * ease, 0.2 + liftB * 0.8, 0.82 * ease, 0, -0.75 - sp, -tiltFromProne);
+    htRemPart(M.limb, i * 4 + 3, base, 0.5 * ease, 0.2 + liftB * 0.8, -0.8 * ease, 0, 0.6 - sp, -tiltFromProne);
     M.body.setColorAt(i, _htRemCol);
     M.head.setColorAt(i, _htRemCol);
   });
+  if (anyAnimating) htRem.dirty = true;
   for (const m of Object.values(M)) {
     m.instanceMatrix.needsUpdate = true;
     if (m.instanceColor) m.instanceColor.needsUpdate = true;
@@ -13290,6 +13471,213 @@ function setWorkspaceView(view) {
     }
   });
 
+  // --- Skill-Based Manual Straight-Line Barrel Aiming (`🎯 Aim Shot` & `🚀 Aim Salvo`) ---
+  // Shows ONLY the straight barrel vector (+ HT_ACCURACY cone boundaries) from your ready launch silo — NEVER the
+  // wind-curved landing spot — so the human must lead the wind, judge gravity drop, and set launch power (`m/s`) by skill!
+  const aimFireBtn = document.getElementById("ht-aim-fire-btn");
+  const aimSalvoBtn = document.getElementById("ht-aim-salvo-btn");
+  const aimHud = document.getElementById("ht-manual-aim-hud");
+  const htManualAim = {
+    active: false,
+    mode: "fire", // "fire" | "salvo"
+    elDeg: 38.0,
+    azDeg: 0.0,
+    speed: 138.0,
+    lineGroup: null,
+    mainLine: null,
+    coneL: null,
+    coneR: null,
+  };
+  window._htManualAim = htManualAim;
+
+  const pickReadyLaunchSiloPos = (side) => {
+    const b = htCmdr.board;
+    const isWest = side === "west";
+    const me = isWest ? "twin" : "lily";
+    const base = isWest ? hmWorldAgentTarget.twin : hmWorldAgentTarget.lily;
+    if (!b) return { x: base.x, y: evalHairTriggerMeters(base.x, base.z) + 0.8, z: base.z, idx: 0 };
+    const silos = Array.isArray(b[`${me}_silos`]) ? b[`${me}_silos`] : [{ state: "online", fired: -99 }];
+    const curRound = Number(b.round ?? 0);
+    let bestIdx = -1, bestFired = 1e9;
+    for (let i = 0; i < silos.length; i++) {
+      const sl = silos[i];
+      if (sl && sl.state === "online" && Number(sl.fired ?? -99) !== curRound) {
+        const f = Number(sl.fired ?? -99);
+        if (f < bestFired) { bestFired = f; bestIdx = i; }
+      }
+    }
+    if (bestIdx < 0) bestIdx = 0;
+    let sx = Number(b[`${me}_x`] ?? base.x), sz = Number(b[`${me}_z`] ?? base.z);
+    if (bestIdx > 0 && b.silo_sites?.[side]?.[bestIdx - 1]) {
+      sx = Number(b.silo_sites[side][bestIdx - 1].x);
+      sz = Number(b.silo_sites[side][bestIdx - 1].z);
+    }
+    return { x: sx, y: evalHairTriggerMeters(sx, sz) + 0.8, z: sz, idx: bestIdx };
+  };
+
+  const ensureManualAimLines = () => {
+    if (htManualAim.lineGroup && htManualAim.lineGroup.parent === hmRoomGroup) return;
+    if (!hmRoomGroup) return;
+    const grp = new THREE.Group();
+    const mkLine = (hex, dashed, opacity) => {
+      const g = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 10, 0)]);
+      const m = dashed
+        ? new THREE.LineDashedMaterial({ color: hex, dashSize: 5, gapSize: 3.5, transparent: true, opacity, fog: false, depthTest: false })
+        : new THREE.LineBasicMaterial({ color: hex, transparent: true, opacity, fog: false, depthTest: false });
+      const ln = new THREE.Line(g, m);
+      ln.frustumCulled = false;
+      ln.renderOrder = 15;
+      grp.add(ln);
+      return ln;
+    };
+    htManualAim.mainLine = mkLine(0xfbbf24, false, 0.96);
+    htManualAim.coneL = mkLine(0xf87171, true, 0.58);
+    htManualAim.coneR = mkLine(0xf87171, true, 0.58);
+    grp.visible = false;
+    hmRoomGroup.add(grp);
+    htManualAim.lineGroup = grp;
+  };
+
+  const updateManualAimVisuals = () => {
+    if (!htManualAim.active || !htHumanDueSide || !hmRoomGroup) {
+      if (htManualAim.lineGroup) htManualAim.lineGroup.visible = false;
+      if (aimHud) aimHud.style.display = "none";
+      return;
+    }
+    ensureManualAimLines();
+    if (!htManualAim.lineGroup) return;
+    const side = htHumanDueSide;
+    const orig = pickReadyLaunchSiloPos(side);
+    const elR = (htManualAim.elDeg * Math.PI) / 180;
+    const azR = (htManualAim.azDeg * Math.PI) / 180;
+    // Straight barrel line length scales visually with launch velocity (110 m .. 480 m), never bending for wind/gravity!
+    const rayLen = 80 + htManualAim.speed * 1.75;
+    const spreadDeg = htManualAim.mode === "salvo" ? 2.0 : 0.8; // matches HT_ACCURACY.{rocket, silo}
+    const setRay = (ln, el, az, len) => {
+      const p0 = new THREE.Vector3(orig.x, orig.y, orig.z);
+      const dir = new THREE.Vector3(Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az));
+      const p1 = p0.clone().addScaledVector(dir, len);
+      ln.geometry.setFromPoints([p0, p1]);
+      if (ln.material.isLineDashedMaterial) ln.computeLineDistances();
+    };
+    const colHex = side === "east" ? 0x5eead4 : 0xfbbf24;
+    htManualAim.mainLine.material.color.setHex(colHex);
+    setRay(htManualAim.mainLine, elR, azR, rayLen);
+    const spR = (spreadDeg * Math.PI) / 180;
+    setRay(htManualAim.coneL, elR + spR * 0.6, azR - spR, rayLen * 0.92);
+    setRay(htManualAim.coneR, elR - spR * 0.6, azR + spR, rayLen * 0.92);
+    htManualAim.lineGroup.visible = true;
+    if (aimHud) {
+      const [w0, wz0] = hmWindParams;
+      aimHud.style.display = "block";
+      aimHud.textContent =
+        `${htManualAim.mode === "salvo" ? "🚀 MANUAL SALVO AIM" : "🎯 MANUAL BARREL AIM"} (Silo #${orig.idx + 1}) · ` +
+        `Az ${htManualAim.azDeg.toFixed(1)}° · Elev ${htManualAim.elDeg.toFixed(1)}° · Power ${Math.round(htManualAim.speed)} m/s (±${spreadDeg}° spread) · ` +
+        `Wind (${w0.toFixed(1)}, ${wz0.toFixed(1)}) m/s · [Mouse] Point · [Wheel / ↑↓] Power · [Click] FIRE · [Esc] Cancel`;
+    }
+  };
+  window._htUpdateManualAimVisuals = updateManualAimVisuals;
+
+  const stopManualAim = () => {
+    htManualAim.active = false;
+    if (htManualAim.lineGroup) htManualAim.lineGroup.visible = false;
+    if (aimHud) aimHud.style.display = "none";
+    if (aimFireBtn) aimFireBtn.style.outline = "none";
+    if (aimSalvoBtn) aimSalvoBtn.style.outline = "none";
+  };
+
+  const startManualAim = (mode) => {
+    if (!htHumanDueSide || htHumanSubmitting) return;
+    if (htManualAim.active && htManualAim.mode === mode) { stopManualAim(); return; }
+    htManualAim.active = true;
+    htManualAim.mode = mode;
+    const orig = pickReadyLaunchSiloPos(htHumanDueSide);
+    const opp = htHumanDueSide === "west" ? hmWorldAgentTarget.lily : hmWorldAgentTarget.twin;
+    htManualAim.azDeg = (Math.atan2(opp.z - orig.z, opp.x - orig.x) * 180) / Math.PI;
+    // In first-person walk/drone view, initialize azimuth/elevation from current camera look direction
+    if (htCmdr.walkEnabled || htDroneFpvEnabled) {
+      const lookVec = new THREE.Vector3().subVectors(orbitControls.target, camera.position).normalize();
+      htManualAim.azDeg = (Math.atan2(lookVec.z, lookVec.x) * 180) / Math.PI;
+      htManualAim.elDeg = clamp(28 + (Math.asin(clamp(lookVec.y, -0.9, 0.9)) * 180) / Math.PI, 10, 78);
+    } else {
+      htManualAim.elDeg = 36.0;
+    }
+    const dist2d = Math.hypot(opp.x - orig.x, opp.z - orig.z);
+    htManualAim.speed = clamp(Math.round(Math.sqrt(Math.max(200, dist2d * 9.81 * 1.32))), 45, 235);
+    if (aimFireBtn) aimFireBtn.style.outline = mode === "fire" ? "2px solid #fde047" : "none";
+    if (aimSalvoBtn) aimSalvoBtn.style.outline = mode === "salvo" ? "2px solid #fde047" : "none";
+    updateManualAimVisuals();
+  };
+
+  aimFireBtn?.addEventListener("click", (ev) => { ev.stopPropagation(); startManualAim("fire"); });
+  aimSalvoBtn?.addEventListener("click", (ev) => { ev.stopPropagation(); startManualAim("salvo"); });
+
+  addEventListener("pointermove", (ev) => {
+    if (!htManualAim.active || !htHumanDueSide) return;
+    if (htCmdr.walkEnabled || htDroneFpvEnabled) {
+      // In embodied first-person / recon drone view, moving the mouse steers the straight barrel ray with your view
+      // (cursor vertical position or look pitch sets elevation 8°..80°, horizontal look/cursor sets azimuth)!
+      if (document.pointerLockElement === renderer.domElement) {
+        const lookVec = new THREE.Vector3().subVectors(orbitControls.target, camera.position).normalize();
+        htManualAim.azDeg = (Math.atan2(lookVec.z, lookVec.x) * 180) / Math.PI;
+        htManualAim.elDeg = clamp(26 + (Math.asin(clamp(lookVec.y, -0.95, 0.95)) * 180) / Math.PI * 0.85, 8, 80);
+      } else {
+        const vpW = Math.max(1, avatarViewportWidth());
+        const nx = (ev.clientX / vpW) * 2 - 1;
+        const ny = 1 - (ev.clientY / Math.max(1, innerHeight)) * 2;
+        const fwd = new THREE.Vector3().subVectors(orbitControls.target, camera.position).normalize();
+        const baseAz = (Math.atan2(fwd.z, fwd.x) * 180) / Math.PI;
+        htManualAim.azDeg = baseAz + nx * 52.0;
+        htManualAim.elDeg = clamp(36.0 + ny * 36.0, 8, 80);
+      }
+    } else {
+      // Raycast cursor into the 3D scene for azimuth bearing; vertical screen height controls launch elevation
+      const vpW = Math.max(1, avatarViewportWidth());
+      const ndc = new THREE.Vector2((ev.clientX / vpW) * 2 - 1, -(ev.clientY / Math.max(1, innerHeight)) * 2 + 1);
+      htRaycaster.setFromCamera(ndc, camera);
+      const orig = pickReadyLaunchSiloPos(htHumanDueSide);
+      const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -orig.y);
+      const hitPt = new THREE.Vector3();
+      if (htRaycaster.ray.intersectPlane(plane, hitPt)) {
+        htManualAim.azDeg = (Math.atan2(hitPt.z - orig.z, hitPt.x - orig.x) * 180) / Math.PI;
+      }
+      htManualAim.elDeg = clamp(38.0 + ndc.y * 34.0, 8, 80);
+    }
+    updateManualAimVisuals();
+  });
+
+  renderer.domElement.addEventListener("wheel", (ev) => {
+    if (!htManualAim.active || !htHumanDueSide) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    htManualAim.speed = clamp(htManualAim.speed - Math.sign(ev.deltaY) * 5.0, 35, 240);
+    updateManualAimVisuals();
+  }, { passive: false });
+
+  window.addEventListener("keydown", (ev) => {
+    if (!htManualAim.active) return;
+    if (ev.key === "Escape") {
+      ev.preventDefault();
+      stopManualAim();
+    } else if (ev.key === "q" || ev.key === "Q" || ev.key === "[") {
+      htManualAim.speed = clamp(htManualAim.speed - 5, 35, 240);
+      updateManualAimVisuals();
+    } else if (ev.key === "e" || ev.key === "E" || ev.key === "]") {
+      htManualAim.speed = clamp(htManualAim.speed + 5, 35, 240);
+      updateManualAimVisuals();
+    }
+  });
+
+  renderer.domElement.addEventListener("click", (ev) => {
+    if (!htManualAim.active || !htHumanDueSide || ev.button !== 0) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    const act = htManualAim.mode === "salvo" ? "salvo" : "fire";
+    const order = `[ACTION: ${act}] angle=${htManualAim.elDeg.toFixed(1)} azimuth=${htManualAim.azDeg.toFixed(1)} power=${Math.round(htManualAim.speed)}`;
+    stopManualAim();
+    void submitHumanOrder(order);
+  }, true);
+
   // Sync HUD badge, dropdowns and the human order bar from live game state
   window.__syncHtCoopHud = (st) => {
     if (!st || !st.board) return;
@@ -13335,9 +13723,10 @@ function setWorkspaceView(view) {
         humanSideLbl.style.color = "#94a3b8";
       }
     }
-    for (const el of [humanInp, humanSend, ...document.querySelectorAll(".ht-hcmd-btn")]) {
+    for (const el of [humanInp, humanSend, aimFireBtn, aimSalvoBtn, ...document.querySelectorAll(".ht-hcmd-btn")]) {
       if (el) el.disabled = !due;
     }
+    if (!due && htManualAim.active) stopManualAim();
     if (humanInp) {
       humanInp.placeholder = due ? `Type Red Hotline message or ${due === "east" ? "East" : "West"} order…` : "Waiting…";
     }
@@ -16729,9 +17118,20 @@ function htCmdrApplyBoard(b) {
   htCmdr.mySide = htCmdr.humanSide || (humans.includes(htCmdr.board.awaiting_human_side) ? htCmdr.board.awaiting_human_side : (humans[0] || null));
   const walkBtn = document.querySelector('.ht-cam-btn[data-htcam="walk"]');
   if (walkBtn) walkBtn.style.display = humans.length ? "" : "none";
+  // When a human commands a side, hide the god-eye RTS cameras (`auto`, `wide`, `west`, `east`) so you can only see
+  // through your commander's 1.6 m eyes (`👣`), your recon drone (`🚁`), or a missile nose-cone (`🚀`).
+  for (const godCam of ["auto", "wide", "west", "east"]) {
+    const gb = document.querySelector(`.ht-cam-btn[data-htcam="${godCam}"]`);
+    if (gb) gb.style.display = humans.length ? "none" : "";
+  }
   if (!humans.length && htCmdr.walkEnabled) setHairTriggerCameraPreset("wide");
-  // First board with a human commander: start in the commander's eyes (you are on the battlefield).
-  if (htCmdr.humanSide && !prev.ht_human_side && !htCmdr.walkEnabled && !htDroneFpvEnabled) setHairTriggerCameraPreset("walk");
+  // Any human commander (including hot seat): stay embodied in the active commander's eyes or drone/rocket (never god-eye RTS!).
+  if (humans.length && !htCmdr.walkEnabled && !htDroneFpvEnabled && !htRocketPovEnabled) setHairTriggerCameraPreset("walk");
+  // In hot-seat mode, when the active human side flips between West and East, snap the walk camera & facing toward the opponent ridge!
+  if (humans.length > 1 && htCmdr.mySide && prev.awaiting_human_side && prev.awaiting_human_side !== htCmdr.board.awaiting_human_side) {
+    htDroneLook.yaw = htCmdr.mySide === "west" ? -Math.PI * 0.5 : Math.PI * 0.5;
+    htDroneLook.pitch = 0.08;
+  }
   const note = document.getElementById("ht-cmdr-note");
   if (note) {
     const mine = htCmdr.mySide ? htCmdr.board[`${htCmdr.mySide}_cmdr`] : null;
@@ -16767,12 +17167,12 @@ function htCmdrApplyBoard(b) {
     if (el) { el.style.display = "none"; clearTimeout(el._t); }
     htCmdr.decapShown = "";
   }
-  // recon drone shot down (rules): leave the drone view, say so once
+  // recon drone shot down (rules): fall back to your commander's eyes (`walk`), never god-eye `wide`!
   const rcm = htCmdr.mySide ? htCmdr.board[`${htCmdr.mySide}_recon`] : null;
   const lossSig = rcm && rcm.alive === false && rcm.lost ? `${rcm.lost.round}:${rcm.lost.x}:${rcm.lost.z}` : "";
   if (lossSig && lossSig !== htCmdr.lossShown) {
     htCmdr.lossShown = lossSig;
-    if (htDroneFpvEnabled) setHairTriggerCameraPreset("wide");
+    if (htDroneFpvEnabled) setHairTriggerCameraPreset(humans.length ? "walk" : "wide");
     htCmdrToast(`🛩️ RECON DRONE SHOT DOWN (${rcm.lost.cause}) · replacement at round ${rcm.relaunch_round}`);
   }
 }

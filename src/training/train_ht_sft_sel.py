@@ -15,6 +15,7 @@ import argparse
 import json
 import os
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -38,9 +39,28 @@ def load_params(path: str) -> dict[str, np.ndarray]:
 
 
 def save_params(params: dict[str, np.ndarray], path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp.npz")
     np.savez(tmp, **{f"p::{k}": np.asarray(v, dtype=np.float32) for k, v in params.items()})
     os.replace(tmp, path)
+
+
+def configure_fast_shm_tempdir(param_count: int) -> None:
+    """Use Linux `/dev/shm` RAM disk for Sel2MetalBpeRunner's temporary `.npz` handoff whenever free RAM permits."""
+    shm = Path("/dev/shm")
+    if not shm.is_dir() or not os.access(shm, os.W_OK):
+        return
+    try:
+        st = os.statvfs(shm)
+        free_bytes = st.f_bavail * st.f_frsize
+        # Need ~2.2x (params + opt_m + opt_v) in float32 for concurrent in.npz + out.npz
+        needed_bytes = int(param_count * 4 * 3 * 2.3) + (512 << 20)
+        if free_bytes >= needed_bytes:
+            os.environ["TMPDIR"] = str(shm)
+            tempfile.tempdir = str(shm)
+            print(f"[sel-sft] using RAM disk {shm} for sel2metal chunk handoff ({free_bytes / (1024**3):.1f} GiB free)", flush=True)
+    except Exception:
+        pass
 
 
 def make_batch(rows: list[dict], L: int) -> SelGameBatch:
@@ -65,7 +85,7 @@ def main() -> None:
     ap.add_argument("--data", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--steps", type=int, default=1500)
-    ap.add_argument("--chunk-steps", type=int, default=50)
+    ap.add_argument("--chunk-steps", type=int, default=500)
     ap.add_argument("--batch", type=int, default=16)
     ap.add_argument("--lr", type=float, default=3e-5)
     ap.add_argument("--backend", default="metal-f32")
@@ -81,7 +101,16 @@ def main() -> None:
     spec = SelBpeSpec(name="lily85m_ht", L=params["posenc0.P"].shape[0], DM=dm, NH=nh, DK=dk,
                       DH=params["ffn0.W1"].shape[0], NL=nl, V=params["embed0.Em"].shape[0], batch=args.batch)
     print(f"[sel-sft] spec {spec} params={spec.param_count:,} backend={args.backend} rows={len(rows)}", flush=True)
+    configure_fast_shm_tempdir(spec.param_count)
     runner = Sel2MetalBpeRunner(spec, params, backend=args.backend, alpha_sft=1.0)
+    # Sel2MetalBpeRunner in emergent-inference only checks `backend == "metal-f32"` for float32 state_dtype;
+    # enforce float32 parameter + Adam moment arrays for any `*-f32` / `cuda-tc` backend too so 1.61B chunks
+    # serialize at ~19 GB instead of ~39 GB on Colab disks.
+    if ("f32" in args.backend or "cuda-tc" in args.backend) and getattr(runner, "state_dtype", None) != np.float32:
+        runner.state_dtype = np.float32
+        runner.params = {k: np.asarray(v, dtype=np.float32) for k, v in runner.params.items()}
+        runner.opt_m = {k: np.asarray(v, dtype=np.float32) for k, v in runner.opt_m.items()}
+        runner.opt_v = {k: np.asarray(v, dtype=np.float32) for k, v in runner.opt_v.items()}
 
     done, t0 = 0, time.time()
     chunk_rows = args.chunk_steps * args.batch
@@ -96,8 +125,7 @@ def main() -> None:
               f"chunk {time.time()-t1:.0f}s total {time.time()-t0:.0f}s", flush=True)
         if args.smoke:
             break
-        if done % (args.chunk_steps * 5) == 0 or done >= args.steps:
-            save_params(runner.params, Path(args.out))
+        save_params(runner.params, Path(args.out))
     save_params(runner.params, Path(args.out))
     print(f"[sel-sft] saved {args.out}", flush=True)
 

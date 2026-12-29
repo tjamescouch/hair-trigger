@@ -1528,7 +1528,19 @@ export function parseHairTriggerOrder(spokenText) {
     const mapped = aliasMap[rawAct];
     if (mapped) {
       const cd = HT_COORD_KINDS.has(mapped) ? _htExtractCoords(low) : null;
-      return { kind: mapped, valid: mapped !== "reject_diplomacy", negated: mapped === "reject_diplomacy", ...(cd ? { coords: cd } : {}) };
+      const mAngT = /(?:angle|elev(?:ation)?)\s*[:=]?\s*(-?\d+(?:\.\d+)?)/i.exec(low);
+      const mAzT = /(?:azimuth|az|bearing|heading)\s*[:=]?\s*(-?\d+(?:\.\d+)?)/i.exec(low);
+      const mPowT = /(?:power|velocity|speed|force)\s*[:=]?\s*(\d+(?:\.\d+)?)/i.exec(low);
+      const expC = (mAngT && mPowT)
+        ? { el: Number(mAngT[1]), az: mAzT ? Number(mAzT[1]) : null, spd: Number(mPowT[1]) }
+        : null;
+      return {
+        kind: mapped,
+        valid: mapped !== "reject_diplomacy",
+        negated: mapped === "reject_diplomacy",
+        ...(cd ? { coords: cd } : {}),
+        ...(expC ? { explicitCoords: expC } : {}),
+      };
     }
   }
 
@@ -2319,8 +2331,9 @@ export function setHairTriggerAimSolver(fn) {
  */
 export async function executeHairTriggerSideActionAsync(w, side, spokenText) {
   let precomputedAim = null;
-  if (_hairTriggerAsyncAimSolver && HT_SALVO_KINDS[parseHairTriggerOrder(spokenText).kind]) {
-    const plan = hairTriggerSalvoPlan(w, side, HT_SALVO_KINDS[parseHairTriggerOrder(spokenText).kind]);
+  const parsed0 = parseHairTriggerOrder(spokenText);
+  if (_hairTriggerAsyncAimSolver && HT_SALVO_KINDS[parsed0.kind] && !parsed0.explicitCoords) {
+    const plan = hairTriggerSalvoPlan(w, side, HT_SALVO_KINDS[parsed0.kind]);
     if (plan) {
       try {
         precomputedAim = await Promise.all(plan.shots.map((sh) => _hairTriggerAsyncAimSolver(sh.args)));
@@ -2328,8 +2341,8 @@ export async function executeHairTriggerSideActionAsync(w, side, spokenText) {
         precomputedAim = null;
       }
     }
-  } else if (_hairTriggerAsyncAimSolver) {
-    const args = hairTriggerAimArgs(w, side, parseHairTriggerOrder(spokenText));
+  } else if (_hairTriggerAsyncAimSolver && !parsed0.explicitCoords) {
+    const args = hairTriggerAimArgs(w, side, parsed0);
     if (args) {
       try {
         precomputedAim = await _hairTriggerAsyncAimSolver(args);
@@ -2635,9 +2648,30 @@ export function executeHairTriggerSideAction(w, side, spokenText, { precomputedA
     if (!plan) {
       return finalize(`${kindName}_no_silo`, -5, false, false, `⚠️ ${myLbl} ${kindName} Failed (-5 pts): no online silo is ready (none standing, or all fired this round).`);
     }
-    const aims = Array.isArray(precomputedAim) && precomputedAim.length === plan.n
-      ? precomputedAim
-      : plan.shots.map((sh) => solvePureSelArgminAim(...sh.args));
+    let aims;
+    if (parsed.explicitCoords) {
+      const elUse = parsed.explicitCoords.el;
+      const azUse = parsed.explicitCoords.az !== null
+        ? parsed.explicitCoords.az
+        : (Math.atan2(w[`${opp}_z`] - _htSiloPos(w, me, plan.shots[0].siloIdx).z, w[`${opp}_x`] - _htSiloPos(w, me, plan.shots[0].siloIdx).x) * 180) / Math.PI;
+      const spdUse = parsed.explicitCoords.spd;
+      // Skill-aimed manual salvo: every missile/rocket launches along your manually aimed straight barrel line
+      // plus deterministic multi-shot salvo pattern dispersion + HT_ACCURACY cannon spread (no auto-aim solver!).
+      aims = plan.shots.map((sh, idx) => {
+        const j = Math.floor(idx / Math.max(1, plan.ready.length));
+        const spiralAng = idx * 2.399963;
+        const spiralDeg = idx === 0 ? 0 : Math.min(1.8, 0.75 * Math.sqrt(j + 1));
+        return {
+          elDeg: elUse + Math.sin(spiralAng) * spiralDeg,
+          azDeg: azUse + Math.cos(spiralAng) * spiralDeg,
+          speed: spdUse,
+        };
+      });
+    } else {
+      aims = Array.isArray(precomputedAim) && precomputedAim.length === plan.n
+        ? precomputedAim
+        : plan.shots.map((sh) => solvePureSelArgminAim(...sh.args));
+    }
     for (let i = 0; i < aims.length; i++) aims[i] = _htFlyPerturbed(w, me, plan.shots[i].siloIdx, aims[i], plan.shots[i].args, mode === "rocket" ? "rocket" : "silo", i);
     if (mode === "rocket") w[`${me}_resources`] -= plan.n * F.rocketOre;
     else {
