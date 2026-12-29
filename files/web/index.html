@@ -47380,6 +47380,10 @@ await window.__KINDERA_BOOT_PROMISE__;
       <span style="font-size:10.5px;font-weight:600;color:#e2e8f0">☀️ Opt-In High-DPI Shadows &amp; Retina 2×</span>
       <input id="ht-ultra-gfx-chk" type="checkbox" aria-label="Opt-In High-DPI Soft Shadows and Retina 2x Resolution" style="accent-color:#fbbf24;cursor:pointer;margin:0;width:15px;height:15px" />
     </label>
+    <label title="Live 128×128×4 GPU semi-Lagrangian cloud tensor field (285m–595m MSL) advected and sheared every frame by Hair Trigger's 3D SEL wind vector field (wx, wy, wz) and its 2×2 velocity-gradient shear tensor ∇v, rendered via 3D raymarching with projected terrain shadows." style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 8px;margin-bottom:5px;border-radius:7px;background:rgba(14,34,52,.48);border:1px solid rgba(148,163,184,.28);cursor:pointer;user-select:none">
+      <span style="font-size:10.5px;font-weight:600;color:#e2e8f0">☁️ 3D Tensor Clouds (Wind-Sheared Field)</span>
+      <input id="ht-tensor-clouds-chk" type="checkbox" checked aria-label="3D Tensor Clouds" style="accent-color:#38bdf8;cursor:pointer;margin:0;width:15px;height:15px" />
+    </label>
     <label title="Procedural building surfaces written in SEL (StrataWeave): board-formed concrete, concrete block, corrugated steel and riveted plate, with bump normals from their SEL derivatives. Baked once on the GPU into textures; each textured surface then reads 6 textures per pixel. Off: plain colours." style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 8px;margin-bottom:5px;border-radius:7px;background:rgba(14,34,52,.48);border:1px solid rgba(148,163,184,.28);cursor:pointer;user-select:none">
       <span style="font-size:10.5px;font-weight:600;color:#e2e8f0">🧱 Building Textures (SEL Concrete &amp; Steel)</span>
       <input id="ht-building-tex-chk" type="checkbox" checked aria-label="Procedural SEL building textures" style="accent-color:#a3a3a3;cursor:pointer;margin:0;width:15px;height:15px" />
@@ -49260,6 +49264,11 @@ function applyHairTriggerPerfProfile({ fromGovernor = false, reasonText = "" } =
   if (ultraChk) ultraChk.checked = Boolean(htUseUltraGfx);
   const oceanSel = document.getElementById("ht-ocean-mode-select");
   if (oceanSel) oceanSel.value = htUseOceanSwe ? ((typeof window.htGetSweGrid === "function" && window.htGetSweGrid() === 512) ? "swe512" : "swe") : (htUseOceanPde ? "pde" : "analytic");
+  const tensorCloudsChk = document.getElementById("ht-tensor-clouds-chk");
+  if (tensorCloudsChk) {
+    tensorCloudsChk.checked = htUseTensorClouds;
+    tensorCloudsChk.addEventListener("change", () => { window.htSetTensorClouds(tensorCloudsChk.checked); });
+  }
   const buildingTexChk = document.getElementById("ht-building-tex-chk");
   if (buildingTexChk) buildingTexChk.checked = Boolean(htUseBuildingTextures);
   const nurbsChk = document.getElementById("ht-nurbs-terrain-chk");
@@ -50214,6 +50223,22 @@ const htSky = {
 };
 let hmCloudDeckGroup = null;
 let hmCloudTensorState = null;
+let htUseTensorClouds = (() => {
+  try { return localStorage.getItem("ht_tensor_clouds") !== "0"; } catch { return true; }
+})();
+window.htSetTensorClouds = (on) => {
+  htUseTensorClouds = Boolean(on);
+  try { localStorage.setItem("ht_tensor_clouds", htUseTensorClouds ? "1" : "0"); } catch {}
+  if (hmCloudDeckGroup) hmCloudDeckGroup.visible = htUseTensorClouds;
+  if (!htUseTensorClouds) {
+    htSky.useCloudTensor.value = 0.0;
+  } else if (hmCloudTensorState) {
+    htSky.useCloudTensor.value = 1.0;
+  }
+  const chk = typeof document !== "undefined" ? document.getElementById("ht-tensor-clouds-chk") : null;
+  if (chk) chk.checked = htUseTensorClouds;
+  return htUseTensorClouds;
+};
 function htInstallShaderSky(mat) {
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, {
@@ -50444,7 +50469,11 @@ function ensureHairTriggerCloudTensor() {
 
 window.stepHairTriggerCloudTensor = (timeSec, dtSec, w0, wz0, swirl = 2.8) => {
   htSky.wind3.value.set(w0, wz0, swirl);
-  if (!hmRoomVisible || renderer?.isHeadlessStub || renderer?.xr?.isPresenting) return;
+  if (hmCloudDeckGroup) hmCloudDeckGroup.visible = Boolean(htUseTensorClouds);
+  if (!htUseTensorClouds || !hmRoomVisible || renderer?.isHeadlessStub || renderer?.xr?.isPresenting) {
+    if (!htUseTensorClouds) htSky.useCloudTensor.value = 0.0;
+    return;
+  }
   const st = ensureHairTriggerCloudTensor();
   if (!st) return;
   const prevTarget = renderer.getRenderTarget();
@@ -52846,6 +52875,7 @@ function ensureHeightMap3DRoomMounted() {
   // 1c. True 3D World-Space Volumetric Cumulus Cloud Deck (345m & 475m MSL, wind-drifted, fly-through with FPV Drone!)
   if (!renderer.isHeadlessStub) {
     hmCloudDeckGroup = buildVolumetricCloudDeckGroup();
+    hmCloudDeckGroup.visible = Boolean(htUseTensorClouds);
     hmRoomGroup.add(hmCloudDeckGroup);
     window._hmCloudDeckGroup = hmCloudDeckGroup;
   }
@@ -61019,6 +61049,11 @@ function setWorkspaceView(view) {
     setTimeout(() => {
       if (htRealtimeRts) void window.htSetRealtimeRts(true);
     }, 120);
+  }
+  const tensorCloudsChk = document.getElementById("ht-tensor-clouds-chk");
+  if (tensorCloudsChk) {
+    tensorCloudsChk.checked = htUseTensorClouds;
+    tensorCloudsChk.addEventListener("change", () => { window.htSetTensorClouds(tensorCloudsChk.checked); });
   }
   const buildingTexChk = document.getElementById("ht-building-tex-chk");
   if (buildingTexChk) {

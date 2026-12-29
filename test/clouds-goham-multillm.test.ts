@@ -58,6 +58,7 @@ describe("Volumetric 3D Clouds, Go-Ham Default, WebGPU Default, Aim Clarity & LL
     assert.ok(html.includes("function buildVolumetricCloudDeckGroup("), "3D volumetric cloud deck builder present");
     assert.ok(html.includes("new THREE.BoxGeometry(spanXZ, boxH, spanXZ") && html.includes("clVolumetricDensity(") && html.includes("clIntersectBox("), "true 3D AABB raymarched cumulus cloud volume");
     assert.ok(html.includes("window.stepHairTriggerCloudTensor =") && html.includes("selCloudWind3(") && html.includes("uCloudTensorTex"), "4-layer semi-Lagrangian GPU cloud tensor field advected and sheared by 3D SEL wind vector field");
+    assert.ok(html.includes('id="ht-tensor-clouds-chk"') && html.includes("3D Tensor Clouds") && html.includes("window.htSetTensorClouds ="), "Settings toggle explicitly labelled 3D Tensor Clouds");
     assert.ok(html.includes("function updateDynamicCameraRigSpeeds("), "adaptive open-sea and collapsed-pivot camera speed compensation");
     assert.ok(html.includes("ht-shader-sky-v2"), "upgraded billowy cumulus sky shader present");
     assert.ok(html.includes("uHtCloudCover") && html.includes("uHtCloudWind") && html.includes("uHtCloudTensorTex"), "sheared cloud tensor shadow uniforms wired into terrain");
