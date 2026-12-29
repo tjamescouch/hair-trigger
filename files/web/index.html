@@ -47598,9 +47598,9 @@ renderer.domElement.addEventListener("dblclick", (ev) => {
       const offsetDir = camera.position.clone().sub(hp);
       const wantDist = clamp(offsetDir.length() * 0.55, 8.0, 95.0);
       offsetDir.normalize().multiplyScalar(wantDist);
-      htCamGoalTarget.set(hp.x, hp.y + 0.6, hp.z);
+      htCamGoalTarget.set(hp.x, Math.max(hp.y + 0.6, htMinSurfaceYAt(hp.x, hp.z) + 0.4), hp.z);
       htCamGoalPos.copy(hp).add(offsetDir);
-      htCamGoalPos.y = Math.max(htCamGoalPos.y, evalHairTriggerMeters(htCamGoalPos.x, htCamGoalPos.z) + 3.0);
+      htCamGoalPos.y = Math.max(htCamGoalPos.y, htMinCameraYAt(htCamGoalPos.x, htCamGoalPos.z, 3.0));
       return;
     }
     setHairTriggerCameraPreset("wide");
@@ -47609,6 +47609,11 @@ renderer.domElement.addEventListener("dblclick", (ev) => {
   camera.position.copy(defaultCamPos);
   orbitControls.target.copy(defaultCamTarget);
   orbitControls.update();
+  if (hmRoomVisible && typeof clampHairTriggerCameraAboveSurface === "function") {
+    const prevY = camera.position.y;
+    clampHairTriggerCameraAboveSurface();
+    if (camera.position.y !== prevY) camera.lookAt(orbitControls.target);
+  }
 });
 
 // --- lights & procedural studio PMREM environment -------------------------
@@ -53971,7 +53976,7 @@ function setHairTriggerCameraPreset(preset = "wide") {
     const fig = east ? vrm : vrmTwin;
     const gx = cmdrPos ? cmdrPos.x : (fig && fig.scene ? fig.scene.position.x : base.x);
     const gz = cmdrPos ? cmdrPos.z : (fig && fig.scene ? fig.scene.position.z : base.z);
-    const gy = htDrawnGroundY(gx, gz);
+    const gy = typeof htMinSurfaceYAt === "function" ? htMinSurfaceYAt(gx, gz) : htDrawnGroundY(gx, gz);
     // At ~10 m a building or ridge can stand between camera and figure: try 8 directions (the side's rear first) and
     // take the first with a clear line to the figure's chest (one raycast each, only when the button is pressed).
     const sx = east ? 1 : -1;
@@ -53983,7 +53988,7 @@ function setHairTriggerCameraPreset(preset = "wide") {
     for (let k = 0; k < 8 && !pick; k++) {
       const a = Math.atan2(7.5, sx * 6.5) + k * Math.PI / 4;
       const cx = gx + Math.cos(a) * 9.9, cz = gz + Math.sin(a) * 9.9;
-      const cy = Math.max(gy, htDrawnGroundY(cx, cz)) + 3.2;
+      const cy = Math.max(gy, typeof htMinSurfaceYAt === "function" ? htMinSurfaceYAt(cx, cz) : htDrawnGroundY(cx, cz)) + 3.2;
       const from = new THREE.Vector3(cx, cy, cz), dir = chest.clone().sub(from), dist = dir.length();
       htRaycaster.set(from, dir.normalize());
       htRaycaster.camera = camera; // sprites need it
@@ -54002,6 +54007,11 @@ function setHairTriggerCameraPreset(preset = "wide") {
     orbitControls.target.set(0, 26.0, -24.0);
   }
   orbitControls.update();
+  if (hmRoomVisible && typeof clampHairTriggerCameraAboveSurface === "function") {
+    const prevY = camera.position.y;
+    clampHairTriggerCameraAboveSurface();
+    if (camera.position.y !== prevY) camera.lookAt(orbitControls.target);
+  }
 }
 
 function syncHairTriggerWorldVisibility(wantVisible) {
@@ -62940,8 +62950,9 @@ function applyXrVantagePreset(idx) {
   xrVantageIdx = ((idx % XR_VANTAGE_PRESETS.length) + XR_VANTAGE_PRESETS.length) % XR_VANTAGE_PRESETS.length;
   const p = XR_VANTAGE_PRESETS[xrVantageIdx];
   const probeX = p.id === "west_escort" ? -395 : (p.id === "east_intercept" ? 395 : 0);
-  const gy = typeof evalHairTriggerMeters === "function" ? evalHairTriggerMeters(probeX, 0) : 18.0;
-  const [px, py, pz] = p.pos(gy);
+  const gy = typeof htMinSurfaceYAt === "function" ? htMinSurfaceYAt(probeX, 0) : (typeof evalHairTriggerMeters === "function" ? evalHairTriggerMeters(probeX, 0) : 18.0);
+  const [px, rawPy, pz] = p.pos(gy);
+  const py = Math.max(rawPy, (typeof htMinSurfaceYAt === "function" ? htMinSurfaceYAt(px, pz) : gy) + 3.2);
   htPlayerDrone.root.position.set(px, py, pz);
   htPlayerDrone.vel.set(0, 0, 0);
   htPlayerDrone.yaw = p.yaw;
@@ -63090,8 +63101,8 @@ function stepFpvDronePhysics(dt, inPitch, inRoll, inYaw, inThrottle) {
   dPos.x = clamp(dPos.x, -1550, 1550);
   dPos.z = clamp(dPos.z, -1350, 1350);
 
-  // Nap-of-the-earth terrain & wave collision floor (+3.2m AGL minimum)
-  const newFloor = Math.max(evalHairTriggerMeters(dPos.x, dPos.z), getActiveBiomeSeaLevel()) + 3.2;
+  // Nap-of-the-earth terrain & wave collision floor (+3.2m AGL minimum above both drawn mesh/NURBS ground and live water!)
+  const newFloor = htMinSurfaceYAt(dPos.x, dPos.z, tSec) + 3.2;
   if (dPos.y < newFloor) {
     dPos.y = newFloor;
     if (htPlayerDrone.vel.y < 0) htPlayerDrone.vel.y = 0;
@@ -63707,6 +63718,75 @@ function htDrawnGroundY(x, z) {
   const y = u + v <= 1 ? ha + u * (hb - ha) + v * (hc - ha) : hd + (1 - u) * (hc - hd) + (1 - v) * (hb - hd);
   return Number.isFinite(y) ? y : rules;
 }
+
+/**
+ * Highest solid or water surface height at `(x, z)` — combining the drawn terrain mesh / NURBS surface,
+ * the analytical SEL terrain height, and (on water biomes) the live tidal + swell ocean surface so neither
+ * the camera nor its near frustum plane can ever dip underwater or clip underneath a hill/ridge!
+ */
+function htWaterSurfaceYAt(x, z, timeSec = clock.getElapsedTime()) {
+  const bStyle = HT_BIOME_STYLES[htTerrainParams.biome] || HT_BIOME_STYLES.volcanic;
+  if (bStyle.hasWater === false) return -Infinity;
+  const meanSea = -8.5 + htWaterOffsetTotal();
+  if (typeof htEvalOceanCurrentAndWaveAt === "function") {
+    const w = htEvalOceanCurrentAndWaveAt(x, z, timeSec);
+    if (w && Number.isFinite(w.waveY)) return Math.max(meanSea, w.waveY);
+  }
+  return meanSea;
+}
+function htMinSurfaceYAt(x, z, timeSec = clock.getElapsedTime()) {
+  const rulesY = typeof evalHairTriggerMeters === "function" ? evalHairTriggerMeters(x, z) : -Infinity;
+  const drawnY = htDrawnGroundY(x, z);
+  const groundY = Math.max(
+    Number.isFinite(rulesY) ? rulesY : -Infinity,
+    Number.isFinite(drawnY) ? drawnY : -Infinity,
+  );
+  const waterY = htWaterSurfaceYAt(x, z, timeSec);
+  return Math.max(groundY, waterY);
+}
+function htMinCameraYAt(x, z, clearance = 1.45, timeSec = clock.getElapsedTime()) {
+  // Sample center plus a 0.65m frustum-near-plane guard ring around (x, z) so looking at steep slopes or wave crests
+  // never slices the camera's near plane (0.25m) through a triangle or beneath a wave!
+  const r = 0.65;
+  let surf = htMinSurfaceYAt(x, z, timeSec);
+  surf = Math.max(
+    surf,
+    htMinSurfaceYAt(x + r, z, timeSec),
+    htMinSurfaceYAt(x - r, z, timeSec),
+    htMinSurfaceYAt(x, z + r, timeSec),
+    htMinSurfaceYAt(x, z - r, timeSec),
+  );
+  return surf + clearance;
+}
+function clampHairTriggerCameraAboveSurface(timeSec = clock.getElapsedTime()) {
+  if (!hmRoomVisible || renderer.xr?.isPresenting) return;
+  // Clamp world XZ bounds so panning/WASD cannot wander off the rendered ocean/terrain shelf
+  const maxXZ = 1620.0;
+  if (Math.abs(camera.position.x) > maxXZ) camera.position.x = clamp(camera.position.x, -maxXZ, maxXZ);
+  if (Math.abs(camera.position.z) > maxXZ) camera.position.z = clamp(camera.position.z, -maxXZ, maxXZ);
+  if (!htDroneFpvEnabled && !htCmdr.walkEnabled && !htRocketPovEnabled) {
+    orbitControls.target.x = clamp(orbitControls.target.x, -maxXZ, maxXZ);
+    orbitControls.target.z = clamp(orbitControls.target.z, -maxXZ, maxXZ);
+    const minTargetY = htMinSurfaceYAt(orbitControls.target.x, orbitControls.target.z, timeSec) - 0.15;
+    if (orbitControls.target.y < minTargetY) {
+      const liftTgt = minTargetY - orbitControls.target.y;
+      orbitControls.target.y = minTargetY;
+      camera.position.y += liftTgt;
+    }
+  }
+  const clearance = htCmdr.walkEnabled ? 0.50 : (htRocketPovEnabled ? 1.15 : 1.55);
+  const minCamY = htMinCameraYAt(camera.position.x, camera.position.z, clearance, timeSec);
+  if (camera.position.y < minCamY) {
+    const lift = minCamY - camera.position.y;
+    camera.position.y = minCamY;
+    if (htDroneFpvEnabled || htCmdr.walkEnabled) {
+      orbitControls.target.y += lift;
+    }
+  }
+}
+window.htMinSurfaceYAt = htMinSurfaceYAt;
+window.htMinCameraYAt = htMinCameraYAt;
+window.clampHairTriggerCameraAboveSurface = clampHairTriggerCameraAboveSurface;
 /** The rules commander of a side when it has one (a human plays it), else null. */
 function htCmdrBody(side) {
   const b = htCmdr.board;
@@ -65351,7 +65431,7 @@ function frame(_xrTime, xrFrame) {
           const rigPov = hmShellMesh.userData.htRig;
           const onBooster = Boolean(rigPov && rigPov.booster.visible);
           const chasePos = hmShellMesh.position.clone().addScaledVector(tang, onBooster ? -7.5 : -5.0);
-          chasePos.y = Math.max(evalHairTriggerMeters(chasePos.x, chasePos.z) + 1.2, chasePos.y + 1.35 + (onBooster ? 0 : 1.4 * Math.abs(tang.y)));
+          chasePos.y = Math.max(htMinCameraYAt(chasePos.x, chasePos.z, 1.35), chasePos.y + 1.35 + (onBooster ? 0 : 1.4 * Math.abs(tang.y)));
           const lookAhead = hmShellMesh.position.clone().addScaledVector(tang, 28.0);
           camera.position.copy(chasePos);
           orbitControls.target.copy(lookAhead);
@@ -65413,11 +65493,8 @@ function frame(_xrTime, xrFrame) {
         }
       }
 
-      // Terrain floor collision guard so orbiting/zooming never clips underground beneath a mountain peak!
-      const camGroundY = evalHairTriggerMeters(camera.position.x, camera.position.z) + 1.6;
-      if (camera.position.y < camGroundY) {
-        camera.position.y = camGroundY;
-      }
+      // Terrain & ocean floor collision guard (also enforced after orbitControls.update() every frame!)
+      clampHairTriggerCameraAboveSurface(t);
     }
 
     key.intensity = lerp(1.4 + Math.max(0, curExpr.happy) * 0.4, 0.68, sleepBlend);
@@ -65685,6 +65762,11 @@ function frame(_xrTime, xrFrame) {
     // In the drone view, look straight at the computed line of sight (OrbitControls' polar clamp would block looking up).
     if (htDroneLookOn) camera.lookAt(orbitControls.target);
     else orbitControls.update();
+    if (hmRoomVisible) {
+      const prevY = camera.position.y;
+      clampHairTriggerCameraAboveSurface(t);
+      if (camera.position.y !== prevY) camera.lookAt(orbitControls.target);
+    }
   } else {
     updateMetaQuestWebXR(dt, performance.now(), xrFrame || null);
   }
