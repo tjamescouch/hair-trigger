@@ -38796,7 +38796,7 @@ function hairTriggerSalvoPlan(w, side, mode = "salvo") {
   }
   return { n, mode, ready, shots, stagger: Math.min(HT_SALVO.staggerSec, HT_SALVO.maxStaggerTotal / Math.max(1, n)) };
 }
-var HT_COMMANDER_SYSTEM_PROMPT = "You command an island fortress in Hair Trigger (32 rounds; 0 enemy HP or dead enemy leader wins). Economy & defense: harvest/build_harvester gathers ore; pump_water cools reactors (0 water causes dehydration & reactor scram); build_reactor and build_wind generate energy; craft_ammo builds warheads; build_silo adds silos; abm_defense, build_laser, and launch_decoys block missiles; units=used/cap is capped by cities and unrest>=80 defects. Offense: fire launches 1 warhead, salvo launches all ready silos, strike_silo/strike_reactor/cut_water cripple enemy infrastructure, snipe targets a spotted leader@x,z. Check your ore, water, energy, ammo, drones, and units=used/cap so your order is affordable. Reply with ONE brief tactical sentence citing board stats, ending with [ACTION: <name>] chosen strictly from `name in:`.";
+var HT_COMMANDER_SYSTEM_PROMPT = "You command an island fortress in Hair Trigger (32 rounds; 0 enemy HP or dead enemy leader wins). Economy & defense: harvest/build_harvester gathers ore; pump_water cools reactors (0 water causes dehydration & reactor scram); build_reactor and build_wind generate energy; craft_ammo builds warheads; build_silo adds silos; abm_defense, build_laser, and launch_decoys block missiles; units=used/cap is capped by cities and unrest>=80 defects. Offense: fire launches 1 warhead, salvo launches all ready silos, strike_silo/strike_reactor/cut_water cripple enemy infrastructure, snipe targets a spotted leader@x,z. Check your ore, water, energy, ammo, drones, and units=used/cap so your order is affordable. Reply with ONE brief tactical sentence citing board stats, ending with one exact action tag from the valid actions list\u2014for example [ACTION: build_wind] or [ACTION: fire] or [ACTION: salvo] (never write literal 'name' or 'action_name').";
 var HT_SYSTEM_PROMPT_PRESETS = [
   {
     id: "ht_commander",
@@ -38806,12 +38806,12 @@ var HT_SYSTEM_PROMPT_PRESETS = [
   {
     id: "ht_salvo_rush",
     label: "\u2694\uFE0F Salvo & Infrastructure Strike Doctrine",
-    prompt: "You command an aggressive island fortress in Hair Trigger. Build energy (build_reactor/build_wind), cooling water (pump_water), extra silos (build_silo), and warheads (craft_ammo), then overwhelm enemy defenses with strike_reactor, cut_water, and multi-silo salvo. Only pick an affordable order from `name in:`. Reply in one short tactical sentence ending with [ACTION: <name>]."
+    prompt: "You command an aggressive island fortress in Hair Trigger. Build energy (build_reactor/build_wind), cooling water (pump_water), extra silos (build_silo), and warheads (craft_ammo), then overwhelm enemy defenses with strike_reactor, cut_water, and multi-silo salvo. Pick one affordable action from the valid actions list and reply in one short tactical sentence ending with its tag (e.g. [ACTION: build_wind] or [ACTION: salvo]; never write [ACTION: name])."
   },
   {
     id: "ht_fortress_abm",
     label: "\u{1F6E1}\uFE0F ABM & Laser Eco-Fortress Doctrine",
-    prompt: "You command a fortified island base in Hair Trigger. Keep ABM armed (abm_defense) or lasers online (build_laser), maintain water>=20 and positive energy, protect city unrest, and counter-attack once ammo and silos exceed the enemy's. Only pick an affordable order from `name in:`. Reply in one short tactical sentence ending with [ACTION: <name>]."
+    prompt: "You command a fortified island base in Hair Trigger. Keep ABM armed (abm_defense) or lasers online (build_laser), maintain water>=20 and positive energy, protect city unrest, and counter-attack once ammo and silos exceed the enemy's. Pick one affordable action from the valid actions list and reply in one short tactical sentence ending with its tag (e.g. [ACTION: abm_defense] or [ACTION: fire]; never write [ACTION: name])."
   },
   {
     id: "blank",
@@ -40995,10 +40995,11 @@ function hairTriggerSideLabels(west = "twin", east = "lily") {
   const e = east === "human" ? "human" : "lily";
   const hotSeat = w === "human" && e === "human";
   const human = (sideWord, sideCap) => hotSeat ? { name: `Human (${sideWord})`, tag: "HUMAN", short: "HUMAN", ticker: `${sideCap} (HUMAN)`, bubble: `\u{1F464} ${sideCap} \xB7 HUMAN`, soliloquy: `${sideWord} (Human) Plan`, option: "Human" } : { name: "You (Human)", tag: "YOU (HUMAN)", short: "YOU", ticker: `${sideCap} (HUMAN)`, bubble: `\u{1F464} ${sideCap} \xB7 YOU (HUMAN)`, soliloquy: `${sideWord} (Human) Plan`, option: "You" };
-  const westL = w === "human" ? { ...human("West", "WEST"), commander: w, isHuman: true } : w === "nontwin_llm" ? { commander: w, isHuman: false, name: "Non-Twin LLM", tag: "NON-TWIN LLM", short: "85M", ticker: "WEST (NON-TWIN LLM)", bubble: "\u{1F916} WEST \xB7 85M NON-TWIN", soliloquy: "West (85M Non-Twin) Soliloquy", option: "Non-Twin LLM" } : { commander: w, isHuman: false, name: "West General (Twin)", tag: "TWIN", short: "TWIN", ticker: "WEST SILO (TWIN)", bubble: "\u{1F46F}\u200D\u2640\uFE0F WEST \xB7 LILY'S TWIN", soliloquy: "West (Twin) Thought Soliloquy", option: "Twin" };
-  const eastL = e === "human" ? { ...human("East", "EAST"), commander: e, isHuman: true } : { commander: e, isHuman: false, name: "Lily", tag: "LILY", short: "LILY", ticker: "EAST SILO (LILY)", bubble: "\u{1F467} EAST \xB7 LILY", soliloquy: "East (Lily) Thought Soliloquy", option: "Lily" };
+  const westL = w === "human" ? { ...human("West", "WEST"), commander: w, isHuman: true } : w === "nontwin_llm" ? { commander: w, isHuman: false, name: "West (Non-Twin)", tag: "NON-TWIN", short: "NON-TWIN", ticker: "WEST (NON-TWIN)", bubble: "\u{1F916} WEST \xB7 NON-TWIN", soliloquy: "West (Non-Twin) Soliloquy", option: "Non-Twin LLM" } : { commander: w, isHuman: false, name: "West", tag: "WEST", short: "WEST", ticker: "WEST", bubble: "\u2316 WEST", soliloquy: "West Thought Soliloquy", option: "West" };
+  const eastL = e === "human" ? { ...human("East", "EAST"), commander: e, isHuman: true } : { commander: e, isHuman: false, name: "East", tag: "EAST", short: "EAST", ticker: "EAST", bubble: "\u2316 EAST", soliloquy: "East Thought Soliloquy", option: "East" };
   const humans = [w === "human" ? "west" : null, e === "human" ? "east" : null].filter(Boolean);
-  return { west: westL, east: eastL, hotSeat, humanSides: humans, matchup: `${westL.option} (West) vs ${eastL.option} (East)` };
+  const fmtSide = (opt, sideWord) => opt === sideWord ? sideWord : `${opt} (${sideWord})`;
+  return { west: westL, east: eastL, hotSeat, humanSides: humans, matchup: `${fmtSide(westL.option, "West")} vs ${fmtSide(eastL.option, "East")}` };
 }
 var BrowserGameCoordinator = class {
   constructor(engine, { nonTwinEngine = null, onBodyEvent, onSpeakEvent, onThoughtEvent, onGameEvent, onMechEvent } = {}) {
@@ -41967,7 +41968,7 @@ ${reply}`) : null;
       const westStatePrompt = formatHairTriggerPrompt(w, "west", w.last_east_text, w.last_east_action);
       return {
         title: "\u{1F680} Hair Trigger (2.8km LLM-vs-LLM Combined-Arms RTS & 3D SEL Ballistics)",
-        partnerName: "West General (Twin)",
+        partnerName: "West",
         partnerSpeaker: "twin",
         partnerPrompt: westStatePrompt,
         westStatePrompt,
@@ -42650,7 +42651,8 @@ ${clean}` : clean) : null;
     if (rawWithVerbosity < 0 && !res.isSilence && pScale < 0.999) {
       verdictNote = `\u{1F331} ${skillEloLabel(eloBefore)} (${effDelta} of ${rawWithVerbosity} pts): ${rawVerdict}`;
     }
-    m.transcript.push(typedEast ? { speaker: "human_east", name: "Typed order (East, not Lily)", side: "east", human: true, typed: true, text: lilyText, delta: 0 } : eastPlaceholder ? { speaker: "lily", name: `Lily ${HT_EAST_PLACEHOLDER_TAG}`, placeholder: true, text: lilyText, delta: effDelta } : { speaker: "lily", name: "Lily", text: lilyText, thought: lilyThought || void 0, delta: effDelta });
+    const eastDisplayName = m.gameKey === "hair_trigger" || m.gameKey === "coop_hair_trigger" ? "East" : "Lily";
+    m.transcript.push(typedEast ? { speaker: "human_east", name: "Typed order (East, not Lily)", side: "east", human: true, typed: true, text: lilyText, delta: 0 } : eastPlaceholder ? { speaker: "lily", name: `${eastDisplayName} ${HT_EAST_PLACEHOLDER_TAG}`, placeholder: true, text: lilyText, delta: effDelta } : { speaker: "lily", name: eastDisplayName, text: lilyText, thought: lilyThought || void 0, delta: effDelta });
     m.transcript.push({ speaker: "narrator", name: "Referee", text: verdictNote, delta: 0 });
     const roundClosed = endsRound || Boolean(sc.meta?.ht?.done);
     m.turn = roundClosed ? 2 : 1;
@@ -42734,11 +42736,17 @@ ${clean}` : clean) : null;
   _htMessages(side, prompt, eng = this.engine) {
     const recaps = this._iclEnabled() ? this._htRecaps && this._htRecaps[side] || [] : [];
     const customSys = String(this.systemPrompt || "").trim();
-    const effSys = customSys ? customSys : !this.systemPromptForceBlank && Boolean(eng?.spec?.isHfArch) ? HT_COMMANDER_SYSTEM_PROMPT : "";
+    const isHf = Boolean(eng?.spec?.isHfArch);
+    const effSys = customSys ? customSys : !this.systemPromptForceBlank && isHf ? HT_COMMANDER_SYSTEM_PROMPT : "";
+    const userContent = isHf ? String(prompt).replace(/Reply \[ACTION: name\], name in: ([^.]+)\.$/, (_m, rawList) => {
+      const choices = rawList.trim().split(/\s+/);
+      const ex = choices.includes("fire") ? "fire" : choices[0] || "harvest";
+      return `Valid actions: ${choices.join(", ")}. Pick ONE affordable action from Valid actions and end your reply with its tag, e.g. [ACTION: ${ex}] (never output literal "name").`;
+    }) : prompt;
     return [
       ...effSys ? [{ role: "system", content: effSys }] : [],
       ...recaps.map((t) => ({ role: "user", content: t })),
-      { role: "user", content: prompt }
+      { role: "user", content: userContent }
     ];
   }
   _recordMatchRecaps(w) {
@@ -46299,17 +46307,17 @@ await window.__KINDERA_BOOT_PROMISE__;
   <div id="west-thought-cloud-text"></div>
 </div>
 <div id="lily-thought-cloud" aria-live="polite">
-  <div class="tc-hdr" style="color:#5eead4"><span>💭🔊</span><span id="east-thought-hdr-lbl">East (Lily) Thought Soliloquy</span></div>
+  <div class="tc-hdr" style="color:#5eead4"><span>💭🔊</span><span id="east-thought-hdr-lbl">East Thought Soliloquy</span></div>
   <div id="lily-thought-cloud-text"></div>
 </div>
 <div id="ht-tactical-overlay" style="display:none;position:fixed;inset:0;pointer-events:none;z-index:24;font:700 10px/1.25 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.04em">
   <div id="ht-west-chat-bubble" class="ht-cmd-bubble" aria-live="polite">
     <div class="ht-cb-hdr" style="color:#fdba74">
-      <span id="ht-west-bubble-title">👯‍♀️ WEST · LILY'S TWIN</span>
+      <span id="ht-west-bubble-title">⌖ WEST</span>
       <span id="ht-west-bubble-badge" class="ht-cb-badge">DEFCON 2</span>
     </div>
     <div class="ht-cb-thought">
-      <span class="ht-cb-tag" style="color:#fdba74">💭 THINKING:</span><span id="ht-west-bubble-thought">Awaiting West Commander neural thought…</span>
+      <span class="ht-cb-tag" style="color:#fdba74">💭 THINKING:</span><span id="ht-west-bubble-thought">Awaiting West neural thought…</span>
     </div>
     <div class="ht-cb-speech">
       <span class="ht-cb-tag" style="color:#fca5a5">💬 SAYING:</span><span id="ht-west-bubble-speech">"Standing by on West Ridge."</span>
@@ -46317,18 +46325,18 @@ await window.__KINDERA_BOOT_PROMISE__;
   </div>
   <div id="ht-east-chat-bubble" class="ht-cmd-bubble" aria-live="polite">
     <div class="ht-cb-hdr" style="color:#5eead4">
-      <span id="ht-east-bubble-title">👧 EAST · LILY</span>
+      <span id="ht-east-bubble-title">⌖ EAST</span>
       <span id="ht-east-bubble-badge" class="ht-cb-badge">DEFCON 2</span>
     </div>
     <div class="ht-cb-thought">
-      <span class="ht-cb-tag" style="color:#c4b5fd">💭 THINKING:</span><span id="ht-east-bubble-thought">Awaiting East Commander thought…</span>
+      <span class="ht-cb-tag" style="color:#c4b5fd">💭 THINKING:</span><span id="ht-east-bubble-thought">Awaiting East neural thought…</span>
     </div>
     <div class="ht-cb-speech">
       <span class="ht-cb-tag" style="color:#5eead4">💬 SAYING:</span><span id="ht-east-bubble-speech">"Standing by on East Ridge."</span>
     </div>
   </div>
-  <div id="ht-west-reticle" style="position:absolute;transform:translate(-50%,-100%);padding:3px 6px;border-radius:4px;background:rgba(4,5,7,.92);border:1px solid rgba(255,255,255,.22);color:#e4e4e7;box-shadow:0 4px 12px rgba(0,0,0,.65);white-space:nowrap">⌖ WEST · TWIN 100%</div>
-  <div id="ht-east-reticle" style="position:absolute;transform:translate(-50%,-100%);padding:3px 6px;border-radius:4px;background:rgba(4,5,7,.92);border:1px solid rgba(255,255,255,.22);color:#e4e4e7;box-shadow:0 4px 12px rgba(0,0,0,.65);white-space:nowrap">⌖ EAST · LILY 100%</div>
+  <div id="ht-west-reticle" style="position:absolute;transform:translate(-50%,-100%);padding:3px 6px;border-radius:4px;background:rgba(4,5,7,.92);border:1px solid rgba(255,255,255,.22);color:#e4e4e7;box-shadow:0 4px 12px rgba(0,0,0,.65);white-space:nowrap">⌖ WEST 100%</div>
+  <div id="ht-east-reticle" style="position:absolute;transform:translate(-50%,-100%);padding:3px 6px;border-radius:4px;background:rgba(4,5,7,.92);border:1px solid rgba(255,255,255,.22);color:#e4e4e7;box-shadow:0 4px 12px rgba(0,0,0,.65);white-space:nowrap">⌖ EAST 100%</div>
   <div id="ht-economy-hud" style="position:absolute;left:50%;top:10px;transform:translateX(-50%);max-width:calc(100vw - 28px);padding:4px 12px;border-radius:8px;background:rgba(4,5,7,.92);border:1px solid rgba(255,255,255,.15);color:#d4d4d8;font-size:9.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;backdrop-filter:blur(8px);box-shadow:0 4px 16px rgba(0,0,0,.65)">WEST 🪵180 · ⛏180 · 🚀3 &nbsp;|&nbsp; EAST 🪵180 · ⛏180 · 🚀3</div>
   <div id="ht-cmdr-note" style="display:none;position:absolute;left:50%;bottom:92px;transform:translateX(-50%);max-width:min(760px,calc(100vw - 240px));padding:3px 11px;border-radius:6px;background:rgba(4,5,7,.92);border:1px solid rgba(255,255,255,.16);color:#d4d4d8;font-size:9.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;backdrop-filter:blur(8px);pointer-events:auto"></div>
   <div id="ht-human-cmd-bar" style="display:none;position:absolute;left:50%;bottom:48px;transform:translateX(-50%);pointer-events:auto;align-items:center;gap:5px;padding:6px 10px;border-radius:9px;background:rgba(4,5,7,.95);border:1px solid rgba(255,255,255,.20);box-shadow:0 10px 28px rgba(0,0,0,.85);backdrop-filter:blur(12px)">
@@ -46861,6 +46869,15 @@ await window.__KINDERA_BOOT_PROMISE__;
     <div id="ht-vision-scale-warn" style="color:#fbbf24;font-size:10px;margin-top:2px">Measured on 24 boards (top-down proxy frames): up to ×0.5 the orders were unchanged on 23–24/24; at ×1 the order kind changed on 5/24; at ×2 only 6/24 replies were valid orders and 1/24 matched the reference. Above ×0.5 expect degraded play.</div>
     <div style="color:#94a3b8;font-size:10px;margin-top:3px">Live: the 96×96 eye frame, pooled to 384 numbers, is added to every token's input through <code>vision0.Wv</code>. That projection is not in the checkpoint (initialised from token embeddings, adapted online) and the model was fine-tuned on text only, so effects are not trained behaviour. Blank: no visual input. Input scale multiplies the visual input; 0 turns vision off completely (same as Blank).</div>
   </div>
+  <div id="ht-settings-camera-section" style="margin-bottom:10px;padding-bottom:9px;border-bottom:1px solid rgba(148,163,184,.18)">
+    <div style="font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#38bdf8;margin-bottom:6px">🎥 Camera &amp; Map Viscosity</div>
+    <div style="display:flex;align-items:center;gap:8px">
+      <label for="ht-cam-viscosity" style="white-space:nowrap">Viscosity</label>
+      <input id="ht-cam-viscosity" type="range" min="0" max="1" step="0.05" value="0.70" aria-label="Camera pan, orbit and zoom viscosity (0 = fast, 1 = heavy precision)" style="flex:1">
+      <span id="ht-cam-viscosity-val" style="min-width:52px;text-align:right">0.70</span>
+    </div>
+    <div style="color:#94a3b8;font-size:10px;margin-top:3px">Higher viscosity slows down map dragging, scroll zoom, and WASD glide with heavier inertia so close-up small units aren't touchy (0.00 = fast sweep, 0.70 = smooth default, 1.00 = precision micro-pan).</div>
+  </div>
   <div id="ht-settings-model-section" style="margin-bottom:10px;padding-bottom:9px;border-bottom:1px solid rgba(148,163,184,.18)">
     <div style="font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#5eead4;margin-bottom:6px">🧠 Model &amp; Simulation Agents</div>
     <div id="ht-settings-model-slot">
@@ -46880,18 +46897,18 @@ await window.__KINDERA_BOOT_PROMISE__;
         <label for="ht-opponent-select" style="color:#94a3b8;font-size:10px;font-weight:700">WEST COMMANDER:</label>
         <span id="ht-twin-diff-pill" title="Live Twin vs Non-Twin Elo &amp; Win-Rate Comparison" style="color:#5eead4;font-size:9.5px;font-weight:700">Twin Δ +0 Elo</span>
       </div>
-      <select id="ht-opponent-select" aria-label="Select Twin vs Co-op Non-Twin Mode" style="width:100%;background:rgba(15,23,36,.95);color:#e2e8f0;border:1px solid rgba(94,234,212,.36);border-radius:6px;padding:4px 7px;font:600 10.5px ui-monospace,Menlo,monospace;cursor:pointer">
-        <optgroup label="👯 Twin Brain">
-          <option value="twin">👯 Twin Brain (Lily's Weights)</option>
+      <select id="ht-opponent-select" aria-label="Select West Commander" style="width:100%;background:rgba(15,23,36,.95);color:#e2e8f0;border:1px solid rgba(94,234,212,.36);border-radius:6px;padding:4px 7px;font:600 10.5px ui-monospace,Menlo,monospace;cursor:pointer">
+        <optgroup label="⌖ West AI">
+          <option value="twin">⌖ West (Active Model Weights)</option>
         </optgroup>
-        <optgroup label="🤝 Co-op &amp; Non-Twin">
-          <option value="nontwin_llm">🤖 Non-Twin LLM (85M Independent)</option>
+        <optgroup label="🤝 Co-op &amp; Independent">
+          <option value="nontwin_llm">🤖 West (Independent 85M)</option>
           <option value="human">👤 Human Commander (West)</option>
         </optgroup>
       </select>
       <label for="ht-east-select" style="color:#94a3b8;font-size:10px;font-weight:700;margin-top:3px">EAST COMMANDER:</label>
       <select id="ht-east-select" aria-label="Who commands East" style="width:100%;background:rgba(15,23,36,.95);color:#e2e8f0;border:1px solid rgba(94,234,212,.36);border-radius:6px;padding:4px 7px;font:600 10.5px ui-monospace,Menlo,monospace;cursor:pointer">
-        <option value="lily">👧 Lily (the model)</option>
+        <option value="lily">⌖ East (Active Model)</option>
         <option value="human">👤 Human Commander (East)</option>
       </select>
       <div id="ht-commander-note" style="font-size:9.5px;color:#94a3b8;margin:1px 2px 0">Human orders go through the same order parser and rules as the model's. Both human = hot seat: the order bar says whose turn it is, and the move order stays the rules' (first mover, then the answer). Human-played sides are not counted in Lily's Elo, win rate, Sleep &amp; Learn or match recaps.</div>
@@ -47109,7 +47126,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { VRMLoaderPlugin, VRMUtils } from "@pixiv/three-vrm";
 import { SelWebGLBallisticsEngine, SEL_GLSL_COMMON, SEL_WATER_GLSL, SEL_WATER_PDE_GLSL, SEL_SWE_GLSL, SEL_MAX_GRAD_TANK, SEL_MAX_GRAD_HARVESTER, SEL_MAX_GRAD_TROOP, sel_terrain_seeded_js, sel_terrain_grad_x_js, sel_terrain_grad_z_js, sel_terrain_js, sel_water_js, sel_wx_js, sel_wy_js, sel_wz_js } from "./sel_ballistics_webgl.js";
-import { ProgressiveHeightmapMesher } from "./progressive_heightmap.js";
+import { ProgressiveHeightmapMesher, evalCraterDipAndGrad } from "./progressive_heightmap.js";
 import { STRATAWEAVE_BUILDING_SURFACES, STRATAWEAVE_BUILDING_GLSL } from "./strataweave_buildings.js";
 
 // --- URL Query Routing (`?g=ht` or `?game=<mode>&s=<0..1>&v=brain`) & Tensor-First Default ---
@@ -47149,13 +47166,17 @@ let activeEastCommander = (_rawEastQ === "human" || _rawEastQ === "lily")
   : (((typeof localStorage !== "undefined" && localStorage.getItem("kindera_east_commander")) === "human") ? "human" : "lily");
 // Labels for who commands each side, from the last game state (`board.side_labels`); defaults until the first state.
 let htSideLabels = {
-  west: { tag: "TWIN", short: "TWIN", name: "West General (Twin)", bubble: "👯‍♀️ WEST · LILY'S TWIN", ticker: "WEST SILO (TWIN)", soliloquy: "West (Twin) Thought Soliloquy", isHuman: false },
-  east: { tag: "LILY", short: "LILY", name: "Lily", bubble: "👧 EAST · LILY", ticker: "EAST SILO (LILY)", soliloquy: "East (Lily) Thought Soliloquy", isHuman: false },
+  west: { tag: "WEST", short: "WEST", name: "West", bubble: "⌖ WEST", ticker: "WEST", soliloquy: "West Thought Soliloquy", isHuman: false },
+  east: { tag: "EAST", short: "EAST", name: "East", bubble: "⌖ EAST", ticker: "EAST", soliloquy: "East Thought Soliloquy", isHuman: false },
   hotSeat: false,
 };
+function fmtHtSidePrefix(sideCap, tag) {
+  const t = String(tag || "").trim();
+  return (!t || t === sideCap) ? `⌖ ${sideCap}` : `⌖ ${sideCap} · ${t}`;
+}
 /**
  * Refresh `htSideLabels` from a Hair Trigger board. The in-browser engine sends `board.side_labels`; a server that
- * does not (the localhost player) has Lily on East, and West from the mode and the co-op partner.
+ * does not (the localhost player) has East (model), and West from the mode and the co-op partner.
  */
 function refreshHtSideLabels(b, isCoop) {
   if (b && b.side_labels && b.side_labels.west && b.side_labels.east) {
@@ -47167,9 +47188,9 @@ function refreshHtSideLabels(b, isCoop) {
     west: humanWest
       ? { tag: "YOU (HUMAN)", short: "YOU", name: "You (Human)", bubble: "👤 WEST · YOU (HUMAN)", ticker: "WEST (HUMAN)", soliloquy: "West (Human) Plan", isHuman: true }
       : (isCoop
-        ? { tag: "NON-TWIN LLM", short: "85M", name: "Non-Twin LLM", bubble: "🤖 WEST · 85M NON-TWIN", ticker: "WEST (NON-TWIN LLM)", soliloquy: "West (85M Non-Twin) Soliloquy", isHuman: false }
-        : { tag: "TWIN", short: "TWIN", name: "West General (Twin)", bubble: "👯‍♀️ WEST · LILY'S TWIN", ticker: "WEST SILO (TWIN)", soliloquy: "West (Twin) Thought Soliloquy", isHuman: false }),
-    east: { tag: "LILY", short: "LILY", name: "Lily", bubble: "👧 EAST · LILY", ticker: "EAST SILO (LILY)", soliloquy: "East (Lily) Thought Soliloquy", isHuman: false },
+        ? { tag: "NON-TWIN", short: "NON-TWIN", name: "West (Non-Twin)", bubble: "🤖 WEST · NON-TWIN", ticker: "WEST (NON-TWIN)", soliloquy: "West (Non-Twin) Soliloquy", isHuman: false }
+        : { tag: "WEST", short: "WEST", name: "West", bubble: "⌖ WEST", ticker: "WEST", soliloquy: "West Thought Soliloquy", isHuman: false }),
+    east: { tag: "EAST", short: "EAST", name: "East", bubble: "⌖ EAST", ticker: "EAST", soliloquy: "East Thought Soliloquy", isHuman: false },
     hotSeat: false,
   };
 }
@@ -47510,6 +47531,26 @@ orbitControls.zoomSpeed = 0.75;
 orbitControls.minDistance = 0.30;
 orbitControls.maxDistance = 320.0;
 orbitControls.target.set(0, 0, 0);
+let htCamViscosity = (() => {
+  const raw = typeof localStorage !== "undefined" ? Number.parseFloat(localStorage.getItem("ht_cam_viscosity")) : NaN;
+  return Number.isFinite(raw) ? Math.max(0, Math.min(1, raw)) : 0.70;
+})();
+function htCamViscositySpeedMult(v = htCamViscosity) {
+  // v = 0 -> 1.15x (fast sweep), v = 0.70 (default) -> 0.36x (~4x calmer than old 1.45), v = 1 -> 0.08x (heavy micro-pan)
+  return 1.15 * Math.pow(1 - Math.max(0, Math.min(1, v)) * 0.84, 1.4);
+}
+function applyHairTriggerCameraViscosity(nextV = htCamViscosity) {
+  htCamViscosity = Number.isFinite(nextV) ? Math.max(0, Math.min(1, nextV)) : 0.70;
+  const mult = htCamViscositySpeedMult(htCamViscosity);
+  if (typeof hmRoomVisible === "undefined" || hmRoomVisible) {
+    orbitControls.panSpeed = Number((0.92 * mult).toFixed(3));
+    orbitControls.rotateSpeed = Number((0.70 * mult).toFixed(3));
+    orbitControls.zoomSpeed = Number((0.26 + 0.65 * mult).toFixed(3));
+    orbitControls.dampingFactor = Number((0.14 - 0.10 * htCamViscosity).toFixed(3));
+  }
+  return htCamViscosity;
+}
+window.applyHairTriggerCameraViscosity = applyHairTriggerCameraViscosity;
 orbitControls.update();
 const defaultCamPos = camera.position.clone();
 const defaultCamTarget = new THREE.Vector3(0, 0, 0);
@@ -53981,10 +54022,7 @@ function syncHairTriggerWorldVisibility(wantVisible) {
     orbitControls.maxPolarAngle = Math.PI * 0.488;
     orbitControls.minDistance = 2.0;
     orbitControls.maxDistance = 5600.0;
-    orbitControls.zoomSpeed = 1.55;
-    orbitControls.panSpeed = 1.45;
-    orbitControls.rotateSpeed = 0.85;
-    orbitControls.dampingFactor = 0.11;
+    applyHairTriggerCameraViscosity(htCamViscosity);
     if (vrm) vrm.scene.scale.setScalar(HT_GENERAL_SCALE);
     if (vrmTwin) vrmTwin.scene.scale.setScalar(HT_GENERAL_SCALE);
     setTwinOnStage(true);
@@ -54023,9 +54061,114 @@ function syncHairTriggerWorldVisibility(wantVisible) {
   }
 }
 
+let htCraterPropsGroup = null;
+let _htCraterBowlGeo = null;
+let _htCraterBermGeo = null;
+let _htCraterPitMat = null;
+let _htCraterBermMat = null;
+let _htCraterEmberMat = null;
+
+function ensureCraterPropAssets() {
+  if (_htCraterBowlGeo) return;
+  // Sub-vertex 3D sculpted blast crater pit + raised rocky ejecta berm so every missile/rocket impact leaves
+  // a sharp, unmistakable bomb crater even between terrain vertices or on 65x65 VR meshes!
+  _htCraterBowlGeo = new THREE.CircleGeometry(0.76, 20);
+  _htCraterBowlGeo.rotateX(-Math.PI * 0.5);
+  const bermPts = [
+    new THREE.Vector2(0.58, -0.08),
+    new THREE.Vector2(0.78, 0.24),
+    new THREE.Vector2(0.96, 0.14),
+    new THREE.Vector2(1.22, -0.03),
+  ];
+  _htCraterBermGeo = new THREE.LatheGeometry(bermPts, 20);
+  _htCraterPitMat = new THREE.MeshStandardMaterial({
+    color: 0x0e0c0d, roughness: 0.96, metalness: 0.04, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+  });
+  _htCraterBermMat = new THREE.MeshStandardMaterial({
+    color: 0x241f1d, roughness: 0.92, metalness: 0.06, flatShading: true,
+  });
+  _htCraterEmberMat = new THREE.MeshBasicMaterial({
+    color: 0xea580c, transparent: true, opacity: 0.68, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3,
+  });
+}
+
+function syncHairTrigger3dCraterMeshes(cratersList) {
+  if (!hmRoomGroup) return;
+  const list = Array.isArray(cratersList) ? cratersList : [];
+  if (!htCraterPropsGroup) {
+    htCraterPropsGroup = new THREE.Group();
+    htCraterPropsGroup.name = "htBlastCraters3D";
+    hmRoomGroup.add(htCraterPropsGroup);
+  }
+  ensureCraterPropAssets();
+  while (htCraterPropsGroup.children.length > list.length) {
+    const old = htCraterPropsGroup.children.pop();
+    if (old) htCraterPropsGroup.remove(old);
+  }
+  while (htCraterPropsGroup.children.length < list.length) {
+    const g = new THREE.Group();
+    const pit = new THREE.Mesh(_htCraterBowlGeo, _htCraterPitMat);
+    pit.position.y = 0.08;
+    const berm = new THREE.Mesh(_htCraterBermGeo, _htCraterBermMat);
+    const ember = new THREE.Mesh(_htCraterBowlGeo, _htCraterEmberMat);
+    ember.scale.setScalar(0.38);
+    ember.position.y = 0.11;
+    ember.name = "ember";
+    g.add(pit, berm, ember);
+    htCraterPropsGroup.add(g);
+  }
+  const sea = typeof getActiveBiomeSeaLevel === "function" ? getActiveBiomeSeaLevel() : -4.0;
+  const up = new THREE.Vector3(0, 1, 0);
+  const norm = new THREE.Vector3();
+  for (let i = 0; i < list.length; i++) {
+    const cr = list[i];
+    const node = htCraterPropsGroup.children[i];
+    const cx = Number(cr.x) || 0, cz = Number(cr.z) || 0;
+    const baseY = typeof evalHairTriggerMeters === "function" ? evalHairTriggerMeters(cx, cz) : (Number(cr.y) || 0);
+    const { dip } = hmProgressiveMesher
+      ? evalCraterDipAndGrad(cx, cz, list)
+      : { dip: 0 };
+    const groundY = baseY - dip;
+    if (groundY < sea - 0.35) {
+      node.visible = false;
+      continue;
+    }
+    node.visible = true;
+    const visR = Math.max(4.8, (Number(cr.radius) || 4.6) * 1.65);
+    const visH = Math.max(1.2, (Number(cr.depth) || 2.4) * 0.55);
+    node.position.set(cx, groundY + 0.06, cz);
+    node.scale.set(visR, visH, visR);
+    if (typeof evalHairTriggerGradient === "function") {
+      const gr = evalHairTriggerGradient(cx, cz);
+      norm.set(-gr.gx, 1.0, -gr.gz).normalize();
+      node.quaternion.setFromUnitVectors(up, norm);
+    }
+    const ember = node.getObjectByName("ember");
+    if (ember) ember.visible = i >= list.length - 6; // newest 6 craters smolder!
+  }
+}
+
+let htMatchVisualCraters = [];
+let htMatchVisualCraterKeys = new Set();
+
 function deformHairTriggerMeshWithCraters(cratersList) {
   if (!hmTerrainMesh || !hmProgressiveMesher) return;
-  const bufs = hmProgressiveMesher.applyCratersImmediate(Array.isArray(cratersList) ? cratersList : []);
+  const arr = Array.isArray(cratersList) ? cratersList : [];
+  if (arr.length === 0 && (!Array.isArray(hmPendingCraters) || hmPendingCraters.length === 0)) {
+    htMatchVisualCraters = [];
+    htMatchVisualCraterKeys.clear();
+  } else {
+    for (const cr of arr) {
+      const key = `${Number(cr.x).toFixed(1)},${Number(cr.z).toFixed(1)},${Number(cr.radius || 4.6).toFixed(1)}`;
+      if (!htMatchVisualCraterKeys.has(key)) {
+        htMatchVisualCraterKeys.add(key);
+        htMatchVisualCraters.push(cr);
+        if (htMatchVisualCraters.length > 72) htMatchVisualCraters.shift();
+      }
+    }
+  }
+  const visArr = htMatchVisualCraters.length >= arr.length ? htMatchVisualCraters : arr;
+  const bufs = hmProgressiveMesher.applyCratersImmediate(visArr);
   if (hmTerrainMesh.geometry?.attributes?.position) {
     hmTerrainMesh.geometry.attributes.position.needsUpdate = true;
     hmTerrainMesh.geometry.attributes.normal.needsUpdate = true;
@@ -54033,6 +54176,7 @@ function deformHairTriggerMeshWithCraters(cratersList) {
   }
   hmBaseHeights = bufs.baseHeights;
   hmLiveHeights = bufs.liveHeights;
+  syncHairTrigger3dCraterMeshes(visArr);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -56212,9 +56356,9 @@ function captureLilyFirstPersonRetina(forceBoth = false) {
       renderer.setRenderTarget(prevTarget);
     }
     const westLbl = document.getElementById("west-retina-lbl");
-    if (westLbl) westLbl.textContent = `⌖ WEST · ${htSideLabels.west.short || htSideLabels.west.tag}`;
+    if (westLbl) westLbl.textContent = fmtHtSidePrefix("WEST", htSideLabels.west.short || htSideLabels.west.tag);
     const eastLbl = document.getElementById("east-retina-lbl");
-    if (eastLbl) eastLbl.textContent = `⌖ EAST · ${htSideLabels.east.short || htSideLabels.east.tag}`;
+    if (eastLbl) eastLbl.textContent = fmtHtSidePrefix("EAST", htSideLabels.east.short || htSideLabels.east.tag);
   }
   if (hmGrassMesh) hmGrassMesh.visible = prevGrassVis;
   const posEl = document.getElementById("lily-retina-pos");
@@ -57111,7 +57255,24 @@ for (const r of document.querySelectorAll('input[name="ht-vision-mode"]')) {
   show();
   apply();
 })();
-// Main-thread op timing: any handler that blocks for >100 ms is recorded (window.__htSlowOps) and shown in the frame meter.
+// Camera Viscosity slider (Settings): 0 = fast/light, 0.65 = smooth default, 1 = heavy viscous precision.
+// Persisted in localStorage (ht_cam_viscosity) so users can dial in their exact map drag & zoom feel.
+(() => {
+  const sl = document.getElementById("ht-cam-viscosity");
+  const out = document.getElementById("ht-cam-viscosity-val");
+  if (!sl || !out) return;
+  sl.value = String(htCamViscosity);
+  const sync = (persist = false) => {
+    const v = applyHairTriggerCameraViscosity(Number(sl.value));
+    out.textContent = v.toFixed(2);
+    if (persist) {
+      try { localStorage.setItem("ht_cam_viscosity", String(v)); } catch {}
+    }
+  };
+  sl.addEventListener("input", () => sync(true));
+  sl.addEventListener("change", () => sync(true));
+  sync(false);
+})();
 window.__htSlowOps = window.__htSlowOps || [];
 function htTimedOp(label, fn) {
   const t0 = performance.now();
@@ -61790,9 +61951,9 @@ function renderArenaState(st) {
     htCmdrApplyBoard(b);
     applyHairTriggerBoard(b, st.currentPlayer || "sam");
     const westRet = document.getElementById("ht-west-reticle");
-    if (westRet) westRet.textContent = `⌖ WEST · ${htSideLabels.west.tag} ${Math.round(b.twin_hp ?? 100)}%`;
+    if (westRet) westRet.textContent = `${fmtHtSidePrefix("WEST", htSideLabels.west.tag)} ${Math.round(b.twin_hp ?? 100)}%`;
     const eastRet = document.getElementById("ht-east-reticle");
-    if (eastRet) eastRet.textContent = `⌖ EAST · ${htSideLabels.east.tag} ${Math.round(b.lily_hp ?? 100)}%`;
+    if (eastRet) eastRet.textContent = `${fmtHtSidePrefix("EAST", htSideLabels.east.tag)} ${Math.round(b.lily_hp ?? 100)}%`;
     const tickerEl = document.getElementById("ht-hotline-ticker");
     if (tickerEl) {
       // Whole history, so the last order of each side stays visible after a new round opens.
@@ -62707,29 +62868,65 @@ let xrBtnLatchA = false;
 let xrBtnLatchB = false;
 let xrBtnLatchTrig = false;
 let xrBtnLatchRecon = false;
+let xrBtnLatchHudToggle = false;
 let xrLastHudPaintMs = 0;
+let xrHudDismissed = false;
+let xrHudCalibratedY = false;
+let xrHudHover = null; // { u, v, px, py, hit: "close" | "exit" | "panel", handedness }
+let xrHudPinchLatch = { left: false, right: false };
+let xrDualIndexExitHoldSec = 0;
 
-// Headset-visible 3D FPV Drone Cockpit Tactical OSD (DOM overlays hide during immersive-vr)
+// Hit-test rectangles on the 640x256 VR HUD canvas
+const XR_HUD_EXIT_BTN = { x: 392, y: 12, w: 118, h: 42 };
+const XR_HUD_CLOSE_BTN = { x: 520, y: 12, w: 106, h: 42 };
+
+// Headset-visible 3D FPV Drone Cockpit Tactical OSD with interactive [EXIT VR] & [✕ CLOSE] buttons
 const xrHudCanvas = document.createElement("canvas");
 xrHudCanvas.width = 640;
 xrHudCanvas.height = 256;
 const xrHudTex = new THREE.CanvasTexture(xrHudCanvas);
 xrHudTex.colorSpace = THREE.SRGBColorSpace;
-const xrWorldHudSprite = new THREE.Sprite(
-  new THREE.SpriteMaterial({ map: xrHudTex, transparent: true, depthTest: false, depthWrite: false }),
+const xrWorldHudSprite = new THREE.Mesh(
+  new THREE.PlaneGeometry(1, 1),
+  new THREE.MeshBasicMaterial({ map: xrHudTex, transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide }),
 );
-xrWorldHudSprite.scale.set(3.2, 1.28, 1);
-xrWorldHudSprite.position.set(0, 1.85, -3.6);
+xrWorldHudSprite.scale.set(2.35, 0.94, 1);
+xrWorldHudSprite.position.set(0, 1.42, -3.35);
 xrWorldHudSprite.visible = false;
 xrWorldHudSprite.renderOrder = 999;
 xrRig.add(xrWorldHudSprite);
 
-// Dual Meta Quest Touch Laser Designator Rays
+function dismissXrWorldHud() {
+  xrHudDismissed = true;
+  xrWorldHudSprite.visible = false;
+  xrHudHover = null;
+}
+window.dismissXrWorldHud = dismissXrWorldHud;
+
+function handleXrHudHitAction(hitKind) {
+  if (hitKind === "close") {
+    dismissXrWorldHud();
+    return true;
+  }
+  if (hitKind === "exit") {
+    const s = renderer.xr.getSession();
+    if (s) s.end().catch(() => {});
+    return true;
+  }
+  return false;
+}
+
+// Dual Meta Quest Touch / Hand-Tracking Laser Designator Rays
 for (let ci = 0; ci < 2; ci++) {
   const ctrl = renderer.xr.getController(ci);
   const rayGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, -8.0)]);
   const rayMat = new THREE.LineBasicMaterial({ color: ci === 0 ? 0x38bdf8 : 0xfacc15, transparent: true, opacity: 0.82 });
   ctrl.add(new THREE.Line(rayGeo, rayMat));
+  ctrl.addEventListener("selectstart", () => {
+    if (xrWorldHudSprite.visible && xrHudHover && (xrHudHover.hit === "close" || xrHudHover.hit === "exit")) {
+      handleXrHudHitAction(xrHudHover.hit);
+    }
+  });
   xrRig.add(ctrl);
 }
 
@@ -62933,14 +63130,15 @@ function stepFpvDronePhysics(dt, inPitch, inRoll, inYaw, inThrottle) {
 }
 
 function paintXrWorldHud(nowMs) {
-  if (!xrWorldHudSprite.visible || nowMs - xrLastHudPaintMs < 240) return;
+  const minInterval = xrHudHover ? 32 : 240;
+  if (!xrWorldHudSprite.visible || nowMs - xrLastHudPaintMs < minInterval) return;
   xrLastHudPaintMs = nowMs;
   const ctx = xrHudCanvas.getContext("2d");
   if (!ctx) return;
   ctx.clearRect(0, 0, 640, 256);
-  ctx.fillStyle = "rgba(6, 14, 24, 0.84)";
-  ctx.strokeStyle = "rgba(56, 189, 248, 0.78)";
-  ctx.lineWidth = 3;
+  ctx.fillStyle = "rgba(6, 14, 24, 0.80)";
+  ctx.strokeStyle = "rgba(56, 189, 248, 0.72)";
+  ctx.lineWidth = 2.5;
   ctx.beginPath();
   ctx.roundRect(6, 6, 628, 244, 16);
   ctx.fill();
@@ -62955,50 +63153,124 @@ function paintXrWorldHud(nowMs) {
     ? `LOCK: ${htPlayerDrone.lockedTarget.side.toUpperCase()} ${htPlayerDrone.lockedKind.toUpperCase()} · ${Math.round(htPlayerDrone.lockedDist)}m (${Math.round(htPlayerDrone.lockedTarget.hp ?? 100)} HP)`
     : "RETICLE: SCANNING (<260m)";
   const westSpeech = (document.getElementById("west-thought-text")?.textContent || document.getElementById("west-speech-text")?.textContent || "West scanning valley...").slice(0, 72);
-  const eastSpeech = (document.getElementById("lily-thought-text")?.textContent || document.getElementById("lily-speech-text")?.textContent || "Lily computing wind arc...").slice(0, 72);
+  const eastSpeech = (document.getElementById("lily-thought-text")?.textContent || document.getElementById("lily-speech-text")?.textContent || "East computing wind arc...").slice(0, 72);
 
   ctx.fillStyle = "#7dd3fc";
-  ctx.font = "bold 19px ui-monospace, SFMono-Regular, Menlo, monospace";
-  ctx.fillText(`🚁 FPV STRIKE DRONE · AGL ${Math.round(agl)}m · SPD ${spd.toFixed(1)}m/s · WIND ${windSpd.toFixed(1)}m/s`, 20, 36);
+  ctx.font = "bold 16.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+  ctx.fillText(`🚁 FPV DRONE · AGL ${Math.round(agl)}m · ${spd.toFixed(1)}m/s · W ${windSpd.toFixed(1)}m/s`, 20, 38);
+
+  // Interactive [⎋ EXIT VR] button (point hand/controller ray & pinch/trigger)
+  const hovExit = xrHudHover?.hit === "exit";
+  ctx.fillStyle = hovExit ? "rgba(239, 68, 68, 0.95)" : "rgba(127, 29, 29, 0.82)";
+  ctx.strokeStyle = hovExit ? "#fef2f2" : "rgba(248, 113, 113, 0.88)";
+  ctx.lineWidth = hovExit ? 2.8 : 1.8;
+  ctx.beginPath();
+  ctx.roundRect(XR_HUD_EXIT_BTN.x, XR_HUD_EXIT_BTN.y, XR_HUD_EXIT_BTN.w, XR_HUD_EXIT_BTN.h, 9);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "bold 14.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+  ctx.textAlign = "center";
+  ctx.fillText("⎋ EXIT VR", XR_HUD_EXIT_BTN.x + XR_HUD_EXIT_BTN.w * 0.5, XR_HUD_EXIT_BTN.y + 26);
+
+  // Interactive [✕ CLOSE] button (point hand/controller ray & pinch/trigger to dismiss HUD)
+  const hovClose = xrHudHover?.hit === "close";
+  ctx.fillStyle = hovClose ? "rgba(56, 189, 248, 0.95)" : "rgba(15, 38, 58, 0.92)";
+  ctx.strokeStyle = hovClose ? "#ffffff" : "rgba(125, 211, 252, 0.92)";
+  ctx.lineWidth = hovClose ? 2.8 : 1.8;
+  ctx.beginPath();
+  ctx.roundRect(XR_HUD_CLOSE_BTN.x, XR_HUD_CLOSE_BTN.y, XR_HUD_CLOSE_BTN.w, XR_HUD_CLOSE_BTN.h, 9);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = hovClose ? "#041322" : "#f8fafc";
+  ctx.fillText("✕ CLOSE", XR_HUD_CLOSE_BTN.x + XR_HUD_CLOSE_BTN.w * 0.5, XR_HUD_CLOSE_BTN.y + 26);
+  ctx.textAlign = "left";
 
   ctx.fillStyle = htPlayerDrone.lockedTarget ? "#facc15" : "#cbd5e1";
   ctx.font = "700 15px ui-monospace, SFMono-Regular, Menlo, monospace";
-  ctx.fillText(`⊕ ${lockStr} · ${htPlayerDrone.strikeCooldown <= 0 ? "WEAPON READY" : "RECHARGING"}`, 20, 66);
+  ctx.fillText(`⊕ ${lockStr} · ${htPlayerDrone.strikeCooldown <= 0 ? "WEAPON READY" : "RECHARGING"}`, 20, 74);
 
   ctx.fillStyle = "#38bdf8";
   ctx.font = "600 14px ui-monospace, SFMono-Regular, Menlo, monospace";
-  ctx.fillText(htPlayerDrone.lastStatusMsg.slice(0, 74), 20, 96);
+  ctx.fillText(htPlayerDrone.lastStatusMsg.slice(0, 74), 20, 104);
 
   ctx.fillStyle = "#fca5a5";
-  ctx.fillText(`WEST: ${westSpeech}`, 20, 134);
+  ctx.fillText(`WEST: ${westSpeech}`, 20, 140);
   ctx.fillStyle = "#5eead4";
-  ctx.fillText(`EAST: ${eastSpeech}`, 20, 164);
+  ctx.fillText(`EAST: ${eastSpeech}`, 20, 170);
 
   ctx.fillStyle = "#94a3b8";
-  ctx.font = "500 12.2px ui-monospace, SFMono-Regular, Menlo, monospace";
+  ctx.font = "500 11.8px ui-monospace, SFMono-Regular, Menlo, monospace";
   const footerHelp = htPlayerDrone.handTrackingActive
-    ? "✋ Hands: R-Pinch=Strike · L-Pinch=Ping · R-Ring=Sector · L-Ring=Biome · Tilt/Raise Hands=Fly"
-    : "L-Stick: Pitch/Roll · R-Stick: Yaw/Throttle · R-Trig: Strike · L-Trig: Ping · A: Sector · B: Biome (or ✋ Hands!)";
-  ctx.fillText(footerHelp, 20, 226);
+    ? "✋ Aim Ray + Pinch [✕ CLOSE] or [EXIT VR] · L-Ring Pinch: Toggle HUD · Touch Index Tips: Exit VR"
+    : "Aim Ray + Trigger [✕ CLOSE] or [EXIT VR] · L/R Sticks: Fly · Trig: Strike/Ping · A: Sector · B: Biome";
+  ctx.fillText(footerHelp, 20, 228);
+
+  // Draw live glowing pointer reticle on HUD canvas when aimed by hand ray or controller ray
+  if (xrHudHover) {
+    ctx.save();
+    ctx.fillStyle = hovClose || hovExit ? "#ffffff" : "#38bdf8";
+    ctx.strokeStyle = "rgba(8, 18, 30, 0.9)";
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(xrHudHover.px, xrHudHover.py, hovClose || hovExit ? 8.5 : 6.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
   xrHudTex.needsUpdate = true;
 }
 
 const _xrHandAnchor = { left: null, right: null };
 const _xrTmpPosA = new THREE.Vector3();
 const _xrTmpPosB = new THREE.Vector3();
+const _xrTmpLeftIndex = new THREE.Vector3();
+const _xrTmpRightIndex = new THREE.Vector3();
+const _xrRayOrig = new THREE.Vector3();
+const _xrRayDir = new THREE.Vector3();
+const _xrRayQuat = new THREE.Quaternion();
+
+function hitTestXrWorldHudRay(orig, dir) {
+  if (!xrWorldHudSprite.visible || dir.z >= -0.04) return null;
+  const pos = xrWorldHudSprite.position;
+  const t = (pos.z - orig.z) / dir.z;
+  if (t < 0.1 || t > 12.0) return null;
+  const hx = orig.x + dir.x * t;
+  const hy = orig.y + dir.y * t;
+  const u = (hx - pos.x) / xrWorldHudSprite.scale.x + 0.5;
+  const v = 0.5 - (hy - pos.y) / xrWorldHudSprite.scale.y;
+  if (u < -0.03 || u > 1.03 || v < -0.05 || v > 1.05) return null;
+  const px = clamp(u, 0, 1) * 640;
+  const py = clamp(v, 0, 1) * 256;
+  const pad = 10; // generous 10px margin for comfortable bare-hand pinch targeting
+  let hit = "panel";
+  if (px >= XR_HUD_CLOSE_BTN.x - pad && px <= XR_HUD_CLOSE_BTN.x + XR_HUD_CLOSE_BTN.w + pad &&
+      py >= XR_HUD_CLOSE_BTN.y - pad && py <= XR_HUD_CLOSE_BTN.y + XR_HUD_CLOSE_BTN.h + pad) {
+    hit = "close";
+  } else if (px >= XR_HUD_EXIT_BTN.x - pad && px <= XR_HUD_EXIT_BTN.x + XR_HUD_EXIT_BTN.w + pad &&
+             py >= XR_HUD_EXIT_BTN.y - pad && py <= XR_HUD_EXIT_BTN.y + XR_HUD_EXIT_BTN.h + pad) {
+    hit = "exit";
+  }
+  return { u, v, px, py, hit };
+}
 
 /**
  * Evaluate WebXR Joint-Pose Hand Tracking (`src.hand` + `xrFrame.getJointPose`) for zero-controller Meta Quest VR!
- *   - Right thumb-to-index pinch (`< 2.3 cm`): Kinetic Strike (`firePlayerDroneKineticStrike`)
- *   - Left thumb-to-index pinch (`< 2.3 cm`): Laser Recon Ping (`triggerPlayerDroneLaserReconPing`)
- *   - Right thumb-to-middle pinch (`< 2.3 cm`): Cycle VR Vantage Sector (`applyXrVantagePreset`)
- *   - Left thumb-to-middle pinch (`< 2.3 cm`): Cycle Island Biome
+ *   - Point hand ray at `[✕ CLOSE]` or `[⎋ EXIT VR]` + thumb-index pinch: Close HUD or Exit VR!
+ *   - Right thumb-to-index pinch (`< 2.5 cm`): Kinetic Strike (`firePlayerDroneKineticStrike`)
+ *   - Left thumb-to-index pinch (`< 2.5 cm`): Laser Recon Ping (`triggerPlayerDroneLaserReconPing`)
+ *   - Right thumb-to-middle pinch (`< 2.4 cm`): Cycle VR Vantage Sector (`applyXrVantagePreset`)
+ *   - Left thumb-to-middle pinch (`< 2.4 cm`): Cycle Island Biome
+ *   - Left thumb-to-ring pinch (`< 2.5 cm`): Toggle FPV HUD visibility (`xrHudDismissed`)
+ *   - Touch both left & right index fingertips together (`< 3.5 cm` for 0.5s): Emergency bare-hand Exit VR (`session.end()`)
  *   - Raised hands (`wrist` inside comfortable chest-to-shoulder envelope): smooth virtual flight sticks!
- *       * Left hand offset from neutral anchor -> Pitch (forward/back) & Roll (left/right)
- *       * Right hand offset from neutral anchor -> Yaw (left/right) & Altitude Throttle (up/down)
  */
 function readXrHandTrackingInputs(session, xrFrame, refSpace) {
-  const out = { active: false, inPitch: 0, inRoll: 0, inYaw: 0, inThrottle: 0, aDown: false, bDown: false, strikeDown: false, reconDown: false };
+  const out = {
+    active: false, inPitch: 0, inRoll: 0, inYaw: 0, inThrottle: 0,
+    aDown: false, bDown: false, strikeDown: false, reconDown: false,
+    hudToggleDown: false, dualIndexTouch: false, leftPinch: false, rightPinch: false,
+  };
   if (!session?.inputSources || !xrFrame || typeof xrFrame.getJointPose !== "function" || !refSpace) return out;
 
   const jointVec = (hand, name, target) => {
@@ -63011,22 +63283,32 @@ function readXrHandTrackingInputs(session, xrFrame, refSpace) {
     return target;
   };
 
+  let hasLeftIndex = false, hasRightIndex = false;
   for (const src of session.inputSources) {
     if (!src.hand) continue;
     out.active = true;
     const side = src.handedness === "left" ? "left" : "right";
     const thumb = jointVec(src.hand, "thumb-tip", _xrTmpPosA);
-    const indexTip = thumb ? jointVec(src.hand, "index-finger-tip", _xrTmpPosB) : null;
-    const indexPinch = Boolean(thumb && indexTip && thumb.distanceTo(indexTip) < 0.023);
+    const indexTip = jointVec(src.hand, "index-finger-tip", side === "left" ? _xrTmpLeftIndex : _xrTmpRightIndex);
+    if (indexTip) {
+      if (side === "left") hasLeftIndex = true;
+      else hasRightIndex = true;
+    }
+    const indexPinch = Boolean(thumb && indexTip && thumb.distanceTo(indexTip) < 0.025);
     const middleTip = thumb ? jointVec(src.hand, "middle-finger-tip", _xrTmpPosB) : null;
-    const middlePinch = Boolean(thumb && middleTip && !indexPinch && thumb.distanceTo(middleTip) < 0.023);
+    const middlePinch = Boolean(thumb && middleTip && !indexPinch && thumb.distanceTo(middleTip) < 0.024);
+    const ringTip = thumb ? jointVec(src.hand, "ring-finger-tip", _xrTmpPosB) : null;
+    const ringPinch = Boolean(thumb && ringTip && !indexPinch && !middlePinch && thumb.distanceTo(ringTip) < 0.025);
 
     if (side === "right") {
+      out.rightPinch = indexPinch;
       if (indexPinch) out.strikeDown = true;
       if (middlePinch) out.aDown = true;
     } else {
+      out.leftPinch = indexPinch;
       if (indexPinch) out.reconDown = true;
       if (middlePinch) out.bDown = true;
+      if (ringPinch) out.hudToggleDown = true;
     }
 
     const wrist = jointVec(src.hand, "wrist", _xrTmpPosB);
@@ -63054,6 +63336,9 @@ function readXrHandTrackingInputs(session, xrFrame, refSpace) {
       _xrHandAnchor[side] = null;
     }
   }
+  if (hasLeftIndex && hasRightIndex && _xrTmpLeftIndex.distanceTo(_xrTmpRightIndex) < 0.036) {
+    out.dualIndexTouch = true;
+  }
   return out;
 }
 window.readXrHandTrackingInputs = readXrHandTrackingInputs;
@@ -63062,8 +63347,18 @@ function updateMetaQuestWebXR(dt, nowMs, xrFrame = null) {
   if (!renderer.xr?.isPresenting) return;
   const session = renderer.xr.getSession();
   const refSpace = typeof renderer.xr.getReferenceSpace === "function" ? renderer.xr.getReferenceSpace() : null;
+
+  // Auto-level HUD height once to match seated or standing pilot eye height in local-floor space
+  if (!xrHudCalibratedY && xrFrame && refSpace && typeof xrFrame.getViewerPose === "function") {
+    const vp = xrFrame.getViewerPose(refSpace);
+    if (vp?.transform?.position) {
+      xrWorldHudSprite.position.y = clamp(vp.transform.position.y - 0.08, 0.85, 1.85);
+      xrHudCalibratedY = true;
+    }
+  }
+
   let inPitch = 0, inRoll = 0, inYaw = 0, inThrottle = 0;
-  let aDown = false, bDown = false, strikeDown = false, reconDown = false;
+  let aDown = false, bDown = false, strikeDown = false, reconDown = false, hudToggleDown = false;
   const handIn = readXrHandTrackingInputs(session, xrFrame, refSpace);
   htPlayerDrone.handTrackingActive = handIn.active;
   inPitch += handIn.inPitch;
@@ -63074,13 +63369,68 @@ function updateMetaQuestWebXR(dt, nowMs, xrFrame = null) {
   if (handIn.bDown) bDown = true;
   if (handIn.strikeDown) strikeDown = true;
   if (handIn.reconDown) reconDown = true;
+  if (handIn.hudToggleDown) hudToggleDown = true;
 
+  // Bare-hand anytime Exit VR: touch both index fingertips together for 0.5s
+  if (handIn.dualIndexTouch) {
+    xrDualIndexExitHoldSec += dt;
+    if (xrDualIndexExitHoldSec >= 0.5 && session) {
+      xrDualIndexExitHoldSec = 0;
+      session.end().catch(() => {});
+      return;
+    }
+  } else {
+    xrDualIndexExitHoldSec = 0;
+  }
+
+  // Evaluate 3D pointer rays (works for BOTH bare-hand Meta Quest targetRaySpace AND Touch controllers!) against [✕ CLOSE] & [⎋ EXIT VR]
+  let bestHover = null;
+  let hudConsumedLeft = false, hudConsumedRight = false;
   if (session && session.inputSources) {
+    let srcIdx = 0;
     for (const src of session.inputSources) {
+      const side = src.handedness === "left" ? "left" : "right";
+      let hasRay = false;
+      if (xrFrame && refSpace && src.targetRaySpace && typeof xrFrame.getPose === "function") {
+        const rayPose = xrFrame.getPose(src.targetRaySpace, refSpace);
+        if (rayPose?.transform) {
+          const p = rayPose.transform.position, q = rayPose.transform.orientation;
+          _xrRayOrig.set(p.x, p.y, p.z);
+          _xrRayQuat.set(q.x, q.y, q.z, q.w);
+          _xrRayDir.set(0, 0, -1).applyQuaternion(_xrRayQuat);
+          hasRay = true;
+        }
+      }
+      if (!hasRay) {
+        const ctrl = renderer.xr.getController(srcIdx);
+        if (ctrl) {
+          _xrRayOrig.copy(ctrl.position);
+          _xrRayDir.set(0, 0, -1).applyQuaternion(ctrl.quaternion);
+          hasRay = true;
+        }
+      }
+      const rayHit = hasRay ? hitTestXrWorldHudRay(_xrRayOrig, _xrRayDir) : null;
+      if (rayHit && (!bestHover || rayHit.hit !== "panel")) {
+        bestHover = { ...rayHit, handedness: side };
+      }
+      const primaryPinchOrTrig = Boolean(
+        src.gamepad?.buttons?.[0]?.pressed ||
+        (side === "left" ? handIn.leftPinch : handIn.rightPinch)
+      );
+      if (rayHit) {
+        // Suppress weapon fire / recon ping whenever aiming directly at the HUD panel
+        if (side === "left") hudConsumedLeft = true;
+        else hudConsumedRight = true;
+        if (primaryPinchOrTrig && !xrHudPinchLatch[side] && (rayHit.hit === "close" || rayHit.hit === "exit")) {
+          handleXrHudHitAction(rayHit.hit);
+        }
+      }
+      xrHudPinchLatch[side] = primaryPinchOrTrig;
+      srcIdx++;
+
       if (src.hand) {
-        // Also honor OS-synthesized WebXR primary `select` pinch on `targetRayMode === "tracked-pointer"` when gamepad buttons[0] fires
         if (src.gamepad?.buttons?.[0]?.pressed) {
-          if (src.handedness === "left") reconDown = true;
+          if (side === "left") reconDown = true;
           else strikeDown = true;
         }
         continue;
@@ -63089,10 +63439,11 @@ function updateMetaQuestWebXR(dt, nowMs, xrFrame = null) {
       if (!gp) continue;
       const axX = gp.axes.length >= 4 ? gp.axes[2] : (gp.axes[0] || 0);
       const axY = gp.axes.length >= 4 ? gp.axes[3] : (gp.axes[1] || 0);
-      if (src.handedness === "left") {
+      if (side === "left") {
         if (Math.abs(axX) > 0.12) inRoll += axX;
         if (Math.abs(axY) > 0.12) inPitch += axY;
         if (gp.buttons[0]?.pressed || gp.buttons[1]?.pressed) reconDown = true;
+        if (gp.buttons[3]?.pressed) hudToggleDown = true; // Left thumbstick click toggles HUD
         if (gp.buttons[4]?.pressed) aDown = true;
         if (gp.buttons[5]?.pressed) bDown = true;
       } else {
@@ -63100,11 +63451,22 @@ function updateMetaQuestWebXR(dt, nowMs, xrFrame = null) {
         if (Math.abs(axY) > 0.14) inThrottle -= axY;
         if (gp.buttons[0]?.pressed) strikeDown = true;
         if (gp.buttons[1]?.pressed) reconDown = true;
+        if (gp.buttons[3]?.pressed) hudToggleDown = true; // Right thumbstick click toggles HUD
         if (gp.buttons[4]?.pressed) aDown = true;
         if (gp.buttons[5]?.pressed) bDown = true;
       }
     }
   }
+  xrHudHover = bestHover;
+  if (hudConsumedLeft) reconDown = false;
+  if (hudConsumedRight) strikeDown = false;
+
+  if (hudToggleDown && !xrBtnLatchHudToggle) {
+    xrHudDismissed = !xrHudDismissed;
+    xrWorldHudSprite.visible = !xrHudDismissed;
+  }
+  xrBtnLatchHudToggle = hudToggleDown;
+
   stepFpvDronePhysics(dt, inPitch, inRoll, inYaw, inThrottle);
   // Mount VR pilot directly inside the FPV Drone's gimbal camera pod!
   xrRig.position.copy(htPlayerDrone.root.position);
@@ -63174,6 +63536,9 @@ renderer.xr.addEventListener("sessionstart", () => {
   if (hmSkyDomeMesh) {
     hmSkyDomeMesh.position.set(xrRig.position.x, 0, xrRig.position.z);
   }
+  xrHudDismissed = false;
+  xrHudCalibratedY = false;
+  xrHudHover = null;
   xrWorldHudSprite.visible = true;
   const pill = document.getElementById("ht-quest-vr-pill");
   if (pill) pill.textContent = "🥽 Exit Quest VR";
@@ -64906,9 +65271,9 @@ function frame(_xrTime, xrFrame) {
 
       const duckWarn = hmWorldAgentTarget.sittingDuck >= 1 ? " · ⚠ DUCK" : "";
       projLabel("ht-west-reticle", hmWorldAgentTarget.twin.x, hmWorldAgentTarget.twin.y, hmWorldAgentTarget.twin.z,
-        `⌖ WEST · ${htSideLabels.west.tag} ${Math.round(hmWorldAgentTarget.twinHp)}% · ⛏${Math.round(hmWorldAgentTarget.twinResources ?? 180)} · 🚜${hmWorldAgentTarget.twinHarvesters ?? 3} · 🪖${hmWorldAgentTarget.twinTroops ?? 3} · 🛡️${hmWorldAgentTarget.twinTanks ?? 1}`);
+        `${fmtHtSidePrefix("WEST", htSideLabels.west.tag)} ${Math.round(hmWorldAgentTarget.twinHp)}% · ⛏${Math.round(hmWorldAgentTarget.twinResources ?? 180)} · 🚜${hmWorldAgentTarget.twinHarvesters ?? 3} · 🪖${hmWorldAgentTarget.twinTroops ?? 3} · 🛡️${hmWorldAgentTarget.twinTanks ?? 1}`);
       projLabel("ht-east-reticle", hmWorldAgentTarget.lily.x, hmWorldAgentTarget.lily.y, hmWorldAgentTarget.lily.z,
-        `⌖ EAST · ${htSideLabels.east.tag} ${Math.round(hmWorldAgentTarget.lilyHp)}% · ⛏${Math.round(hmWorldAgentTarget.lilyResources ?? 180)} · 🚜${hmWorldAgentTarget.lilyHarvesters ?? 3} · 🪖${hmWorldAgentTarget.lilyTroops ?? 3} · 🛡️${hmWorldAgentTarget.lilyTanks ?? 1}${duckWarn}`);
+        `${fmtHtSidePrefix("EAST", htSideLabels.east.tag)} ${Math.round(hmWorldAgentTarget.lilyHp)}% · ⛏${Math.round(hmWorldAgentTarget.lilyResources ?? 180)} · 🚜${hmWorldAgentTarget.lilyHarvesters ?? 3} · 🪖${hmWorldAgentTarget.lilyTroops ?? 3} · 🛡️${hmWorldAgentTarget.lilyTanks ?? 1}${duckWarn}`);
       // (Bubble-to-commander dotted tether lines removed: they lagged the camera and read as aiming lines.)
 
       // FPV Recon & Strike Drone Update (Autonomous Orbit in 3rd-Person, Keyboard FPV Pilot in `🚁 Drone` Mode!)
@@ -64951,7 +65316,8 @@ function frame(_xrTime, xrFrame) {
         fwd.normalize();
         const right = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0)).normalize();
         const camDist = clamp(camera.position.distanceTo(orbitControls.target), 6.0, 1800.0);
-        const moveSpd = (28.0 + camDist * 0.65) * dt;
+        const viscScale = 0.28 + 0.95 * htCamViscositySpeedMult(htCamViscosity);
+        const moveSpd = (14.0 + camDist * 0.42) * viscScale * dt;
         const deltaMove = new THREE.Vector3();
         if (htKeysDown.has("w") || htKeysDown.has("arrowup")) deltaMove.addScaledVector(fwd, moveSpd);
         if (htKeysDown.has("s") || htKeysDown.has("arrowdown")) deltaMove.addScaledVector(fwd, -moveSpd);

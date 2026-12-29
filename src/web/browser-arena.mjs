@@ -1411,7 +1411,7 @@ export const HT_COMMANDER_SYSTEM_PROMPT =
   "units=used/cap is capped by cities and unrest>=80 defects. " +
   "Offense: fire launches 1 warhead, salvo launches all ready silos, strike_silo/strike_reactor/cut_water cripple enemy infrastructure, snipe targets a spotted leader@x,z. " +
   "Check your ore, water, energy, ammo, drones, and units=used/cap so your order is affordable. " +
-  "Reply with ONE brief tactical sentence citing board stats, ending with [ACTION: <name>] chosen strictly from `name in:`.";
+  "Reply with ONE brief tactical sentence citing board stats, ending with one exact action tag from the valid actions list—for example [ACTION: build_wind] or [ACTION: fire] or [ACTION: salvo] (never write literal 'name' or 'action_name').";
 
 export const HT_SYSTEM_PROMPT_PRESETS = [
   {
@@ -1423,13 +1423,13 @@ export const HT_SYSTEM_PROMPT_PRESETS = [
     id: "ht_salvo_rush",
     label: "⚔️ Salvo & Infrastructure Strike Doctrine",
     prompt:
-      "You command an aggressive island fortress in Hair Trigger. Build energy (build_reactor/build_wind), cooling water (pump_water), extra silos (build_silo), and warheads (craft_ammo), then overwhelm enemy defenses with strike_reactor, cut_water, and multi-silo salvo. Only pick an affordable order from `name in:`. Reply in one short tactical sentence ending with [ACTION: <name>].",
+      "You command an aggressive island fortress in Hair Trigger. Build energy (build_reactor/build_wind), cooling water (pump_water), extra silos (build_silo), and warheads (craft_ammo), then overwhelm enemy defenses with strike_reactor, cut_water, and multi-silo salvo. Pick one affordable action from the valid actions list and reply in one short tactical sentence ending with its tag (e.g. [ACTION: build_wind] or [ACTION: salvo]; never write [ACTION: name]).",
   },
   {
     id: "ht_fortress_abm",
     label: "🛡️ ABM & Laser Eco-Fortress Doctrine",
     prompt:
-      "You command a fortified island base in Hair Trigger. Keep ABM armed (abm_defense) or lasers online (build_laser), maintain water>=20 and positive energy, protect city unrest, and counter-attack once ammo and silos exceed the enemy's. Only pick an affordable order from `name in:`. Reply in one short tactical sentence ending with [ACTION: <name>].",
+      "You command a fortified island base in Hair Trigger. Keep ABM armed (abm_defense) or lasers online (build_laser), maintain water>=20 and positive energy, protect city unrest, and counter-attack once ammo and silos exceed the enemy's. Pick one affordable action from the valid actions list and reply in one short tactical sentence ending with its tag (e.g. [ACTION: abm_defense] or [ACTION: fire]; never write [ACTION: name]).",
   },
   {
     id: "blank",
@@ -3950,13 +3950,14 @@ export function hairTriggerSideLabels(west = "twin", east = "lily") {
   const westL = w === "human"
     ? { ...human("West", "WEST"), commander: w, isHuman: true }
     : (w === "nontwin_llm"
-      ? { commander: w, isHuman: false, name: "Non-Twin LLM", tag: "NON-TWIN LLM", short: "85M", ticker: "WEST (NON-TWIN LLM)", bubble: "🤖 WEST · 85M NON-TWIN", soliloquy: "West (85M Non-Twin) Soliloquy", option: "Non-Twin LLM" }
-      : { commander: w, isHuman: false, name: "West General (Twin)", tag: "TWIN", short: "TWIN", ticker: "WEST SILO (TWIN)", bubble: "👯‍♀️ WEST · LILY'S TWIN", soliloquy: "West (Twin) Thought Soliloquy", option: "Twin" });
+      ? { commander: w, isHuman: false, name: "West (Non-Twin)", tag: "NON-TWIN", short: "NON-TWIN", ticker: "WEST (NON-TWIN)", bubble: "🤖 WEST · NON-TWIN", soliloquy: "West (Non-Twin) Soliloquy", option: "Non-Twin LLM" }
+      : { commander: w, isHuman: false, name: "West", tag: "WEST", short: "WEST", ticker: "WEST", bubble: "⌖ WEST", soliloquy: "West Thought Soliloquy", option: "West" });
   const eastL = e === "human"
     ? { ...human("East", "EAST"), commander: e, isHuman: true }
-    : { commander: e, isHuman: false, name: "Lily", tag: "LILY", short: "LILY", ticker: "EAST SILO (LILY)", bubble: "👧 EAST · LILY", soliloquy: "East (Lily) Thought Soliloquy", option: "Lily" };
+    : { commander: e, isHuman: false, name: "East", tag: "EAST", short: "EAST", ticker: "EAST", bubble: "⌖ EAST", soliloquy: "East Thought Soliloquy", option: "East" };
   const humans = [w === "human" ? "west" : null, e === "human" ? "east" : null].filter(Boolean);
-  return { west: westL, east: eastL, hotSeat, humanSides: humans, matchup: `${westL.option} (West) vs ${eastL.option} (East)` };
+  const fmtSide = (opt, sideWord) => opt === sideWord ? sideWord : `${opt} (${sideWord})`;
+  return { west: westL, east: eastL, hotSeat, humanSides: humans, matchup: `${fmtSide(westL.option, "West")} vs ${fmtSide(eastL.option, "East")}` };
 }
 
 export class BrowserGameCoordinator {
@@ -5002,7 +5003,7 @@ export class BrowserGameCoordinator {
       const westStatePrompt = formatHairTriggerPrompt(w, "west", w.last_east_text, w.last_east_action);
       return {
         title: "🚀 Hair Trigger (2.8km LLM-vs-LLM Combined-Arms RTS & 3D SEL Ballistics)",
-        partnerName: "West General (Twin)",
+        partnerName: "West",
         partnerSpeaker: "twin",
         partnerPrompt: westStatePrompt,
         westStatePrompt,
@@ -5750,11 +5751,12 @@ export class BrowserGameCoordinator {
       verdictNote = `🌱 ${skillEloLabel(eloBefore)} (${effDelta} of ${rawWithVerbosity} pts): ${rawVerdict}`;
     }
 
+    const eastDisplayName = (m.gameKey === "hair_trigger" || m.gameKey === "coop_hair_trigger") ? "East" : "Lily";
     m.transcript.push(typedEast
       ? { speaker: "human_east", name: "Typed order (East, not Lily)", side: "east", human: true, typed: true, text: lilyText, delta: 0 }
       : (eastPlaceholder
-        ? { speaker: "lily", name: `Lily ${HT_EAST_PLACEHOLDER_TAG}`, placeholder: true, text: lilyText, delta: effDelta }
-        : { speaker: "lily", name: "Lily", text: lilyText, thought: lilyThought || undefined, delta: effDelta }));
+        ? { speaker: "lily", name: `${eastDisplayName} ${HT_EAST_PLACEHOLDER_TAG}`, placeholder: true, text: lilyText, delta: effDelta }
+        : { speaker: "lily", name: eastDisplayName, text: lilyText, thought: lilyThought || undefined, delta: effDelta }));
     m.transcript.push({ speaker: "narrator", name: "Referee", text: verdictNote, delta: 0 });
     // West-first: East closes the round. East-first: the round stays open for West unless East's action ended the game.
     const roundClosed = endsRound || Boolean(sc.meta?.ht?.done);
@@ -5842,13 +5844,23 @@ export class BrowserGameCoordinator {
   _htMessages(side, prompt, eng = this.engine) {
     const recaps = this._iclEnabled() ? ((this._htRecaps && this._htRecaps[side]) || []) : [];
     const customSys = String(this.systemPrompt || "").trim();
+    const isHf = Boolean(eng?.spec?.isHfArch);
     const effSys = customSys
       ? customSys
-      : (!this.systemPromptForceBlank && Boolean(eng?.spec?.isHfArch) ? HT_COMMANDER_SYSTEM_PROMPT : "");
+      : (!this.systemPromptForceBlank && isHf ? HT_COMMANDER_SYSTEM_PROMPT : "");
+    // Fine-tuned Lily 85M was trained on `Reply [ACTION: name], name in: ...`; general-purpose small VLMs (SmolVLM-256M)
+    // can copy literal `name` from `[ACTION: name]`, so rephrase the trailing choice list clearly for `isHfArch` models.
+    const userContent = isHf
+      ? String(prompt).replace(/Reply \[ACTION: name\], name in: ([^.]+)\.$/, (_m, rawList) => {
+          const choices = rawList.trim().split(/\s+/);
+          const ex = choices.includes("fire") ? "fire" : (choices[0] || "harvest");
+          return `Valid actions: ${choices.join(", ")}. Pick ONE affordable action from Valid actions and end your reply with its tag, e.g. [ACTION: ${ex}] (never output literal "name").`;
+        })
+      : prompt;
     return [
       ...(effSys ? [{ role: "system", content: effSys }] : []),
       ...recaps.map((t) => ({ role: "user", content: t })),
-      { role: "user", content: prompt },
+      { role: "user", content: userContent },
     ];
   }
 

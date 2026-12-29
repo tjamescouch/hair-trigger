@@ -77,7 +77,7 @@ describe("Vision input wired into the browser engine (live / blank eyes)", async
     assert.ok(readFileSync(join(repoRoot, "files", "web", "index.html"), "utf8").includes("ht-vision-scale"), "files/web rebuilt");
   });
 
-  it("frames are forwarded to the worker that generates; worker handles them; Settings toggle defaults to live and is labelled untrained", () => {
+  it("frames are forwarded to the worker that generates; worker handles them; Settings toggle defaults to live and labels trained SigLIP vs untrained Lily", () => {
     const eng = readFileSync(join(repoRoot, "src", "web", "webgpu-bpe-engine.mjs"), "utf8");
     assert.ok(eng.includes('this._callWorker("ingestRetina"'));
     assert.ok(eng.includes("if (this._kvVisionKey !== visKey) matchLen = 0;"));
@@ -86,7 +86,7 @@ describe("Vision input wired into the browser engine (live / blank eyes)", async
     const html = readFileSync(join(repoRoot, "files", "avatar", "index.html"), "utf8");
     assert.match(html, /name="ht-vision-mode" value="live" checked/);
     assert.match(html, /Blank eyes \(diagnostic\)/);
-    assert.match(html, /Vision input \(untrained\)/);
+    assert.match(html, /Vision input \(trained SigLIP 12L on SmolVLM · untrained on Lily 85M\)/);
     assert.ok(readFileSync(join(repoRoot, "files", "web", "index.html"), "utf8").includes("ht-vision-mode"), "files/web rebuilt");
   });
 });

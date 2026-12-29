@@ -56,20 +56,28 @@ export function evalCraterDipAndGrad(xm, zm, craters) {
     const cr = craters[c];
     const cx = Number(cr.x) || 0.0;
     const cz = Number(cr.z) || 0.0;
-    const rad = Math.max(2.0, Number(cr.radius) || 4.6);
-    const r2 = rad * rad;
+    const rawRad = Math.max(2.0, Number(cr.radius) || 4.6);
+    // Widen terrain-mesh crater bowl so 3.2m-4.6m impacts span multiple grid vertices even on 129x129 / 65x65 island meshes
+    const visRad = Math.max(rawRad, rawRad * 2.15 + 5.2);
+    const visR2 = visRad * visRad;
     const dx = xm - cx;
     const dz = zm - cz;
     const d2 = dx * dx + dz * dz;
-    if (d2 < r2 * 4.0) {
-      const denom = 0.65 * r2;
-      const w = Math.exp(-d2 / denom);
-      const depth = Number(cr.depth) || 2.4;
-      const dwFactor = (-2.0 / denom) * depth * w;
-      dip += depth * w;
+    if (d2 < visR2 * 4.5) {
+      const denom = 0.68 * visR2;
+      const u = d2 / denom;
+      const wInner = Math.exp(-u);
+      const wRimExp = Math.exp(1.0 - 0.55 * u);
+      const depth = Math.max(Number(cr.depth) || 2.4, (Number(cr.depth) || 2.4) * 1.42);
+      // Deep central blast bowl + subtle raised ejecta berm ring around the crater lip
+      const profile = wInner - 0.16 * u * wRimExp;
+      const dProfileDu = -wInner - 0.16 * (1.0 - 0.55 * u) * wRimExp;
+      const dwFactor = (2.0 / denom) * depth * dProfileDu;
+      dip += depth * profile;
       gxDip += dwFactor * dx;
       gzDip += dwFactor * dz;
-      if (w > scorch) scorch = w;
+      const sc = Math.exp(-d2 / (1.15 * visR2));
+      if (sc > scorch) scorch = sc;
     }
   }
   return { dip, gxDip, gzDip, scorch };
@@ -518,7 +526,7 @@ export class ProgressiveHeightmapMesher {
         normals[idx3 + 2] = -nb.gz * invLen;
       } else {
         hNew = baseHeights[i] - dip;
-        if (dip > 1e-4) {
+        if (Math.abs(dip) > 1e-4 || scorch > 1e-4) {
           const grad = this.evalGradFn(xm, zm);
           const gx = grad.gx - gxDip;
           const gz = grad.gz - gzDip;

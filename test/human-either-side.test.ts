@@ -51,11 +51,11 @@ describe("Hair Trigger: a human can command West, East, or both (hot seat)", asy
           assert.doesNotMatch(eastText, /lily/i, eastText);
           assert.match(eastText, /human/i);
         } else {
-          assert.match(L.east.bubble, /LILY/);
-          assert.doesNotMatch(eastText, /\bYOU\b|human/i);
+          assert.match(L.east.bubble, /EAST/);
+          assert.doesNotMatch(eastText, /\bYOU\b|human|lily/i);
         }
         if (west === "human") assert.match(westText, /human/i);
-        else assert.doesNotMatch(westText, /\bYOU\b|human/i, westText);
+        else assert.doesNotMatch(westText, /\bYOU\b|human|lily/i, westText);
         // "YOU" only on a human side, and never in hot seat (two people share the screen)
         if (hot) assert.doesNotMatch(eastText + westText, /\bYOU\b/i);
         if (west === "human" && !hot) assert.match(L.west.tag, /YOU/);
@@ -64,9 +64,10 @@ describe("Hair Trigger: a human can command West, East, or both (hot seat)", asy
         if (east !== "human") assert.doesNotMatch(eastText, /\bYOU\b/i);
       }
     }
-    // Existing West labels are unchanged
-    assert.equal(A.hairTriggerSideLabels("twin", "lily").west.bubble, "👯‍♀️ WEST · LILY'S TWIN");
-    assert.equal(A.hairTriggerSideLabels("nontwin_llm", "lily").west.bubble, "🤖 WEST · 85M NON-TWIN");
+    // Model sides are named simply West and East
+    assert.equal(A.hairTriggerSideLabels("twin", "lily").west.bubble, "⌖ WEST");
+    assert.equal(A.hairTriggerSideLabels("twin", "lily").east.bubble, "⌖ EAST");
+    assert.equal(A.hairTriggerSideLabels("nontwin_llm", "lily").west.bubble, "🤖 WEST · NON-TWIN");
     assert.equal(A.hairTriggerSideLabels("human", "lily").west.name, "You (Human)");
   });
 
@@ -153,7 +154,7 @@ describe("Hair Trigger: a human can command West, East, or both (hot seat)", asy
       assert.equal(st.awaitingHumanSide, "west");
       assert.equal(st.awaitingHumanPartner, true);
       assert.equal(st.board.side_labels.west.name, "You (Human)");
-      assert.equal(st.board.side_labels.east.name, "Lily");
+      assert.equal(st.board.side_labels.east.name, "East");
       st = await coord.stepArenaMatch("Build harvester at West Refinery and propose ceasefire!", false, { side: "west" });
       const hist = [...(coord.arenaHistoryByMode.coop_hair_trigger || []), ...coord.currentMatch.transcript];
       const human = hist.find((t: any) => t.speaker === "sam" && t.human);
