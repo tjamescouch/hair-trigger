@@ -4629,8 +4629,12 @@ const htSky = {
   horizon: { value: new THREE.Color(0.4, 0.6, 0.75) }, top: { value: new THREE.Color(0.02, 0.08, 0.2) },
   glow: { value: new THREE.Color(0.2, 0.1, 0.03) }, cover: { value: 0.5 }, aurora: { value: 0.0 },
   time: { value: 0.0 }, day: { value: 1.0 }, warm: { value: 0.0 }, wind: { value: new THREE.Vector2(3.5, 1.2) },
+  wind3: { value: new THREE.Vector3(3.5, 1.2, 2.8) },
+  cloudTensorTex: { value: null },
+  useCloudTensor: { value: 0.0 },
 };
 let hmCloudDeckGroup = null;
+let hmCloudTensorState = null;
 function htInstallShaderSky(mat) {
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, {
@@ -4697,9 +4701,202 @@ vec3 htSkyColor(vec3 d) {
   mat.customProgramCacheKey = () => "ht-shader-sky-v2";
 }
 
-// True 3D Raymarched Volumetric Cumulus Cloud Volume (285 m .. 595 m MSL — 310 meters of real 3D vertical thickness)!
-// Replaces flat 2D planes with a 3D AABB raymarcher (`THREE.BackSide` so hardware depth culls behind 260m peaks AND
-// works seamlessly whether viewing from sea level, high above, or flying the FPV drone straight inside a cumulus tower!).
+// Shared GLSL mesoscale SEL 3D wind vector field `(wx, wy, wz)` derived from `hair_trigger_ballistics.sel`:
+// includes vertical altitude wind shear `(0.52 + 0.018*y)`, helical 3D swirl vortices `swirl * sin(...) * cos(...)`,
+// and 3D convective updraft/downdraft cells `wy(x, y, z)` across cloud altitudes `285 m .. 595 m`!
+const HT_CLOUD_WIND_FIELD_GLSL = `
+vec3 selCloudWind3(vec3 p, vec3 wParams) {
+  float w0 = clamp(wParams.x, -18.0, 18.0);
+  float wz0 = clamp(wParams.y, -18.0, 18.0);
+  float sw = clamp(wParams.z, -12.0, 12.0);
+  // Normalize altitude into SEL ballistic shear scale while using mesoscale (900m..2400m) horizontal eddies
+  // so 3D cumulus towers visibly shear, lean, curl, and filament across the archipelago!
+  float yS = clamp((p.y - 250.0) * 0.42, 0.0, 160.0);
+  float xm = p.x * 0.0024;
+  float zm = p.z * 0.0024;
+  float wx = w0 * (0.52 + 0.018 * yS)
+           + sw * 3.4 * sin(zm * 1.6 + 0.022 * yS) * cos(xm * 1.2)
+           + 1.6 * sw * cos(zm * 0.9 - 0.034 * yS);
+  float wy = 0.48 * sw * cos(xm * 1.8) * sin(zm * 1.7)
+           + 0.35 * sin(xm * 2.4 - zm * 1.5);
+  float wz = wz0 * (0.58 + 0.017 * yS)
+           + sw * 3.4 * cos(xm * 1.5 - 0.019 * yS) * sin(zm * 1.7)
+           - 1.5 * sw * sin(xm * 1.1 + 0.028 * yS);
+  return vec3(wx, wy, wz);
+}
+`;
+
+// GPU Ping-Pong 4-Altitude Eulerian Cloud Tensor Field (`128x128x4` RGBA across `y = [305m, 390m, 475m, 560m]` covering `9.6 km x 9.6 km`)!
+// Evolves `∂_t ρ_k + v_k(x,z)·∇ρ_k = S_k(∇v_k, w_y)` via semi-Lagrangian advection + 2x2 velocity-gradient shear/strain tensor `∇v`!
+const HT_CLOUD_TENSOR_SPAN = 9600.0;
+const HT_CLOUD_TENSOR_N = 128;
+function ensureHairTriggerCloudTensor() {
+  if (hmCloudTensorState || renderer?.isHeadlessStub) return hmCloudTensorState;
+  const rtOpts = {
+    type: THREE.UnsignedByteType,
+    format: THREE.RGBAFormat,
+    minFilter: THREE.LinearFilter,
+    magFilter: THREE.LinearFilter,
+    wrapS: THREE.RepeatWrapping,
+    wrapT: THREE.RepeatWrapping,
+    depthBuffer: false,
+    stencilBuffer: false,
+  };
+  const rtA = new THREE.WebGLRenderTarget(HT_CLOUD_TENSOR_N, HT_CLOUD_TENSOR_N, rtOpts);
+  const rtB = new THREE.WebGLRenderTarget(HT_CLOUD_TENSOR_N, HT_CLOUD_TENSOR_N, rtOpts);
+  const tensorScene = new THREE.Scene();
+  const tensorCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  const uniforms = {
+    u_prevTex: { value: rtA.texture },
+    u_wind3: { value: new THREE.Vector3(3.5, 1.2, 2.8) },
+    u_cover: { value: 0.5 },
+    u_dt: { value: 0.016 },
+    u_time: { value: 0.0 },
+    u_seedMode: { value: 1.0 },
+  };
+  const tensorMat = new THREE.ShaderMaterial({
+    depthTest: false,
+    depthWrite: false,
+    uniforms,
+    vertexShader: `
+      varying vec2 v_uv;
+      void main() {
+        v_uv = uv;
+        gl_Position = vec4(position.xy, 0.0, 1.0);
+      }
+    `,
+    fragmentShader: `
+      precision highp float;
+      varying vec2 v_uv;
+      uniform sampler2D u_prevTex;
+      uniform vec3 u_wind3;
+      uniform float u_cover;
+      uniform float u_dt;
+      uniform float u_time;
+      uniform float u_seedMode;
+      ${HT_CLOUD_WIND_FIELD_GLSL}
+      float ctHash(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
+      float ctNoise(vec2 p) {
+        vec2 i = floor(p), f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(ctHash(i), ctHash(i + vec2(1.0, 0.0)), f.x),
+                   mix(ctHash(i + vec2(0.0, 1.0)), ctHash(i + vec2(1.0, 1.0)), f.x), f.y);
+      }
+      float ctSeedField(vec2 xz, float altFactor, float cover) {
+        vec2 p = xz * 0.00078;
+        float f = 0.54 * ctNoise(p) + 0.30 * ctNoise(p * 2.13 + 5.7) + 0.16 * ctNoise(p * 4.31 + 11.3);
+        float thresh = (0.58 - 0.34 * cover) + 0.11 * altFactor;
+        return smoothstep(thresh, thresh + 0.24, f);
+      }
+      void main() {
+        vec2 xz = (v_uv - 0.5) * ${HT_CLOUD_TENSOR_SPAN.toFixed(1)};
+        if (u_seedMode > 0.5) {
+          float r0 = ctSeedField(xz, 0.0, u_cover);
+          float r1 = ctSeedField(xz + vec2(45.0, 20.0), 0.25, u_cover);
+          float r2 = ctSeedField(xz + vec2(95.0, 45.0), 0.55, u_cover);
+          float r3 = ctSeedField(xz + vec2(150.0, 70.0), 0.85, u_cover);
+          gl_FragColor = vec4(r0, r1, r2, r3);
+          return;
+        }
+        // Visual mesoscale time multiplier so wind advection & vortex shear read crisply in real time
+        float dtSim = clamp(u_dt, 0.001, 0.06) * 6.5;
+        const float eps = 75.0;
+        float alts[4];
+        alts[0] = 305.0; alts[1] = 390.0; alts[2] = 475.0; alts[3] = 560.0;
+        float adv[4];
+        float wyArr[4];
+        float shearArr[4];
+        float divArr[4];
+
+        for (int k = 0; k < 4; k++) {
+          float yk = alts[k];
+          vec3 vC = selCloudWind3(vec3(xz.x, yk, xz.y), u_wind3);
+          // 2x2 horizontal velocity-gradient tensor J = grad_xz(v) -> divergence & shear strain norm ||S||!
+          vec3 vEx = selCloudWind3(vec3(xz.x + eps, yk, xz.y), u_wind3);
+          vec3 vEz = selCloudWind3(vec3(xz.x, yk, xz.y + eps), u_wind3);
+          float dvx_dx = (vEx.x - vC.x) / eps;
+          float dvz_dx = (vEx.z - vC.z) / eps;
+          float dvx_dz = (vEz.x - vC.x) / eps;
+          float dvz_dz = (vEz.z - vC.z) / eps;
+          float divH = dvx_dx + dvz_dz;
+          float shearNorm = sqrt((dvx_dx - dvz_dz) * (dvx_dx - dvz_dz) + (dvz_dx + dvx_dz) * (dvz_dx + dvx_dz));
+
+          // RK2 midpoint semi-Lagrangian backtrace along altitude-specific wind vector + shear streak axis
+          vec3 vMid = selCloudWind3(vec3(xz.x - 0.5 * vC.x * dtSim, yk, xz.y - 0.5 * vC.z * dtSim), u_wind3);
+          vec2 depXZ = xz - vMid.xz * dtSim;
+          vec2 depUv = fract(depXZ / ${HT_CLOUD_TENSOR_SPAN.toFixed(1)} + 0.5);
+          vec4 sDep = texture2D(u_prevTex, depUv);
+          // Second tap along local shear eigenvector creates realistic wind-stretched anvil filaments!
+          vec2 shearDir = normalize(vMid.xz + vec2(1e-4));
+          vec2 streakUv = fract((depXZ - shearDir * min(110.0, shearNorm * 26000.0 * dtSim)) / ${HT_CLOUD_TENSOR_SPAN.toFixed(1)} + 0.5);
+          vec4 sStreak = texture2D(u_prevTex, streakUv);
+          vec4 sMix = mix(sDep, max(sDep, sStreak * 0.92), clamp(shearNorm * 140.0, 0.0, 0.42));
+
+          adv[k] = (k == 0) ? sMix.r : ((k == 1) ? sMix.g : ((k == 2) ? sMix.b : sMix.a));
+          wyArr[k] = vC.y;
+          shearArr[k] = shearNorm;
+          divArr[k] = divH;
+        }
+
+        // Orographic island ridge lift: wind blowing up the central 2.8km volcanic massif breeds fresh cumulus bases!
+        float islandLift = exp(-dot(xz, xz) / (1150.0 * 1150.0)) * max(0.0, dot(normalize(u_wind3.xy + vec2(1e-4)), -normalize(xz + vec2(1e-3)))) * 0.16;
+        vec2 eqShift = xz - u_wind3.xy * (u_time * 3.8);
+        float outVals[4];
+        for (int k = 0; k < 4; k++) {
+          float below = (k == 0) ? adv[0] : adv[k - 1];
+          float above = (k == 3) ? 0.0 : adv[k + 1];
+          float updraft = max(0.0, wyArr[k]) + (k <= 1 ? islandLift : 0.0) + max(0.0, -divArr[k] * 18.0);
+          float downdraft = max(0.0, -wyArr[k]) + max(0.0, divArr[k] * 18.0);
+          // Vertical convective flux across tensor layers + gentle relaxation toward open-ocean moisture supply
+          float eq = ctSeedField(eqShift + vec2(float(k) * 52.0, float(k) * 24.0), float(k) * 0.28, u_cover);
+          float val = adv[k]
+                    + dtSim * (0.022 * updraft * (below - adv[k] * 0.55) - 0.018 * downdraft * (adv[k] - above * 0.5))
+                    + (eq - adv[k]) * clamp(dtSim * 0.0045, 0.0, 0.04);
+          outVals[k] = clamp(val, 0.0, 1.0);
+        }
+        gl_FragColor = vec4(outVals[0], outVals[1], outVals[2], outVals[3]);
+      }
+    `,
+  });
+  tensorScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), tensorMat));
+  hmCloudTensorState = { rtA, rtB, tensorScene, tensorCam, uniforms, needsSeed: true };
+  return hmCloudTensorState;
+}
+
+window.stepHairTriggerCloudTensor = (timeSec, dtSec, w0, wz0, swirl = 2.8) => {
+  htSky.wind3.value.set(w0, wz0, swirl);
+  if (!hmRoomVisible || renderer?.isHeadlessStub || renderer?.xr?.isPresenting) return;
+  const st = ensureHairTriggerCloudTensor();
+  if (!st) return;
+  const prevTarget = renderer.getRenderTarget();
+  st.uniforms.u_wind3.value.set(w0, wz0, swirl);
+  st.uniforms.u_cover.value = htSky.cover.value;
+  st.uniforms.u_time.value = timeSec;
+  st.uniforms.u_dt.value = dtSec;
+  if (st.needsSeed) {
+    st.uniforms.u_seedMode.value = 1.0;
+    renderer.setRenderTarget(st.rtA);
+    renderer.render(st.tensorScene, st.tensorCam);
+    renderer.setRenderTarget(st.rtB);
+    renderer.render(st.tensorScene, st.tensorCam);
+    st.uniforms.u_seedMode.value = 0.0;
+    st.needsSeed = false;
+  } else {
+    st.uniforms.u_prevTex.value = st.rtA.texture;
+    st.uniforms.u_seedMode.value = 0.0;
+    renderer.setRenderTarget(st.rtB);
+    renderer.render(st.tensorScene, st.tensorCam);
+    const tmp = st.rtA;
+    st.rtA = st.rtB;
+    st.rtB = tmp;
+  }
+  renderer.setRenderTarget(prevTarget);
+  htSky.cloudTensorTex.value = st.rtA.texture;
+  htSky.useCloudTensor.value = 1.0;
+};
+
+// True 3D Raymarched Volumetric Cumulus Cloud Volume (285 m .. 595 m MSL — 310 meters of real 3D vertical thickness)
+// Driven directly by the live 4-layer GPU Cloud Tensor Field (`uCloudTensorTex`) + 3D SEL Wind Shear Vector Field!
 function buildVolumetricCloudDeckGroup() {
   const grp = new THREE.Group();
   grp.name = "ht-volumetric-cloud-deck";
@@ -4724,6 +4921,9 @@ function buildVolumetricCloudDeckGroup() {
       uSkyDay: htSky.day,
       uSkyWarm: htSky.warm,
       uSkyWind: htSky.wind,
+      uSkyWind3: htSky.wind3,
+      uCloudTensorTex: htSky.cloudTensorTex,
+      uUseCloudTensor: htSky.useCloudTensor,
       uHtSunDirW: htOcc.sunDir,
       uBoxMin: { value: new THREE.Vector3(-spanXZ * 0.5, yMin, -spanXZ * 0.5) },
       uBoxMax: { value: new THREE.Vector3(spanXZ * 0.5, yMax, spanXZ * 0.5) },
@@ -4740,7 +4940,10 @@ function buildVolumetricCloudDeckGroup() {
       varying vec3 vCloudWPos;
       uniform vec3 uSkyHor; uniform vec3 uSkyTop; uniform vec3 uSkyGlow; uniform vec3 uHtSunDirW;
       uniform float uSkyCover; uniform float uSkyTime; uniform float uSkyDay; uniform float uSkyWarm;
-      uniform vec2 uSkyWind; uniform vec3 uBoxMin; uniform vec3 uBoxMax;
+      uniform vec2 uSkyWind; uniform vec3 uSkyWind3;
+      uniform sampler2D uCloudTensorTex; uniform float uUseCloudTensor;
+      uniform vec3 uBoxMin; uniform vec3 uBoxMax;
+      ${HT_CLOUD_WIND_FIELD_GLSL}
 
       float clHash3(vec3 p) {
         p = fract(p * vec3(0.1031, 0.1030, 0.0973));
@@ -4767,28 +4970,43 @@ function buildVolumetricCloudDeckGroup() {
         }
         return s;
       }
-      // Sculpted 3D cumulus density: crisp dew-point flat condensation base at 285m + billowing 3D cauliflower turrets to 595m!
-      float clVolumetricDensity(vec3 wp, vec3 drift) {
+      float clSampleTensorVertical(vec2 xz, float h) {
+        vec2 tuv = fract(xz / ${HT_CLOUD_TENSOR_SPAN.toFixed(1)} + 0.5);
+        vec4 ts = texture2D(uCloudTensorTex, tuv);
+        float s = clamp(h * 3.0, 0.0, 3.0);
+        if (s < 1.0) return mix(ts.r, ts.g, s);
+        if (s < 2.0) return mix(ts.g, ts.b, s - 1.0);
+        return mix(ts.b, ts.a, s - 2.0);
+      }
+      // Sculpted 3D cumulus density driven by the live wind-sheared GPU tensor field + local 3D SEL wind-shear deformation!
+      float clVolumetricDensity(vec3 wp) {
         float rHoriz = length(wp.xz);
         float radialFade = 1.0 - smoothstep(3200.0, 5600.0, rHoriz);
         if (radialFade <= 0.005) return 0.0;
         float h = clamp((wp.y - uBoxMin.y) / (uBoxMax.y - uBoxMin.y), 0.0, 1.0);
-        vec3 q = (wp - drift) * vec3(0.00086, 0.0029, 0.00086);
-        // Macro 2.5D cell placement + 3D turret height modulation
-        float macro = clNoise3(vec3(q.xz * 0.62, 1.7)) * 0.64 + clNoise3(vec3(q.xz * 1.35 + 4.3, 3.9)) * 0.36;
-        float coverThresh = 0.61 - 0.36 * uSkyCover;
-        float cellMask = smoothstep(coverThresh, coverThresh + 0.25, macro);
+        // Evaluate exact local 3D SEL wind vector (increases ~2x from 285m base to 595m anvil top + helical swirl!)
+        vec3 localWind = selCloudWind3(wp, uSkyWind3);
+        // Deform 3D micro-turbulence coordinates by altitude wind-shear lag + live advection so turrets physically lean & shear!
+        vec3 shearedPos = wp - localWind * (4.2 * uSkyTime + 9.5 * h);
+        vec3 q = shearedPos * vec3(0.00086, 0.0029, 0.00086);
+
+        float cellMask;
+        if (uUseCloudTensor > 0.5) {
+          cellMask = clSampleTensorVertical(wp.xz, h);
+        } else {
+          float macro = clNoise3(vec3(q.xz * 0.62, 1.7)) * 0.64 + clNoise3(vec3(q.xz * 1.35 + 4.3, 3.9)) * 0.36;
+          float coverThresh = 0.61 - 0.36 * uSkyCover;
+          cellMask = smoothstep(coverThresh, coverThresh + 0.25, macro);
+        }
         if (cellMask <= 0.004) return 0.0;
-        // Flat cumulus base + tall rounded domes whose peak height scales with cellMask
-        float baseProfile = smoothstep(0.0, 0.14, h);
-        float topCap = 1.0 - smoothstep(0.26 + 0.72 * cellMask, 1.0, h);
+        float baseProfile = smoothstep(0.0, 0.13, h);
+        float topCap = 1.0 - smoothstep(0.30 + 0.68 * cellMask, 1.0, h);
         float hEnv = baseProfile * topCap;
         if (hEnv <= 0.004) return 0.0;
-        // 3D cauliflower billow lobes & turbulent edge erosion in (x, y, z)
         float fbm = clFbm3(q * 2.15);
         float billow = 1.0 - abs(clNoise3(q * 4.6 + vec3(2.1, -1.4, 3.7)) * 2.0 - 1.0);
-        float shape = cellMask * hEnv * 1.32 - (1.0 - fbm) * 0.44 - (1.0 - billow) * 0.14 * (0.4 + 0.6 * h);
-        return clamp(shape * 2.4, 0.0, 1.0) * radialFade;
+        float shape = cellMask * hEnv * 1.36 - (1.0 - fbm) * 0.42 - (1.0 - billow) * 0.14 * (0.4 + 0.6 * h);
+        return clamp(shape * 2.45, 0.0, 1.0) * radialFade;
       }
       vec2 clIntersectBox(vec3 ro, vec3 rd, vec3 bMin, vec3 bMax) {
         vec3 invD = 1.0 / ( sign(rd) * max(abs(rd), vec3(1e-5)) );
@@ -4809,7 +5027,6 @@ function buildVolumetricCloudDeckGroup() {
         vec3 rd = normalize(vCloudWPos - ro);
         vec2 hit = clIntersectBox(ro, rd, uBoxMin, uBoxMax);
         if (hit.y <= hit.x + 1.0) discard;
-        // Bound march range so steep horizon rays stay crisp and fast at 60 FPS
         float tStart = hit.x;
         float tEnd = min(hit.y, tStart + 3400.0);
         float span = tEnd - tStart;
@@ -4817,13 +5034,7 @@ function buildVolumetricCloudDeckGroup() {
 
         const int STEPS = ${marchSteps};
         float dtStep = span / float(STEPS);
-        // Screen-space interleaved gradient jitter eliminates slice banding completely!
         float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-        vec3 drift = vec3(
-          clamp(uSkyWind.x, -18.0, 18.0) * (uSkyTime * 4.2) + uSkyTime * 9.5,
-          uSkyTime * 0.65,
-          clamp(uSkyWind.y, -18.0, 18.0) * (uSkyTime * 4.2) + uSkyTime * 3.4
-        );
         vec3 sunD = normalize(uHtSunDirW);
         float mu = dot(rd, sunD);
         float phase = mix(0.22, 1.0, clamp(clHgPhase(mu, 0.58) * 1.9 + clHgPhase(mu, -0.25) * 0.5, 0.0, 1.8));
@@ -4841,13 +5052,11 @@ function buildVolumetricCloudDeckGroup() {
           if (transmittance < 0.025) break;
           float tRay = tStart + (float(i) + jitter) * dtStep;
           vec3 pos = ro + rd * tRay;
-          float dens = clVolumetricDensity(pos, drift);
+          float dens = clVolumetricDensity(pos);
           if (dens > 0.006) {
             float hNorm = clamp((pos.y - uBoxMin.y) / (uBoxMax.y - uBoxMin.y), 0.0, 1.0);
-            // 3D directional self-shadow march 68m toward the sun!
-            float sunShadowDens = clVolumetricDensity(pos + sunD * 68.0, drift);
+            float sunShadowDens = clVolumetricDensity(pos + sunD * 68.0);
             float sunTrans = exp(-sunShadowDens * 2.85);
-            // Beer-Powder multiple-scattering approximation for rich fluffy cumulus crevices
             float powder = 1.0 - 0.55 * exp(-dens * 4.2);
             float directLight = clamp(sunTrans * powder * (0.45 + 0.75 * phase), 0.0, 1.45);
             vec3 sampleCol = mix(ambientBelly * (0.68 + 0.44 * hNorm), sunWhite, clamp(directLight * 0.82 + hNorm * 0.22, 0.0, 1.0));
@@ -7140,6 +7349,8 @@ function ensureHeightMap3DRoomMounted() {
       sh.uniforms.uHtDeepCol = hmTerrainDeepUniform;
       sh.uniforms.uHtCloudWind = hmTerrainWindUniform;
       sh.uniforms.uHtCloudCover = hmTerrainCloudCoverUniform;
+      sh.uniforms.uHtCloudTensorTex = htSky.cloudTensorTex;
+      sh.uniforms.uHtUseCloudTensor = htSky.useCloudTensor;
       sh.vertexShader = "varying vec3 vHtWPos;\nvarying vec3 vHtWNrm;\n" + sh.vertexShader.replace(
         "#include <worldpos_vertex>",
         `#include <worldpos_vertex>
@@ -7153,6 +7364,8 @@ uniform vec3 uHtShallowCol;
 uniform vec3 uHtDeepCol;
 uniform vec2 uHtCloudWind;
 uniform float uHtCloudCover;
+uniform sampler2D uHtCloudTensorTex;
+uniform float uHtUseCloudTensor;
 varying vec3 vHtWPos;
 varying vec3 vHtWNrm;
 uniform vec3 uHtRockA;
@@ -7296,7 +7509,7 @@ float htTrDetailH(vec2 wp, float slope, float biome, float wMed, float wFine, fl
           // At close range (< 25 m), override the blocky 21 cm canvas bumpMap with crisp world-space micro-normals!
           normal = normalize(mix(normal, normalize((viewMatrix * vec4(wN, 0.0)).xyz), clamp(htNearMed * 0.94, 0.0, 0.96)));
         }`)
-        .replace("#include <lights_fragment_begin>", htOccLightsChunk("htOccSun(vHtWPos, normalize(vHtWNrm)) * mix(1.0, 0.56, smoothstep(0.56 - 0.24 * uHtCloudCover, 0.78 - 0.20 * uHtCloudCover, htTrFbm((vHtWPos.xz - (clamp(uHtCloudWind, vec2(-18.0), vec2(18.0)) * (uHtSeaTime * 4.2) + vec2(uHtSeaTime * 9.5, uHtSeaTime * 3.4)) - uHtSunDirW.xz / max(0.18, uHtSunDirW.y) * max(0.0, 345.0 - vHtWPos.y)) * 0.00074)))"))
+        .replace("#include <lights_fragment_begin>", htOccLightsChunk("htOccSun(vHtWPos, normalize(vHtWNrm)) * mix(1.0, 0.52, (uHtUseCloudTensor > 0.5) ? smoothstep(0.18, 0.72, dot(texture2D(uHtCloudTensorTex, fract((vHtWPos.xz + uHtSunDirW.xz / max(0.18, uHtSunDirW.y) * max(0.0, 390.0 - vHtWPos.y)) / 9600.0 + 0.5)), vec4(0.36, 0.30, 0.22, 0.12))) : smoothstep(0.56 - 0.24 * uHtCloudCover, 0.78 - 0.20 * uHtCloudCover, htTrFbm((vHtWPos.xz - (clamp(uHtCloudWind, vec2(-18.0), vec2(18.0)) * (uHtSeaTime * 4.2)) - uHtSunDirW.xz / max(0.18, uHtSunDirW.y) * max(0.0, 345.0 - vHtWPos.y)) * 0.00074)))"))
         .replace("#include <aomap_fragment>", `#include <aomap_fragment>
         {
           float htAo = htOccAO(vHtWPos);
@@ -21504,6 +21717,9 @@ function frame(_xrTime, xrFrame) {
     hmHorizonMistUniforms.u_mistTime.value = t;
     hmHorizonMistUniforms.u_mistWind.value.set(w0, wz0);
     htSky.wind.value.set(w0, wz0);
+    if (typeof window.stepHairTriggerCloudTensor === "function") {
+      window.stepHairTriggerCloudTensor(t, dt, w0, wz0, sw);
+    }
     if (htUseNicePhysics && hmGrassUniforms) {
       hmGrassUniforms.u_grassTime.value = t;
       hmGrassUniforms.u_grassWind.value.set(w0, wz0);

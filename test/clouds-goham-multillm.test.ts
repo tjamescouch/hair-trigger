@@ -54,12 +54,13 @@ describe("Volumetric 3D Clouds, Go-Ham Default, WebGPU Default, Aim Clarity & LL
     const html = readFileSync(join(repoRoot, "files", "avatar", "index.html"), "utf-8");
     const host = readFileSync(join(repoRoot, "src", "web", "inbrowser-host.mjs"), "utf-8");
 
-    // 1. True 3D raymarched volumetric clouds (310m thick BoxGeometry AABB raymarcher, not flat 2D planes!) + terrain shadows
+    // 1. True 3D raymarched volumetric clouds driven by a 4-layer GPU Cloud Tensor Field advected & sheared by the 3D SEL wind field!
     assert.ok(html.includes("function buildVolumetricCloudDeckGroup("), "3D volumetric cloud deck builder present");
     assert.ok(html.includes("new THREE.BoxGeometry(spanXZ, boxH, spanXZ") && html.includes("clVolumetricDensity(") && html.includes("clIntersectBox("), "true 3D AABB raymarched cumulus cloud volume");
+    assert.ok(html.includes("window.stepHairTriggerCloudTensor =") && html.includes("selCloudWind3(") && html.includes("uCloudTensorTex"), "4-layer semi-Lagrangian GPU cloud tensor field advected and sheared by 3D SEL wind vector field");
     assert.ok(html.includes("function updateDynamicCameraRigSpeeds("), "adaptive open-sea and collapsed-pivot camera speed compensation");
     assert.ok(html.includes("ht-shader-sky-v2"), "upgraded billowy cumulus sky shader present");
-    assert.ok(html.includes("uHtCloudCover") && html.includes("uHtCloudWind"), "drifting cloud shadow uniforms wired into terrain");
+    assert.ok(html.includes("uHtCloudCover") && html.includes("uHtCloudWind") && html.includes("uHtCloudTensorTex"), "sheared cloud tensor shadow uniforms wired into terrain");
 
     // 2. Camera viscosity defaults to 0.90
     assert.ok(html.includes("const HT_DEFAULT_CAM_VISCOSITY = 0.90;"));
