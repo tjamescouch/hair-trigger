@@ -126,6 +126,7 @@ test("Python arena_daemon.py: Simon Says Body, extra-word trim, and consolation 
   const daemonPy = join(rootDir, "src", "python", "textarena", "arena_daemon.py");
   const pyCheck = `
 import importlib.util, os, tempfile
+from pathlib import Path
 os.environ["KINDERA_MUTE"] = "1"
 elo_tf = tempfile.NamedTemporaryFile(suffix=".json", delete=False)
 elo_tf.close()
@@ -133,6 +134,10 @@ os.environ["KINDERA_SKILL_ELO_PATH"] = elo_tf.name
 spec = importlib.util.spec_from_file_location("arena_daemon", ${JSON.stringify(daemonPy)})
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
+# turbo_zip appends its episodes to ROLLOUTS_PATH, a tracked training file: keep test rows out of it.
+ro_tf = tempfile.NamedTemporaryFile(suffix=".jsonl", delete=False)
+ro_tf.close()
+mod.ROLLOUTS_PATH = Path(ro_tf.name)
 
 sess = mod.LiveArenaSession()
 
@@ -153,6 +158,8 @@ sess.start_match("word_count")
 sess.step_match(user_hint="Warm lanterns shine tonight.")
 wc_cons = sess.step_match(lily_utterance="There are 9 words.")
 assert wc_cons["score_delta"] == 4 and "Consolation" in wc_cons["verdict_speech"], f"expected +4 number-kind & concise-count consolation, got {wc_cons}"
+assert os.path.getsize(ro_tf.name) > 0, "turbo_zip rows must go to the temporary rollouts file"
+os.unlink(ro_tf.name)
 os.unlink(elo_tf.name)
 `;
   execFileSync("python3", ["-c", pyCheck], { stdio: "pipe" });
