@@ -45957,9 +45957,9 @@ await window.__KINDERA_BOOT_PROMISE__;
 <button id="ht-settings-btn" type="button" aria-haspopup="dialog" aria-expanded="false" title="System Settings (Model Switcher, Audio &amp; Inference Controls)" style="position:fixed;left:12px;bottom:12px;z-index:115;display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border-radius:8px;background:rgba(12,17,24,.90);border:1px solid rgba(148,163,184,.32);color:#cbd5e1;font:600 11.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer;backdrop-filter:blur(10px);box-shadow:0 6px 20px rgba(0,0,0,.55)">
   <span style="font-size:13px">⚙️</span><span>Settings</span>
 </button>
-<button id="ht-voxdei-btn" type="button" aria-haspopup="dialog" aria-expanded="false" title="Vox Dei: speak or type to the models" style="position:fixed;left:112px;bottom:12px;z-index:115;padding:6px 11px;border-radius:8px;background:rgba(12,17,24,.90);border:1px solid rgba(148,163,184,.32);color:#cbd5e1;font:600 11.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer">🎙 Vox Dei</button>
+<button id="ht-voxdei-btn" type="button" aria-haspopup="dialog" aria-expanded="false" title="Vox Dei: speak or type to the models" style="position:fixed;right:12px;bottom:12px;z-index:115;padding:6px 11px;border-radius:8px;background:rgba(12,17,24,.90);border:1px solid rgba(148,163,184,.32);color:#cbd5e1;font:600 11.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer">🎙 Vox Dei</button>
 <style>
-  #ht-voxdei-panel{position:fixed;left:112px;bottom:48px;z-index:121;width:380px;max-width:calc(100vw - 124px);height:min(72vh,600px);flex-direction:column;border-radius:14px;overflow:hidden;background:rgba(10,15,23,.97);border:1px solid rgba(148,163,184,.28);box-shadow:0 16px 40px rgba(0,0,0,.7);color:#e2e8f0;font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+  #ht-voxdei-panel{position:fixed;right:12px;bottom:48px;z-index:121;width:380px;max-width:calc(100vw - 24px);height:min(72vh,600px);flex-direction:column;border-radius:14px;overflow:hidden;background:rgba(10,15,23,.97);border:1px solid rgba(148,163,184,.28);box-shadow:0 16px 40px rgba(0,0,0,.7);color:#e2e8f0;font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
   #ht-voxdei-panel .vd-bar{display:flex;align-items:center;gap:8px;padding:10px 12px}
   #ht-voxdei-panel .vd-icon{flex:none;width:32px;height:32px;border:none;border-radius:50%;background:transparent;color:#94a3b8;font-size:15px;cursor:pointer}
   #ht-voxdei-panel .vd-icon:hover{background:rgba(148,163,184,.16)}
@@ -62257,7 +62257,7 @@ window.toggleMetaQuestVR = toggleMetaQuestVR;
   pill.type = "button";
   pill.textContent = "🥽 Enter 360° Quest VR";
   pill.title = "Enter Full 360° Immersive WebXR VR (do not use Horizon Browser's 2D Theater fullscreen icon)";
-  pill.style.cssText = "position:fixed;right:14px;bottom:12px;z-index:116;display:none;align-items:center;gap:7px;padding:10px 16px;border-radius:10px;background:linear-gradient(135deg,rgba(88,28,135,.95),rgba(30,58,138,.95));border:1.5px solid rgba(216,180,254,.92);color:#faf5ff;font:700 13px/1 ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer;box-shadow:0 8px 26px rgba(0,0,0,.74);backdrop-filter:blur(10px)";
+  pill.style.cssText = "position:fixed;right:12px;bottom:48px;z-index:116;display:none;align-items:center;gap:7px;padding:10px 16px;border-radius:10px;background:linear-gradient(135deg,rgba(88,28,135,.95),rgba(30,58,138,.95));border:1.5px solid rgba(216,180,254,.92);color:#faf5ff;font:700 13px/1 ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer;box-shadow:0 8px 26px rgba(0,0,0,.74);backdrop-filter:blur(10px)";
   pill.addEventListener("click", () => { toggleMetaQuestVR().catch((e) => console.warn("[quest-xr]", e)); });
   document.body.appendChild(pill);
   document.getElementById("ht-vr-btn")?.addEventListener("click", (ev) => {
