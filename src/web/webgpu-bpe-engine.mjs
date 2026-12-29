@@ -1554,13 +1554,51 @@ export class KinderaBrowserEngine {
     }
   }
 
-  _callWorker(type, payload = {}, { onProgress = null, onStreamMsg = null } = {}) {
+  _callWorker(type, payload = {}, { onProgress = null, onStreamMsg = null, transfer = null } = {}) {
     if (!this._worker) return Promise.reject(new Error("No LLM Worker active"));
     const reqId = ++this._workerReqSeq;
     return new Promise((resolve, reject) => {
       this._workerPending.set(reqId, { resolve, reject, onProgress, onStreamMsg });
-      this._worker.postMessage({ ...payload, type, reqId });
+      if (Array.isArray(transfer) && transfer.length > 0) {
+        this._worker.postMessage({ ...payload, type, reqId }, transfer);
+      } else {
+        this._worker.postMessage({ ...payload, type, reqId });
+      }
     });
+  }
+
+  async hotSwapSafetensorsOffThread({ cfg, shardBuffers, checkpointName = "model.sel.npz", hfTokenizerJson = null, customTokenizer = null, maxContextLen = 1024, onProgress = null } = {}) {
+    if (this._worker && !this._isInsideWorker) {
+      if (this.gpu) {
+        this.gpu.destroy();
+        this.gpu = null;
+      }
+      const transfers = [];
+      for (const item of (shardBuffers || [])) {
+        if (item?.buffer instanceof ArrayBuffer && !transfers.includes(item.buffer)) {
+          transfers.push(item.buffer);
+        }
+      }
+      const wRes = await this._callWorker(
+        "hotSwapSafetensors",
+        { cfg, shardBuffers, checkpointName, hfTokenizerJson, maxContextLen },
+        { onProgress, transfer: transfers },
+      );
+      if (customTokenizer) this.tokenizer = customTokenizer;
+      this.checkpointName = checkpointName;
+      this.isBootstrap = false;
+      if (wRes?.spec) this.spec = wRes.spec;
+      if (wRes?.hfSpec) this.hfSpec = wRes.hfSpec;
+      if (wRes?.selSource) this.selSource = wRes.selSource;
+      if (wRes?.shapes) this.shapes = wRes.shapes;
+      if (Number.isFinite(wRes?.paramCount)) this.paramCount = wRes.paramCount;
+      this.calibratedContextL = this.spec?.L || maxContextLen;
+      this._workerHasGpu = Boolean(wRes?.hasGpu);
+      this.backendLabel = `${wRes?.backendLabel || "cpu-typedarray-f32"} · WebWorker`;
+      if (wRes?.lastMech) this.lastMech = wRes.lastMech;
+      return { ...this.health(), family: wRes?.family || this.hfSpec?.arch || "smolvlm" };
+    }
+    return null;
   }
 
   async hotSwapTensors(tensors, shapes, checkpointName = "custom_lily.npz", { onProgress = null, isBootstrap = false, hfSpec = null, customTokenizer = null, hfTokenizerJson = null, selSource = "" } = {}) {

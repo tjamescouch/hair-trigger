@@ -1773,7 +1773,7 @@ async function _bootKinderaInBrowserImpl() {
           } catch {}
         }
 
-        const mergedWeights = new Map();
+        const shardBuffers = [];
         for (let i = 0; i < shardsToFetch.length; i++) {
           const sh = shardsToFetch[i];
           const shardLabel = shardsToFetch.length > 1 ? `${sh.filename} (${i + 1}/${shardsToFetch.length})` : sh.filename;
@@ -1786,26 +1786,56 @@ async function _bootKinderaInBrowserImpl() {
           showTopLoadProgress({
             title: `🧬 hf2sel lowering ${shardLabel} -> .sel tensors…`,
             pct: 96,
-            sub: "Converting safetensors (BF16/F16/F32) into Selection Calculus layout…",
+            sub: "Converting safetensors (BF16/F16/F32) off-thread into Selection Calculus layout…",
           });
           const ab = await blob.arrayBuffer();
-          const partMap = parseSafetensorsBuffer(ab);
-          for (const [k, v] of partMap.entries()) mergedWeights.set(k, v);
+          shardBuffers.push({ label: shardLabel, buffer: ab });
         }
 
-        const converted = convertHfWeightsToEngine(cfg, mergedWeights, { maxContextLen: 1024 });
-        const info = await engine.hotSwapTensors(
-          converted.tensors,
-          converted.shapes,
-          entry.filename,
-          {
-            hfSpec: converted.hfSpec,
-            customTokenizer: customTok,
+        const onSwapProgress = (msg) => {
+          updateHudPill(msg);
+          showTopLoadProgress({
+            title: `🧬 hf2sel lowering ${displayLabel} -> WebGPU…`,
+            pct: 98,
+            sub: String(msg || "Uploading .sel tensors to WebGPU…"),
+          });
+        };
+
+        let info = null;
+        let activeFamily = "smolvlm";
+        if (engine._worker && !engine._isInsideWorker && typeof engine.hotSwapSafetensorsOffThread === "function") {
+          const workerOut = await engine.hotSwapSafetensorsOffThread({
+            cfg,
+            shardBuffers,
+            checkpointName: entry.filename,
             hfTokenizerJson: hfTokJson,
-            selSource: converted.selSource,
-            onProgress: (msg) => updateHudPill(msg),
-          },
-        );
+            customTokenizer: customTok,
+            maxContextLen: 1024,
+            onProgress: onSwapProgress,
+          });
+          info = workerOut;
+          activeFamily = workerOut?.family || "smolvlm";
+        } else {
+          const mergedWeights = new Map();
+          for (const item of shardBuffers) {
+            const partMap = parseSafetensorsBuffer(item.buffer);
+            for (const [k, v] of partMap.entries()) mergedWeights.set(k, v);
+          }
+          const converted = convertHfWeightsToEngine(cfg, mergedWeights, { maxContextLen: 1024 });
+          activeFamily = converted.family;
+          info = await engine.hotSwapTensors(
+            converted.tensors,
+            converted.shapes,
+            entry.filename,
+            {
+              hfSpec: converted.hfSpec,
+              customTokenizer: customTok,
+              hfTokenizerJson: hfTokJson,
+              selSource: converted.selSource,
+              onProgress: onSwapProgress,
+            },
+          );
+        }
         if (!coordinator.systemPrompt && !coordinator.systemPromptForceBlank) {
           engine.activeSystemPrompt = HT_COMMANDER_SYSTEM_PROMPT;
         }
@@ -1822,7 +1852,7 @@ async function _bootKinderaInBrowserImpl() {
           syncLiveHfSelectUi(tierKey);
         }
         showTopLoadProgress({
-          title: `✓ ${displayLabel} Active (${converted.family}.sel)`,
+          title: `✓ ${displayLabel} Active (${activeFamily}.sel)`,
           pct: 100,
           sub: `${(info.parameters >= 1e9 ? `${(info.parameters / 1e9).toFixed(2)}B` : `${(info.parameters / 1e6).toFixed(1)}M`)} params · ${engine.backendLabel}`,
           done: true,

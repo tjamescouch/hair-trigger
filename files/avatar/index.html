@@ -2083,6 +2083,7 @@ function syncRendererViewport() {
   renderer.setSize(Math.max(1, w), innerHeight);
 }
 const IS_QUEST_OR_XR_HEADSET = /OculusBrowser|Quest|MetaQuest|Pacific|\bVR\b|Vive|Pico/i.test(navigator.userAgent || "");
+const clock = new THREE.Clock();
 const camera = new THREE.PerspectiveCamera(38, innerWidth / innerHeight, 0.25, 28000);
 camera.position.set(0, 0, 4.2); // frames the built-in face; reframed to 85mm portrait FOV when VRM loads
 function createResilientWebGLRenderer() {
@@ -2149,9 +2150,13 @@ renderer.toneMappingExposure = 1.05;
 const HT_SURFACE_TEX = 1024;
 const HT_SURFACE_PHASE = 0.692;
 const htSurfaceBakes = new Map();
-// Settings → 🧱 Building textures. On by default; off shows the plain colours (no texture reads,
-// no bake). Switching changes shared uniforms, so no shader recompiles.
-let htUseBuildingTextures = (() => { try { return localStorage.getItem("ht_building_textures") !== "0"; } catch { return true; } })();
+// Settings → 🧱 Building textures. On by default on desktop; off by default on Quest/XR headsets to save 6x triplanar texture reads per stereo pixel.
+let htUseBuildingTextures = (() => {
+  if (IS_QUEST_OR_XR_HEADSET) {
+    try { return localStorage.getItem("ht_building_textures") === "1"; } catch { return false; }
+  }
+  try { return localStorage.getItem("ht_building_textures") !== "0"; } catch { return true; }
+})();
 const htSurfaceOn = { value: 0.0 };
 const htSurfaceUniforms = new Map();   // kind -> { swAlbedo, swNormal } shared by every material of that kind
 let htSurfaceBlank = null;
@@ -2397,13 +2402,13 @@ renderer.shadowMap.enabled = !renderer.isHeadlessStub && _bootUltraGfx;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.setSize(innerWidth, innerHeight);
 renderer.setPixelRatio(IS_QUEST_OR_XR_HEADSET ? 1.0 : (_bootUltraGfx ? Math.min(2, devicePixelRatio || 1) : Math.min(1.25, devicePixelRatio || 1)));
-if (!renderer.isHeadlessStub) {
-  renderer.xr.enabled = true;
-  renderer.xr.setReferenceSpaceType("local-floor");
-  if (IS_QUEST_OR_XR_HEADSET && typeof renderer.xr.setFramebufferScaleFactor === "function") {
-    renderer.xr.setFramebufferScaleFactor(0.80);
+  if (!renderer.isHeadlessStub) {
+    renderer.xr.enabled = true;
+    renderer.xr.setReferenceSpaceType("local-floor");
+    if (IS_QUEST_OR_XR_HEADSET && typeof renderer.xr.setFramebufferScaleFactor === "function") {
+      renderer.xr.setFramebufferScaleFactor(0.72);
+    }
   }
-}
 renderer.domElement.style.position = "fixed";
 renderer.domElement.style.left = "0";
 renderer.domElement.style.top = "0";
@@ -4974,7 +4979,7 @@ function htTreeMaterial(params) {
 
 function populateBiomeScenicTrees() {
   if (!hmRoomGroup) return;
-  const MAX_SCENIC = 480;
+  const MAX_SCENIC = IS_QUEST_OR_XR_HEADSET ? 150 : 480;
   if (!hmScenicTrunksMesh) {
     const { trunk: trkGeo, low: crLowGeo, high: crHighGeo } = htTreeGeos(htTerrainParams.biome || "volcanic");
     const trkMat = htTreeMaterial({ color: 0x5c3a21 });
@@ -7104,7 +7109,7 @@ float htTrDetailH(vec2 wp, float slope, float biome, float wMed, float wFine, fl
 
   // 2b. Vast 26,000m x 26,000m Horizon-to-Horizon Pure-SEL Dispersive Gravity-Wave PDE Ocean!
   // Default to lean 112x112 radially graded ocean mesh (72x72 on Quest stereo VR; 256x256 when Wave PDE is active).
-  const oceanSegs = IS_QUEST_OR_XR_HEADSET ? 72 : ((htUseNicePhysics || htUseOceanPde || htUseOceanSwe) ? 256 : 112);
+  const oceanSegs = IS_QUEST_OR_XR_HEADSET ? 56 : ((htUseNicePhysics || htUseOceanPde || htUseOceanSwe) ? 256 : 112);
   const buildOceanGeo = (segs) => {
     const geo = new THREE.PlaneGeometry(26000.0, 26000.0, segs, segs);
     geo.rotateX(-Math.PI / 2);
@@ -8248,15 +8253,19 @@ float htTrDetailH(vec2 wp, float slope, float biome, float wMed, float wFine, fl
           // depth tint and shore foam as stippled rings).
           float texBed = max(texture2D(u_bedTex, huv).r, -64.0);
           landH = mix(texBed, -64.0, smoothstep(1580.0, 1690.0, boxR));
-          // Low-passed bed (9 taps, ~40 m footprint) for the colour only. The procedural terrain has blocky
-          // ~50 m features; a 15 m tint ramp on the raw bed drew them as a stippled checkerboard ring on the shelf.
-          vec2 bo = vec2(1.6 / 256.0, 0.0);
-          float bs = texBed * 0.25;
-          bs += (texture2D(u_bedTex, huv + bo.xy).r + texture2D(u_bedTex, huv - bo.xy).r
-               + texture2D(u_bedTex, huv + bo.yx).r + texture2D(u_bedTex, huv - bo.yx).r) * 0.125;
-          bs += (texture2D(u_bedTex, huv + bo.xx * 0.7071).r + texture2D(u_bedTex, huv - bo.xx * 0.7071).r
-               + texture2D(u_bedTex, huv + vec2(bo.x, -bo.x) * 0.7071).r + texture2D(u_bedTex, huv - vec2(bo.x, -bo.x) * 0.7071).r) * 0.0625;
-          landHSmooth = mix(max(bs, -64.0), -64.0, smoothstep(1580.0, 1690.0, boxR));
+          if (u_highFidelityOcean > 0.5 || u_useSwe > 0.5 || u_usePde > 0.5) {
+            // Low-passed bed (9 taps, ~40 m footprint) for the colour only on desktop high-fidelity ocean.
+            vec2 bo = vec2(1.6 / 256.0, 0.0);
+            float bs = texBed * 0.25;
+            bs += (texture2D(u_bedTex, huv + bo.xy).r + texture2D(u_bedTex, huv - bo.xy).r
+                 + texture2D(u_bedTex, huv + bo.yx).r + texture2D(u_bedTex, huv - bo.yx).r) * 0.125;
+            bs += (texture2D(u_bedTex, huv + bo.xx * 0.7071).r + texture2D(u_bedTex, huv - bo.xx * 0.7071).r
+                 + texture2D(u_bedTex, huv + vec2(bo.x, -bo.x) * 0.7071).r + texture2D(u_bedTex, huv - vec2(bo.x, -bo.x) * 0.7071).r) * 0.0625;
+            landHSmooth = mix(max(bs, -64.0), -64.0, smoothstep(1580.0, 1690.0, boxR));
+          } else {
+            // Lean / Quest VR fast path: 1 tap instead of 9 taps per stereo eye pixel!
+            landHSmooth = landH;
+          }
         }
         float dist = length(cameraPosition - v_worldPos);
         float gradAtten = 1.0 / (1.0 + dist * 0.00085);
@@ -8330,9 +8339,12 @@ float htTrDetailH(vec2 wp, float slope, float biome, float wMed, float wFine, fl
         vec3 nCoarse1 = htNoiseG(p1 * 0.036) * vec3(1.0, 0.075, 0.075) + htNoiseG(p1 * 0.082 + 2.7) * vec3(0.6, 0.095, 0.095);
         vec3 nCoarse2 = htNoiseG(p2 * 0.036) * vec3(1.0, 0.075, 0.075) + htNoiseG(p2 * 0.082 + 2.7) * vec3(0.6, 0.095, 0.095);
         vec3 nCoarse = nCoarse1 * wt1 + nCoarse2 * (1.0 - wt1);
-        vec3 n1 = htNoiseG(p1 * 0.14) * vec3(1.0, 0.14, 0.14) + htNoiseG(p1 * 0.34 + 5.3) * vec3(0.5, 0.17, 0.17);
-        vec3 n2 = htNoiseG(p2 * 0.14) * vec3(1.0, 0.14, 0.14) + htNoiseG(p2 * 0.34 + 5.3) * vec3(0.5, 0.17, 0.17);
-        vec3 nd = n1 * wt1 + n2 * (1.0 - wt1);
+        vec3 nd = vec3(0.5, 0.0, 0.0);
+        if (u_highFidelityOcean > 0.5 || dist < 420.0) {
+          vec3 n1 = htNoiseG(p1 * 0.14) * vec3(1.0, 0.14, 0.14) + htNoiseG(p1 * 0.34 + 5.3) * vec3(0.5, 0.17, 0.17);
+          vec3 n2 = htNoiseG(p2 * 0.14) * vec3(1.0, 0.14, 0.14) + htNoiseG(p2 * 0.34 + 5.3) * vec3(0.5, 0.17, 0.17);
+          nd = n1 * wt1 + n2 * (1.0 - wt1);
+        }
         float sp = length(flow);
         float streamBoost = 0.55 + 1.15 * smoothstep(0.10, 1.35, sp);
         float coarseAtten = 1.0 / (1.0 + dist * 0.00055);
@@ -8350,16 +8362,19 @@ float htTrDetailH(vec2 wp, float slope, float biome, float wMed, float wFine, fl
         float opticalDepth = smoothDepth / refrCos;
 
         // 1. Procedural refracted seabed relief + sun-dappled shallow caustics visible beneath the water surface
-        vec2 refrPos = v_worldPos.xz + nrm.xz * min(smoothDepth, 6.0) * 0.85;
-        float bedSandRip = 0.5 + 0.5 * sin(refrPos.x * 1.35 + refrPos.y * 0.85 + htNoiseG(refrPos * 0.22).x * 4.2);
-        float bedPebble = htNoiseG(refrPos * 0.55 + vec2(13.1, 7.7)).x;
-        float bedDetail = 0.72 + 0.16 * bedSandRip + 0.22 * bedPebble;
-        // Dual-lattice animated underwater caustic web on shallow sandbars & reefs (< 11 m depth)
-        vec2 cUv1 = refrPos * 0.28 + vec2(u_time * 0.18, -u_time * 0.13);
-        vec2 cUv2 = mat2(0.8, -0.6, 0.6, 0.8) * (refrPos * 0.31) + vec2(-u_time * 0.15, u_time * 0.17);
-        float causRaw = 1.0 - abs(htNoiseG(cUv1).x + htNoiseG(cUv2).x - 1.0);
-        float caustics = pow(clamp(causRaw, 0.0, 1.0), 4.0) * (1.0 - smoothstep(0.4, 11.0, smoothDepth)) * clamp(u_sunDir.y * 1.7, 0.18, 1.0) * detailAtten;
-        vec3 seabedLit = u_seabedCol * bedDetail * (0.76 + 0.34 * max(0.15, u_sunDir.y)) + u_sunCol * caustics * 0.24;
+        vec3 seabedLit = u_seabedCol * (0.76 + 0.34 * max(0.15, u_sunDir.y));
+        if (smoothDepth < 16.0 && dist < 850.0) {
+          vec2 refrPos = v_worldPos.xz + nrm.xz * min(smoothDepth, 6.0) * 0.85;
+          float bedSandRip = 0.5 + 0.5 * sin(refrPos.x * 1.35 + refrPos.y * 0.85 + htNoiseG(refrPos * 0.22).x * 4.2);
+          float bedPebble = htNoiseG(refrPos * 0.55 + vec2(13.1, 7.7)).x;
+          float bedDetail = 0.72 + 0.16 * bedSandRip + 0.22 * bedPebble;
+          // Dual-lattice animated underwater caustic web on shallow sandbars & reefs (< 11 m depth)
+          vec2 cUv1 = refrPos * 0.28 + vec2(u_time * 0.18, -u_time * 0.13);
+          vec2 cUv2 = mat2(0.8, -0.6, 0.6, 0.8) * (refrPos * 0.31) + vec2(-u_time * 0.15, u_time * 0.17);
+          float causRaw = 1.0 - abs(htNoiseG(cUv1).x + htNoiseG(cUv2).x - 1.0);
+          float caustics = pow(clamp(causRaw, 0.0, 1.0), 4.0) * (1.0 - smoothstep(0.4, 11.0, smoothDepth)) * clamp(u_sunDir.y * 1.7, 0.18, 1.0) * detailAtten;
+          seabedLit = u_seabedCol * bedDetail * (0.76 + 0.34 * max(0.15, u_sunDir.y)) + u_sunCol * caustics * 0.24;
+        }
 
         // 2. Beer-Lambert spectral absorption (red attenuates first, green/cyan carries across shallow shelves, deep cobalt in channels)
         vec3 transmittance = exp(-vec3(0.44, 0.135, 0.088) * min(opticalDepth, 32.0));
@@ -18496,7 +18511,7 @@ function paintXrWorldHud(nowMs) {
   ctx.fillStyle = "#94a3b8";
   ctx.font = "500 11.8px ui-monospace, SFMono-Regular, Menlo, monospace";
   const footerHelp = htPlayerDrone.handTrackingActive
-    ? "✋ Aim Ray + Pinch [✕ CLOSE] or [EXIT VR] · L-Ring Pinch: Toggle HUD · Touch Index Tips: Exit VR"
+    ? "✋ Hands = Drone Wings (Bank/Tilt/Turn/Lift) · Pinch [✕ CLOSE]/[EXIT VR] · R/L Pinch: Strike/Ping"
     : "Aim Ray + Trigger [✕ CLOSE] or [EXIT VR] · L/R Sticks: Fly · Trig: Strike/Ping · A: Sector · B: Biome";
   ctx.fillText(footerHelp, 20, 228);
 
@@ -18515,9 +18530,13 @@ function paintXrWorldHud(nowMs) {
   xrHudTex.needsUpdate = true;
 }
 
-const _xrHandAnchor = { left: null, right: null };
+const _xrHandAnchor = { left: null, right: null, planeMid: null, planePitch0: 0 };
 const _xrTmpPosA = new THREE.Vector3();
 const _xrTmpPosB = new THREE.Vector3();
+const _xrTmpLeftWrist = new THREE.Vector3();
+const _xrTmpRightWrist = new THREE.Vector3();
+const _xrTmpLeftMcp = new THREE.Vector3();
+const _xrTmpRightMcp = new THREE.Vector3();
 const _xrTmpLeftIndex = new THREE.Vector3();
 const _xrTmpRightIndex = new THREE.Vector3();
 const _xrRayOrig = new THREE.Vector3();
@@ -18578,6 +18597,8 @@ function readXrHandTrackingInputs(session, xrFrame, refSpace) {
   };
 
   let hasLeftIndex = false, hasRightIndex = false;
+  let hasLeftPlane = false, hasRightPlane = false;
+  let hasLeftMcp = false, hasRightMcp = false;
   for (const src of session.inputSources) {
     if (!src.hand) continue;
     out.active = true;
@@ -18605,29 +18626,98 @@ function readXrHandTrackingInputs(session, xrFrame, refSpace) {
       if (ringPinch) out.hudToggleDown = true;
     }
 
-    const wrist = jointVec(src.hand, "wrist", _xrTmpPosB);
-    if (wrist) {
-      // Auto-anchor neutral center when hand enters active flight zone; reset anchor if dropped low (< 0.55m floor height)
-      if (wrist.y < 0.55) {
+    const wrist = jointVec(src.hand, "wrist", side === "left" ? _xrTmpLeftWrist : _xrTmpRightWrist);
+    const mcp = jointVec(src.hand, "middle-finger-metacarpal", side === "left" ? _xrTmpLeftMcp : _xrTmpRightMcp)
+      || jointVec(src.hand, "index-finger-metacarpal", side === "left" ? _xrTmpLeftMcp : _xrTmpRightMcp);
+    if (wrist && wrist.y >= 0.55) {
+      if (side === "left") {
+        hasLeftPlane = true;
+        if (mcp) hasLeftMcp = true;
+      } else {
+        hasRightPlane = true;
+        if (mcp) hasRightMcp = true;
+      }
+    } else {
+      _xrHandAnchor[side] = null;
+    }
+  }
+
+  // Intuitive Two-Hand Airframe / Wing-Plane Flight Control:
+  // Put both hands out in front of you like holding the drone's wings/plane:
+  //   - Bank hands left/right (one hand higher than the other) -> Roll / strafe left & right
+  //   - Tilt palms nose-down / push plane forward -> Pitch nose down & fly forward (tilt palms up / pull back -> reverse/brake)
+  //   - Rotate wing-line left/right (push one hand further forward than the other) -> Yaw turn left & right
+  //   - Raise or lower both hands together -> Climb / descend altitude throttle
+  if (hasLeftPlane && hasRightPlane) {
+    const spanX = _xrTmpRightWrist.x - _xrTmpLeftWrist.x;
+    const spanZ = _xrTmpRightWrist.z - _xrTmpLeftWrist.z;
+    const spanHoriz = Math.max(0.14, Math.hypot(spanX, spanZ));
+    const midX = 0.5 * (_xrTmpLeftWrist.x + _xrTmpRightWrist.x);
+    const midY = 0.5 * (_xrTmpLeftWrist.y + _xrTmpRightWrist.y);
+    const midZ = 0.5 * (_xrTmpLeftWrist.z + _xrTmpRightWrist.z);
+
+    // Palm pitch angle (positive = fingers tilted upward, negative = fingers tilted nose-down)
+    let palmPitch = 0;
+    let palmCnt = 0;
+    if (hasLeftMcp) {
+      const lx = _xrTmpLeftMcp.x - _xrTmpLeftWrist.x, ly = _xrTmpLeftMcp.y - _xrTmpLeftWrist.y, lz = _xrTmpLeftMcp.z - _xrTmpLeftWrist.z;
+      palmPitch += Math.atan2(ly, Math.max(0.02, Math.hypot(lx, lz)));
+      palmCnt++;
+    }
+    if (hasRightMcp) {
+      const rx = _xrTmpRightMcp.x - _xrTmpRightWrist.x, ry = _xrTmpRightMcp.y - _xrTmpRightWrist.y, rz = _xrTmpRightMcp.z - _xrTmpRightWrist.z;
+      palmPitch += Math.atan2(ry, Math.max(0.02, Math.hypot(rx, rz)));
+      palmCnt++;
+    }
+    if (palmCnt > 0) palmPitch /= palmCnt;
+
+    if (!_xrHandAnchor.planeMid) {
+      _xrHandAnchor.planeMid = new THREE.Vector3(midX, midY, midZ);
+      _xrHandAnchor.planePitch0 = palmPitch;
+    }
+
+    const applyDead = (val, dead, full) => (Math.abs(val) <= dead ? 0 : clamp((val - Math.sign(val) * dead) / full, -1, 1));
+    // 1. Bank angle: left hand higher than right hand -> bank right (+inRoll)
+    const bankAngle = Math.atan2(_xrTmpLeftWrist.y - _xrTmpRightWrist.y, spanHoriz);
+    out.inRoll = applyDead(bankAngle, 0.08, 0.42);
+
+    // 2. Yaw angle: right hand further forward (-Z) than left hand -> turn left (+inYaw); left hand forward -> turn right (-inYaw)
+    const yawAngle = Math.atan2(_xrTmpLeftWrist.z - _xrTmpRightWrist.z, spanHoriz);
+    out.inYaw = applyDead(yawAngle, 0.09, 0.44);
+
+    // 3. Pitch: combine palm nose-tilt delta with forward/backward reach delta so either tilting palms down OR pushing hands forward flies forward!
+    const pitchTiltDelta = palmCnt > 0 ? (palmPitch - _xrHandAnchor.planePitch0) : 0;
+    const reachDeltaZ = midZ - _xrHandAnchor.planeMid.z; // negative Z = pushed forward
+    const pitchFromTilt = applyDead(pitchTiltDelta, 0.10, 0.45); // nose down (<0) -> negative -> forward!
+    const pitchFromReach = applyDead(reachDeltaZ, 0.045, 0.16);  // pushed forward (<0) -> negative -> forward!
+    out.inPitch = clamp(pitchFromTilt * 0.75 + pitchFromReach * 0.75, -1, 1);
+
+    // 4. Altitude throttle: raise/lower both hands together relative to initial wing plane height
+    const liftDeltaY = midY - _xrHandAnchor.planeMid.y;
+    out.inThrottle = applyDead(liftDeltaY, 0.045, 0.17);
+    out.wingPlaneActive = true;
+  } else {
+    _xrHandAnchor.planeMid = null;
+    // Single-hand graceful fallback if one hand drops out of tracking view
+    for (const side of ["left", "right"]) {
+      const hasThis = side === "left" ? hasLeftPlane : hasRightPlane;
+      const wrist = side === "left" ? _xrTmpLeftWrist : _xrTmpRightWrist;
+      if (!hasThis) {
         _xrHandAnchor[side] = null;
-      } else if (!_xrHandAnchor[side]) {
+        continue;
+      }
+      if (!_xrHandAnchor[side]) {
         _xrHandAnchor[side] = wrist.clone();
       } else {
         const dx = wrist.x - _xrHandAnchor[side].x;
         const dy = wrist.y - _xrHandAnchor[side].y;
         const dz = wrist.z - _xrHandAnchor[side].z;
-        const dead = 0.045; // 4.5 cm comfort deadzone
+        const dead = 0.045;
         const axis = (v) => (Math.abs(v) <= dead ? 0 : clamp((v - Math.sign(v) * dead) / 0.16, -1, 1));
-        if (side === "left") {
-          out.inRoll += axis(dx);
-          out.inPitch += axis(dz);
-        } else {
-          out.inYaw -= axis(dx);
-          out.inThrottle += axis(dy);
-        }
+        out.inRoll += axis(dx);
+        out.inPitch += axis(dz);
+        out.inThrottle += axis(dy);
       }
-    } else {
-      _xrHandAnchor[side] = null;
     }
   }
   if (hasLeftIndex && hasRightIndex && _xrTmpLeftIndex.distanceTo(_xrTmpRightIndex) < 0.036) {
@@ -18810,6 +18900,10 @@ renderer.xr.addEventListener("sessionstart", () => {
   htUseOceanPde = false;
   htUseOceanSwe = false;
   htUseUltraGfx = false;
+  htOcc.on.value = 0.0;
+  if (typeof window.htSetBuildingTextures === "function") {
+    window.htSetBuildingTextures(false, { persist: false });
+  }
   if (htProgMeshCap > 65) {
     htProgMeshCap = 65;
     if (hmProgressiveMesher) hmProgressiveMesher.setMaxGridCap(65, hmPendingCraters || []);
@@ -18881,7 +18975,7 @@ async function toggleMetaQuestVR() {
     return;
   }
   if (typeof renderer.xr.setFramebufferScaleFactor === "function") {
-    try { renderer.xr.setFramebufferScaleFactor(0.80); } catch {}
+    try { renderer.xr.setFramebufferScaleFactor(0.72); } catch {}
   }
   const session = await navigator.xr.requestSession("immersive-vr", {
     optionalFeatures: ["local-floor", "bounded-floor", "hand-tracking"],
@@ -18918,7 +19012,6 @@ window.toggleMetaQuestVR = toggleMetaQuestVR;
 
 // --- animate -------------------------------------------------------------
 const hudState = document.getElementById("hud-state");
-const clock = new THREE.Clock();
 let tPrev = 0;
 // =========================================================================================================
 // 👣 HUMAN COMMANDER AVATAR + RECON DRONE (Hair Trigger, human-commanded sides only; rules: HT_CMDR and HT_DRONE in
@@ -19001,7 +19094,7 @@ function htDrawnGroundY(x, z) {
  * the analytical SEL terrain height, and (on water biomes) the live tidal + swell ocean surface so neither
  * the camera nor its near frustum plane can ever dip underwater or clip underneath a hill/ridge!
  */
-function htWaterSurfaceYAt(x, z, timeSec = clock.getElapsedTime()) {
+function htWaterSurfaceYAt(x, z, timeSec = (typeof clock !== "undefined" ? clock.getElapsedTime() : 0)) {
   const bStyle = HT_BIOME_STYLES[htTerrainParams.biome] || HT_BIOME_STYLES.volcanic;
   if (bStyle.hasWater === false) return -Infinity;
   const meanSea = -8.5 + htWaterOffsetTotal();
@@ -19011,7 +19104,7 @@ function htWaterSurfaceYAt(x, z, timeSec = clock.getElapsedTime()) {
   }
   return meanSea;
 }
-function htMinSurfaceYAt(x, z, timeSec = clock.getElapsedTime()) {
+function htMinSurfaceYAt(x, z, timeSec = (typeof clock !== "undefined" ? clock.getElapsedTime() : 0)) {
   const rulesY = typeof evalHairTriggerMeters === "function" ? evalHairTriggerMeters(x, z) : -Infinity;
   const drawnY = htDrawnGroundY(x, z);
   const groundY = Math.max(
@@ -19021,7 +19114,7 @@ function htMinSurfaceYAt(x, z, timeSec = clock.getElapsedTime()) {
   const waterY = htWaterSurfaceYAt(x, z, timeSec);
   return Math.max(groundY, waterY);
 }
-function htMinCameraYAt(x, z, clearance = 1.45, timeSec = clock.getElapsedTime()) {
+function htMinCameraYAt(x, z, clearance = 1.45, timeSec = (typeof clock !== "undefined" ? clock.getElapsedTime() : 0)) {
   // Sample center plus a 0.65m frustum-near-plane guard ring around (x, z) so looking at steep slopes or wave crests
   // never slices the camera's near plane (0.25m) through a triangle or beneath a wave!
   const r = 0.65;
@@ -19035,7 +19128,7 @@ function htMinCameraYAt(x, z, clearance = 1.45, timeSec = clock.getElapsedTime()
   );
   return surf + clearance;
 }
-function clampHairTriggerCameraAboveSurface(timeSec = clock.getElapsedTime()) {
+function clampHairTriggerCameraAboveSurface(timeSec = (typeof clock !== "undefined" ? clock.getElapsedTime() : 0)) {
   if (!hmRoomVisible || renderer.xr?.isPresenting) return;
   // Clamp world XZ bounds so panning/WASD cannot wander off the rendered ocean/terrain shelf
   const maxXZ = 1620.0;

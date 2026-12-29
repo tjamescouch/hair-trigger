@@ -9,7 +9,7 @@
 
 import { BPETokenizer } from "./bpe.mjs";
 import defaultBpeSpec from "./default-bpe.json" with { type: "json" };
-import { HfJsonTokenizer } from "./hf2sel-loader.mjs";
+import { convertHfWeightsToEngine, HfJsonTokenizer, parseSafetensorsBuffer } from "./hf2sel-loader.mjs";
 import { KinderaBrowserEngine } from "./webgpu-bpe-engine.mjs";
 
 export function createLlmWorkerDispatcher(postFn) {
@@ -60,6 +60,50 @@ export function createLlmWorkerDispatcher(postFn) {
           type: "done",
           reqId,
           result: { backendLabel: workerEngine.backendLabel, hasGpu: Boolean(workerEngine.gpu) },
+        });
+        return;
+      }
+
+      if (type === "hotSwapSafetensors") {
+        const shards = Array.isArray(msg.shardBuffers) ? msg.shardBuffers : [];
+        const mergedWeights = new Map();
+        for (let i = 0; i < shards.length; i++) {
+          const item = shards[i];
+          const label = item?.label || `shard ${i + 1}`;
+          postFn({ type: "progress", reqId, text: `🧬 Unpacking ${label} (${i + 1}/${shards.length})…` });
+          const partMap = parseSafetensorsBuffer(item.buffer);
+          for (const [k, v] of partMap.entries()) mergedWeights.set(k, v);
+        }
+        postFn({ type: "progress", reqId, text: "🧬 Mapping Hugging Face weights -> Selection Calculus (.sel)…" });
+        const converted = convertHfWeightsToEngine(msg.cfg, mergedWeights, { maxContextLen: msg.maxContextLen || 1024 });
+        mergedWeights.clear();
+        const customTok = msg.hfTokenizerJson ? new HfJsonTokenizer(msg.hfTokenizerJson) : null;
+        await workerEngine.hotSwapTensors(
+          converted.tensors,
+          converted.shapes,
+          msg.checkpointName || "model.sel.npz",
+          {
+            isBootstrap: false,
+            hfSpec: converted.hfSpec,
+            customTokenizer: customTok,
+            selSource: converted.selSource,
+            onProgress: (text) => postFn({ type: "progress", reqId, text }),
+          },
+        );
+        postFn({
+          type: "done",
+          reqId,
+          result: {
+            backendLabel: workerEngine.backendLabel,
+            hasGpu: Boolean(workerEngine.gpu),
+            paramCount: workerEngine.paramCount,
+            lastMech: workerEngine.lastMech,
+            family: converted.family,
+            hfSpec: converted.hfSpec,
+            selSource: converted.selSource,
+            shapes: converted.shapes,
+            spec: workerEngine.spec,
+          },
         });
         return;
       }

@@ -20,6 +20,7 @@ describe("Hair Trigger — Meta Quest / Horizon OS WebXR Immersive VR Mode", () 
     assert.ok(html.includes("xrWorldHudSprite"));
     assert.ok(html.includes('isSessionSupported("immersive-vr")'));
     assert.ok(html.includes("function readXrHandTrackingInputs(session, xrFrame, refSpace)"), "controller-free WebXR hand-tracking gesture support");
+    assert.ok(html.includes("out.wingPlaneActive = true;") && html.includes("bankAngle") && html.includes("yawAngle"), "two-hand wing-plane attitude flight controls");
     assert.ok(html.includes('"index-finger-tip"') && html.includes('"thumb-tip"'), "pinch gesture detection");
     assert.ok(html.includes("XR_HUD_CLOSE_BTN") && html.includes("✕ CLOSE"), "interactive 3D VR HUD close button");
     assert.ok(html.includes("XR_HUD_EXIT_BTN") && html.includes("⎋ EXIT VR"), "interactive 3D VR HUD exit VR button");
