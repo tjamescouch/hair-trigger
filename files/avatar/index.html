@@ -1620,18 +1620,54 @@
   <span style="font-size:13px">⚙️</span><span>Settings</span>
 </button>
 <button id="ht-voxdei-btn" type="button" aria-haspopup="dialog" aria-expanded="false" title="Vox Dei: speak or type to the models" style="position:fixed;left:112px;bottom:12px;z-index:115;padding:6px 11px;border-radius:8px;background:rgba(12,17,24,.90);border:1px solid rgba(148,163,184,.32);color:#cbd5e1;font:600 11.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer">🎙 Vox Dei</button>
-<div id="ht-voxdei-panel" role="dialog" aria-label="Vox Dei" style="display:none;position:fixed;left:112px;bottom:48px;z-index:121;width:360px;max-height:min(80vh,620px);overflow-y:auto;padding:12px 14px;border-radius:12px;background:rgba(10,15,23,.97);border:1px solid rgba(94,234,212,.38);color:#e2e8f0;font:11.5px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace">
-  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><b>🎙 Vox Dei — talk to the models</b><button id="ht-voxdei-close" type="button" style="background:transparent;border:none;color:#94a3b8;cursor:pointer">✕</button></div>
-  <div style="color:#94a3b8;font-size:10.5px;margin-bottom:6px">Replies are the models' raw output (no edits, no fallback text). These are small text models; expect rough or off-topic answers.</div>
-  <div style="margin:6px 0 2px;color:#5eead4;font-weight:700">Address</div>
-  <div id="ht-voxdei-targets">(loading model list…)</div>
-  <div style="margin:8px 0 2px;color:#5eead4;font-weight:700">Role</div>
-  <label><input type="radio" name="ht-voxdei-role" value="user" checked> user</label>
-  <label style="margin-left:10px"><input type="radio" name="ht-voxdei-role" value="system"> system</label>
-  <div style="color:#94a3b8;font-size:10px;margin-top:3px">These models have no chat roles. <b>user</b> → <code>"…" said James.</code> <b>system</b> → the same line plus a fixed prompt line <code>"Okay, I understand." said Lily.</code> (inserted by the engine, not generated). The models were not trained to treat "system" as instructions.</div>
-  <div style="display:flex;gap:6px;margin-top:8px"><button id="ht-voxdei-mic" type="button" style="padding:4px 8px">🎤 Hold to talk</button><input id="ht-voxdei-text" type="text" maxlength="600" placeholder="…or type here" style="flex:1;background:#0b1220;color:#e2e8f0;border:1px solid #334155;border-radius:6px;padding:4px"><button id="ht-voxdei-send" type="button">Send</button></div>
-  <div id="ht-voxdei-stt-note" style="color:#94a3b8;font-size:10px;margin-top:3px">Speech-to-text: the browser's Web Speech API (in Chrome this sends audio to Google's service). Not available in every browser.</div>
-  <div id="ht-voxdei-out" style="margin-top:8px;max-height:40vh;overflow-y:auto"></div>
+<style>
+  #ht-voxdei-panel{position:fixed;left:112px;bottom:48px;z-index:121;width:380px;max-width:calc(100vw - 124px);height:min(72vh,600px);flex-direction:column;border-radius:14px;overflow:hidden;background:rgba(10,15,23,.97);border:1px solid rgba(148,163,184,.28);box-shadow:0 16px 40px rgba(0,0,0,.7);color:#e2e8f0;font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+  #ht-voxdei-panel .vd-bar{display:flex;align-items:center;gap:8px;padding:10px 12px}
+  #ht-voxdei-panel .vd-icon{flex:none;width:32px;height:32px;border:none;border-radius:50%;background:transparent;color:#94a3b8;font-size:15px;cursor:pointer}
+  #ht-voxdei-panel .vd-icon:hover{background:rgba(148,163,184,.16)}
+  #ht-voxdei-panel .vd-icon:disabled{opacity:.4;cursor:not-allowed}
+  #ht-voxdei-targets{display:flex;flex-wrap:wrap;gap:6px;padding:0 12px 10px;border-bottom:1px solid rgba(148,163,184,.18);font-size:12px;color:#94a3b8}
+  #ht-voxdei-targets label{display:flex;align-items:center;gap:5px;padding:3px 9px;border-radius:999px;border:1px solid rgba(148,163,184,.32);cursor:pointer}
+  #ht-voxdei-targets label:has(:checked){background:rgba(37,99,235,.28);border-color:#3b82f6;color:#e2e8f0}
+  #ht-voxdei-targets input{margin:0}
+  #ht-voxdei-about{padding:10px 12px;border-bottom:1px solid rgba(148,163,184,.18);max-height:45%;overflow-y:auto;font-size:12px;color:#94a3b8}
+  #ht-voxdei-about p{margin:6px 0 0}
+  #ht-voxdei-out{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding:12px}
+  #ht-voxdei-out:empty::before{content:"Say something to the models.";margin:auto;color:#64748b}
+  #ht-voxdei-out .vd-turn{display:flex;flex-direction:column;gap:10px}
+  #ht-voxdei-out .vd-msg{max-width:84%;align-self:flex-start}
+  #ht-voxdei-out .vd-you{align-self:flex-end}
+  #ht-voxdei-out .vd-meta{margin:0 4px 3px;font-size:11px;color:#94a3b8}
+  #ht-voxdei-out .vd-you .vd-meta{text-align:right}
+  #ht-voxdei-out .vd-text{padding:8px 12px;border-radius:16px 16px 16px 4px;background:#1e293b;white-space:pre-wrap;overflow-wrap:anywhere}
+  #ht-voxdei-out .vd-you .vd-text{border-radius:16px 16px 4px 16px;background:#2563eb;color:#fff}
+  #ht-voxdei-out .vd-error .vd-text{background:rgba(127,29,29,.5);color:#fecaca}
+  #ht-voxdei-out .vd-wait .vd-text{color:#94a3b8}
+  #ht-voxdei-text{flex:1;min-width:0;padding:8px 13px;border-radius:999px;border:1px solid #334155;background:#0b1220;color:#e2e8f0;font:inherit}
+  #ht-voxdei-send{flex:none;padding:8px 14px;border:none;border-radius:999px;background:#2563eb;color:#fff;font:inherit;font-weight:600;cursor:pointer}
+</style>
+<div id="ht-voxdei-panel" role="dialog" aria-label="Vox Dei" style="display:none">
+  <div class="vd-bar">
+    <div style="flex:1;min-width:0"><b>🎙 Vox Dei</b><div style="font-size:11px;color:#94a3b8">Raw output from small models; expect odd answers</div></div>
+    <button id="ht-voxdei-info" class="vd-icon" type="button" aria-expanded="false" aria-controls="ht-voxdei-about" aria-label="Role and details" title="Role and details">ⓘ</button>
+    <button id="ht-voxdei-close" class="vd-icon" type="button" aria-label="Close">✕</button>
+  </div>
+  <div id="ht-voxdei-targets" role="group" aria-label="Send to">(loading model list…)</div>
+  <div id="ht-voxdei-about" hidden>
+    <b>Send as</b>
+    <label style="margin-left:8px"><input type="radio" name="ht-voxdei-role" value="user" checked> user</label>
+    <label style="margin-left:8px"><input type="radio" name="ht-voxdei-role" value="system"> system</label>
+    <p>These models have no chat roles. <b>user</b> → <code>"…" said James.</code> <b>system</b> → the same line plus a fixed prompt line <code>"Okay, I understand." said Lily.</code> (inserted by the engine, not generated). The models were not trained to treat "system" as instructions.</p>
+    <p>Replies are the models' raw output (no edits, no fallback text).</p>
+    <div id="ht-voxdei-target-notes"></div>
+    <p id="ht-voxdei-stt-note">Speech-to-text: the browser's Web Speech API (in Chrome this sends audio to Google's service). Not available in every browser.</p>
+  </div>
+  <div id="ht-voxdei-out" role="log" aria-label="Conversation"></div>
+  <div class="vd-bar" style="border-top:1px solid rgba(148,163,184,.18)">
+    <button id="ht-voxdei-mic" class="vd-icon" type="button" aria-label="Hold to talk" title="Hold to talk (Web Speech API; in Chrome this sends audio to Google's service)">🎤</button>
+    <input id="ht-voxdei-text" type="text" maxlength="600" placeholder="Message" aria-label="Message" autocomplete="off">
+    <button id="ht-voxdei-send" type="button">Send</button>
+  </div>
 </div>
 <div id="ht-settings-popup" role="dialog" aria-label="System Settings" style="display:none;position:fixed;left:12px;bottom:48px;z-index:120;width:338px;max-height:min(84vh,680px);overflow-y:auto;padding:12px 14px;border-radius:12px;background:rgba(10,15,23,.97);border:1px solid rgba(94,234,212,.38);box-shadow:0 16px 40px rgba(0,0,0,.82);backdrop-filter:blur(14px);color:#e2e8f0;font:11.5px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace">
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;padding-bottom:6px;border-bottom:1px solid rgba(148,163,184,.18)">
@@ -11794,40 +11830,62 @@ es.addEventListener("speak", (e) => {
   const btn = $("ht-voxdei-btn"), panel = $("ht-voxdei-panel");
   if (!btn || !panel) return;
   const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const out = $("ht-voxdei-out");
+  const nameOf = (label) => String(label).replace(/\s*\(.*$/, ""); // the full label and note are in the details
+  const names = new Map();
   async function loadTargets() {
+    const box = $("ht-voxdei-targets");
     try {
       const r = await fetch("/voxdei/targets");
       const j = await r.json();
       const list = Array.isArray(j.targets) ? j.targets : [];
-      $("ht-voxdei-targets").innerHTML = list.length
-        ? list.map((t, i) => `<label style="display:block"><input type="checkbox" class="ht-voxdei-tgt" value="${esc(t.id)}" ${i === 0 ? "checked" : ""}> ${esc(t.label)}${t.note ? ` <span style="color:#94a3b8">(${esc(t.note)})</span>` : ""}</label>`).join("")
+      const had = new Map([...box.querySelectorAll(".ht-voxdei-tgt")].map((c) => [c.value, c.checked]));
+      for (const t of list) names.set(t.id, nameOf(t.label));
+      box.innerHTML = list.length
+        ? list.map((t, i) => `<label title="${esc(t.label)}${t.note ? `: ${esc(t.note)}` : ""}"><input type="checkbox" class="ht-voxdei-tgt" value="${esc(t.id)}" ${had.get(t.id) ?? i === 0 ? "checked" : ""}>${esc(nameOf(t.label))}</label>`).join("")
         : "No model instances are loaded in this runtime.";
-    } catch (e) { $("ht-voxdei-targets").textContent = `Model list unavailable: ${e.message || e}`; }
+      $("ht-voxdei-target-notes").innerHTML = list.filter((t) => t.note || t.label !== nameOf(t.label)).map((t) => `<p><b>${esc(t.label)}</b>${t.note ? `: ${esc(t.note)}` : ""}</p>`).join("");
+    } catch (e) { box.textContent = `Model list unavailable: ${e.message || e}`; }
+  }
+  // One chat bubble. `kind`: "you", "error", "wait" or "" (a model's reply, shown exactly as sampled).
+  function bubble(parent, kind, meta, text, title = "") {
+    const el = document.createElement("div");
+    el.className = `vd-msg${kind ? ` vd-${kind}` : ""}`;
+    el.innerHTML = `${meta ? `<div class="vd-meta">${esc(meta)}</div>` : ""}<div class="vd-text" title="${esc(title)}">${esc(text)}</div>`;
+    parent.append(el);
+    out.scrollTop = out.scrollHeight;
+    return el;
   }
   async function send(text) {
     const clean = String(text || "").trim();
-    if (!clean) return;
+    if (!clean) return false;
     const targets = [...document.querySelectorAll(".ht-voxdei-tgt:checked")].map((c) => c.value);
     const role = document.querySelector('input[name="ht-voxdei-role"]:checked')?.value || "user";
-    const out = $("ht-voxdei-out");
-    if (!targets.length) { out.textContent = "Select at least one model."; return; }
-    out.insertAdjacentHTML("beforeend", `<div style="color:#fbbf24">[${esc(role)}] you → ${esc(targets.join(", "))}: ${esc(clean)}</div>`);
-    out.scrollTop = out.scrollHeight;
+    if (!targets.length) { bubble(out, "error", "", "Select at least one model."); return false; }
+    const turn = document.createElement("div"); // keeps replies under their own message if two are in flight
+    turn.className = "vd-turn";
+    out.append(turn);
+    const to = targets.map((id) => names.get(id) || id).join(", ");
+    bubble(turn, "you", `to ${to}${role === "system" ? " · as system" : ""}`, clean);
+    const wait = bubble(turn, "wait", to, "…", "Waiting for the reply");
     try {
       const r = await fetch("/voxdei", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: clean, role, targets }) });
       const j = await r.json();
+      wait.remove();
       for (const res of (j.results || [])) {
-        out.insertAdjacentHTML("beforeend", res.error
-          ? `<div style="color:#f87171">${esc(res.label || res.id)}: error — ${esc(res.error)}</div>`
-          : `<div><b>${esc(res.label)}</b> <span style="color:#64748b">(prompt ${res.promptTokens ?? "?"}/${res.contextLimit ?? "?"} tok)</span>: ${esc(res.reply)}</div>`);
+        const who = nameOf(res.label || res.id);
+        if (res.error) bubble(turn, "error", who, `Error: ${res.error}`);
+        else bubble(turn, res.reply ? "" : "wait", who, res.reply || "(empty reply)", `Prompt ${res.promptTokens ?? "?"}/${res.contextLimit ?? "?"} tokens`);
       }
-      out.scrollTop = out.scrollHeight;
-    } catch (e) { out.insertAdjacentHTML("beforeend", `<div style="color:#f87171">Vox Dei request failed: ${esc(e.message || e)}</div>`); }
+      if (!j.results) bubble(turn, "error", "", `Vox Dei request failed: ${j.error || r.status}`);
+    } catch (e) { wait.remove(); bubble(turn, "error", "", `Vox Dei request failed: ${e.message || e}`); }
+    return true;
   }
-  btn.addEventListener("click", () => { const open = panel.style.display === "none"; panel.style.display = open ? "block" : "none"; btn.setAttribute("aria-expanded", String(open)); if (open) loadTargets(); });
+  btn.addEventListener("click", () => { const open = panel.style.display === "none"; panel.style.display = open ? "flex" : "none"; btn.setAttribute("aria-expanded", String(open)); if (open) { loadTargets(); $("ht-voxdei-text").focus(); } });
+  $("ht-voxdei-info").addEventListener("click", () => { const about = $("ht-voxdei-about"); about.hidden = !about.hidden; $("ht-voxdei-info").setAttribute("aria-expanded", String(!about.hidden)); });
   $("ht-voxdei-close").addEventListener("click", () => { panel.style.display = "none"; btn.setAttribute("aria-expanded", "false"); });
-  $("ht-voxdei-send").addEventListener("click", () => { const t = $("ht-voxdei-text"); send(t.value); t.value = ""; });
-  $("ht-voxdei-text").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); $("ht-voxdei-send").click(); } });
+  $("ht-voxdei-send").addEventListener("click", () => { const t = $("ht-voxdei-text"), text = t.value; t.value = ""; send(text).then((sent) => { if (!sent && !t.value) t.value = text; }); });
+  $("ht-voxdei-text").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); $("ht-voxdei-send").click(); } });
   // Speech-to-text: Web Speech API only (recognition runs in the browser's own service, off the render loop).
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   const mic = $("ht-voxdei-mic");
@@ -11837,11 +11895,11 @@ es.addEventListener("speak", (e) => {
     try {
       rec = new SR(); rec.lang = navigator.language || "en-US"; rec.interimResults = false; rec.maxAlternatives = 1;
       rec.onresult = (ev) => { const t = ev.results?.[0]?.[0]?.transcript || ""; $("ht-voxdei-text").value = t; send(t); $("ht-voxdei-text").value = ""; };
-      rec.onerror = (ev) => { $("ht-voxdei-out").insertAdjacentHTML("beforeend", `<div style="color:#f87171">Speech recognition error: ${esc(ev.error || "unknown")}</div>`); };
-      rec.start(); mic.textContent = "🔴 Listening…";
-    } catch (e) { mic.textContent = "🎤 Hold to talk"; }
+      rec.onerror = (ev) => { bubble(out, "error", "", `Speech recognition error: ${ev.error || "unknown"}`); };
+      rec.start(); mic.textContent = "🔴";
+    } catch (e) { mic.textContent = "🎤"; }
   });
-  const stop = () => { try { rec?.stop(); } catch {} mic.textContent = "🎤 Hold to talk"; };
+  const stop = () => { try { rec?.stop(); } catch {} mic.textContent = "🎤"; };
   mic.addEventListener("pointerup", stop);
   mic.addEventListener("pointerleave", stop);
 })();
