@@ -93,6 +93,22 @@ net = embed(V, DM) >> ((attn(DM, DK, NKV, NG) >> ffn(DM, DH)) ** NL) >> out(DM, 
 fit = @ +[i] xent(net(Toks)[i], Toks[i]) / L
 logits = net(Toks)
 `,
+
+  smolvlm: `-- Canonical SmolVLM / Idefics3 Visual LLM (SigLIP Tanh-GELU + Pixel-Shuffle Connector + RoPE-GQA-SwiGLU)
+pos = linspace(0, L - 1, L)
+M[i, j] = 1e9 * ((pos[j] - pos[i]) > 0)
+rms(x, w, eps) = w * (x / sqrt(mean(x * x) + eps))
+ln(x, w, b, eps) = w * ((x - mu) / sqrt(mean((x - mu) * (x - mu)) + eps)) + b where mu = mean(x)
+silu(u) = u * sigmoid(u)
+gelu_tanh(u) = 0.5 * u * (1.0 + tanh(sqrt(2.0 / pi) * (u + 0.044715 * u * u * u)))
+rope(v, c, s) = v * c + (Rot v) * s
+v_embed(ni, dv, pd) ? Wp[dv, pd], bp[dv], Pv[ni, dv] = \\patches. y where y[t: 0..ni-1] = Wp patches[t] + bp + Pv[t]
+v_attn(dv, dkv, nhv) ? LnW[dv], LnB[dv], Wq[nhv, dkv, dv], bq[nhv, dkv], Wk[nhv, dkv, dv], bk[nhv, dkv], Wv[nhv, dkv, dv], bv[nhv, dkv], Wo[nhv, dv, dkv], bo[dv] = \\xs. y
+  where nx[i] = ln(xs[i], LnW, LnB, VEPS), q[h, i] = Wq[h] nx[i] + bq[h], k[h, j] = Wk[h] nx[j] + bk[h], v[h, j] = Wv[h] nx[j] + bv[h],
+        y[i] = xs[i] + bo + +[h: 0..nhv-1] Wo[h] E[j ~ %[j; sqrt(dkv)] (0.0 - q[h, i] . k[h, j])] v[h, j]
+v_mlp(dv, dhv) ? LnW[dv], LnB[dv], W1[dhv, dv], b1[dhv], W2[dv, dhv], b2[dv] = map(\\x. x + W2 gelu_tanh(W1 ln(x, LnW, LnB, VEPS) + b1) + b2)
+v_conn(nv, sf2, dv, dm) ? LnW[dv], LnB[dv], Wc[sf2, dm, dv] = \\xs. y where nx[i] = ln(xs[i], LnW, LnB, VEPS), y[t: 0..nv-1] = +[s: 0..sf2-1] Wc[s] (Ps[s, t] nx)
+`,
 };
 
 // Fast IEEE 754 float16 -> float32 lookup table (65536 entries)
@@ -126,7 +142,8 @@ const F16_LUT = (() => {
 export function detectHfFamily(cfg) {
   const mt = String(cfg?.model_type || "").toLowerCase();
   const archs = Array.isArray(cfg?.architectures) ? cfg.architectures.join(" ").toLowerCase() : "";
-  if (cfg?.vision_config || /llava|paligemma|idefics|smolvlm|qwen2_vl/.test(`${mt} ${archs}`)) return "vlm";
+  if (/idefics3|smolvlm/.test(`${mt} ${archs}`) || (cfg?.vision_config && cfg?.scale_factor)) return "smolvlm";
+  if (cfg?.vision_config || /llava|paligemma|idefics|qwen2_vl/.test(`${mt} ${archs}`)) return "vlm";
   if (mt.includes("gpt2") || archs.includes("gpt2")) return "gpt2";
   if (mt.includes("gemma") || archs.includes("gemma")) return "gemma";
   if (/llama|mistral|qwen2|qwen3|smollm/.test(`${mt} ${archs}`)) return "llama";
@@ -237,8 +254,9 @@ function pickTensor(weightMap, keys, required = true) {
  */
 export function convertHfWeightsToEngine(cfg, weightMap, { maxContextLen = 512 } = {}) {
   const rawFamily = detectHfFamily(cfg);
-  const tcfg = rawFamily === "vlm" ? (cfg.text_config || cfg) : cfg;
-  const family = rawFamily === "vlm" ? detectHfFamily(tcfg) : rawFamily;
+  const isVlmContainer = rawFamily === "vlm" || rawFamily === "smolvlm";
+  const tcfg = isVlmContainer ? (cfg.text_config || cfg) : cfg;
+  const family = isVlmContainer ? detectHfFamily(tcfg) : rawFamily;
 
   const tensors = {};
   const shapes = {};
@@ -338,6 +356,7 @@ export function convertHfWeightsToEngine(cfg, weightMap, { maxContextLen = 512 }
 
   const em = pickTensor(weightMap, [
     "model.embed_tokens.weight",
+    "model.text_model.embed_tokens.weight",
     "language_model.model.embed_tokens.weight",
     "embed_tokens.weight",
   ]).data;
@@ -349,7 +368,9 @@ export function convertHfWeightsToEngine(cfg, weightMap, { maxContextLen = 512 }
   for (let b = 0; b < nl; b++) {
     const lp = weightMap.has(`model.layers.${b}.self_attn.q_proj.weight`)
       ? `model.layers.${b}.`
-      : `language_model.model.layers.${b}.`;
+      : (weightMap.has(`model.text_model.layers.${b}.self_attn.q_proj.weight`)
+          ? `model.text_model.layers.${b}.`
+          : `language_model.model.layers.${b}.`);
 
     put(`attn${b}.RmsW`, pickTensor(weightMap, [`${lp}input_layernorm.weight`]).data, [dm]);
     put(`attn${b}.Wq`, pickTensor(weightMap, [`${lp}self_attn.q_proj.weight`]).data, [nh, dk, dm]);
@@ -378,13 +399,24 @@ export function convertHfWeightsToEngine(cfg, weightMap, { maxContextLen = 512 }
     put(`ffn${b}.b2`, new Float32Array(dm), [dm]);
   }
 
-  put("out0.RmsW", pickTensor(weightMap, ["model.norm.weight", "language_model.model.norm.weight", "norm.weight"]).data, [dm]);
-  const tie = Boolean(tcfg.tie_word_embeddings);
-  const lmHead = tie ? null : pickTensor(weightMap, ["lm_head.weight", "language_model.lm_head.weight"], false);
+  put(
+    "out0.RmsW",
+    pickTensor(weightMap, [
+      "model.norm.weight",
+      "model.text_model.norm.weight",
+      "language_model.model.norm.weight",
+      "norm.weight",
+    ]).data,
+    [dm],
+  );
+  const tie = Boolean(tcfg.tie_word_embeddings ?? cfg.tie_word_embeddings);
+  const lmHead = tie
+    ? null
+    : pickTensor(weightMap, ["lm_head.weight", "model.text_model.lm_head.weight", "language_model.lm_head.weight"], false);
   put("out0.Wo", lmHead ? lmHead.data : em.slice(), [v, dm]);
 
   const hfSpec = {
-    arch: family,
+    arch: rawFamily === "smolvlm" ? "smolvlm" : family,
     normKind: isGemma ? "rmsnorm_unit" : "rmsnorm",
     posKind: "rope",
     ffnKind: isGemma ? "geglu" : "swiglu",
@@ -392,10 +424,13 @@ export function convertHfWeightsToEngine(cfg, weightMap, { maxContextLen = 512 }
     NKV: nkv,
     ropeTheta,
     embedScale: isGemma ? Math.sqrt(dm) : 1.0,
+    hasVisionTower: Boolean(cfg.vision_config),
   };
   return {
-    family,
-    selSource: isGemma ? HF_SEL_TEMPLATES.gemma : HF_SEL_TEMPLATES.llama,
+    family: rawFamily === "smolvlm" ? "smolvlm" : family,
+    selSource: rawFamily === "smolvlm"
+      ? HF_SEL_TEMPLATES.smolvlm
+      : (isGemma ? HF_SEL_TEMPLATES.gemma : HF_SEL_TEMPLATES.llama),
     tensors,
     shapes,
     hfSpec,

@@ -1875,9 +1875,9 @@ async function _bootKinderaInBrowserImpl() {
       const presetRepos = [
         { label: "lily-84m (Gen-2)", val: "tjamescouch/kindera-lily-84m" },
         { label: "biggest-lily-1.6b", val: "tjamescouch/kindera-biggest-lily-1.6b" },
+        { label: "SmolVLM-256M (hf2sel)", val: "HuggingFaceTB/SmolVLM-256M-Instruct" },
         { label: "SmolLM2-135M (hf2sel)", val: "HuggingFaceTB/SmolLM2-135M-Instruct" },
         { label: "Qwen2.5-0.5B (hf2sel)", val: "Qwen/Qwen2.5-0.5B-Instruct" },
-        { label: "gpt2 (hf2sel)", val: "openai-community/gpt2" },
       ];
       for (const [, m] of dynamicHfModels) {
         if (m.repoId && m.repoId.includes("/") && !presetRepos.some((p) => p.val === m.repoId)) {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -54,83 +54,208 @@ function detVec(n, seed = 1, scale = 0.12) {
   return out;
 }
 
-test("hf2sel-loader hot-swaps Llama/Qwen2 GQA + RoPE + SwiGLU BF16 safetensors into KinderaBrowserEngine", async () => {
-  const dm = 16, nh = 4, nkv = 2, dk = 4, dh = 32, nl = 2, v = 32;
-  const cfg = {
-    model_type: "qwen2",
-    hidden_size: dm,
-    num_attention_heads: nh,
-    num_key_value_heads: nkv,
-    intermediate_size: dh,
-    num_hidden_layers: nl,
-    vocab_size: v,
-    rms_norm_eps: 1e-5,
-    rope_theta: 10000.0,
-    tie_word_embeddings: true,
+/**
+ * Independent portable Float64 reference forward pass for Llama/Qwen2/SmolVLM GQA + RoPE + SwiGLU
+ * so Ubuntu CI runs 100% self-contained with zero external Python paths!
+ */
+function refLlamaGqaForwardF64(cfg, weightMap, toks) {
+  const tcfg = cfg.text_config || cfg;
+  const dm = tcfg.hidden_size;
+  const nh = tcfg.num_attention_heads;
+  const nkv = tcfg.num_key_value_heads ?? nh;
+  const ng = Math.floor(nh / nkv);
+  const dk = tcfg.head_dim ?? Math.floor(dm / nh);
+  const dh = tcfg.intermediate_size;
+  const nl = tcfg.num_hidden_layers;
+  const v = tcfg.vocab_size;
+  const eps = tcfg.rms_norm_eps ?? 1e-5;
+  const theta = tcfg.rope_theta ?? 10000.0;
+  const L = toks.length;
+  const pfx = weightMap.has("model.text_model.embed_tokens.weight") ? "model.text_model." : "model.";
+
+  const get = (k) => Float64Array.from(weightMap.get(k).data);
+  const rms = (x, w) => {
+    let sq = 0;
+    for (let i = 0; i < dm; i++) sq += x[i] * x[i];
+    const inv = 1 / Math.sqrt(sq / dm + eps);
+    const out = new Float64Array(dm);
+    for (let i = 0; i < dm; i++) out[i] = x[i] * inv * w[i];
+    return out;
   };
-  const raw = {
-    "model.embed_tokens.weight": { data: detVec(v * dm, 11), shape: [v, dm] },
-    "model.norm.weight": { data: detVec(dm, 12, 0.05).map((x) => 1 + x), shape: [dm] },
+  const mv = (W, x, rows, cols, b = null) => {
+    const out = new Float64Array(rows);
+    for (let r = 0; r < rows; r++) {
+      let acc = b ? b[r] : 0;
+      const base = r * cols;
+      for (let c = 0; c < cols; c++) acc += W[base + c] * x[c];
+      out[r] = acc;
+    }
+    return out;
   };
+  const rope = (vec, heads, pos) => {
+    const half = dk >> 1;
+    for (let i = 0; i < half; i++) {
+      const ang = pos / Math.pow(theta, (2 * i) / dk);
+      const cs = Math.cos(ang), sn = Math.sin(ang);
+      for (let h = 0; h < heads; h++) {
+        const b = h * dk;
+        const v1 = vec[b + i], v2 = vec[b + half + i];
+        vec[b + i] = v1 * cs - v2 * sn;
+        vec[b + half + i] = v2 * cs + v1 * sn;
+      }
+    }
+  };
+
+  const em = get(`${pfx}embed_tokens.weight`);
+  let xs = toks.map((t) => em.slice(t * dm, (t + 1) * dm));
+
   for (let l = 0; l < nl; l++) {
-    const p = `model.layers.${l}.`;
-    raw[`${p}input_layernorm.weight`] = { data: detVec(dm, 20 + l, 0.05).map((x) => 1 + x), shape: [dm] };
-    raw[`${p}self_attn.q_proj.weight`] = { data: detVec(nh * dk * dm, 30 + l), shape: [nh * dk, dm] };
-    raw[`${p}self_attn.k_proj.weight`] = { data: detVec(nkv * dk * dm, 40 + l), shape: [nkv * dk, dm] };
-    raw[`${p}self_attn.v_proj.weight`] = { data: detVec(nkv * dk * dm, 50 + l), shape: [nkv * dk, dm] };
-    raw[`${p}self_attn.q_proj.bias`] = { data: detVec(nh * dk, 60 + l, 0.03), shape: [nh * dk] };
-    raw[`${p}self_attn.k_proj.bias`] = { data: detVec(nkv * dk, 70 + l, 0.03), shape: [nkv * dk] };
-    raw[`${p}self_attn.v_proj.bias`] = { data: detVec(nkv * dk, 80 + l, 0.03), shape: [nkv * dk] };
-    raw[`${p}self_attn.o_proj.weight`] = { data: detVec(dm * nh * dk, 90 + l), shape: [dm, nh * dk] };
-    raw[`${p}post_attention_layernorm.weight`] = { data: detVec(dm, 100 + l, 0.05).map((x) => 1 + x), shape: [dm] };
-    raw[`${p}mlp.gate_proj.weight`] = { data: detVec(dh * dm, 110 + l), shape: [dh, dm] };
-    raw[`${p}mlp.up_proj.weight`] = { data: detVec(dh * dm, 120 + l), shape: [dh, dm] };
-    raw[`${p}mlp.down_proj.weight`] = { data: detVec(dm * dh, 130 + l), shape: [dm, dh] };
+    const lp = `${pfx}layers.${l}.`;
+    const inW = get(`${lp}input_layernorm.weight`);
+    const wq = get(`${lp}self_attn.q_proj.weight`);
+    const wk = get(`${lp}self_attn.k_proj.weight`);
+    const wv = get(`${lp}self_attn.v_proj.weight`);
+    const wo = get(`${lp}self_attn.o_proj.weight`);
+    const bq = weightMap.has(`${lp}self_attn.q_proj.bias`) ? get(`${lp}self_attn.q_proj.bias`) : null;
+    const bk = weightMap.has(`${lp}self_attn.k_proj.bias`) ? get(`${lp}self_attn.k_proj.bias`) : null;
+    const bv = weightMap.has(`${lp}self_attn.v_proj.bias`) ? get(`${lp}self_attn.v_proj.bias`) : null;
+
+    const qs = [], ks = [], vs = [];
+    for (let t = 0; t < L; t++) {
+      const nx = rms(xs[t], inW);
+      const q = mv(wq, nx, nh * dk, dm, bq);
+      const k = mv(wk, nx, nkv * dk, dm, bk);
+      const vv = mv(wv, nx, nkv * dk, dm, bv);
+      rope(q, nh, t);
+      rope(k, nkv, t);
+      qs.push(q); ks.push(k); vs.push(vv);
+    }
+
+    for (let t = 0; t < L; t++) {
+      const ctx = new Float64Array(nh * dk);
+      for (let h = 0; h < nh; h++) {
+        const kv = Math.floor(h / ng);
+        const sc = new Float64Array(t + 1);
+        let mx = -1e30;
+        for (let j = 0; j <= t; j++) {
+          let dot = 0;
+          for (let d = 0; d < dk; d++) dot += qs[t][h * dk + d] * ks[j][kv * dk + d];
+          sc[j] = dot / Math.sqrt(dk);
+          if (sc[j] > mx) mx = sc[j];
+        }
+        let sum = 0;
+        for (let j = 0; j <= t; j++) { sc[j] = Math.exp(sc[j] - mx); sum += sc[j]; }
+        for (let j = 0; j <= t; j++) {
+          const p = sc[j] / sum;
+          for (let d = 0; d < dk; d++) ctx[h * dk + d] += p * vs[j][kv * dk + d];
+        }
+      }
+      const o = mv(wo, ctx, dm, nh * dk);
+      for (let i = 0; i < dm; i++) xs[t][i] += o[i];
+    }
+
+    const postW = get(`${lp}post_attention_layernorm.weight`);
+    const wg = get(`${lp}mlp.gate_proj.weight`);
+    const wu = get(`${lp}mlp.up_proj.weight`);
+    const wd = get(`${lp}mlp.down_proj.weight`);
+    for (let t = 0; t < L; t++) {
+      const nx = rms(xs[t], postW);
+      const g = mv(wg, nx, dh, dm);
+      const u = mv(wu, nx, dh, dm);
+      const act = new Float64Array(dh);
+      for (let i = 0; i < dh; i++) act[i] = (g[i] / (1 + Math.exp(-g[i]))) * u[i];
+      const down = mv(wd, act, dm, dh);
+      for (let i = 0; i < dm; i++) xs[t][i] += down[i];
+    }
   }
 
-  const stBytes = makeSafetensorsBytes(raw, true);
-  const weightMap = parseSafetensorsBuffer(stBytes);
-  const converted = convertHfWeightsToEngine(cfg, weightMap, { maxContextLen: 32 });
-  assert.equal(converted.family, "llama");
-  assert.ok(converted.selSource.includes("rope("));
+  const normW = get(`${pfx}norm.weight`);
+  const tie = Boolean(tcfg.tie_word_embeddings ?? cfg.tie_word_embeddings);
+  const lmW = (!tie && weightMap.has("lm_head.weight")) ? get("lm_head.weight") : em;
+  const nf = rms(xs[L - 1], normW);
+  return mv(lmW, nf, v, dm);
+}
 
-  const tok = new BPETokenizer(defaultBpeSpec);
-  const engine = new KinderaBrowserEngine(tok);
-  engine.visionScale = 0.0;
-  await engine.hotSwapTensors(converted.tensors, converted.shapes, "qwen2-mini.sel.npz", {
-    hfSpec: converted.hfSpec,
-    selSource: converted.selSource,
-  });
+test("hf2sel-loader hot-swaps Qwen2 and SmolVLM (Idefics3) GQA + RoPE + SwiGLU BF16 safetensors into KinderaBrowserEngine", async () => {
+  for (const isSmolVlm of [false, true]) {
+    const dm = 18, nh = 6, nkv = 2, dk = 4, dh = 32, nl = 2, v = 32;
+    const cfg = isSmolVlm
+      ? {
+          architectures: ["Idefics3ForConditionalGeneration"],
+          model_type: "idefics3",
+          scale_factor: 2,
+          tie_word_embeddings: false,
+          vision_config: { hidden_size: 16, num_attention_heads: 2, intermediate_size: 32, num_hidden_layers: 1, image_size: 8, patch_size: 4 },
+          text_config: {
+            model_type: "llama",
+            hidden_size: dm,
+            num_attention_heads: nh,
+            num_key_value_heads: nkv,
+            head_dim: dk,
+            intermediate_size: dh,
+            num_hidden_layers: nl,
+            vocab_size: v,
+            rms_norm_eps: 1e-5,
+            rope_theta: 100000.0,
+            tie_word_embeddings: false,
+          },
+        }
+      : {
+          model_type: "qwen2",
+          hidden_size: dm,
+          num_attention_heads: nh,
+          num_key_value_heads: nkv,
+          head_dim: dk,
+          intermediate_size: dh,
+          num_hidden_layers: nl,
+          vocab_size: v,
+          rms_norm_eps: 1e-5,
+          rope_theta: 10000.0,
+          tie_word_embeddings: true,
+        };
 
-  // Cross-check browser engine forward logits directly against Python hf2sel + sel2metal!
-  const td = mkdtempSync(join(tmpdir(), "ht-hf2sel-"));
-  try {
-    writeFileSync(join(td, "config.json"), JSON.stringify(cfg));
-    writeFileSync(join(td, "model.safetensors"), stBytes);
+    const pfx = isSmolVlm ? "model.text_model." : "model.";
+    const raw = {
+      [`${pfx}embed_tokens.weight`]: { data: detVec(v * dm, 11), shape: [v, dm] },
+      [`${pfx}norm.weight`]: { data: detVec(dm, 12, 0.05).map((x) => 1 + x), shape: [dm] },
+    };
+    if (isSmolVlm) {
+      raw["lm_head.weight"] = { data: detVec(v * dm, 15), shape: [v, dm] };
+    }
+    for (let l = 0; l < nl; l++) {
+      const p = `${pfx}layers.${l}.`;
+      raw[`${p}input_layernorm.weight`] = { data: detVec(dm, 20 + l, 0.05).map((x) => 1 + x), shape: [dm] };
+      raw[`${p}self_attn.q_proj.weight`] = { data: detVec(nh * dk * dm, 30 + l), shape: [nh * dk, dm] };
+      raw[`${p}self_attn.k_proj.weight`] = { data: detVec(nkv * dk * dm, 40 + l), shape: [nkv * dk, dm] };
+      raw[`${p}self_attn.v_proj.weight`] = { data: detVec(nkv * dk * dm, 50 + l), shape: [nkv * dk, dm] };
+      if (!isSmolVlm) {
+        raw[`${p}self_attn.q_proj.bias`] = { data: detVec(nh * dk, 60 + l, 0.03), shape: [nh * dk] };
+        raw[`${p}self_attn.k_proj.bias`] = { data: detVec(nkv * dk, 70 + l, 0.03), shape: [nkv * dk] };
+        raw[`${p}self_attn.v_proj.bias`] = { data: detVec(nkv * dk, 80 + l, 0.03), shape: [nkv * dk] };
+      }
+      raw[`${p}self_attn.o_proj.weight`] = { data: detVec(dm * nh * dk, 90 + l), shape: [dm, nh * dk] };
+      raw[`${p}post_attention_layernorm.weight`] = { data: detVec(dm, 100 + l, 0.05).map((x) => 1 + x), shape: [dm] };
+      raw[`${p}mlp.gate_proj.weight`] = { data: detVec(dh * dm, 110 + l), shape: [dh, dm] };
+      raw[`${p}mlp.up_proj.weight`] = { data: detVec(dh * dm, 120 + l), shape: [dh, dm] };
+      raw[`${p}mlp.down_proj.weight`] = { data: detVec(dm * dh, 130 + l), shape: [dm, dh] };
+    }
+
+    const stBytes = makeSafetensorsBytes(raw, true);
+    const weightMap = parseSafetensorsBuffer(stBytes);
+    const converted = convertHfWeightsToEngine(cfg, weightMap, { maxContextLen: 32 });
+    assert.equal(converted.family, isSmolVlm ? "smolvlm" : "llama");
+    assert.ok(converted.selSource.includes("rope("));
+
+    const tok = new BPETokenizer(defaultBpeSpec);
+    const engine = new KinderaBrowserEngine(tok);
+    engine.visionScale = 0.0;
+    await engine.hotSwapTensors(converted.tensors, converted.shapes, "hf-mini.sel.npz", {
+      hfSpec: converted.hfSpec,
+      selSource: converted.selSource,
+    });
+
     const toks = [3, 7, 11, 5, 19];
-    const pyOut = execFileSync(
-      "/Users/jamescouch/dev/owavefront/.venv/bin/python",
-      [
-        "-c",
-        `
-import json, subprocess, sys, numpy as np
-from pathlib import Path
-sys.path.insert(0, "/Users/jamescouch/dev/hf2sel")
-from hf2sel import ingest_model
-td = Path(sys.argv[1])
-res = ingest_model(td, td / "out", seq_len=5)
-z = dict(np.load(res.npz_path))
-z["Toks"] = np.array([3, 7, 11, 5, 19], dtype=np.int32)
-np.savez(td / "in.npz", **z)
-subprocess.run(["/Users/jamescouch/dev/sel2rtl/.claude/worktrees/sel2metal/build/sel2metal", "run", str(res.sel_path), "logits", "--data", str(td / "in.npz"), "--backend", "cpu", "--out", str(td / "out.npz")], check=True, capture_output=True)
-lg = np.load(td / "out.npz")["logits"]
-print(json.dumps(lg[-1].tolist()))
-`,
-        td,
-      ],
-      { encoding: "utf-8" },
-    );
-    const sel2metalLastLogits = JSON.parse(pyOut.trim());
+    const refLastLogits = refLlamaGqaForwardF64(cfg, weightMap, toks);
 
     engine.clearKvCache("test");
     let browserLastLogits = null;
@@ -139,11 +264,49 @@ print(json.dumps(lg[-1].tolist()))
     }
     let maxDiff = 0;
     for (let i = 0; i < v; i++) {
-      maxDiff = Math.max(maxDiff, Math.abs(browserLastLogits[i] - sel2metalLastLogits[i]));
+      maxDiff = Math.max(maxDiff, Math.abs(browserLastLogits[i] - refLastLogits[i]));
     }
-    assert.ok(maxDiff < 1e-5, `Expected browser hf2sel logits to match sel2metal within 1e-5, got ${maxDiff}`);
-  } finally {
-    rmSync(td, { recursive: true, force: true });
+    assert.ok(maxDiff < 1e-5, `Expected browser hf2sel logits (${converted.family}) to match reference within 1e-5, got ${maxDiff}`);
+
+    // Optional local sel2metal cross-check when present on developer machine (skipped automatically on Ubuntu CI!)
+    const localPy = "/Users/jamescouch/dev/owavefront/.venv/bin/python";
+    const localS2m = "/Users/jamescouch/dev/sel2rtl/.claude/worktrees/sel2metal/build/sel2metal";
+    const localHf2sel = "/Users/jamescouch/dev/hf2sel";
+    if (!isSmolVlm && existsSync(localPy) && existsSync(localS2m) && existsSync(localHf2sel)) {
+      const td = mkdtempSync(join(tmpdir(), "ht-hf2sel-"));
+      try {
+        writeFileSync(join(td, "config.json"), JSON.stringify(cfg));
+        writeFileSync(join(td, "model.safetensors"), stBytes);
+        const pyOut = execFileSync(
+          localPy,
+          [
+            "-c",
+            `
+import json, subprocess, sys, numpy as np
+from pathlib import Path
+sys.path.insert(0, "${localHf2sel}")
+from hf2sel import ingest_model
+td = Path(sys.argv[1])
+res = ingest_model(td, td / "out", seq_len=5)
+z = dict(np.load(res.npz_path))
+z["Toks"] = np.array([3, 7, 11, 5, 19], dtype=np.int32)
+np.savez(td / "in.npz", **z)
+subprocess.run(["${localS2m}", "run", str(res.sel_path), "logits", "--data", str(td / "in.npz"), "--backend", "cpu", "--out", str(td / "out.npz")], check=True, capture_output=True)
+lg = np.load(td / "out.npz")["logits"]
+print(json.dumps(lg[-1].tolist()))
+`,
+            td,
+          ],
+          { encoding: "utf-8" },
+        );
+        const s2mLogits = JSON.parse(pyOut.trim());
+        for (let i = 0; i < v; i++) {
+          assert.ok(Math.abs(browserLastLogits[i] - s2mLogits[i]) < 1e-5);
+        }
+      } finally {
+        rmSync(td, { recursive: true, force: true });
+      }
+    }
   }
 });
 

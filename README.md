@@ -81,6 +81,22 @@ The details, numbers and limits are in [docs/rules-and-engine.md](docs/rules-and
 | [src/training/README.md](src/training/README.md) | Training data and the SEL training toolchain |
 | [AGENTS.md](AGENTS.md) | Working rules for contributors (human or AI) and the current verified facts |
 
+## Loading Custom Hugging Face Models (`hf2sel` On-the-Fly & Offline `.sel`)
+
+Hair Trigger's in-browser WebGPU engine (`src/web/hf2sel-loader.mjs`) can stream and hot-swap external open-weights Hugging Face `safetensors` repositories (such as Apache-2.0 `SmolVLM-256M-Instruct`, `SmolLM2-135M-Instruct`, `Qwen2.5-0.5B-Instruct`, `Llama`, `Gemma`, and `GPT-2`) directly in the browser—zero Python or PyTorch required:
+
+1. **On-the-fly in the browser**:
+   - Open the model selector in the top toolbar (or **Settings → Model**) and choose **Load Hugging Face Repo or `.npz` URL**.
+   - Click the **`SmolVLM-256M (hf2sel)`** preset (or paste `HuggingFaceTB/SmolVLM-256M-Instruct`, `HuggingFaceTB/SmolLM2-135M-Instruct`, or any `owner/repo` hosting `config.json` + `*.safetensors` + `tokenizer.json`), then click **Stream & Load**.
+   - `hf2sel-loader.mjs` streams the `BF16`/`F16`/`F32` `safetensors` shards, lowers them into Selection Calculus tensor layout (`RMSNorm + RoPE + GQA + SwiGLU/GeGLU`), binds `tokenizer.json`, and hot-swaps the weights into WebGPU. *(Note: in-browser `hf2sel` currently runs the 30-layer GQA text decoder of `SmolVLM-256M-Instruct`; for full end-to-end 512×512 SigLIP + `4×4` pixel-shuffle vision-tower execution and training in `sel2metal`, use the standalone [`tjamescouch/hf2sel`](https://github.com/tjamescouch/hf2sel) CLI below.)*
+2. **Offline `(model.sel, tensors.npz)` export for `sel2metal` training & GPU evaluation**:
+   ```bash
+   git clone https://github.com/tjamescouch/hf2sel.git && cd hf2sel
+   pip install -e ".[hub]"
+   python3 -m hf2sel HuggingFaceTB/SmolVLM-256M-Instruct -o ./smolvlm_sel --seq-len 128
+   sel2metal run ./smolvlm_sel/model.sel logits --data ./smolvlm_sel/tensors.npz --backend metal-f32 --out ./logits.npz
+   ```
+
 ## Run locally
 
 ```bash
