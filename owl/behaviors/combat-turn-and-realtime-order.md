@@ -1,0 +1,22 @@
+# combat-turn-and-realtime-order
+
+end-to-end execution of a commander order across concurrent real-time rts or turn-based lockstep play, from prompt and eye capture to aim attribution, deterministic rule resolution, and 3d scene update.
+
+## flow
+
+1. in turn-based lockstep, [arena-rulebook](../components/arena-rulebook.md) runs `advanceHairTriggerRoundEconomy` at the start of the round, resolves `first_side`, and prompts the first mover followed by the second mover inside the same round; in continuous real-time RTS ("Go Ham") mode, economy ticks on an interval timer while ready AI sides with distinct workers (`engine` for East, `nonTwinEngine` for West) launch concurrently via `Promise.all`.
+2. [arena-rulebook](../components/arena-rulebook.md) builds the acting seat's compact board prompt (`<= 400` BPE tokens, plus optional post-match `HT_ICL` recaps) while [embodied-viewport-and-xr](../components/embodied-viewport-and-xr.md) forwards the latest `96 x 96` first-person WebGL eye render to that seat's worker in [browser-vlm-engine](../components/browser-vlm-engine.md).
+3. [browser-vlm-engine](../components/browser-vlm-engine.md) encodes the visual input (`12`-layer SigLIP `<image>` tokens on SmolVLM, or scaled `vision0.Wv` bias on native `.npz`, or nothing in `blank` mode) and streams raw tokens for thought and spoken order into the UI bubbles with inter-token GPU frame pacing.
+4. [arena-rulebook](../components/arena-rulebook.md) parses the raw text via `parseHairTriggerOrder` (respecting clause-level negation) and checks resource, energy, population-cap, tech-tree, placement, and online-silo preconditions.
+5. for missile or salvo orders without explicit barrel angles, [arena-rulebook](../components/arena-rulebook.md) dispatches target coordinates and wind parameters to the async crosswind solver in [ballistics-and-world-physics](../components/ballistics-and-world-physics.md) and stamps `aimSource = "sel_argmin_solver"` (`[🧮 Auto-Aim: ...]`); when explicit `angle`/`azimuth`/`power` are present, it bypasses the solver and stamps `aimSource = "explicit_angles"` (`[🎯 Direct Aim: ...]`), then applies deterministic MINSTD LCG cannon spread and integrates the 3D wind-sheared arc.
+6. [arena-rulebook](../components/arena-rulebook.md) deterministically resolves decoy soaks, laser kills, ABM intercepts with wind-drifted shrapnel fallout, craters, structure hits/meltdowns, tank armor losses, civilian city hits/shakes, commander decapitation, and victory or round-32 scoring, then emits the updated board snapshot.
+7. [embodied-viewport-and-xr](../components/embodied-viewport-and-xr.md) animates the exact resolved trajectories, intercepts, craters, structure states, city unrest rings, VRM gestures, and local TTS narration.
+
+## failure modes
+
+- model emits gibberish, empty text, or prose with no recognizable non-negated order: [browser-vlm-engine](../components/browser-vlm-engine.md) displays the raw text verbatim, and [arena-rulebook](../components/arena-rulebook.md) scores `silence` or `invalid_order`, consuming the turn/cooldown without mutating the board.
+- model or human orders an unaffordable action, wrong faction tech-tree order, invalid build site, unit above population supply cap, or launch with no online silo: [arena-rulebook](../components/arena-rulebook.md) refuses with `<order>_no_energy`, `<order>_no_population`, `<order>_wrong_tree`, `build_*_denied` (carrying `Build failed: <reason>.` into the next prompt), or `*_no_silo` and spends zero resources.
+- side submits an order before its real-time cooldown expires: `stepRealtimeOrder` returns `cooldownBlocked: true` and leaves all resources and silos untouched.
+- no real checkpoint is loaded (`isBootstrap === true`): [arena-rulebook](../components/arena-rulebook.md) falls back to `selectStateAwareHairTriggerAction` on West and candidate ranking on East, tagging every transcript line explicitly with `[scripted reference player, no model loaded]` or `[placeholder: Mini-Lily 1.9M ranking canned lines, 85M not loaded]`.
+- async aim worker throws or is unregistered: [arena-rulebook](../components/arena-rulebook.md) falls back transparently to synchronous `solvePureSelArgminAim` with identical numerical output.
+- native 85M checkpoint is run with `visionScale >= 2.0`: untrained `vision0.Wv` bias corrupts generation (`18/24` replies lose valid `[ACTION:]` tags); Settings defaults `visionScale` to `0.1` and warns above `0.5`.
