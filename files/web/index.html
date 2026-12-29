@@ -50688,11 +50688,11 @@ float htTrDetailH(vec2 wp, float slope, float biome, float wMed, float wFine, fl
     st.surfUniforms.u_bed.value = st.bedTex[next];
     htSweUpdateDt(st);
   };
-  // Called where the rules' resolved missile impacts are animated (main arc end, salvo warheads not intercepted).
+  // Called where the rules' resolved missile impacts and reactor meltdowns are animated (main arc end, salvo warheads not intercepted, board.last_meltdown).
   // An impact in water, or on land with water within its radius, displaces the wet cells (zero net volume) and
   // seeds foam there. Amplitude and radius are VISUAL CHOICES per event type (the rules' craters are 3-16 m,
-  // below one 13 m cell), not a yield model: main missile A = -6 m, R = 60 m; salvo warhead A = -3.5 m, R = 38 m.
-  const HT_SWE_IMPACT = { main: [-6.0, 60.0], salvo: [-3.5, 38.0] };
+  // below one 13 m cell), not a yield model: main missile A = -6 m, R = 60 m; salvo warhead A = -3.5 m, R = 38 m; meltdown A = -11 m, R = 96 m.
+  const HT_SWE_IMPACT = { main: [-6.0, 60.0], salvo: [-3.5, 38.0], meltdown: [-11.0, 96.0] };
   window.htSweImpact = (x, z, kind = "main") => {
     if (!htUseOceanSwe || !hmOceanSweState || hmOceanSweState.paused) return false;
     const st = hmOceanSweState;
@@ -52422,7 +52422,7 @@ function triggerNuclearReactorMeltdownExplosion(x, y, z) {
   hmCamShake = Math.max(hmCamShake || 0, 5.2);
   if (renderer) renderer.toneMappingExposure = 3.45;
   htAudio.playNuclearMeltdownDetonation();
-  if (typeof window.htSweImpact === "function") window.htSweImpact(x, z, "main");
+  if (typeof window.htSweImpact === "function") window.htSweImpact(x, z, "meltdown");
 }
 window.triggerNuclearReactorMeltdownExplosion = triggerNuclearReactorMeltdownExplosion;
 
