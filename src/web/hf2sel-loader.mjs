@@ -341,7 +341,7 @@ export function convertHfWeightsToEngine(cfg, weightMap, { maxContextLen = 1024 
     return { family: "gpt2", selSource: HF_SEL_TEMPLATES.gpt2, tensors, shapes, hfSpec };
   }
 
-  // Llama / Mistral / Qwen2 / SmolLM / Gemma (`RMSNorm + RoPE + GQA + SwiGLU/GeGLU`)
+  // Llama / Mistral / Qwen2 / SmolLM / Gemma / SmolVLM (`RMSNorm + RoPE + GQA + SwiGLU/GeGLU`)
   const isGemma = family === "gemma";
   const dm = Number(tcfg.hidden_size);
   const nh = Number(tcfg.num_attention_heads);
@@ -415,6 +415,92 @@ export function convertHfWeightsToEngine(cfg, weightMap, { maxContextLen = 1024 
     : pickTensor(weightMap, ["lm_head.weight", "model.text_model.lm_head.weight", "language_model.lm_head.weight"], false);
   put("out0.Wo", lmHead ? lmHead.data : em.slice(), [v, dm]);
 
+  // Extract real SmolVLM / Idefics3 SigLIP vision tower + 4x4 pixel_shuffle connector weights when present!
+  let visionSpec = null;
+  if (rawFamily === "smolvlm" && cfg.vision_config) {
+    const vcfg = cfg.vision_config;
+    const vp = weightMap.has("model.vision_model.embeddings.patch_embedding.weight")
+      ? "model.vision_model."
+      : (weightMap.has("vision_tower.vision_model.embeddings.patch_embedding.weight")
+          ? "vision_tower.vision_model."
+          : (weightMap.has("vision_model.embeddings.patch_embedding.weight") ? "vision_model." : ""));
+    const wProj = pickTensor(weightMap, [
+      "model.connector.modality_projection.proj.weight",
+      "connector.modality_projection.proj.weight",
+    ], false);
+    if (vp && wProj) {
+      const dv = Number(vcfg.hidden_size);
+      const nhv = Number(vcfg.num_attention_heads);
+      const dkv = Math.floor(dv / nhv);
+      const dhv = Number(vcfg.intermediate_size);
+      const nvl = Number(vcfg.num_hidden_layers);
+      const fullImgSize = Number(vcfg.image_size || 512);
+      const patchSize = Number(vcfg.patch_size || 16);
+      const channels = Number(vcfg.num_channels || 3);
+      const sf = Number(cfg.scale_factor ?? tcfg.pixel_shuffle_factor ?? 4);
+      const fullGh = Math.floor(fullImgSize / patchSize);
+      const fullGw = fullGh;
+      const sf2 = sf * sf;
+      const pd = channels * patchSize * patchSize;
+      const veps = Number(vcfg.layer_norm_eps ?? 1e-6);
+
+      put("v_embed0.Wp", pickTensor(weightMap, [`${vp}embeddings.patch_embedding.weight`]).data, [dv, pd]);
+      const bp = pickTensor(weightMap, [`${vp}embeddings.patch_embedding.bias`], false);
+      put("v_embed0.bp", bp ? bp.data : new Float32Array(dv), [dv]);
+      put("v_embed0.Pv", pickTensor(weightMap, [`${vp}embeddings.position_embedding.weight`]).data.subarray(0, fullGh * fullGw * dv).slice(), [fullGh * fullGw, dv]);
+
+      for (let l = 0; l < nvl; l++) {
+        const lp = `${vp}encoder.layers.${l}.`;
+        put(`v_attn${l}.LnW`, pickTensor(weightMap, [`${lp}layer_norm1.weight`]).data, [dv]);
+        put(`v_attn${l}.LnB`, pickTensor(weightMap, [`${lp}layer_norm1.bias`]).data, [dv]);
+        put(`v_attn${l}.Wq`, pickTensor(weightMap, [`${lp}self_attn.q_proj.weight`]).data, [nhv, dkv, dv]);
+        put(`v_attn${l}.bq`, pickTensor(weightMap, [`${lp}self_attn.q_proj.bias`]).data, [nhv, dkv]);
+        put(`v_attn${l}.Wk`, pickTensor(weightMap, [`${lp}self_attn.k_proj.weight`]).data, [nhv, dkv, dv]);
+        put(`v_attn${l}.bk`, pickTensor(weightMap, [`${lp}self_attn.k_proj.bias`]).data, [nhv, dkv]);
+        put(`v_attn${l}.Wv`, pickTensor(weightMap, [`${lp}self_attn.v_proj.weight`]).data, [nhv, dkv, dv]);
+        put(`v_attn${l}.bv`, pickTensor(weightMap, [`${lp}self_attn.v_proj.bias`]).data, [nhv, dkv]);
+        const vOut = pickTensor(weightMap, [`${lp}self_attn.out_proj.weight`]).data;
+        put(`v_attn${l}.Wo_flat`, vOut, [dv, dv]);
+        put(`v_attn${l}.bo`, pickTensor(weightMap, [`${lp}self_attn.out_proj.bias`]).data, [dv]);
+
+        put(`v_mlp${l}.LnW`, pickTensor(weightMap, [`${lp}layer_norm2.weight`]).data, [dv]);
+        put(`v_mlp${l}.LnB`, pickTensor(weightMap, [`${lp}layer_norm2.bias`]).data, [dv]);
+        put(`v_mlp${l}.W1`, pickTensor(weightMap, [`${lp}mlp.fc1.weight`]).data, [dhv, dv]);
+        put(`v_mlp${l}.b1`, pickTensor(weightMap, [`${lp}mlp.fc1.bias`]).data, [dhv]);
+        put(`v_mlp${l}.W2`, pickTensor(weightMap, [`${lp}mlp.fc2.weight`]).data, [dv, dhv]);
+        put(`v_mlp${l}.b2`, pickTensor(weightMap, [`${lp}mlp.fc2.bias`]).data, [dv]);
+      }
+
+      const postLnW = pickTensor(weightMap, [`${vp}post_layernorm.weight`], false);
+      const postLnB = pickTensor(weightMap, [`${vp}post_layernorm.bias`], false);
+      const onesDv = new Float32Array(dv);
+      onesDv.fill(1.0);
+      put("v_conn0.LnW", postLnW ? postLnW.data : onesDv, [dv]);
+      put("v_conn0.LnB", postLnB ? postLnB.data : new Float32Array(dv), [dv]);
+      // Store raw `[dm, sf2 * dv]` connector weight directly for fast pixel_shuffle matvec!
+      put("v_conn0.Wproj", wProj.data, [dm, sf2 * dv]);
+
+      visionSpec = {
+        kind: "smolvlm_siglip",
+        DV: dv,
+        NHV: nhv,
+        DKV: dkv,
+        DHV: dhv,
+        NVL: nvl,
+        patchSize,
+        channels,
+        PD: pd,
+        scaleFactor: sf,
+        SF2: sf2,
+        fullGrid: fullGh,
+        // Native fast grid for 128x128 eye capture (`8x8 = 64` patches -> `2x2 = 4` visual tokens via 4x4 pixel_shuffle)
+        fastGrid: Math.max(sf, Math.min(fullGh, sf * 2)),
+        veps,
+        imageTokenId: Number(cfg.image_token_id ?? 49190),
+      };
+    }
+  }
+
   const hfSpec = {
     arch: rawFamily === "smolvlm" ? "smolvlm" : family,
     normKind: isGemma ? "rmsnorm_unit" : "rmsnorm",
@@ -424,7 +510,8 @@ export function convertHfWeightsToEngine(cfg, weightMap, { maxContextLen = 1024 
     NKV: nkv,
     ropeTheta,
     embedScale: isGemma ? Math.sqrt(dm) : 1.0,
-    hasVisionTower: Boolean(cfg.vision_config),
+    hasVisionTower: Boolean(visionSpec),
+    visionSpec,
   };
   return {
     family: rawFamily === "smolvlm" ? "smolvlm" : family,
@@ -471,6 +558,7 @@ export class HfJsonTokenizer {
     const preTokStr = JSON.stringify(tokJson?.pre_tokenizer || tokJson?.decoder || "");
     this.isMetaspace = preTokStr.includes("Metaspace") || Object.prototype.hasOwnProperty.call(vocabObj, "\u2581the");
     this.isByteLevel = !this.isMetaspace;
+    this.individualDigits = preTokStr.includes('"individual_digits":true') || preTokStr.includes('"individual_digits": true');
 
     this.tokenToId = new Map();
     this.idToToken = [];
@@ -563,7 +651,10 @@ export class HfJsonTokenizer {
       return ids;
     }
 
-    const pieces = s.match(/'(?:s|t|re|ve|m|ll|d)| ?[A-Za-z]+| ?[0-9]+| ?[^\sA-Za-z0-9]+|\s+(?!\S)|\s+/g) || [s];
+    const pieceRe = this.individualDigits
+      ? /'(?:s|t|re|ve|m|ll|d)| ?[A-Za-z]+|[0-9]| ?[^\sA-Za-z0-9]+|\s+(?!\S)|\s+/g
+      : /'(?:s|t|re|ve|m|ll|d)| ?[A-Za-z]+| ?[0-9]+| ?[^\sA-Za-z0-9]+|\s+(?!\S)|\s+/g;
+    const pieces = s.match(pieceRe) || [s];
     const out = [];
     for (const piece of pieces) {
       let cached = this._cache.get(piece);

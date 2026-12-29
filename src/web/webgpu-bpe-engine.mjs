@@ -1294,7 +1294,11 @@ export class KinderaBrowserEngine {
       eps: Number(autoHf?.eps ?? 1e-5),
       ropeTheta: Number(autoHf?.ropeTheta ?? 10000.0),
       embedScale: Number(autoHf?.embedScale ?? 1.0),
+      hasVisionTower: Boolean(autoHf?.hasVisionTower && autoHf?.visionSpec),
+      visionSpec: autoHf?.visionSpec || null,
     };
+    this.siglipVisualTokens = null;
+    this._siglipVisionVersion = 0;
     this.paramCount = Object.values(tensors).reduce((acc, arr) => acc + arr.length, 0);
 
     // Attach Multi-Layer Cortical Premotor Head (`motor0.Wm [14, DM]`) linking Early + Mid + Late residual neurons directly to VRM joints!
@@ -1907,17 +1911,35 @@ export class KinderaBrowserEngine {
   }
 
   _buildTokenPosEmbedBatch(tokenIds, startPos) {
-    const { DM, V, L, posKind = "learned", embedScale = 1.0 } = this.spec;
+    const { DM, V, L, posKind = "learned", embedScale = 1.0, hasVisionTower = false, visionSpec = null } = this.spec;
     const Em = this.tensors["embed0.Em"];
     const P = this.tensors["posenc0.P"];
     const emFp16 = Em instanceof Uint16Array;
     const pFp16 = P instanceof Uint16Array;
     const count = tokenIds.length;
     const out = new Float32Array(count * DM);
+    const useSiglipTokens = Boolean(
+      hasVisionTower &&
+      visionSpec &&
+      this.siglipVisualTokens &&
+      this.visionMode !== "blank" &&
+      (this.visionScale ?? 0.1) > 0,
+    );
+    const imgTokId = visionSpec?.imageTokenId ?? 49190;
+    const visToks = this.siglipVisualTokens;
+    const visCount = visToks ? Math.floor(visToks.length / DM) : 0;
+    const visGain = Math.max(0, Math.min(2, Number(this.visionScale ?? 1.0) > 0.25 ? Number(this.visionScale) : 1.0));
     for (let s = 0; s < count; s++) {
-      const emOff = (tokenIds[s] % V) * DM;
-      const pOff = Math.min(startPos + s, L - 1) * DM;
+      const tid = tokenIds[s];
       const dstOff = s * DM;
+      if (useSiglipTokens && tid === imgTokId && visCount > 0) {
+        const slot = (startPos + s) % visCount;
+        const vOff = slot * DM;
+        for (let i = 0; i < DM; i++) out[dstOff + i] = visToks[vOff + i] * visGain;
+        continue;
+      }
+      const emOff = (tid % V) * DM;
+      const pOff = Math.min(startPos + s, L - 1) * DM;
       for (let i = 0; i < DM; i++) {
         const ev = (emFp16 ? FP16_TO_F32_LUT[Em[emOff + i]] : Em[emOff + i]) * embedScale;
         if (posKind === "rope") {
@@ -1928,7 +1950,9 @@ export class KinderaBrowserEngine {
         }
       }
     }
-    this._addVisionBias(out, count);
+    if (!hasVisionTower) {
+      this._addVisionBias(out, count);
+    }
     return out;
   }
 
@@ -2896,10 +2920,32 @@ export class KinderaBrowserEngine {
         }
       }
 
-      const fmtTurn = (role, text, isFirstWithImStart = false) => {
+      const hasLiveSiglipImage = Boolean(
+        this.spec?.hasVisionTower &&
+        this.siglipVisualTokens &&
+        this.visionMode !== "blank" &&
+        (this.visionScale ?? 0.1) > 0,
+      );
+      const nVisToks = hasLiveSiglipImage ? Math.floor(this.siglipVisualTokens.length / Math.max(1, this.spec.DM)) : 0;
+      const hasFakeImgWrap = Boolean(tokMap && tokMap.has("<fake_token_around_image>") && tokMap.has("<image>"));
+      const imgPrefix = (hasLiveSiglipImage && nVisToks > 0 && hasFakeImgWrap)
+        ? `<fake_token_around_image>${"<image>".repeat(nVisToks)}<fake_token_around_image>`
+        : "";
+
+      const lastUserIdx = (() => {
+        for (let i = dialogTurns.length - 1; i >= 0; i--) {
+          if (dialogTurns[i].role === "user") return i;
+        }
+        return -1;
+      })();
+
+      const fmtTurn = (role, text, isFirstWithImStart = false, attachImg = false) => {
         if (hasEou) {
           const pfx = isFirstWithImStart && hasImStart ? "<|im_start|>" : "";
           const lbl = role === "system" ? "System" : (role === "assistant" ? "Assistant" : "User");
+          if (attachImg && imgPrefix) {
+            return `${pfx}${lbl}:${imgPrefix}${text}<end_of_utterance>`;
+          }
           return `${pfx}${lbl}: ${text}<end_of_utterance>`;
         }
         if (hasImStart && hasImEnd) {
@@ -2912,7 +2958,7 @@ export class KinderaBrowserEngine {
         ? "Assistant:"
         : ((hasImStart && hasImEnd) ? "<|im_start|>assistant\n" : "Assistant:");
 
-      const sysFormatted = sysText ? fmtTurn("system", sysText.slice(0, 900), true) : "";
+      const sysFormatted = sysText ? fmtTurn("system", sysText.slice(0, 900), true, false) : "";
       const sysTokLen = sysFormatted ? (this.tokenizer.encode(sysFormatted).length + 2) : 0;
       const openTokLen = this.tokenizer.encode(assistantOpen).length + 2;
       let used = sysTokLen + openTokLen;
@@ -2920,12 +2966,13 @@ export class KinderaBrowserEngine {
       const keptDialog = [];
       const evicted = [];
       for (let i = dialogTurns.length - 1; i >= 0; i--) {
-        const formatted = fmtTurn(dialogTurns[i].role, dialogTurns[i].content, false);
+        const isLatestUser = i === lastUserIdx;
+        const formatted = fmtTurn(dialogTurns[i].role, dialogTurns[i].content, false, isLatestUser);
         const tLen = this.tokenizer.encode(formatted).length + 2;
         if (keptDialog.length > 0 && used + tLen > budget) {
           evicted.unshift(formatted);
         } else {
-          keptDialog.unshift({ role: dialogTurns[i].role, content: dialogTurns[i].content });
+          keptDialog.unshift({ role: dialogTurns[i].role, content: dialogTurns[i].content, attachImg: isLatestUser });
           used += tLen;
         }
       }
@@ -2935,10 +2982,10 @@ export class KinderaBrowserEngine {
         finalLines.push(sysFormatted);
       }
       for (let i = 0; i < keptDialog.length; i++) {
-        finalLines.push(fmtTurn(keptDialog[i].role, keptDialog[i].content, !sysFormatted && i === 0));
+        finalLines.push(fmtTurn(keptDialog[i].role, keptDialog[i].content, !sysFormatted && i === 0, Boolean(keptDialog[i].attachImg)));
       }
       if (!finalLines.length) {
-        finalLines.push(fmtTurn("user", "Hello!", true));
+        finalLines.push(fmtTurn("user", "Hello!", true, true));
       }
       finalLines.push(assistantOpen);
       return { promptStr: finalLines.join("\n"), evictedText: evicted.join("\n") };
@@ -3031,6 +3078,18 @@ export class KinderaBrowserEngine {
 
     const allIds = this.tokenizer.encode(promptStr);
     const ctxIds = allIds.slice(-(L - capNew - 2));
+
+    // ensures `<image>` slots carry fresh trained SigLIP + 4x4 pixel-shuffle embeddings whenever a new eye frame arrived!
+    if (
+      this.spec?.hasVisionTower &&
+      this._rawRgba96 &&
+      this.visionMode !== "blank" &&
+      (this.visionScale ?? 0.1) > 0 &&
+      this._siglipEncodedVer !== this._visionVersion
+    ) {
+      this._encodeSmolVlmSiglipRgba96(this._rawRgba96);
+      this._siglipEncodedVer = this._visionVersion;
+    }
 
     let matchLen = 0;
     const gpuValidCap = (this.gpu && this.gpu.hasFusedDecode) ? this.gpu.kvValidLen : this.kvCachedIds.length;
@@ -3913,6 +3972,10 @@ export class KinderaBrowserEngine {
    * (see hotSwapTensors) and adapted online in ingestRetinalRgba96. It was never trained.
    */
   _visionBias() {
+    // CRITICAL: Never inject untrained `vision0.Wv` bias into `isHfArch` models (SmolVLM, SmolLM2, Qwen2.5, Llama)!
+    // Untrained `vision0.Wv` adds noisy Layer-0 offsets before 30 layers of RMSNorm+SwiGLU and corrupts HF outputs,
+    // whereas SmolVLM uses its real trained 12-layer SigLIP + 4x4 pixel_shuffle `<image>` tokens instead!
+    if (this.spec?.isHfArch) return null;
     const k = this.visionScale ?? 0.1;
     if (this.visionMode === "blank" || !(k > 0) || !this.liveRetinalVec || !this._visionFrames) return null;
     const wv = this.tensors?.["vision0.Wv"];
@@ -3943,6 +4006,10 @@ export class KinderaBrowserEngine {
 
   /** Key of the vision input currently applied; the KV cache is reused only while it is unchanged. */
   _visionKey() {
+    if (this.spec?.hasVisionTower) {
+      const on = this.visionMode !== "blank" && (this.visionScale ?? 0.1) > 0 && Boolean(this._rawRgba96);
+      return on ? `siglip:${this._visionVersion}:${this.visionScale ?? 0.1}` : "siglip:off";
+    }
     return this._visionBias() ? `live:${this._visionVersion}` : "none";
   }
 
@@ -3966,6 +4033,194 @@ export class KinderaBrowserEngine {
     return this.visionScale;
   }
 
+  /**
+   * Execute SmolVLM / Idefics3's real trained 12-layer SigLIP vision encoder (`gelu_pytorch_tanh` + bidirectional MHA)
+   * and 4x4 `pixel_shuffle` modality projection (`smolvlm.sel` lines 12-31) on the 96x96 eye frame!
+   *   - Bilinearly resizes 96x96 RGBA -> `(fastGrid * patchSize)^2` (`128x128` -> `8x8 = 64` patches of `3x16x16 = 768`),
+   *     normalizing RGB with `Idefics3ImageProcessor` (`(px / 255 - 0.5) / 0.5` in `[-1, 1]`).
+   *   - Bilinearly interpolates the 2D `32x32` trained `v_embed0.Pv` positional grid to `8x8` (exact SigLIP 2D pos interpolation).
+   *   - Runs all `NVL = 12` SigLIP transformer layers (`layer_norm1 -> MHA -> layer_norm2 -> fc1 -> gelu_tanh -> fc2`),
+   *     `post_layernorm`, `4x4` `pixel_shuffle` (`8x8 -> 2x2 = 4` spatial blocks of `16 * 768 = 12,288` dims), and
+   *     `v_conn0.Wproj [576, 12288]` -> `4` exact `576`-dim `<image>` token embeddings!
+   */
+  _encodeSmolVlmSiglipRgba96(rgba96) {
+    const vs = this.spec?.visionSpec;
+    if (!vs || vs.kind !== "smolvlm_siglip" || !rgba96 || rgba96.length < 96 * 96 * 4) return null;
+    const { DV, NHV, DKV, DHV, NVL, patchSize: P, PD, scaleFactor: SF, SF2, fullGrid, fastGrid: G, veps } = vs;
+    const { DM } = this.spec;
+    const imgSz = G * P; // 8 * 16 = 128
+    const NI = G * G; // 64 patches
+    const OH = Math.floor(G / SF), OW = Math.floor(G / SF);
+    const NV = OH * OW; // 4 visual tokens
+
+    const Wp = this.tensors["v_embed0.Wp"];
+    const bp = this.tensors["v_embed0.bp"];
+    const PvFull = this.tensors["v_embed0.Pv"];
+    const postLnW = this.tensors["v_conn0.LnW"];
+    const postLnB = this.tensors["v_conn0.LnB"];
+    const Wproj = this.tensors["v_conn0.Wproj"];
+    if (!Wp || !PvFull || !Wproj) return null;
+
+    // 1. Bilinearly resize 96x96 RGBA -> 128x128 normalized [-1, 1] RGB and extract [NI, 3, P, P] patches
+    const rgbNorm = new Float32Array(3 * imgSz * imgSz);
+    const scale96 = 95.0 / Math.max(1, imgSz - 1);
+    for (let y = 0; y < imgSz; y++) {
+      const sy = y * scale96;
+      const y0 = Math.floor(sy), y1 = Math.min(95, y0 + 1);
+      const wy = sy - y0;
+      for (let x = 0; x < imgSz; x++) {
+        const sx = x * scale96;
+        const x0 = Math.floor(sx), x1 = Math.min(95, x0 + 1);
+        const wx = sx - x0;
+        const i00 = (y0 * 96 + x0) * 4, i01 = (y0 * 96 + x1) * 4;
+        const i10 = (y1 * 96 + x0) * 4, i11 = (y1 * 96 + x1) * 4;
+        const pixIdx = y * imgSz + x;
+        for (let c = 0; c < 3; c++) {
+          const v0 = rgba96[i00 + c] * (1 - wx) + rgba96[i01 + c] * wx;
+          const v1 = rgba96[i10 + c] * (1 - wx) + rgba96[i11 + c] * wx;
+          const val255 = v0 * (1 - wy) + v1 * wy;
+          rgbNorm[c * imgSz * imgSz + pixIdx] = (val255 / 127.5) - 1.0;
+        }
+      }
+    }
+
+    // 2. Patch embedding: y[t] = Wp @ patch[t] + bp + interp2d(PvFull)[t]
+    let xs = new Float32Array(NI * DV);
+    const patchVec = new Float32Array(PD);
+    const gridScale = (fullGrid - 1) / Math.max(1, G - 1);
+    for (let gr = 0; gr < G; gr++) {
+      const fr = gr * gridScale;
+      const r0 = Math.floor(fr), r1 = Math.min(fullGrid - 1, r0 + 1), wr = fr - r0;
+      for (let gc = 0; gc < G; gc++) {
+        const fc = gc * gridScale;
+        const c0 = Math.floor(fc), c1 = Math.min(fullGrid - 1, c0 + 1), wc = fc - c0;
+        const t = gr * G + gc;
+        // PyTorch Conv2d(3, DV, kernel_size=P, stride=P) flattens channel-major [c, py, px]
+        let pOff = 0;
+        for (let c = 0; c < 3; c++) {
+          const chBase = c * imgSz * imgSz;
+          for (let py = 0; py < P; py++) {
+            const rowBase = chBase + (gr * P + py) * imgSz + gc * P;
+            for (let px = 0; px < P; px++) {
+              patchVec[pOff++] = rgbNorm[rowBase + px];
+            }
+          }
+        }
+        const proj = matVecF32(Wp, patchVec, DV, PD);
+        const p00 = (r0 * fullGrid + c0) * DV, p01 = (r0 * fullGrid + c1) * DV;
+        const p10 = (r1 * fullGrid + c0) * DV, p11 = (r1 * fullGrid + c1) * DV;
+        const dstBase = t * DV;
+        for (let d = 0; d < DV; d++) {
+          const pvTop = PvFull[p00 + d] * (1 - wc) + PvFull[p01 + d] * wc;
+          const pvBot = PvFull[p10 + d] * (1 - wc) + PvFull[p11 + d] * wc;
+          const pvVal = pvTop * (1 - wr) + pvBot * wr;
+          xs[dstBase + d] = proj[d] + (bp ? bp[d] : 0) + pvVal;
+        }
+      }
+    }
+
+    // 3. 12-Layer Bidirectional SigLIP Transformer (`v_attn` + `v_mlp` with `gelu_pytorch_tanh`)
+    const qAll = new Float32Array(NI * DV);
+    const kAll = new Float32Array(NI * DV);
+    const vAll = new Float32Array(NI * DV);
+    const scores = new Float32Array(NI);
+    const attnCtx = new Float32Array(DV);
+    const invSqrtDkv = 1.0 / Math.sqrt(DKV);
+
+    for (let l = 0; l < NVL; l++) {
+      const ln1W = this.tensors[`v_attn${l}.LnW`], ln1B = this.tensors[`v_attn${l}.LnB`];
+      const Wq = this.tensors[`v_attn${l}.Wq`], bq = this.tensors[`v_attn${l}.bq`];
+      const Wk = this.tensors[`v_attn${l}.Wk`], bk = this.tensors[`v_attn${l}.bk`];
+      const Wv = this.tensors[`v_attn${l}.Wv`], bv = this.tensors[`v_attn${l}.bv`];
+      const Wo = this.tensors[`v_attn${l}.Wo_flat`], bo = this.tensors[`v_attn${l}.bo`];
+
+      for (let t = 0; t < NI; t++) {
+        const nx = normVectorF32(xs, t * DV, DV, "layernorm_affine", ln1W, ln1B, veps);
+        const qt = matVecF32(Wq, nx, DV, DV);
+        const kt = matVecF32(Wk, nx, DV, DV);
+        const vt = matVecF32(Wv, nx, DV, DV);
+        const base = t * DV;
+        for (let d = 0; d < DV; d++) {
+          qAll[base + d] = qt[d] + bq[d];
+          kAll[base + d] = kt[d] + bk[d];
+          vAll[base + d] = vt[d] + bv[d];
+        }
+      }
+
+      for (let i = 0; i < NI; i++) {
+        attnCtx.fill(0);
+        for (let h = 0; h < NHV; h++) {
+          const hOff = h * DKV;
+          const qBase = i * DV + hOff;
+          let mx = -1e30;
+          for (let j = 0; j < NI; j++) {
+            const kBase = j * DV + hOff;
+            let dot = 0.0;
+            for (let d = 0; d < DKV; d++) dot += qAll[qBase + d] * kAll[kBase + d];
+            const sc = dot * invSqrtDkv;
+            scores[j] = sc;
+            if (sc > mx) mx = sc;
+          }
+          let sumE = 0.0;
+          for (let j = 0; j < NI; j++) {
+            const e = Math.exp(scores[j] - mx);
+            scores[j] = e;
+            sumE += e;
+          }
+          const invS = 1.0 / Math.max(1e-20, sumE);
+          for (let j = 0; j < NI; j++) {
+            const p = scores[j] * invS;
+            const vBase = j * DV + hOff;
+            for (let d = 0; d < DKV; d++) attnCtx[hOff + d] += p * vAll[vBase + d];
+          }
+        }
+        const outProj = matVecF32(Wo, attnCtx, DV, DV);
+        const xBase = i * DV;
+        for (let d = 0; d < DV; d++) xs[xBase + d] += outProj[d] + bo[d];
+      }
+
+      const ln2W = this.tensors[`v_mlp${l}.LnW`], ln2B = this.tensors[`v_mlp${l}.LnB`];
+      const W1 = this.tensors[`v_mlp${l}.W1`], b1 = this.tensors[`v_mlp${l}.b1`];
+      const W2 = this.tensors[`v_mlp${l}.W2`], b2 = this.tensors[`v_mlp${l}.b2`];
+      for (let i = 0; i < NI; i++) {
+        const nx = normVectorF32(xs, i * DV, DV, "layernorm_affine", ln2W, ln2B, veps);
+        const h1 = matVecF32(W1, nx, DHV, DV);
+        for (let d = 0; d < DHV; d++) {
+          const u = h1[d] + b1[d];
+          const inner = Math.max(-12, Math.min(12, 0.7978845608028654 * (u + 0.044715 * u * u * u)));
+          h1[d] = 0.5 * u * (1.0 + Math.tanh(inner));
+        }
+        const h2 = matVecF32(W2, h1, DV, DHV);
+        const xBase = i * DV;
+        for (let d = 0; d < DV; d++) xs[xBase + d] += h2[d] + b2[d];
+      }
+    }
+
+    // 4. Post-LayerNorm + Idefics3 4x4 Pixel-Shuffle + Linear Connector (`[NV, DM]`)
+    const normed = new Float32Array(NI * DV);
+    for (let i = 0; i < NI; i++) {
+      normed.set(normVectorF32(xs, i * DV, DV, "layernorm_affine", postLnW, postLnB, veps), i * DV);
+    }
+    const visTokens = new Float32Array(NV * DM);
+    const shuffledVec = new Float32Array(SF2 * DV);
+    for (let br = 0; br < OH; br++) {
+      for (let bc = 0; bc < OW; bc++) {
+        const t = br * OW + bc;
+        for (let sr = 0; sr < SF; sr++) {
+          for (let sc = 0; sc < SF; sc++) {
+            const s = sr * SF + sc;
+            const patchIdx = (br * SF + sr) * G + (bc * SF + sc);
+            shuffledVec.set(normed.subarray(patchIdx * DV, (patchIdx + 1) * DV), s * DV);
+          }
+        }
+        const tokEmb = matVecF32(Wproj, shuffledVec, DM, SF2 * DV);
+        visTokens.set(tokEmb, t * DM);
+      }
+    }
+    this.siglipVisualTokens = visTokens;
+    return visTokens;
+  }
+
   ingestRetinalRgba96(rgbaBytes, source = "eye_viewfinder") {
     // With an off-thread worker the worker's engine generates the replies, so the frame is sent there too (before,
     // only the main-thread copy was updated and the frame never reached generation).
@@ -3974,6 +4229,10 @@ export class KinderaBrowserEngine {
       copy.set(rgbaBytes);
       void this._callWorker("ingestRetina", { rgba: copy, source }).catch(() => {});
       // keep going: the main-thread copy still generates for bootstrap weights (generateReply's worker condition)
+    }
+    if (rgbaBytes && rgbaBytes.length >= 96 * 96 * 4) {
+      this._rawRgba96 = new Uint8Array(96 * 96 * 4);
+      this._rawRgba96.set(rgbaBytes.subarray ? rgbaBytes.subarray(0, 96 * 96 * 4) : rgbaBytes.slice(0, 96 * 96 * 4));
     }
     const wv = this.tensors["vision0.Wv"];
     const wf = this.tensors["vision0.Wf"];
@@ -4022,7 +4281,8 @@ export class KinderaBrowserEngine {
     this._visionFrames = (this._visionFrames || 0) + 1;
     this._visionVersion = (this._visionVersion || 0) + 1;
     const nf = this.lastNf;
-    if (nf && nf.length === dm) {
+    // Do NOT mutate untrained `vision0.Wv` when running an HF/SigLIP architecture!
+    if (!this.spec?.isHfArch && nf && nf.length === dm) {
       let nfNorm = 0;
       for (let c = 0; c < dm; c++) nfNorm += nf[c] * nf[c];
       nfNorm = Math.max(1e-6, Math.sqrt(nfNorm));

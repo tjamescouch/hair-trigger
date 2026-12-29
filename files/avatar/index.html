@@ -1689,7 +1689,7 @@
     <button id="ht-settings-close" type="button" style="background:transparent;border:none;color:#94a3b8;font-size:13px;cursor:pointer;padding:0 4px">✕</button>
   </div>
   <div id="ht-settings-vision-section" style="margin-bottom:10px;padding-bottom:9px;border-bottom:1px solid rgba(148,163,184,.18)">
-    <div style="font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#5eead4;margin-bottom:6px">👁 Vision input (untrained)</div>
+    <div id="ht-vision-hdr-lbl" style="font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#5eead4;margin-bottom:6px">👁 Vision input (trained SigLIP 12L on SmolVLM · untrained on Lily 85M)</div>
     <label><input type="radio" name="ht-vision-mode" value="live" checked> Live eyes</label>
     <label style="margin-left:10px"><input type="radio" name="ht-vision-mode" value="blank"> Blank eyes (diagnostic)</label>
     <div style="display:flex;align-items:center;gap:8px;margin-top:6px">
@@ -17813,18 +17813,116 @@ function paintXrWorldHud(nowMs) {
   ctx.fillText(`EAST: ${eastSpeech}`, 20, 164);
 
   ctx.fillStyle = "#94a3b8";
-  ctx.font = "500 12.5px ui-monospace, SFMono-Regular, Menlo, monospace";
-  ctx.fillText("L-Stick: Pitch/Roll · R-Stick: Yaw/Throttle · R-Trig: Strike · L-Trig: Recon Ping · A: Sector · B: Biome", 20, 226);
+  ctx.font = "500 12.2px ui-monospace, SFMono-Regular, Menlo, monospace";
+  const footerHelp = htPlayerDrone.handTrackingActive
+    ? "✋ Hands: R-Pinch=Strike · L-Pinch=Ping · R-Ring=Sector · L-Ring=Biome · Tilt/Raise Hands=Fly"
+    : "L-Stick: Pitch/Roll · R-Stick: Yaw/Throttle · R-Trig: Strike · L-Trig: Ping · A: Sector · B: Biome (or ✋ Hands!)";
+  ctx.fillText(footerHelp, 20, 226);
   xrHudTex.needsUpdate = true;
 }
 
-function updateMetaQuestWebXR(dt, nowMs) {
+const _xrHandAnchor = { left: null, right: null };
+const _xrTmpPosA = new THREE.Vector3();
+const _xrTmpPosB = new THREE.Vector3();
+
+/**
+ * Evaluate WebXR Joint-Pose Hand Tracking (`src.hand` + `xrFrame.getJointPose`) for zero-controller Meta Quest VR!
+ *   - Right thumb-to-index pinch (`< 2.3 cm`): Kinetic Strike (`firePlayerDroneKineticStrike`)
+ *   - Left thumb-to-index pinch (`< 2.3 cm`): Laser Recon Ping (`triggerPlayerDroneLaserReconPing`)
+ *   - Right thumb-to-middle pinch (`< 2.3 cm`): Cycle VR Vantage Sector (`applyXrVantagePreset`)
+ *   - Left thumb-to-middle pinch (`< 2.3 cm`): Cycle Island Biome
+ *   - Raised hands (`wrist` inside comfortable chest-to-shoulder envelope): smooth virtual flight sticks!
+ *       * Left hand offset from neutral anchor -> Pitch (forward/back) & Roll (left/right)
+ *       * Right hand offset from neutral anchor -> Yaw (left/right) & Altitude Throttle (up/down)
+ */
+function readXrHandTrackingInputs(session, xrFrame, refSpace) {
+  const out = { active: false, inPitch: 0, inRoll: 0, inYaw: 0, inThrottle: 0, aDown: false, bDown: false, strikeDown: false, reconDown: false };
+  if (!session?.inputSources || !xrFrame || typeof xrFrame.getJointPose !== "function" || !refSpace) return out;
+
+  const jointVec = (hand, name, target) => {
+    const j = hand.get && hand.get(name);
+    if (!j) return null;
+    const pose = xrFrame.getJointPose(j, refSpace);
+    if (!pose) return null;
+    const p = pose.transform.position;
+    target.set(p.x, p.y, p.z);
+    return target;
+  };
+
+  for (const src of session.inputSources) {
+    if (!src.hand) continue;
+    out.active = true;
+    const side = src.handedness === "left" ? "left" : "right";
+    const thumb = jointVec(src.hand, "thumb-tip", _xrTmpPosA);
+    const indexTip = thumb ? jointVec(src.hand, "index-finger-tip", _xrTmpPosB) : null;
+    const indexPinch = Boolean(thumb && indexTip && thumb.distanceTo(indexTip) < 0.023);
+    const middleTip = thumb ? jointVec(src.hand, "middle-finger-tip", _xrTmpPosB) : null;
+    const middlePinch = Boolean(thumb && middleTip && !indexPinch && thumb.distanceTo(middleTip) < 0.023);
+
+    if (side === "right") {
+      if (indexPinch) out.strikeDown = true;
+      if (middlePinch) out.aDown = true;
+    } else {
+      if (indexPinch) out.reconDown = true;
+      if (middlePinch) out.bDown = true;
+    }
+
+    const wrist = jointVec(src.hand, "wrist", _xrTmpPosB);
+    if (wrist) {
+      // Auto-anchor neutral center when hand enters active flight zone; reset anchor if dropped low (< 0.55m floor height)
+      if (wrist.y < 0.55) {
+        _xrHandAnchor[side] = null;
+      } else if (!_xrHandAnchor[side]) {
+        _xrHandAnchor[side] = wrist.clone();
+      } else {
+        const dx = wrist.x - _xrHandAnchor[side].x;
+        const dy = wrist.y - _xrHandAnchor[side].y;
+        const dz = wrist.z - _xrHandAnchor[side].z;
+        const dead = 0.045; // 4.5 cm comfort deadzone
+        const axis = (v) => (Math.abs(v) <= dead ? 0 : clamp((v - Math.sign(v) * dead) / 0.16, -1, 1));
+        if (side === "left") {
+          out.inRoll += axis(dx);
+          out.inPitch += axis(dz);
+        } else {
+          out.inYaw -= axis(dx);
+          out.inThrottle += axis(dy);
+        }
+      }
+    } else {
+      _xrHandAnchor[side] = null;
+    }
+  }
+  return out;
+}
+window.readXrHandTrackingInputs = readXrHandTrackingInputs;
+
+function updateMetaQuestWebXR(dt, nowMs, xrFrame = null) {
   if (!renderer.xr?.isPresenting) return;
   const session = renderer.xr.getSession();
+  const refSpace = typeof renderer.xr.getReferenceSpace === "function" ? renderer.xr.getReferenceSpace() : null;
   let inPitch = 0, inRoll = 0, inYaw = 0, inThrottle = 0;
   let aDown = false, bDown = false, strikeDown = false, reconDown = false;
+  const handIn = readXrHandTrackingInputs(session, xrFrame, refSpace);
+  htPlayerDrone.handTrackingActive = handIn.active;
+  inPitch += handIn.inPitch;
+  inRoll += handIn.inRoll;
+  inYaw += handIn.inYaw;
+  inThrottle += handIn.inThrottle;
+  if (handIn.aDown) aDown = true;
+  if (handIn.bDown) bDown = true;
+  if (handIn.strikeDown) strikeDown = true;
+  if (handIn.reconDown) reconDown = true;
+
   if (session && session.inputSources) {
     for (const src of session.inputSources) {
+      if (src.hand) {
+        // Also honor OS-synthesized WebXR primary `select` pinch on `targetRayMode === "tracked-pointer"` when gamepad buttons[0] fires
+        if (src.gamepad?.buttons?.[0]?.pressed) {
+          if (src.handedness === "left") reconDown = true;
+          else strikeDown = true;
+        }
+        continue;
+      }
       const gp = src.gamepad;
       if (!gp) continue;
       const axX = gp.axes.length >= 4 ? gp.axes[2] : (gp.axes[0] || 0);
@@ -18523,7 +18621,7 @@ window._htCmdrDiag = {
   lookAt: (x, y, z, dx, dy, dz) => { camera.position.set(x + dx, y + dy, z + dz); orbitControls.target.set(x, y, z); orbitControls.update(); },
 };
 
-function frame() {
+function frame(_xrTime, xrFrame) {
   const nowPerfMs = performance.now();
   if (_htGovLastFramePerfMs > 0 && hmRoomVisible) {
     stepHairTriggerPhysicsGovernor(nowPerfMs - _htGovLastFramePerfMs);
@@ -20054,7 +20152,7 @@ function frame() {
     if (htDroneLookOn) camera.lookAt(orbitControls.target);
     else orbitControls.update();
   } else {
-    updateMetaQuestWebXR(dt, performance.now());
+    updateMetaQuestWebXR(dt, performance.now(), xrFrame || null);
   }
   htCmdrHideOwnBody();
   renderer.render(scene, camera);

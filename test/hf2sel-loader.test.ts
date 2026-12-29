@@ -72,6 +72,42 @@ function refLlamaGqaForwardF64(cfg, weightMap, toks) {
   const theta = tcfg.rope_theta ?? 10000.0;
   const L = toks.length;
   const pfx = weightMap.has("model.text_model.embed_tokens.weight") ? "model.text_model." : "model.";
+  if (cfg.vision_config && !weightMap.has("model.vision_model.embeddings.patch_embedding.weight")) {
+    const dv = cfg.vision_config.hidden_size;
+    const nhv = cfg.vision_config.num_attention_heads;
+    const dhv = cfg.vision_config.intermediate_size;
+    const nvl = cfg.vision_config.num_hidden_layers;
+    const ps = cfg.vision_config.patch_size;
+    const ni = (cfg.vision_config.image_size / ps) ** 2;
+    const sf = cfg.scale_factor || 2;
+    const pd = 3 * ps * ps;
+    const putV = (k, n, s) => { if (!weightMap.has(k)) weightMap.set(k, { data: detVec(n, s), shape: [n] }); };
+    putV("model.vision_model.embeddings.patch_embedding.weight", dv * pd, 91);
+    putV("model.vision_model.embeddings.patch_embedding.bias", dv, 92);
+    putV("model.vision_model.embeddings.position_embedding.weight", ni * dv, 93);
+    for (let l = 0; l < nvl; l++) {
+      const lp = `model.vision_model.encoder.layers.${l}.`;
+      putV(`${lp}layer_norm1.weight`, dv, 100 + l);
+      putV(`${lp}layer_norm1.bias`, dv, 110 + l);
+      putV(`${lp}self_attn.q_proj.weight`, dv * dv, 120 + l);
+      putV(`${lp}self_attn.q_proj.bias`, dv, 130 + l);
+      putV(`${lp}self_attn.k_proj.weight`, dv * dv, 140 + l);
+      putV(`${lp}self_attn.k_proj.bias`, dv, 150 + l);
+      putV(`${lp}self_attn.v_proj.weight`, dv * dv, 160 + l);
+      putV(`${lp}self_attn.v_proj.bias`, dv, 170 + l);
+      putV(`${lp}self_attn.out_proj.weight`, dv * dv, 180 + l);
+      putV(`${lp}self_attn.out_proj.bias`, dv, 190 + l);
+      putV(`${lp}layer_norm2.weight`, dv, 200 + l);
+      putV(`${lp}layer_norm2.bias`, dv, 210 + l);
+      putV(`${lp}mlp.fc1.weight`, dhv * dv, 220 + l);
+      putV(`${lp}mlp.fc1.bias`, dhv, 230 + l);
+      putV(`${lp}mlp.fc2.weight`, dv * dhv, 240 + l);
+      putV(`${lp}mlp.fc2.bias`, dv, 250 + l);
+    }
+    putV("model.vision_model.post_layernorm.weight", dv, 260);
+    putV("model.vision_model.post_layernorm.bias", dv, 261);
+    putV("model.connector.modality_projection.proj.weight", dm * sf * sf * dv, 262);
+  }
 
   const get = (k) => Float64Array.from(weightMap.get(k).data);
   const rms = (x, w) => {
@@ -221,6 +257,38 @@ test("hf2sel-loader hot-swaps Qwen2 and SmolVLM (Idefics3) GQA + RoPE + SwiGLU B
     };
     if (isSmolVlm) {
       raw["lm_head.weight"] = { data: detVec(v * dm, 15), shape: [v, dm] };
+      const dv = cfg.vision_config.hidden_size;
+      const dhv = cfg.vision_config.intermediate_size;
+      const nvl = cfg.vision_config.num_hidden_layers;
+      const ps = cfg.vision_config.patch_size;
+      const ni = (cfg.vision_config.image_size / ps) ** 2;
+      const sf = cfg.scale_factor || 2;
+      const pd = 3 * ps * ps;
+      raw["model.vision_model.embeddings.patch_embedding.weight"] = { data: detVec(dv * pd, 91), shape: [dv, 3, ps, ps] };
+      raw["model.vision_model.embeddings.patch_embedding.bias"] = { data: detVec(dv, 92), shape: [dv] };
+      raw["model.vision_model.embeddings.position_embedding.weight"] = { data: detVec(ni * dv, 93), shape: [ni, dv] };
+      for (let vl = 0; vl < nvl; vl++) {
+        const vlp = `model.vision_model.encoder.layers.${vl}.`;
+        raw[`${vlp}layer_norm1.weight`] = { data: detVec(dv, 140 + vl, 0.05).map((x) => 1 + x), shape: [dv] };
+        raw[`${vlp}layer_norm1.bias`] = { data: detVec(dv, 150 + vl, 0.02), shape: [dv] };
+        raw[`${vlp}self_attn.q_proj.weight`] = { data: detVec(dv * dv, 160 + vl), shape: [dv, dv] };
+        raw[`${vlp}self_attn.q_proj.bias`] = { data: detVec(dv, 170 + vl, 0.02), shape: [dv] };
+        raw[`${vlp}self_attn.k_proj.weight`] = { data: detVec(dv * dv, 180 + vl), shape: [dv, dv] };
+        raw[`${vlp}self_attn.k_proj.bias`] = { data: detVec(dv, 190 + vl, 0.02), shape: [dv] };
+        raw[`${vlp}self_attn.v_proj.weight`] = { data: detVec(dv * dv, 200 + vl), shape: [dv, dv] };
+        raw[`${vlp}self_attn.v_proj.bias`] = { data: detVec(dv, 210 + vl, 0.02), shape: [dv] };
+        raw[`${vlp}self_attn.out_proj.weight`] = { data: detVec(dv * dv, 220 + vl), shape: [dv, dv] };
+        raw[`${vlp}self_attn.out_proj.bias`] = { data: detVec(dv, 230 + vl, 0.02), shape: [dv] };
+        raw[`${vlp}layer_norm2.weight`] = { data: detVec(dv, 240 + vl, 0.05).map((x) => 1 + x), shape: [dv] };
+        raw[`${vlp}layer_norm2.bias`] = { data: detVec(dv, 250 + vl, 0.02), shape: [dv] };
+        raw[`${vlp}mlp.fc1.weight`] = { data: detVec(dhv * dv, 260 + vl), shape: [dhv, dv] };
+        raw[`${vlp}mlp.fc1.bias`] = { data: detVec(dhv, 270 + vl, 0.02), shape: [dhv] };
+        raw[`${vlp}mlp.fc2.weight`] = { data: detVec(dv * dhv, 280 + vl), shape: [dv, dhv] };
+        raw[`${vlp}mlp.fc2.bias`] = { data: detVec(dv, 290 + vl, 0.02), shape: [dv] };
+      }
+      raw["model.vision_model.post_layernorm.weight"] = { data: detVec(dv, 300, 0.05).map((x) => 1 + x), shape: [dv] };
+      raw["model.vision_model.post_layernorm.bias"] = { data: detVec(dv, 301, 0.02), shape: [dv] };
+      raw["model.connector.modality_projection.proj.weight"] = { data: detVec(dm * sf * sf * dv, 302), shape: [dm, sf * sf * dv] };
     }
     for (let l = 0; l < nl; l++) {
       const p = `${pfx}layers.${l}.`;
@@ -267,6 +335,23 @@ test("hf2sel-loader hot-swaps Qwen2 and SmolVLM (Idefics3) GQA + RoPE + SwiGLU B
       maxDiff = Math.max(maxDiff, Math.abs(browserLastLogits[i] - refLastLogits[i]));
     }
     assert.ok(maxDiff < 1e-5, `Expected browser hf2sel logits (${converted.family}) to match reference within 1e-5, got ${maxDiff}`);
+
+    if (isSmolVlm) {
+      // Verify 12-layer SigLIP + 4x4 pixel_shuffle vision tower executes end-to-end on a 96x96 eye frame!
+      engine.visionScale = 1.0;
+      engine.visionMode = "live";
+      const fakeRgba = new Uint8Array(96 * 96 * 4);
+      for (let i = 0; i < fakeRgba.length; i += 4) {
+        fakeRgba[i] = (i * 17) & 255;
+        fakeRgba[i + 1] = (i * 31) & 255;
+        fakeRgba[i + 2] = (i * 47) & 255;
+        fakeRgba[i + 3] = 255;
+      }
+      engine.ingestRetinalRgba96(fakeRgba, "test_eye");
+      const visToks = engine._encodeSmolVlmSiglipRgba96(fakeRgba);
+      assert.ok(visToks instanceof Float32Array && visToks.length > 0, "SigLIP vision tower must output projected visual tokens");
+      assert.ok(visToks.every((x) => Number.isFinite(x)), "SigLIP visual tokens must be finite");
+    }
 
     // Optional local sel2metal cross-check when present on developer machine (skipped automatically on Ubuntu CI!)
     const localPy = "/Users/jamescouch/dev/owavefront/.venv/bin/python";
@@ -347,4 +432,13 @@ test("HfJsonTokenizer round-trips ByteLevel, Metaspace, and SmolVLM special chat
   );
   assert.ok(fmt.promptStr.startsWith("<|im_start|>System: Play Hair Trigger.<end_of_utterance>\n"));
   assert.ok(fmt.promptStr.includes("User: [Round 1/32] Reply [ACTION: harvest].<end_of_utterance>\nAssistant:"));
+  // Untrained vision0.Wv MUST NEVER pollute HF/VLM models!
+  assert.equal(eng._visionBias(), null);
+
+  // Verify individual_digits pre-tokenizer splits "100" into 3 single-digit pieces
+  const digTok = new HfJsonTokenizer({
+    pre_tokenizer: { type: "Sequence", pretokenizers: [{ type: "Digits", individual_digits: true }, { type: "ByteLevel" }] },
+    model: { vocab: { "1": 1, "0": 2 }, merges: [] },
+  });
+  assert.deepEqual(digTok.encode("100"), [1, 2, 2]);
 });
