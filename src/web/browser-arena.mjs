@@ -2534,8 +2534,31 @@ export function executeHairTriggerSideAction(w, side, spokenText, { precomputedA
   w.last_arcs = [];
   w.last_city_hits = [];
   w.last_tank_losses = [];
+  let turnBallisticAim = null;
+  const recordTurnAim = (aimObj, isExplicitAngles) => {
+    if (!aimObj) return;
+    const elVal = Number(aimObj.elDeg ?? aimObj.el ?? 0);
+    const azVal = Number(aimObj.azDeg ?? aimObj.az ?? 0);
+    const spdVal = Number(aimObj.speed ?? 0);
+    turnBallisticAim = {
+      el: Number(elVal.toFixed(1)),
+      az: Number(azVal.toFixed(1)),
+      speed: Number(spdVal.toFixed(1)),
+      shooter: me,
+      side,
+      actionKind: parsed.kind,
+      aimSource: isExplicitAngles ? "explicit_angles" : "sel_argmin_solver",
+      commanderSource: w._next_commander_source || "llm",
+    };
+    w.last_aim = turnBallisticAim;
+  };
   const cmdrPre = _htCmdrPre(w); // null unless a human-commanded side has an avatar (HT_CMDR)
   const finalize = (actionKind, rawDelta, won, partial, verdict) => {
+    if (turnBallisticAim) {
+      verdict += turnBallisticAim.aimSource === "explicit_angles"
+        ? " [🎯 Direct Aim: explicit angle/power — no solver]"
+        : " [🧮 Auto-Aim: default SEL solver aimed barrel — order picked target only]";
+    }
     if (w.last_turbine_hit && w.last_turbine_hit.by === me) verdict += ` 🌬️ DESTROYED ${oppLbl} wind turbine #${w.last_turbine_hit.idx + 1}.`;
     if (w.last_silo_hit && w.last_silo_hit.by === me) {
       const h = w.last_silo_hit;
@@ -2631,7 +2654,9 @@ export function executeHairTriggerSideAction(w, side, spokenText, { precomputedA
     const pumpZ = isWest ? 135.0 : -135.0;
     const aimArgs = hairTriggerAimArgs(w, side, parsed, { ammoAlreadySpent: true, siloIdx: sIdx });
     const pumpY = aimArgs[4];
-    const aim = _htFlyPerturbed(w, me, sIdx, precomputedAim || solvePureSelArgminAim(...aimArgs), aimArgs);
+    const solvedPump = precomputedAim || solvePureSelArgminAim(...aimArgs);
+    const aim = _htFlyPerturbed(w, me, sIdx, solvedPump, aimArgs);
+    recordTurnAim(solvedPump, false);
     w.last_arc = aim.pts;
     const pumpMiss = Math.hypot(aim.hit[0] - pumpX, aim.hit[2] - pumpZ);
     if (pumpMiss >= 24.0) {
@@ -2699,7 +2724,9 @@ export function executeHairTriggerSideAction(w, side, spokenText, { precomputedA
     _htMarkFired(w, me, sIdx);
     w.diplomatic_state = "hot_war";
     w.defcon = Math.min(2, w.defcon);
-    const aim = _htFlyPerturbed(w, me, sIdx, precomputedAim || solvePureSelArgminAim(...aimArgs), aimArgs);
+    const solvedSnipe = precomputedAim || solvePureSelArgminAim(...aimArgs);
+    const aim = _htFlyPerturbed(w, me, sIdx, solvedSnipe, aimArgs);
+    recordTurnAim(solvedSnipe, false);
     w.last_arc = aim.pts;
     const oc = w[`${_htOtherSide(side)}_cmdr`];
     const cMiss = Math.hypot(aim.hit[0] - oc.x, aim.hit[2] - oc.z);
@@ -2750,7 +2777,9 @@ export function executeHairTriggerSideAction(w, side, spokenText, { precomputedA
     w.defcon = Math.min(2, w.defcon);
     const site = _htGetSite(w, opp, "reactor", tIdx);
     const aimArgs = hairTriggerAimArgs(w, side, parsed, { ammoAlreadySpent: true, siloIdx: sIdx });
-    const aim = _htFlyPerturbed(w, me, sIdx, precomputedAim || solvePureSelArgminAim(...aimArgs), aimArgs);
+    const solvedRx = precomputedAim || solvePureSelArgminAim(...aimArgs);
+    const aim = _htFlyPerturbed(w, me, sIdx, solvedRx, aimArgs);
+    recordTurnAim(solvedRx, false);
     w.last_arc = aim.pts;
     const rMiss = Math.hypot(aim.hit[0] - site.x, aim.hit[2] - site.z);
     if (rMiss < HT_POWER.hitRadius && _htLaserOrDecoy(w, me, opp) === "laser") {
@@ -2858,7 +2887,7 @@ export function executeHairTriggerSideAction(w, side, spokenText, { precomputedA
         miss: Number(tMiss.toFixed(1)), hit: [aim.hit[0], aim.hit[1], aim.hit[2]],
       };
       arcs.push(entry);
-      if (m === 0) w.last_aim = { el: aim.elDeg, az: aim.azDeg, speed: aim.speed, shooter: me };
+      if (m === 0) recordTurnAim(aim, Boolean(parsed.explicitCoords));
       const lz = tMiss < HT_POWER.hitRadius ? _htLaserOrDecoy(w, me, opp) : null;
       if (lz === "decoyed") tally.decoyed += 1;
       if (lz === "laser") {
@@ -3020,7 +3049,9 @@ export function executeHairTriggerSideAction(w, side, spokenText, { precomputedA
     w.defcon = Math.min(2, w.defcon);
     const site = _htSiloPos(w, opp, tIdx);
     const aimArgs = hairTriggerAimArgs(w, side, parsed, { ammoAlreadySpent: true, siloIdx: sIdx });
-    const aim = _htFlyPerturbed(w, me, sIdx, precomputedAim || solvePureSelArgminAim(...aimArgs), aimArgs);
+    const solvedSilo = precomputedAim || solvePureSelArgminAim(...aimArgs);
+    const aim = _htFlyPerturbed(w, me, sIdx, solvedSilo, aimArgs);
+    recordTurnAim(solvedSilo, false);
     w.last_arc = aim.pts;
     const sMiss = Math.hypot(aim.hit[0] - site.x, aim.hit[2] - site.z);
     if (sMiss < HT_SILO.hitRadius && _htLaserOrDecoy(w, me, opp) === "laser") {
@@ -3399,13 +3430,14 @@ export function executeHairTriggerSideAction(w, side, spokenText, { precomputedA
     const spdUse = parsed.explicitCoords.spd;
     shot = _htFlyPerturbed(w, me, fireSilo, { elDeg: elUse, azDeg: azUse, speed: spdUse },
       [fireOrigin.x, fireOrigin.y + 0.8, fireOrigin.z, 0, 0, 0, w.wind_w0, w.wind_wz0, w.wind_swirl, w.craters, tSeed, tC0, tC1, tC2]);
-    aimNote = `el=${elUse.toFixed(1)}° az=${azUse.toFixed(1)}° v=${spdUse.toFixed(1)}m/s`;
+    aimNote = `Direct el=${elUse.toFixed(1)}° az=${azUse.toFixed(1)}° v=${spdUse.toFixed(1)}m/s`;
+    recordTurnAim({ elDeg: elUse, azDeg: azUse, speed: spdUse }, true);
   } else {
     const fireArgs = hairTriggerAimArgs(w, side, parsed, { ammoAlreadySpent: true, siloIdx: fireSilo });
     const solved = precomputedAim || solvePureSelArgminAim(...fireArgs);
     shot = _htFlyPerturbed(w, me, fireSilo, solved, fireArgs);
     aimNote = `SEL argmin el=${solved.elDeg}° az=${solved.azDeg}° v=${solved.speed}m/s`;
-    w.last_aim = { el: solved.elDeg, az: solved.azDeg, speed: solved.speed, shooter: me };
+    recordTurnAim(solved, false);
   }
   if (fireSilo > 0) aimNote += ` from silo #${fireSilo + 1}`;
   w.last_arc = shot.pts;
@@ -4587,13 +4619,12 @@ export class BrowserGameCoordinator {
     }, this.realtimeEconomyTickMs);
     const scheduleAi = (delay = HT_REALTIME.loopPollMs) => {
       if (!this.realtimeEnabled) return;
-      this._rtTimer = setTimeout(async () => {
+      this._rtTimer = setTimeout(() => {
         if (!this.realtimeEnabled) return;
-        try {
-          await this._stepRealtimeAiTick();
-        } catch (err) {
+        // Fire-and-forget so a slow 30s model on one side NEVER blocks a fast WebGPU model on the opposing side!
+        void this._stepRealtimeAiTick().catch((err) => {
           console.warn("[realtime-rts] AI tick error:", err);
-        }
+        });
         if (this.realtimeEnabled) scheduleAi(HT_REALTIME.loopPollMs);
       }, delay);
     };
@@ -4662,8 +4693,10 @@ export class BrowserGameCoordinator {
     w._rt_cooldown_ms = this.realtimeOrderCooldownMs;
 
     const hpEdgeBefore = (w.lily_hp ?? 0) - (w.twin_hp ?? 0);
+    w._next_commander_source = fromHuman ? "human" : (w._next_commander_source || "llm");
     let out = executeHairTriggerSideActionMaybeAsync(w, s, clean);
     if (out && typeof out.then === "function") out = await out;
+    w._next_commander_source = null;
     if (fromHuman) this._htMarkHumanPlayed(w, s);
 
     sc.boardExtra = { ...w, current_turn: w.round, max_turns: HT_MAX_ROUNDS };
@@ -4709,39 +4742,26 @@ export class BrowserGameCoordinator {
     return snap;
   }
 
-  async _stepRealtimeAiTick() {
-    if (!this.realtimeEnabled || this._rtAiInFlight) return this._arenaSnapshot();
-    if (this._modelLoad && this.engine?.isBootstrap) return this._arenaSnapshot();
-    if (!this.currentMatch || unwrapCoopMode(this.currentMatch.gameKey).baseKey !== "hair_trigger") return this._arenaSnapshot();
-    const m = this.currentMatch;
-    const sc = m.scenario;
-    const w = sc.meta?.ht;
-    if (!w) return this._arenaSnapshot();
-    if (w.done) {
-      const anyHuman = this._htSideIsHuman("west", m.gameKey) || this._htSideIsHuman("east", m.gameKey);
-      if (!anyHuman && this._autoPlayEnabled) {
-        this.startArenaMatch(m.gameKey, false);
-      }
-      return this._arenaSnapshot();
+  _rtResolveSideEngine(side, isCoop) {
+    if (side === "west") {
+      if (isCoop) return (this.nonTwinEngine && !this.nonTwinEngine.isBootstrap) ? this.nonTwinEngine : null;
+      return !this.engine?.isBootstrap ? this.engine : null;
     }
-    const now = this._rtNow();
-    const aiCandidates = ["west", "east"].filter((s) => !this._htSideIsHuman(s, m.gameKey) && now >= (this._rtSideReadyAt?.[s] || 0));
-    if (!aiCandidates.length) return this._arenaSnapshot();
-    // Pick whichever AI side has been ready longest so neither side starves while sharing the WebGPU worker
-    aiCandidates.sort((a, b) => (this._rtSideReadyAt?.[a] || 0) - (this._rtSideReadyAt?.[b] || 0));
-    const side = aiCandidates[0];
+    return !this.engine?.isBootstrap ? this.engine : null;
+  }
+
+  async _runRealtimeSideAi(side, m, sc, w, isCoop) {
+    if (!this._rtSideInFlight) this._rtSideInFlight = { west: false, east: false };
+    this._rtSideInFlight[side] = true;
     this._rtAiInFlight = true;
     try {
-      const isCoop = unwrapCoopMode(m.gameKey).isCoop;
       const oppText = side === "west" ? w.last_east_text : w.last_west_text;
       const oppAct = side === "west" ? w.last_east_action : w.last_west_action;
       const promptMsg = formatHairTriggerPrompt(w, side, oppText, oppAct);
       let spoken = "";
       let scripted = false;
       let placeholder = false;
-      const eng = side === "west"
-        ? ((isCoop && this.nonTwinEngine && !this.nonTwinEngine.isBootstrap) ? this.nonTwinEngine : (!this.engine?.isBootstrap ? this.engine : null))
-        : (!this.engine?.isBootstrap ? this.engine : null);
+      const eng = this._rtResolveSideEngine(side, isCoop);
       if (eng) {
         const isHeavyCpu = !eng.gpu && !eng._workerHasGpu && !eng._worker && eng.paramCount >= 20_000_000;
         const rtReplyBudget = eng.spec?.isHfArch ? HT_HF_REPLY_TOKENS : HT_REPLY_TOKENS;
@@ -4772,6 +4792,7 @@ export class BrowserGameCoordinator {
         placeholder = true;
       }
       if (!spoken || w.done || !this.realtimeEnabled) return this._arenaSnapshot();
+      w._next_commander_source = scripted ? "scripted_reference" : (placeholder ? "bootstrap_ranker" : "llm");
       const snap = await this.stepRealtimeOrder(side, spoken, { fromHuman: false });
       const lastEntry = m.transcript.slice().reverse().find((e) => e.side === side);
       if (lastEntry && scripted) {
@@ -4783,8 +4804,49 @@ export class BrowserGameCoordinator {
       }
       return snap;
     } finally {
-      this._rtAiInFlight = false;
+      this._rtSideInFlight[side] = false;
+      this._rtAiInFlight = Boolean(this._rtSideInFlight.west || this._rtSideInFlight.east);
     }
+  }
+
+  async _stepRealtimeAiTick() {
+    if (!this.realtimeEnabled) return this._arenaSnapshot();
+    if (!this._rtSideInFlight) this._rtSideInFlight = { west: false, east: false };
+    if (this._modelLoad && this.engine?.isBootstrap && (!this.nonTwinEngine || this.nonTwinEngine.isBootstrap)) {
+      return this._arenaSnapshot();
+    }
+    if (!this.currentMatch || unwrapCoopMode(this.currentMatch.gameKey).baseKey !== "hair_trigger") return this._arenaSnapshot();
+    const m = this.currentMatch;
+    const sc = m.scenario;
+    const w = sc.meta?.ht;
+    if (!w) return this._arenaSnapshot();
+    if (w.done) {
+      if (this._rtSideInFlight.west || this._rtSideInFlight.east) return this._arenaSnapshot();
+      const anyHuman = this._htSideIsHuman("west", m.gameKey) || this._htSideIsHuman("east", m.gameKey);
+      if (!anyHuman && this._autoPlayEnabled) {
+        this.startArenaMatch(m.gameKey, false);
+      }
+      return this._arenaSnapshot();
+    }
+    const isCoop = unwrapCoopMode(m.gameKey).isCoop;
+    const westEng = this._rtResolveSideEngine("west", isCoop);
+    const eastEng = this._rtResolveSideEngine("east", isCoop);
+    // Only serialize when BOTH sides share the exact same single neural worker (`twin` mode);
+    // when West and East run distinct LLMs (`nonTwinEngine !== engine`), they race concurrently in real time!
+    const sharedSingleWorker = Boolean(westEng && eastEng && westEng === eastEng);
+    if (sharedSingleWorker && (this._rtSideInFlight.west || this._rtSideInFlight.east)) {
+      return this._arenaSnapshot();
+    }
+    const now = this._rtNow();
+    const aiCandidates = ["west", "east"].filter(
+      (s) => !this._htSideIsHuman(s, m.gameKey) && !this._rtSideInFlight[s] && now >= (this._rtSideReadyAt?.[s] || 0),
+    );
+    if (!aiCandidates.length) return this._arenaSnapshot();
+    aiCandidates.sort((a, b) => (this._rtSideReadyAt?.[a] || 0) - (this._rtSideReadyAt?.[b] || 0));
+    const sidesToLaunch = sharedSingleWorker ? [aiCandidates[0]] : aiCandidates;
+    const tasks = sidesToLaunch.map((s) => this._runRealtimeSideAi(s, m, sc, w, isCoop));
+    const results = await Promise.all(tasks);
+    return results[results.length - 1] || this._arenaSnapshot();
   }
 
   _recordModeOutcome(modeKey, won) {
@@ -5585,7 +5647,9 @@ export class BrowserGameCoordinator {
           }
           // West's spoken words DIRECTLY drive West's physical action on the board!
           sc.partnerPrompt = westSpoken;
+          w._next_commander_source = westScripted ? "scripted_reference" : "llm";
           { const r = executeHairTriggerSideActionMaybeAsync(w, "west", westSpoken); if (r && typeof r.then === "function") await r; }
+          w._next_commander_source = null;
           sc.boardExtra = { ...w, current_turn: w.round, max_turns: HT_MAX_ROUNDS };
         } else if (!headless && westEngine && (baseKey === "sam_and_lily" || baseKey === "whisper_chess")) {
           const isHeavyWestCpu = !westEngine.gpu && westEngine.paramCount >= 20_000_000;
@@ -5703,8 +5767,12 @@ export class BrowserGameCoordinator {
     if (baseKey === "hair_trigger" && sc.meta?.ht && String(lilyText || "").trim() && /[A-Za-z0-9]/.test(String(lilyText))) {
       // Run any 30-50 ms argmin solve in the aim worker before scoring, so it never blocks the render thread.
       const hpEdgeBefore = (sc.meta.ht.lily_hp ?? 0) - (sc.meta.ht.twin_hp ?? 0);
+      sc.meta.ht._next_commander_source = Boolean(String(userOverrideHint || "").trim())
+        ? "human"
+        : (eastPlaceholder ? "bootstrap_ranker" : "llm");
       let eastOut = executeHairTriggerSideActionMaybeAsync(sc.meta.ht, "east", String(lilyText).trim());
       if (eastOut && typeof eastOut.then === "function") eastOut = await eastOut;
+      sc.meta.ht._next_commander_source = null;
       sc._precomputedEastOut = eastOut;
       // Sleep & Learn experience buffer: what Lily saw, what she said, and how the HP edge moved.
       if (!headless && !userOverrideHint) {
@@ -6023,6 +6091,20 @@ export class BrowserGameCoordinator {
       : Boolean(m.awaitingHumanPartner && !m.done && m.turn === 0);
     const sideLabels = isHt ? hairTriggerSideLabels(this._htWestCommander(m.gameKey), this.eastCommander) : null;
     const humanCands = [sc.partnerPrompt, ...(sc.candidates || []).slice(0, 2)].filter(Boolean);
+    const shortCkpt = (eng, fallback) => {
+      if (!eng || eng.isBootstrap) return fallback;
+      return String(eng.checkpointName || fallback)
+        .split("/").pop()
+        .replace(/\.(?:sel\.npz|npz|safetensors)$/i, "");
+    };
+    const westModelLabel = this._htSideIsHuman("west", m.gameKey)
+      ? "Human"
+      : (isCoop
+          ? shortCkpt(this.nonTwinEngine, "Scripted Ref")
+          : shortCkpt(this.engine, "Scripted Ref"));
+    const eastModelLabel = this._htSideIsHuman("east", m.gameKey)
+      ? "Human"
+      : shortCkpt(this.engine, "1.9M Ranker");
     return {
       ok: true,
       gameKind: "arena",
@@ -6050,6 +6132,8 @@ export class BrowserGameCoordinator {
         ...(isHt && sc.meta?.ht ? { population: hairTriggerPopulationSummary(sc.meta.ht) } : {}),
         ...(isHt ? this._htCommanderBoard(sc.meta.ht) : {}),
         ...(isHt ? this._htRealtimeBoard(sc.meta.ht) : {}),
+        west_model_label: westModelLabel,
+        east_model_label: eastModelLabel,
         is_coop: isCoop,
         coop_partner: this.coopPartner,
         base_game_key: baseKey,

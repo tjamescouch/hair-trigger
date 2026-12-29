@@ -39724,8 +39724,29 @@ function executeHairTriggerSideAction(w, side, spokenText, { precomputedAim = nu
   w.last_arcs = [];
   w.last_city_hits = [];
   w.last_tank_losses = [];
+  let turnBallisticAim = null;
+  const recordTurnAim = (aimObj, isExplicitAngles) => {
+    if (!aimObj) return;
+    const elVal = Number(aimObj.elDeg ?? aimObj.el ?? 0);
+    const azVal = Number(aimObj.azDeg ?? aimObj.az ?? 0);
+    const spdVal = Number(aimObj.speed ?? 0);
+    turnBallisticAim = {
+      el: Number(elVal.toFixed(1)),
+      az: Number(azVal.toFixed(1)),
+      speed: Number(spdVal.toFixed(1)),
+      shooter: me,
+      side,
+      actionKind: parsed.kind,
+      aimSource: isExplicitAngles ? "explicit_angles" : "sel_argmin_solver",
+      commanderSource: w._next_commander_source || "llm"
+    };
+    w.last_aim = turnBallisticAim;
+  };
   const cmdrPre = _htCmdrPre(w);
   const finalize = (actionKind, rawDelta, won, partial, verdict) => {
+    if (turnBallisticAim) {
+      verdict += turnBallisticAim.aimSource === "explicit_angles" ? " [\u{1F3AF} Direct Aim: explicit angle/power \u2014 no solver]" : " [\u{1F9EE} Auto-Aim: default SEL solver aimed barrel \u2014 order picked target only]";
+    }
     if (w.last_turbine_hit && w.last_turbine_hit.by === me) verdict += ` \u{1F32C}\uFE0F DESTROYED ${oppLbl} wind turbine #${w.last_turbine_hit.idx + 1}.`;
     if (w.last_silo_hit && w.last_silo_hit.by === me) {
       const h = w.last_silo_hit;
@@ -39814,7 +39835,9 @@ function executeHairTriggerSideAction(w, side, spokenText, { precomputedAim = nu
     const pumpZ = isWest ? 135 : -135;
     const aimArgs = hairTriggerAimArgs(w, side, parsed, { ammoAlreadySpent: true, siloIdx: sIdx });
     const pumpY = aimArgs[4];
-    const aim = _htFlyPerturbed(w, me, sIdx, precomputedAim || solvePureSelArgminAim(...aimArgs), aimArgs);
+    const solvedPump = precomputedAim || solvePureSelArgminAim(...aimArgs);
+    const aim = _htFlyPerturbed(w, me, sIdx, solvedPump, aimArgs);
+    recordTurnAim(solvedPump, false);
     w.last_arc = aim.pts;
     const pumpMiss = Math.hypot(aim.hit[0] - pumpX, aim.hit[2] - pumpZ);
     if (pumpMiss >= 24) {
@@ -39887,7 +39910,9 @@ function executeHairTriggerSideAction(w, side, spokenText, { precomputedAim = nu
     _htMarkFired(w, me, sIdx);
     w.diplomatic_state = "hot_war";
     w.defcon = Math.min(2, w.defcon);
-    const aim = _htFlyPerturbed(w, me, sIdx, precomputedAim || solvePureSelArgminAim(...aimArgs), aimArgs);
+    const solvedSnipe = precomputedAim || solvePureSelArgminAim(...aimArgs);
+    const aim = _htFlyPerturbed(w, me, sIdx, solvedSnipe, aimArgs);
+    recordTurnAim(solvedSnipe, false);
     w.last_arc = aim.pts;
     const oc = w[`${_htOtherSide(side)}_cmdr`];
     const cMiss = Math.hypot(aim.hit[0] - oc.x, aim.hit[2] - oc.z);
@@ -39947,7 +39972,9 @@ function executeHairTriggerSideAction(w, side, spokenText, { precomputedAim = nu
     w.defcon = Math.min(2, w.defcon);
     const site = _htGetSite(w, opp, "reactor", tIdx);
     const aimArgs = hairTriggerAimArgs(w, side, parsed, { ammoAlreadySpent: true, siloIdx: sIdx });
-    const aim = _htFlyPerturbed(w, me, sIdx, precomputedAim || solvePureSelArgminAim(...aimArgs), aimArgs);
+    const solvedRx = precomputedAim || solvePureSelArgminAim(...aimArgs);
+    const aim = _htFlyPerturbed(w, me, sIdx, solvedRx, aimArgs);
+    recordTurnAim(solvedRx, false);
     w.last_arc = aim.pts;
     const rMiss = Math.hypot(aim.hit[0] - site.x, aim.hit[2] - site.z);
     if (rMiss < HT_POWER.hitRadius && _htLaserOrDecoy(w, me, opp) === "laser") {
@@ -40061,7 +40088,7 @@ function executeHairTriggerSideAction(w, side, spokenText, { precomputedAim = nu
         hit: [aim.hit[0], aim.hit[1], aim.hit[2]]
       };
       arcs.push(entry);
-      if (m === 0) w.last_aim = { el: aim.elDeg, az: aim.azDeg, speed: aim.speed, shooter: me };
+      if (m === 0) recordTurnAim(aim, Boolean(parsed.explicitCoords));
       const lz = tMiss < HT_POWER.hitRadius ? _htLaserOrDecoy(w, me, opp) : null;
       if (lz === "decoyed") tally.decoyed += 1;
       if (lz === "laser") {
@@ -40227,7 +40254,9 @@ function executeHairTriggerSideAction(w, side, spokenText, { precomputedAim = nu
     w.defcon = Math.min(2, w.defcon);
     const site = _htSiloPos(w, opp, tIdx);
     const aimArgs = hairTriggerAimArgs(w, side, parsed, { ammoAlreadySpent: true, siloIdx: sIdx });
-    const aim = _htFlyPerturbed(w, me, sIdx, precomputedAim || solvePureSelArgminAim(...aimArgs), aimArgs);
+    const solvedSilo = precomputedAim || solvePureSelArgminAim(...aimArgs);
+    const aim = _htFlyPerturbed(w, me, sIdx, solvedSilo, aimArgs);
+    recordTurnAim(solvedSilo, false);
     w.last_arc = aim.pts;
     const sMiss = Math.hypot(aim.hit[0] - site.x, aim.hit[2] - site.z);
     if (sMiss < HT_SILO.hitRadius && _htLaserOrDecoy(w, me, opp) === "laser") {
@@ -40589,13 +40618,14 @@ function executeHairTriggerSideAction(w, side, spokenText, { precomputedAim = nu
       { elDeg: elUse, azDeg: azUse, speed: spdUse },
       [fireOrigin.x, fireOrigin.y + 0.8, fireOrigin.z, 0, 0, 0, w.wind_w0, w.wind_wz0, w.wind_swirl, w.craters, tSeed, tC0, tC1, tC2]
     );
-    aimNote = `el=${elUse.toFixed(1)}\xB0 az=${azUse.toFixed(1)}\xB0 v=${spdUse.toFixed(1)}m/s`;
+    aimNote = `Direct el=${elUse.toFixed(1)}\xB0 az=${azUse.toFixed(1)}\xB0 v=${spdUse.toFixed(1)}m/s`;
+    recordTurnAim({ elDeg: elUse, azDeg: azUse, speed: spdUse }, true);
   } else {
     const fireArgs = hairTriggerAimArgs(w, side, parsed, { ammoAlreadySpent: true, siloIdx: fireSilo });
     const solved = precomputedAim || solvePureSelArgminAim(...fireArgs);
     shot = _htFlyPerturbed(w, me, fireSilo, solved, fireArgs);
     aimNote = `SEL argmin el=${solved.elDeg}\xB0 az=${solved.azDeg}\xB0 v=${solved.speed}m/s`;
-    w.last_aim = { el: solved.elDeg, az: solved.azDeg, speed: solved.speed, shooter: me };
+    recordTurnAim(solved, false);
   }
   if (fireSilo > 0) aimNote += ` from silo #${fireSilo + 1}`;
   w.last_arc = shot.pts;
@@ -41619,13 +41649,11 @@ ${reply}`) : null;
     }, this.realtimeEconomyTickMs);
     const scheduleAi = (delay = HT_REALTIME.loopPollMs) => {
       if (!this.realtimeEnabled) return;
-      this._rtTimer = setTimeout(async () => {
+      this._rtTimer = setTimeout(() => {
         if (!this.realtimeEnabled) return;
-        try {
-          await this._stepRealtimeAiTick();
-        } catch (err) {
+        void this._stepRealtimeAiTick().catch((err) => {
           console.warn("[realtime-rts] AI tick error:", err);
-        }
+        });
         if (this.realtimeEnabled) scheduleAi(HT_REALTIME.loopPollMs);
       }, delay);
     };
@@ -41690,8 +41718,10 @@ ${reply}`) : null;
     w._rt_now_ms = now;
     w._rt_cooldown_ms = this.realtimeOrderCooldownMs;
     const hpEdgeBefore = (w.lily_hp ?? 0) - (w.twin_hp ?? 0);
+    w._next_commander_source = fromHuman ? "human" : w._next_commander_source || "llm";
     let out = executeHairTriggerSideActionMaybeAsync(w, s, clean);
     if (out && typeof out.then === "function") out = await out;
+    w._next_commander_source = null;
     if (fromHuman) this._htMarkHumanPlayed(w, s);
     sc.boardExtra = { ...w, current_turn: w.round, max_turns: HT_MAX_ROUNDS };
     const labels = hairTriggerSideLabels(this._htWestCommander(m.gameKey), this.eastCommander);
@@ -41735,36 +41765,25 @@ ${reply}`) : null;
     if (w.done) await this._maybeSleepAndLearn(w);
     return snap;
   }
-  async _stepRealtimeAiTick() {
-    if (!this.realtimeEnabled || this._rtAiInFlight) return this._arenaSnapshot();
-    if (this._modelLoad && this.engine?.isBootstrap) return this._arenaSnapshot();
-    if (!this.currentMatch || unwrapCoopMode(this.currentMatch.gameKey).baseKey !== "hair_trigger") return this._arenaSnapshot();
-    const m = this.currentMatch;
-    const sc = m.scenario;
-    const w = sc.meta?.ht;
-    if (!w) return this._arenaSnapshot();
-    if (w.done) {
-      const anyHuman = this._htSideIsHuman("west", m.gameKey) || this._htSideIsHuman("east", m.gameKey);
-      if (!anyHuman && this._autoPlayEnabled) {
-        this.startArenaMatch(m.gameKey, false);
-      }
-      return this._arenaSnapshot();
+  _rtResolveSideEngine(side, isCoop) {
+    if (side === "west") {
+      if (isCoop) return this.nonTwinEngine && !this.nonTwinEngine.isBootstrap ? this.nonTwinEngine : null;
+      return !this.engine?.isBootstrap ? this.engine : null;
     }
-    const now = this._rtNow();
-    const aiCandidates = ["west", "east"].filter((s) => !this._htSideIsHuman(s, m.gameKey) && now >= (this._rtSideReadyAt?.[s] || 0));
-    if (!aiCandidates.length) return this._arenaSnapshot();
-    aiCandidates.sort((a, b) => (this._rtSideReadyAt?.[a] || 0) - (this._rtSideReadyAt?.[b] || 0));
-    const side = aiCandidates[0];
+    return !this.engine?.isBootstrap ? this.engine : null;
+  }
+  async _runRealtimeSideAi(side, m, sc, w, isCoop) {
+    if (!this._rtSideInFlight) this._rtSideInFlight = { west: false, east: false };
+    this._rtSideInFlight[side] = true;
     this._rtAiInFlight = true;
     try {
-      const isCoop = unwrapCoopMode(m.gameKey).isCoop;
       const oppText = side === "west" ? w.last_east_text : w.last_west_text;
       const oppAct = side === "west" ? w.last_east_action : w.last_west_action;
       const promptMsg = formatHairTriggerPrompt(w, side, oppText, oppAct);
       let spoken = "";
       let scripted = false;
       let placeholder = false;
-      const eng = side === "west" ? isCoop && this.nonTwinEngine && !this.nonTwinEngine.isBootstrap ? this.nonTwinEngine : !this.engine?.isBootstrap ? this.engine : null : !this.engine?.isBootstrap ? this.engine : null;
+      const eng = this._rtResolveSideEngine(side, isCoop);
       if (eng) {
         const isHeavyCpu = !eng.gpu && !eng._workerHasGpu && !eng._worker && eng.paramCount >= 2e7;
         const rtReplyBudget = eng.spec?.isHfArch ? HT_HF_REPLY_TOKENS : HT_REPLY_TOKENS;
@@ -41795,6 +41814,7 @@ ${reply}`) : null;
         placeholder = true;
       }
       if (!spoken || w.done || !this.realtimeEnabled) return this._arenaSnapshot();
+      w._next_commander_source = scripted ? "scripted_reference" : placeholder ? "bootstrap_ranker" : "llm";
       const snap = await this.stepRealtimeOrder(side, spoken, { fromHuman: false });
       const lastEntry = m.transcript.slice().reverse().find((e) => e.side === side);
       if (lastEntry && scripted) {
@@ -41806,8 +41826,46 @@ ${reply}`) : null;
       }
       return snap;
     } finally {
-      this._rtAiInFlight = false;
+      this._rtSideInFlight[side] = false;
+      this._rtAiInFlight = Boolean(this._rtSideInFlight.west || this._rtSideInFlight.east);
     }
+  }
+  async _stepRealtimeAiTick() {
+    if (!this.realtimeEnabled) return this._arenaSnapshot();
+    if (!this._rtSideInFlight) this._rtSideInFlight = { west: false, east: false };
+    if (this._modelLoad && this.engine?.isBootstrap && (!this.nonTwinEngine || this.nonTwinEngine.isBootstrap)) {
+      return this._arenaSnapshot();
+    }
+    if (!this.currentMatch || unwrapCoopMode(this.currentMatch.gameKey).baseKey !== "hair_trigger") return this._arenaSnapshot();
+    const m = this.currentMatch;
+    const sc = m.scenario;
+    const w = sc.meta?.ht;
+    if (!w) return this._arenaSnapshot();
+    if (w.done) {
+      if (this._rtSideInFlight.west || this._rtSideInFlight.east) return this._arenaSnapshot();
+      const anyHuman = this._htSideIsHuman("west", m.gameKey) || this._htSideIsHuman("east", m.gameKey);
+      if (!anyHuman && this._autoPlayEnabled) {
+        this.startArenaMatch(m.gameKey, false);
+      }
+      return this._arenaSnapshot();
+    }
+    const isCoop = unwrapCoopMode(m.gameKey).isCoop;
+    const westEng = this._rtResolveSideEngine("west", isCoop);
+    const eastEng = this._rtResolveSideEngine("east", isCoop);
+    const sharedSingleWorker = Boolean(westEng && eastEng && westEng === eastEng);
+    if (sharedSingleWorker && (this._rtSideInFlight.west || this._rtSideInFlight.east)) {
+      return this._arenaSnapshot();
+    }
+    const now = this._rtNow();
+    const aiCandidates = ["west", "east"].filter(
+      (s) => !this._htSideIsHuman(s, m.gameKey) && !this._rtSideInFlight[s] && now >= (this._rtSideReadyAt?.[s] || 0)
+    );
+    if (!aiCandidates.length) return this._arenaSnapshot();
+    aiCandidates.sort((a, b) => (this._rtSideReadyAt?.[a] || 0) - (this._rtSideReadyAt?.[b] || 0));
+    const sidesToLaunch = sharedSingleWorker ? [aiCandidates[0]] : aiCandidates;
+    const tasks = sidesToLaunch.map((s) => this._runRealtimeSideAi(s, m, sc, w, isCoop));
+    const results = await Promise.all(tasks);
+    return results[results.length - 1] || this._arenaSnapshot();
   }
   _recordModeOutcome(modeKey, won) {
     if (!this.modeStats[modeKey]) this.modeStats[modeKey] = { episodes: 0, wins: 0 };
@@ -42537,10 +42595,12 @@ ${clean}` : clean) : null;
             westScripted = true;
           }
           sc.partnerPrompt = westSpoken;
+          w._next_commander_source = westScripted ? "scripted_reference" : "llm";
           {
             const r = executeHairTriggerSideActionMaybeAsync(w, "west", westSpoken);
             if (r && typeof r.then === "function") await r;
           }
+          w._next_commander_source = null;
           sc.boardExtra = { ...w, current_turn: w.round, max_turns: HT_MAX_ROUNDS };
         } else if (!headless && westEngine && (baseKey === "sam_and_lily" || baseKey === "whisper_chess")) {
           const isHeavyWestCpu = !westEngine.gpu && westEngine.paramCount >= 2e7;
@@ -42646,8 +42706,10 @@ ${clean}` : clean) : null;
     }
     if (baseKey === "hair_trigger" && sc.meta?.ht && String(lilyText || "").trim() && /[A-Za-z0-9]/.test(String(lilyText))) {
       const hpEdgeBefore = (sc.meta.ht.lily_hp ?? 0) - (sc.meta.ht.twin_hp ?? 0);
+      sc.meta.ht._next_commander_source = Boolean(String(userOverrideHint || "").trim()) ? "human" : eastPlaceholder ? "bootstrap_ranker" : "llm";
       let eastOut = executeHairTriggerSideActionMaybeAsync(sc.meta.ht, "east", String(lilyText).trim());
       if (eastOut && typeof eastOut.then === "function") eastOut = await eastOut;
+      sc.meta.ht._next_commander_source = null;
       sc._precomputedEastOut = eastOut;
       if (!headless && !userOverrideHint) {
         if (!Array.isArray(this._htExperience)) this._htExperience = [];
@@ -42938,6 +43000,12 @@ ${clean}` : clean) : null;
     const awaitingHuman = isHt ? awaitingHumanSide === "west" : Boolean(m.awaitingHumanPartner && !m.done && m.turn === 0);
     const sideLabels = isHt ? hairTriggerSideLabels(this._htWestCommander(m.gameKey), this.eastCommander) : null;
     const humanCands = [sc.partnerPrompt, ...(sc.candidates || []).slice(0, 2)].filter(Boolean);
+    const shortCkpt = (eng, fallback) => {
+      if (!eng || eng.isBootstrap) return fallback;
+      return String(eng.checkpointName || fallback).split("/").pop().replace(/\.(?:sel\.npz|npz|safetensors)$/i, "");
+    };
+    const westModelLabel = this._htSideIsHuman("west", m.gameKey) ? "Human" : isCoop ? shortCkpt(this.nonTwinEngine, "Scripted Ref") : shortCkpt(this.engine, "Scripted Ref");
+    const eastModelLabel = this._htSideIsHuman("east", m.gameKey) ? "Human" : shortCkpt(this.engine, "1.9M Ranker");
     return {
       ok: true,
       gameKind: "arena",
@@ -42965,6 +43033,8 @@ ${clean}` : clean) : null;
         ...isHt && sc.meta?.ht ? { population: hairTriggerPopulationSummary(sc.meta.ht) } : {},
         ...isHt ? this._htCommanderBoard(sc.meta.ht) : {},
         ...isHt ? this._htRealtimeBoard(sc.meta.ht) : {},
+        west_model_label: westModelLabel,
+        east_model_label: eastModelLabel,
         is_coop: isCoop,
         coop_partner: this.coopPartner,
         base_game_key: baseKey,
@@ -43787,7 +43857,12 @@ async function _bootKinderaInBrowserImpl() {
     bootstrapSeed: 91827319,
     checkpointLabel: "nontwin-partner-1.9m.npz"
   });
-  await nonTwinEngine.enableOffThreadWorker({ bpeSpec }).catch(() => false);
+  const westWorkerOk = await nonTwinEngine.enableOffThreadWorker({ bpeSpec }).catch(() => false);
+  if (!westWorkerOk) {
+    await nonTwinEngine.initWebGpu().catch(() => {
+    });
+  }
+  nonTwinEngine.recordBootContextProbe();
   try {
     const aimSrc = typeof globalThis !== "undefined" ? globalThis.__HT_AIM_WORKER_CODE__ : "";
     const aimWorker = aimSrc ? new Worker(URL.createObjectURL(new Blob([aimSrc], { type: "text/javascript" })), { type: "module" }) : new Worker(new URL("./aim-worker.mjs", import.meta.url), { type: "module" });
@@ -43823,6 +43898,17 @@ async function _bootKinderaInBrowserImpl() {
     onGameEvent: (g) => broadcastSseNamed("game", g),
     onMechEvent: (m) => broadcastSseNamed("mech", m)
   });
+  if (!/weights\.html/i.test(String(window.location?.pathname || ""))) {
+    let wantRealtimeDefault = true;
+    try {
+      wantRealtimeDefault = window.localStorage?.getItem("ht_realtime_rts_v2") !== "0";
+    } catch {
+    }
+    if (wantRealtimeDefault) {
+      coordinator.setRealtimeMode(true, { emit: false });
+      coordinator.setAutoPlay(true);
+    }
+  }
   let topProgressHideTimer = null;
   function ensureTopLoadProgressBanner() {
     if (typeof document === "undefined" || !document.body) return null;
@@ -44024,6 +44110,7 @@ Proceed anyway?`
   }
   const REMOTE_VRM_FALLBACK = "https://raw.githubusercontent.com/tjamescouch/hair-trigger/main/files/avatar/models/kaldera.vrm";
   let lastVisionIngestMs = 0;
+  let lastWestVisionIngestMs = 0;
   let resolvedVrmUrl = REMOTE_VRM_FALLBACK;
   if (window.location.protocol !== "file:") {
     for (const cand of ["./models/kaldera.vrm", "../avatar/models/kaldera.vrm", "../../files/avatar/models/kaldera.vrm", "/models/kaldera.vrm"]) {
@@ -44075,13 +44162,22 @@ Proceed anyway?`
       return jsonResponse({ ok: true, scale: engine.visionScale ?? 0.1, mode: engine.visionMode || "live", untrained: true });
     }
     if (route === "/vision/frame" && method === "POST") {
-      const nowVisMs = typeof performance !== "undefined" ? performance.now() : Date.now();
-      if (nowVisMs - lastVisionIngestMs < 1500) {
-        return jsonResponse({ ok: true, mode: "inbrowser-retinal-eye", throttled: true });
-      }
-      lastVisionIngestMs = nowVisMs;
       try {
         const body = await parseBodyJson(init);
+        const isWestEye = body && body.side === "west";
+        const nowVisMs = typeof performance !== "undefined" ? performance.now() : Date.now();
+        if (isWestEye) {
+          if (nowVisMs - lastWestVisionIngestMs < 1500) {
+            return jsonResponse({ ok: true, mode: "inbrowser-retinal-eye", side: "west", throttled: true });
+          }
+          lastWestVisionIngestMs = nowVisMs;
+        } else {
+          if (nowVisMs - lastVisionIngestMs < 1500) {
+            return jsonResponse({ ok: true, mode: "inbrowser-retinal-eye", side: "east", throttled: true });
+          }
+          lastVisionIngestMs = nowVisMs;
+        }
+        const targetEng = isWestEye ? nonTwinEngine : engine;
         if (body && typeof body.image === "string" && body.image.startsWith("data:image/") && typeof Image !== "undefined") {
           void (async () => {
             const img = new Image();
@@ -44093,10 +44189,10 @@ Proceed anyway?`
                 const ctx = cv.getContext("2d");
                 ctx.drawImage(img, 0, 0, 96, 96);
                 const px = ctx.getImageData(0, 0, 96, 96).data;
-                if (typeof engine.ingestRetinalRgba96 === "function") {
-                  engine.ingestRetinalRgba96(px, body.source || "eye_viewfinder");
+                if (typeof targetEng.ingestRetinalRgba96 === "function") {
+                  targetEng.ingestRetinalRgba96(px, body.source || (isWestEye ? "west_eye_viewfinder" : "eye_viewfinder"));
                   const rightHidden = typeof document !== "undefined" && Boolean(document.body?.classList?.contains("right-collapsed"));
-                  if (!rightHidden) {
+                  if (!isWestEye && !rightHidden) {
                     broadcastSseNamed("mech", engine.getMechInterp());
                   }
                 }
@@ -44121,6 +44217,15 @@ Proceed anyway?`
         refereeMuted: coordinator.refereeMuted,
         autoFlushKvOnSleep: coordinator.autoFlushKvOnSleep,
         activeGameMode: coordinator.activeMode,
+        forceCpu: Boolean(engine.forceCpu),
+        computeBackend: engine.backendLabel,
+        westModel: {
+          checkpointName: nonTwinEngine.checkpointName,
+          parameters: nonTwinEngine.paramCount,
+          backend: nonTwinEngine.backendLabel,
+          isBootstrap: Boolean(nonTwinEngine.isBootstrap),
+          isHfArch: Boolean(nonTwinEngine.spec?.isHfArch)
+        },
         trainAll: coordinator.trainAll,
         game: coordinator.getState(),
         mech: engine.getMechInterp()
@@ -44452,6 +44557,8 @@ Proceed anyway?`
         }
         const autoHfSys = !coordinator.systemPrompt && !coordinator.systemPromptForceBlank && engine.spec?.isHfArch ? HT_COMMANDER_SYSTEM_PROMPT : "";
         engine.activeSystemPrompt = coordinator.systemPrompt || autoHfSys;
+        const westAutoHfSys = !coordinator.systemPrompt && !coordinator.systemPromptForceBlank && nonTwinEngine.spec?.isHfArch ? HT_COMMANDER_SYSTEM_PROMPT : "";
+        nonTwinEngine.activeSystemPrompt = coordinator.systemPrompt || westAutoHfSys;
         if (engine.contextHistory.length <= 1 && (!engine.contextHistory[0] || engine.contextHistory[0].kind === "boot_probe")) {
           engine.contextHistory = [];
           engine.recordBootContextProbe(engine.activeSystemPrompt);
@@ -44477,12 +44584,22 @@ Proceed anyway?`
     if (route === "/temperature" && method === "POST") {
       const body = await parseBodyJson(init);
       if ("temperature" in body) {
-        engine.temperatureOverride = body.temperature === null ? null : Math.max(0, Math.min(1.5, Number(body.temperature)));
+        const nextT = body.temperature === null ? null : Math.max(0, Math.min(1.5, Number(body.temperature)));
+        engine.temperatureOverride = nextT;
+        nonTwinEngine.temperatureOverride = nextT;
       }
       if ("include_code" in body) engine.includeCode = Boolean(body.include_code);
-      if ("cot_enabled" in body) engine.cotEnabled = Boolean(body.cot_enabled);
+      if ("cot_enabled" in body) {
+        engine.cotEnabled = Boolean(body.cot_enabled);
+        nonTwinEngine.cotEnabled = Boolean(body.cot_enabled);
+      }
       if ("force_cpu" in body) {
-        await engine.setForceCpu(Boolean(body.force_cpu));
+        const wantCpu = Boolean(body.force_cpu);
+        await Promise.all([
+          engine.setForceCpu(wantCpu),
+          nonTwinEngine.setForceCpu(wantCpu).catch(() => {
+          })
+        ]);
         broadcastSseNamed("mech", engine.getMechInterp());
       }
       return jsonResponse({
@@ -44491,7 +44608,26 @@ Proceed anyway?`
         include_code: engine.includeCode,
         cot_enabled: engine.cotEnabled,
         force_cpu: Boolean(engine.forceCpu),
-        compute_backend: engine.backendLabel
+        compute_backend: engine.backendLabel,
+        west_compute_backend: nonTwinEngine.backendLabel
+      });
+    }
+    if (route === "/model/west") {
+      if (method === "POST") {
+        const body = await parseBodyJson(init);
+        if (body.customRepo) {
+          await loadWestModelByKey("custom", { customRepo: String(body.customRepo).trim(), hfToken: String(body.hfToken || "") });
+        } else if (body.key) {
+          await loadWestModelByKey(String(body.key).trim());
+        }
+      }
+      return jsonResponse({
+        ok: true,
+        checkpointName: nonTwinEngine.checkpointName,
+        parameters: nonTwinEngine.paramCount,
+        backend: nonTwinEngine.backendLabel,
+        isBootstrap: Boolean(nonTwinEngine.isBootstrap),
+        isHfArch: Boolean(nonTwinEngine.spec?.isHfArch)
       });
     }
     if (route === "/voxdei/targets") {
@@ -44530,7 +44666,7 @@ Proceed anyway?`
     swarmClient.maybePushOuterDelta(false);
     return out;
   };
-  const runtime = { engine, coordinator, tokenizer, swarmClient, interceptFetch, EventSource: InBrowserEventSource, loadNpzBlobIntoRuntime };
+  const runtime = { engine, nonTwinEngine, coordinator, tokenizer, swarmClient, interceptFetch, EventSource: InBrowserEventSource, loadNpzBlobIntoRuntime };
   window.__KINDERA_WEB_RUNTIME__ = runtime;
   const isScannerIframe = window.parent !== window || /weights\.html/i.test(window.location.pathname);
   const HF_SMOLVLM_REPO = "HuggingFaceTB/SmolVLM-256M-Instruct";
@@ -45541,6 +45677,203 @@ Start 3.22 GB stream now?`
     });
   }
   runtime.streamHairTriggerLily = streamHairTriggerLily;
+  let westModelLoading = false;
+  const notifyWestModelUpdated = (statusOverride = "") => {
+    const h = nonTwinEngine.health();
+    const fmtP = h.parameters >= 1e9 ? `${(h.parameters / 1e9).toFixed(2)}B` : `${(h.parameters / 1e6).toFixed(1)}M`;
+    const gpuTag = h.backend.startsWith("webgpu") || h.backend.startsWith("sel2metal") ? "\u26A1WebGPU" : "CPU-f32";
+    const summary = statusOverride || (h.is_bootstrap ? `Scripted baseline (${fmtP} scratch \u2014 pick a West LLM above)` : `\u2713 West: ${String(h.checkpoint_path || "west.npz").split("/").pop()} \xB7 ${fmtP} (${h.layers}L\xD7${h.d_model}d) \xB7 ${gpuTag}`);
+    const stEl = typeof document !== "undefined" ? document.getElementById("ht-west-model-status") : null;
+    if (stEl) {
+      stEl.textContent = summary;
+      stEl.style.color = statusOverride ? "#fde68a" : h.is_bootstrap ? "#94a3b8" : "#fdba74";
+    }
+    try {
+      window.dispatchEvent(new CustomEvent("ht-west-model-swapped", {
+        detail: { checkpointName: nonTwinEngine.checkpointName, parameters: nonTwinEngine.paramCount, backend: nonTwinEngine.backendLabel, isBootstrap: nonTwinEngine.isBootstrap }
+      }));
+    } catch {
+    }
+  };
+  async function activateWestNonTwinMode() {
+    coordinator.setCoopPartner("nontwin_llm", false);
+    if (!String(coordinator.activeMode || "").startsWith("coop_") && coordinator.activeMode === "hair_trigger") {
+      coordinator.activeMode = "coop_hair_trigger";
+      coordinator.startArenaMatch("coop_hair_trigger", false);
+    } else if (coordinator.currentMatch) {
+      coordinator.setCoopPartner("nontwin_llm", true);
+    }
+    try {
+      window.localStorage?.setItem("kindera_coop_partner", "nontwin_llm");
+      const oppSel = document.getElementById("ht-opponent-select");
+      if (oppSel) oppSel.value = "nontwin_llm";
+    } catch {
+    }
+  }
+  async function loadWestSafetensorsRepo(repoId, revision = "main", { hfToken = sessionHfToken, displayLabel = repoId } = {}) {
+    const files = await resolveHuggingFaceRepoNpzFiles(repoId, revision, { fetchFn: nativeFetch, hfToken });
+    if (files.length === 1 && files[0].kind === "hf2sel_safetensors") {
+      const entry = files[0];
+      const headers = hfToken ? { Authorization: `Bearer ${hfToken.trim()}` } : void 0;
+      const fOpts = { mode: "cors", credentials: "omit", ...headers ? { headers } : {} };
+      notifyWestModelUpdated(`\u23F3 West hf2sel: fetching ${repoId} config\u2026`);
+      const cfgRes = await nativeFetch(entry.configUrl, fOpts);
+      if (!cfgRes.ok) throw new Error(`Failed to fetch West config.json (HTTP ${cfgRes.status})`);
+      const cfg = await cfgRes.json();
+      let hfTokJson = null;
+      let customTok = null;
+      if (entry.tokenizerUrl) {
+        try {
+          const tr = await nativeFetch(entry.tokenizerUrl, fOpts);
+          if (tr.ok) {
+            hfTokJson = await tr.json();
+            customTok = new HfJsonTokenizer(hfTokJson);
+          }
+        } catch {
+        }
+      }
+      let shardsToFetch = entry.shards;
+      if (entry.indexUrl && entry.shards.length > 1) {
+        try {
+          const ir = await nativeFetch(entry.indexUrl, fOpts);
+          if (ir.ok) {
+            const idxJson = await ir.json();
+            const wanted = new Set(Object.values(idxJson?.weight_map || {}));
+            const filtered = entry.shards.filter((s) => wanted.has(s.rfilename) || wanted.has(s.filename));
+            if (filtered.length > 0) shardsToFetch = filtered;
+          }
+        } catch {
+        }
+      }
+      const shardBuffers = [];
+      for (let i = 0; i < shardsToFetch.length; i++) {
+        const sh = shardsToFetch[i];
+        const shardLabel = shardsToFetch.length > 1 ? `${sh.filename} (${i + 1}/${shardsToFetch.length})` : sh.filename;
+        const blob2 = await streamBlobChunked(sh.url, sh.sizeBytes || 0, (pct) => {
+          notifyWestModelUpdated(`\u23F3 Streaming West ${displayLabel}: ${pct}%\u2026`);
+        }, { label: `West \xB7 ${displayLabel} \xB7 ${shardLabel}`, hfToken });
+        notifyWestModelUpdated(`\u{1F9EC} Lowering West ${shardLabel} off-thread\u2026`);
+        shardBuffers.push({ label: shardLabel, buffer: await blob2.arrayBuffer() });
+      }
+      let info = null;
+      if (nonTwinEngine._worker && !nonTwinEngine._isInsideWorker && typeof nonTwinEngine.hotSwapSafetensorsOffThread === "function") {
+        info = await nonTwinEngine.hotSwapSafetensorsOffThread({
+          cfg,
+          shardBuffers,
+          checkpointName: entry.filename,
+          hfTokenizerJson: hfTokJson,
+          customTokenizer: customTok,
+          maxContextLen: 1024,
+          onProgress: (msg) => notifyWestModelUpdated(`\u{1F9EC} West: ${msg}`)
+        });
+      } else {
+        const mergedWeights = /* @__PURE__ */ new Map();
+        for (const item of shardBuffers) {
+          for (const [k, v] of parseSafetensorsBuffer(item.buffer).entries()) mergedWeights.set(k, v);
+        }
+        const converted = convertHfWeightsToEngine(cfg, mergedWeights, { maxContextLen: 1024 });
+        info = await nonTwinEngine.hotSwapTensors(converted.tensors, converted.shapes, entry.filename, {
+          hfSpec: converted.hfSpec,
+          customTokenizer: customTok,
+          hfTokenizerJson: hfTokJson,
+          selSource: converted.selSource
+        });
+      }
+      nonTwinEngine.activeSystemPrompt = coordinator.systemPrompt || (!coordinator.systemPromptForceBlank ? HT_COMMANDER_SYSTEM_PROMPT : "");
+      nonTwinEngine.clearKvCache("west_hf2sel_swap");
+      showTopLoadProgress({
+        title: `\u2713 West Model Active: ${displayLabel}`,
+        pct: 100,
+        sub: `${(info.parameters / 1e6).toFixed(1)}M params \xB7 ${nonTwinEngine.backendLabel}`,
+        done: true
+      });
+      return info;
+    }
+    const chosen = files[0];
+    if (!chosen) throw new Error(`No weights found in ${repoId}`);
+    const blob = await streamBlobChunked(chosen.url, chosen.sizeBytes || 0, (pct) => {
+      notifyWestModelUpdated(`\u23F3 Streaming West ${chosen.filename}: ${pct}%\u2026`);
+    }, { label: `West \xB7 ${chosen.filename}`, hfToken });
+    return await loadWestLocalNpz(blob, chosen.filename);
+  }
+  async function loadWestLocalNpz(fileOrBlob, filename = "west_model.npz") {
+    notifyWestModelUpdated(`\u23F3 Unpacking West ${filename}\u2026`);
+    const { tensors, shapes } = await loadNpzTensorsOffThread(fileOrBlob, ({ loaded, total }) => {
+      if (loaded % 6 === 0 || loaded === total) notifyWestModelUpdated(`\u23F3 Unpacking West (${loaded}/${total})\u2026`);
+    });
+    const info = await nonTwinEngine.hotSwapTensors(tensors, shapes, filename, { customTokenizer: tokenizer });
+    nonTwinEngine.activeSystemPrompt = coordinator.systemPrompt || "";
+    nonTwinEngine.clearKvCache("west_npz_swap");
+    await activateWestNonTwinMode();
+    notifyWestModelUpdated();
+    broadcastSseNamed("game", coordinator.getState());
+    showTopLoadProgress({
+      title: `\u2713 West Model Active: ${filename}`,
+      pct: 100,
+      sub: `${(info.parameters / 1e6).toFixed(1)}M params \xB7 ${nonTwinEngine.backendLabel}`,
+      done: true
+    });
+    return info;
+  }
+  async function loadWestModelByKey(key, { customRepo = "", hfToken = sessionHfToken } = {}) {
+    if (westModelLoading) return null;
+    westModelLoading = true;
+    try {
+      let info = null;
+      if (key === "tiny" || key === "scripted") {
+        const boot = makeBootstrapMiniBrain(tokenizer.vocabSize, 91827319);
+        info = await nonTwinEngine.hotSwapTensors(boot.tensors, boot.shapes, "nontwin-partner-1.9m.npz", { isBootstrap: true });
+      } else if (key === "smolvlm") {
+        info = await loadWestSafetensorsRepo(HF_SMOLVLM_REPO, "main", { hfToken, displayLabel: "SmolVLM 256M Instruct" });
+      } else if (key === "smollm2_135m") {
+        info = await loadWestSafetensorsRepo("HuggingFaceTB/SmolLM2-135M-Instruct", "main", { hfToken, displayLabel: "SmolLM2 135M Instruct" });
+      } else if (key === "qwen25_05b") {
+        info = await loadWestSafetensorsRepo("Qwen/Qwen2.5-0.5B-Instruct", "main", { hfToken, displayLabel: "Qwen2.5 0.5B Instruct" });
+      } else if (key === "ht") {
+        const blob = await streamBlobChunked(HF_HT_URL, HF_HT_BYTES, (pct) => {
+          notifyWestModelUpdated(`\u23F3 Streaming West Hair Trigger Lily 85M: ${pct}%\u2026`);
+        }, { label: "West \xB7 Hair Trigger Lily 85M" });
+        info = await loadWestLocalNpz(blob, "west_hair_trigger_lily_85m.npz");
+      } else if (key === "84m") {
+        const blob = await streamBlobChunked(HF_GOLDEN_84M_URL, HF_GOLDEN_84M_BYTES, (pct) => {
+          notifyWestModelUpdated(`\u23F3 Streaming West Gen-2 85.2M: ${pct}%\u2026`);
+        }, { label: "West \xB7 Gen-2 Sawtooth 85.2M" });
+        info = await loadWestLocalNpz(blob, "west_golden_lily_84m.npz");
+      } else if (key === "custom") {
+        const repoSpec = customRepo || (typeof window !== "undefined" && typeof window.prompt === "function" ? window.prompt("Load Hugging Face repo or .npz URL onto WEST Commander (runs independently against East!):", "HuggingFaceTB/SmolLM2-135M-Instruct") : "");
+        if (!repoSpec || !repoSpec.trim()) return null;
+        const parsed = parseCustomHfInput(repoSpec.trim());
+        if (!parsed) throw new Error("Enter owner/repo (e.g. HuggingFaceTB/SmolLM2-135M-Instruct) or a direct .npz URL.");
+        if (parsed.kind === "direct_url") {
+          const blob = await streamBlobChunked(parsed.url, 0, (pct) => {
+            notifyWestModelUpdated(`\u23F3 Streaming West ${parsed.filename}: ${pct}%\u2026`);
+          }, { label: `West \xB7 ${parsed.filename}`, hfToken });
+          info = await loadWestLocalNpz(blob, parsed.filename);
+        } else {
+          info = await loadWestSafetensorsRepo(parsed.repoId, parsed.revision, { hfToken, displayLabel: parsed.repoId.split("/").pop() });
+        }
+      }
+      if (info && key !== "tiny" && key !== "scripted") {
+        await activateWestNonTwinMode();
+      }
+      notifyWestModelUpdated();
+      broadcastSseNamed("game", coordinator.getState());
+      return info;
+    } catch (err) {
+      const msg = String(err?.message || err);
+      notifyWestModelUpdated(`\u26A0\uFE0F West load failed: ${msg}`);
+      showTopLoadProgress({ title: "\u26A0\uFE0F West Model Load Failed", pct: 100, sub: msg, error: true });
+      return null;
+    } finally {
+      westModelLoading = false;
+    }
+  }
+  runtime.loadWestModelByKey = loadWestModelByKey;
+  runtime.loadWestLocalNpz = loadWestLocalNpz;
+  if (typeof window !== "undefined") {
+    window.htLoadWestModel = loadWestModelByKey;
+    window.htLoadWestLocalNpz = loadWestLocalNpz;
+  }
   async function selectHuggingFaceModelByKey(key, opts = {}) {
     const load = selectHuggingFaceModelByKeyNow(key, opts);
     if (key !== "tiny" && key !== "custom" && typeof coordinator.setModelLoading === "function") {
@@ -46357,6 +46690,12 @@ Disconnect from swarm?`)) {
       releaseBootGate?.();
     }
     updateHudPill();
+    const westModelParam = (searchParams.get("west_model") || "").trim();
+    if (westModelParam) {
+      const normWest = /^(smollm|smollm2|135m)$/i.test(westModelParam) ? "smollm2_135m" : /^(qwen|qwen2\.5|0\.5b)$/i.test(westModelParam) ? "qwen25_05b" : /^(ht|lily-ht)$/i.test(westModelParam) ? "ht" : /^(smolvlm|vlm)$/i.test(westModelParam) ? "smolvlm" : null;
+      if (normWest) void loadWestModelByKey(normWest);
+      else if (westModelParam.includes("/")) void loadWestModelByKey("custom", { customRepo: westModelParam });
+    }
   })();
   return runtime;
 }
@@ -46381,6 +46720,7 @@ await window.__KINDERA_BOOT_PROMISE__;
   <div id="lily-thought-cloud-text"></div>
 </div>
 <div id="ht-tactical-overlay" style="display:none;position:fixed;inset:0;pointer-events:none;z-index:24;font:700 10px/1.25 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.04em">
+  <div id="ht-aim-source-pill" role="status" aria-live="polite" style="display:none;position:fixed;top:46px;left:50%;transform:translateX(-50%);padding:4px 10px;border-radius:999px;background:rgba(15,23,42,.92);border:1.5px solid rgba(251,191,36,.72);color:#fde68a;font:700 10px/1.25 ui-monospace,SFMono-Regular,Menlo,monospace;box-shadow:0 6px 20px rgba(0,0,0,.65);white-space:nowrap;max-width:calc(100vw - 28px);overflow:hidden;text-overflow:ellipsis"></div>
   <div id="ht-west-chat-bubble" class="ht-cmd-bubble" aria-live="polite">
     <div class="ht-cb-hdr" style="color:#fdba74">
       <span id="ht-west-bubble-title">⌖ WEST</span>
@@ -46943,10 +47283,10 @@ await window.__KINDERA_BOOT_PROMISE__;
     <div style="font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#38bdf8;margin-bottom:6px">🎥 Camera &amp; Map Viscosity</div>
     <div style="display:flex;align-items:center;gap:8px">
       <label for="ht-cam-viscosity" style="white-space:nowrap">Viscosity</label>
-      <input id="ht-cam-viscosity" type="range" min="0" max="1" step="0.05" value="0.95" aria-label="Camera pan, orbit and zoom viscosity (0 = fast, 1 = heavy precision)" style="flex:1">
-      <span id="ht-cam-viscosity-val" style="min-width:52px;text-align:right">0.95</span>
+      <input id="ht-cam-viscosity" type="range" min="0" max="1" step="0.05" value="0.90" aria-label="Camera pan, orbit and zoom viscosity (0 = fast, 1 = heavy precision)" style="flex:1">
+      <span id="ht-cam-viscosity-val" style="min-width:52px;text-align:right">0.90</span>
     </div>
-    <div style="color:#94a3b8;font-size:10px;margin-top:3px">Higher viscosity slows down map dragging, scroll zoom, and WASD glide with heavier inertia so close-up small units aren't touchy (0.00 = fast sweep, 0.95 = smooth default, 1.00 = precision micro-pan).</div>
+    <div style="color:#94a3b8;font-size:10px;margin-top:3px">Higher viscosity slows down map dragging, scroll zoom, and WASD glide with heavier inertia so close-up small units aren't touchy (0.00 = fast sweep, 0.90 = smooth default, 1.00 = precision micro-pan).</div>
   </div>
   <div id="ht-settings-model-section" style="margin-bottom:10px;padding-bottom:9px;border-bottom:1px solid rgba(148,163,184,.18)">
     <div style="font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#5eead4;margin-bottom:6px">🧠 Model &amp; Simulation Agents</div>
@@ -46968,14 +47308,33 @@ await window.__KINDERA_BOOT_PROMISE__;
         <span id="ht-twin-diff-pill" title="Live Twin vs Non-Twin Elo &amp; Win-Rate Comparison" style="color:#5eead4;font-size:9.5px;font-weight:700">Twin Δ +0 Elo</span>
       </div>
       <select id="ht-opponent-select" aria-label="Select West Commander" style="width:100%;background:rgba(15,23,36,.95);color:#e2e8f0;border:1px solid rgba(94,234,212,.36);border-radius:6px;padding:4px 7px;font:600 10.5px ui-monospace,Menlo,monospace;cursor:pointer">
-        <optgroup label="⌖ West AI">
-          <option value="twin">⌖ West (Active Model Weights)</option>
+        <optgroup label="⌖ West AI (Shared Weights)">
+          <option value="twin">⌖ West (Same Model as East — Shared Worker)</option>
         </optgroup>
-        <optgroup label="🤝 Co-op &amp; Independent">
-          <option value="nontwin_llm">🤖 West (Independent 85M)</option>
+        <optgroup label="⚔️ LLM vs. Different LLM &amp; Co-op">
+          <option value="nontwin_llm">🤖 West (Independent LLM — Separate Worker)</option>
           <option value="human">👤 Human Commander (West)</option>
         </optgroup>
       </select>
+      <div id="ht-west-model-box" style="margin-top:4px;padding:6px 7px;border-radius:7px;background:rgba(30,20,12,.52);border:1px solid rgba(251,146,60,.38);display:flex;flex-direction:column;gap:4px">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+          <label for="ht-west-model-select" style="color:#fdba74;font-size:9.5px;font-weight:700">⚔️ WEST MODEL (LLM vs LLM):</label>
+          <span style="color:#94a3b8;font-size:9px">Faster LLM fires faster!</span>
+        </div>
+        <select id="ht-west-model-select" aria-label="Select Independent West LLM Model" style="width:100%;background:rgba(15,23,36,.95);color:#ffedd5;border:1px solid rgba(251,146,60,.45);border-radius:6px;padding:4px 6px;font:600 10px ui-monospace,Menlo,monospace;cursor:pointer">
+          <option value="__same">⌖ Mirror East Model (Twin Mode)</option>
+          <option value="smollm2_135m">⚡ SmolLM2 135M Instruct (hf2sel · Fast Text)</option>
+          <option value="smolvlm">🧬 SmolVLM 256M Instruct (hf2sel · Vision+Text)</option>
+          <option value="ht">🎯 Hair Trigger Lily 85M (SFT v4 · Ultra-Fast)</option>
+          <option value="qwen25_05b">🧠 Qwen2.5 0.5B Instruct (hf2sel · Heavy 494M)</option>
+          <option value="84m">🤗 Gen-2 Sawtooth 85.2M</option>
+          <option value="custom">🔗 Custom HF Repo / URL for West…</option>
+          <option value="__local_west">📂 Load Local .npz File for West…</option>
+          <option value="scripted">🤖 Scripted Reference Baseline (No West LLM)</option>
+        </select>
+        <input id="ht-west-npz-input" type="file" accept=".npz" style="display:none" />
+        <div id="ht-west-model-status" style="font-size:9.5px;color:#94a3b8;line-height:1.3;word-break:break-word">Pick any West model above to pit two different LLMs head-to-head in real time.</div>
+      </div>
       <label for="ht-east-select" style="color:#94a3b8;font-size:10px;font-weight:700;margin-top:3px">EAST COMMANDER:</label>
       <select id="ht-east-select" aria-label="Who commands East" style="width:100%;background:rgba(15,23,36,.95);color:#e2e8f0;border:1px solid rgba(94,234,212,.36);border-radius:6px;padding:4px 7px;font:600 10.5px ui-monospace,Menlo,monospace;cursor:pointer">
         <option value="lily">⌖ East (Active Model)</option>
@@ -47052,9 +47411,9 @@ await window.__KINDERA_BOOT_PROMISE__;
       <span style="font-size:10.5px;font-weight:600;color:#e2e8f0">〰️ Opt-In NURBS Terrain Surface (C² Bicubic)</span>
       <input id="ht-nurbs-terrain-chk" type="checkbox" aria-label="Opt-In Bicubic NURBS Terrain Surface" style="accent-color:#38bdf8;cursor:pointer;margin:0;width:15px;height:15px" />
     </label>
-    <label title="Opt-in Continuous Real-Time RTS ('Go Ham' mode): lifts discrete turn lockstep so both commanders fire, build, and maneuver simultaneously on real-time cooldowns (3.2 s command cooldown, 8 s economy pulse, unlimited first-person walking) using the exact same single rulebook!" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 8px;margin-bottom:6px;border-radius:7px;background:rgba(14,34,52,.48);border:1px solid rgba(148,163,184,.28);cursor:pointer;user-select:none">
+    <label title="Continuous Real-Time RTS ('Go Ham' mode, default): lifts discrete turn lockstep so both commanders fire, build, and maneuver simultaneously on real-time cooldowns (3.2 s command cooldown, 8 s economy pulse, unlimited first-person walking) — faster models think and fire more often!" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 8px;margin-bottom:6px;border-radius:7px;background:rgba(14,34,52,.48);border:1px solid rgba(148,163,184,.28);cursor:pointer;user-select:none">
       <span style="font-size:10.5px;font-weight:600;color:#e2e8f0">⚡ Continuous Real-Time RTS Mode (Go Ham)</span>
-      <input id="ht-realtime-rts-chk" type="checkbox" aria-label="Opt-In Continuous Real-Time RTS Mode" style="accent-color:#f4f4f5;cursor:pointer;margin:0;width:15px;height:15px" />
+      <input id="ht-realtime-rts-chk" type="checkbox" checked aria-label="Continuous Real-Time RTS Mode (Go Ham)" style="accent-color:#f4f4f5;cursor:pointer;margin:0;width:15px;height:15px" />
     </label>
     <div title="Purely visual day/night lighting for the 3D world (sun & moon, sky, fog, ocean tint, glowing city lights). Never affects game rules or outcomes." style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:5px 8px;margin-bottom:6px;border-radius:7px;background:rgba(14,34,52,.48);border:1px solid rgba(148,163,184,.28)">
       <label style="display:flex;align-items:center;gap:6px;cursor:pointer;user-select:none;font-size:10.5px;font-weight:600;color:#e2e8f0">
@@ -47667,14 +48026,14 @@ orbitControls.zoomSpeed = 0.75;
 orbitControls.minDistance = 0.30;
 orbitControls.maxDistance = 320.0;
 orbitControls.target.set(0, 0, 0);
-const HT_DEFAULT_CAM_VISCOSITY = 0.95;
-const HT_CAM_VISCOSITY_STORAGE_KEY = "ht_cam_viscosity_v2";
+const HT_DEFAULT_CAM_VISCOSITY = 0.90;
+const HT_CAM_VISCOSITY_STORAGE_KEY = "ht_cam_viscosity_v3";
 let htCamViscosity = (() => {
   const raw = typeof localStorage !== "undefined" ? Number.parseFloat(localStorage.getItem(HT_CAM_VISCOSITY_STORAGE_KEY)) : NaN;
   return Number.isFinite(raw) ? Math.max(0, Math.min(1, raw)) : HT_DEFAULT_CAM_VISCOSITY;
 })();
 function htCamViscositySpeedMult(v = htCamViscosity) {
-  // v = 0 -> 1.15x (fast sweep), v = 0.95 (default) -> 0.14x (calm precision), v = 1 -> 0.08x (heavy micro-pan)
+  // v = 0 -> 1.15x (fast sweep), v = 0.90 (default) -> 0.19x (calm precision), v = 1 -> 0.08x (heavy micro-pan)
   return 1.15 * Math.pow(1 - Math.max(0, Math.min(1, v)) * 0.84, 1.4);
 }
 function applyHairTriggerCameraViscosity(nextV = htCamViscosity) {
@@ -49813,26 +50172,35 @@ function synthesizeProceduralTerrainMaps(biome, seed) {
 const htSky = {
   horizon: { value: new THREE.Color(0.4, 0.6, 0.75) }, top: { value: new THREE.Color(0.02, 0.08, 0.2) },
   glow: { value: new THREE.Color(0.2, 0.1, 0.03) }, cover: { value: 0.5 }, aurora: { value: 0.0 },
-  time: { value: 0.0 }, day: { value: 1.0 }, warm: { value: 0.0 },
+  time: { value: 0.0 }, day: { value: 1.0 }, warm: { value: 0.0 }, wind: { value: new THREE.Vector2(3.5, 1.2) },
 };
+let hmCloudDeckGroup = null;
 function htInstallShaderSky(mat) {
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, {
       uSkyHor: htSky.horizon, uSkyTop: htSky.top, uSkyGlow: htSky.glow, uSkyCover: htSky.cover, uSkyAurora: htSky.aurora,
-      uSkyTime: htSky.time, uSkyDay: htSky.day, uSkyWarm: htSky.warm, uHtSunDirW: htOcc.sunDir,
+      uSkyTime: htSky.time, uSkyDay: htSky.day, uSkyWarm: htSky.warm, uSkyWind: htSky.wind, uHtSunDirW: htOcc.sunDir,
     });
     sh.vertexShader = "varying vec3 vSkyDir;\n" + sh.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\n  vSkyDir = position;");
     sh.fragmentShader = `
 varying vec3 vSkyDir;
 uniform vec3 uSkyHor; uniform vec3 uSkyTop; uniform vec3 uSkyGlow; uniform vec3 uHtSunDirW;
 uniform float uSkyCover; uniform float uSkyAurora; uniform float uSkyTime; uniform float uSkyDay; uniform float uSkyWarm;
+uniform vec2 uSkyWind;
 float skHash(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
 float skNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
   return mix(mix(skHash(i), skHash(i + vec2(1.0, 0.0)), f.x), mix(skHash(i + vec2(0.0, 1.0)), skHash(i + vec2(1.0, 1.0)), f.x), f.y); }
 float skFbm(vec2 p) { float a = 0.5, s = 0.0; mat2 m = mat2(1.6, 1.2, -1.2, 1.6);
   for (int i = 0; i < 6; i++) { s += a * skNoise(p); p = m * p + 7.3; a *= 0.5; } return s; }
-float skCloud(vec2 p) { vec2 w = vec2(skNoise(p * 0.7 + 3.1), skNoise(p * 0.7 + 9.7)) - 0.5;
-  float d = skFbm(p + w * 0.9); return smoothstep(0.80 - 0.52 * uSkyCover, 1.06 - 0.44 * uSkyCover, d); }
+// Billowy cumulus density: blend regular FBM with inverted-ridge billow lobes so clouds have crisp silver-lined cauliflower tops!
+float skCloud(vec2 p) {
+  vec2 w = vec2(skNoise(p * 0.68 + 3.1), skNoise(p * 0.68 + 9.7)) - 0.5;
+  vec2 q = p + w * 0.88;
+  float f = skFbm(q);
+  float billow = 1.0 - abs(skNoise(q * 2.15 + 5.4) * 2.0 - 1.0);
+  float d = f * 0.84 + billow * 0.24;
+  return smoothstep(0.74 - 0.54 * uSkyCover, 1.02 - 0.42 * uSkyCover, d);
+}
 vec3 htSkyColor(vec3 d) {
   float e = max(d.y, 0.0);
   vec3 sunD = normalize(uHtSunDirW);
@@ -49843,21 +50211,23 @@ vec3 htSkyColor(vec3 d) {
   vec3 scat = mix(uSkyGlow, vec3(1.0, 0.42, 0.14), 0.75 * uSkyWarm);
   col += scat * uSkyDay * (0.55 * pow(mu, 5.0) + 0.9 * pow(mu, 40.0)) * (0.55 + 0.9 * lowSun);
   col += vec3(1.0, 0.38, 0.12) * uSkyWarm * 0.34 * exp(-e * 6.0) * (0.35 + 0.65 * mu);
-  if (d.y > 0.012) {
-    vec2 p = d.xz / (d.y + 0.10) * 1.15 + uSkyTime * vec2(0.0045, 0.0016);
+  if (d.y > 0.008) {
+    vec2 windDrift = clamp(uSkyWind, vec2(-18.0), vec2(18.0)) * 0.0014 + vec2(0.0032, 0.0011);
+    vec2 p = d.xz / (d.y + 0.085) * 1.12 + uSkyTime * windDrift;
     float c = skCloud(p);
     if (c > 0.001) {
-      float toward = skCloud(p + normalize(sunD.xz + 1e-4) * 0.16);           // thicker toward the sun = shaded here
-      float lit = clamp(0.78 - 0.62 * toward + 0.30 * (1.0 - c), 0.0, 1.0);
-      vec3 bright = mix(uSkyHor * 1.25 + 0.16, vec3(1.0, 0.66, 0.42), 0.65 * uSkyWarm);
-      vec3 dark = mix(uSkyHor, uSkyTop, 0.35) * 0.74;
-      vec3 cc = mix(dark, bright, lit) + scat * uSkyDay * pow(mu, 12.0) * (1.0 - c) * 1.4;
-      float fade = smoothstep(0.012, 0.20, d.y);
-      col = mix(col, cc, c * fade * 0.90);
+      float toward = skCloud(p + normalize(sunD.xz + 1e-4) * 0.18);           // thicker toward the sun = shaded here
+      float lit = clamp(0.84 - 0.66 * toward + 0.34 * (1.0 - c), 0.0, 1.0);
+      vec3 bright = mix(vec3(0.95, 0.97, 1.0) * (0.55 + 0.55 * uSkyDay) + uSkyHor * 0.30, vec3(1.0, 0.68, 0.40), 0.68 * uSkyWarm);
+      vec3 dark = mix(uSkyHor * 0.68, uSkyTop * 0.92, 0.42) * (0.42 + 0.58 * uSkyDay);
+      float silverRim = pow(mu, 7.0) * (1.0 - c * 0.72) * 1.55;
+      vec3 cc = mix(dark, bright, lit) + (scat + vec3(0.35, 0.32, 0.28) * uSkyDay) * silverRim;
+      float fade = smoothstep(0.008, 0.16, d.y);
+      col = mix(col, cc, clamp(c * fade * 0.96, 0.0, 0.97));
     }
-    // high thin cirrus
-    float ci = skFbm(vec2(p.x * 0.35, p.y * 1.5) + 21.0);
-    col = mix(col, uSkyHor * 1.15 + 0.10, smoothstep(0.52, 0.86, ci) * 0.28 * smoothstep(0.08, 0.4, d.y) * (1.0 - c));
+    // High-altitude windswept cirrus streaks
+    float ci = skFbm(vec2(p.x * 0.32, p.y * 1.45) + 21.0 - uSkyTime * windDrift * 0.35);
+    col = mix(col, mix(uSkyHor * 1.18 + 0.14, vec3(1.0, 0.74, 0.52), 0.55 * uSkyWarm), smoothstep(0.48, 0.84, ci) * 0.34 * smoothstep(0.06, 0.38, d.y) * (1.0 - c * 0.85));
     if (uSkyAurora > 0.5 && uSkyDay < 0.98) {
       float a = atan(d.z, d.x), n = skNoise(vec2(a * 3.0, uSkyTime * 0.02));
       float band = pow(max(0.0, sin(a * 5.0 + n * 5.0 + uSkyTime * 0.03)), 3.0) * smoothstep(0.12, 0.3, d.y) * (1.0 - smoothstep(0.35, 0.8, d.y));
@@ -49868,7 +50238,122 @@ vec3 htSkyColor(vec3 d) {
 }
 ` + sh.fragmentShader.replace("#include <map_fragment>", "diffuseColor.rgb *= htSkyColor(normalize(vSkyDir));");
   };
-  mat.customProgramCacheKey = () => "ht-shader-sky-v1";
+  mat.customProgramCacheKey = () => "ht-shader-sky-v2";
+}
+
+// True 3D World-Space Volumetric Cumulus Cloud Deck (340 m & 470 m MSL)!
+// Gives real spatial parallax from the Wide island camera, lets the FPV drone fly right under/through/above clouds,
+// and drifted continuously by the live SEL wind vector field!
+function buildVolumetricCloudDeckGroup() {
+  const grp = new THREE.Group();
+  grp.name = "ht-volumetric-cloud-deck";
+  const layers = IS_QUEST_OR_XR_HEADSET
+    ? [{ y: 365.0, span: 11200.0, scale: 0.00072, seedOff: 0.0, opacity: 0.78 }]
+    : [
+        { y: 345.0, span: 12400.0, scale: 0.00074, seedOff: 0.0, opacity: 0.88 },
+        { y: 475.0, span: 13600.0, scale: 0.00056, seedOff: 19.7, opacity: 0.68 },
+      ];
+  for (let li = 0; li < layers.length; li++) {
+    const L = layers[li];
+    const geo = new THREE.PlaneGeometry(L.span, L.span, 1, 1);
+    geo.rotateX(-Math.PI / 2);
+    const mat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      depthTest: true,
+      side: THREE.DoubleSide,
+      uniforms: {
+        uSkyHor: htSky.horizon,
+        uSkyTop: htSky.top,
+        uSkyGlow: htSky.glow,
+        uSkyCover: htSky.cover,
+        uSkyTime: htSky.time,
+        uSkyDay: htSky.day,
+        uSkyWarm: htSky.warm,
+        uSkyWind: htSky.wind,
+        uHtSunDirW: htOcc.sunDir,
+        uLayerScale: { value: L.scale },
+        uSeedOff: { value: L.seedOff },
+        uLayerOpacity: { value: L.opacity },
+      },
+      vertexShader: `
+        varying vec3 vCloudWPos;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vCloudWPos = wp.xyz;
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        varying vec3 vCloudWPos;
+        uniform vec3 uSkyHor; uniform vec3 uSkyTop; uniform vec3 uSkyGlow; uniform vec3 uHtSunDirW;
+        uniform float uSkyCover; uniform float uSkyTime; uniform float uSkyDay; uniform float uSkyWarm;
+        uniform vec2 uSkyWind; uniform float uLayerScale; uniform float uSeedOff; uniform float uLayerOpacity;
+        float clHash(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
+        float clNoise(vec2 p) {
+          vec2 i = floor(p), f = fract(p);
+          f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+          return mix(mix(clHash(i), clHash(i + vec2(1.0, 0.0)), f.x),
+                     mix(clHash(i + vec2(0.0, 1.0)), clHash(i + vec2(1.0, 1.0)), f.x), f.y);
+        }
+        float clFbm(vec2 p) {
+          float a = 0.52, s = 0.0;
+          const mat2 m = mat2(1.6, 1.2, -1.2, 1.6);
+          for (int i = 0; i < ${IS_QUEST_OR_XR_HEADSET ? 3 : 5}; i++) {
+            s += a * clNoise(p);
+            p = m * p + 5.7;
+            a *= 0.5;
+          }
+          return s;
+        }
+        float clDensity(vec2 uv) {
+          vec2 warp = vec2(clNoise(uv * 0.75 + 2.3), clNoise(uv * 0.75 + 8.9)) - 0.5;
+          vec2 q = uv + warp * 0.72;
+          float base = clFbm(q);
+          float puff = 1.0 - abs(clNoise(q * 2.4 + 4.1) * 2.0 - 1.0);
+          float d = base * 0.82 + puff * 0.25;
+          return smoothstep(0.68 - 0.48 * uSkyCover, 0.98 - 0.36 * uSkyCover, d);
+        }
+        void main() {
+          float rHoriz = length(vCloudWPos.xz);
+          float edgeFade = 1.0 - smoothstep(3200.0, 5600.0, rHoriz);
+          if (edgeFade <= 0.005) discard;
+          // Soft camera-proximity fade so flying the FPV drone straight through a cloud bank feels silky with zero hard clip plane!
+          float camDist = length(cameraPosition - vCloudWPos);
+          float nearFade = smoothstep(8.0, 58.0, camDist);
+          vec2 driftMeters = clamp(uSkyWind, vec2(-18.0), vec2(18.0)) * (uSkyTime * 4.2) + vec2(uSkyTime * 9.5, uSkyTime * 3.4);
+          vec2 uv = (vCloudWPos.xz - driftMeters) * uLayerScale + vec2(uSeedOff, uSeedOff * 0.63);
+          float dens = clDensity(uv);
+          float alpha = dens * edgeFade * nearFade * uLayerOpacity;
+          if (alpha < 0.012) discard;
+
+          vec3 sunD = normalize(uHtSunDirW);
+          vec3 viewDir = normalize(vCloudWPos - cameraPosition);
+          float mu = max(dot(viewDir, sunD), 0.0);
+          // Self-shadow step toward the sun + bright top when viewed from above in Wide/UAV camera vs dark belly from below!
+          float sunOcc = clDensity(uv + normalize(sunD.xz + vec2(1e-4)) * 0.20);
+          float fromAbove = smoothstep(-0.15, 0.25, cameraPosition.y - vCloudWPos.y);
+          float lit = clamp(0.76 - 0.62 * sunOcc + 0.26 * (1.0 - dens) + 0.24 * fromAbove, 0.0, 1.0);
+
+          vec3 topWhite = mix(vec3(0.97, 0.98, 1.0) * (0.48 + 0.56 * uSkyDay) + uSkyHor * 0.24, vec3(1.0, 0.66, 0.38), 0.72 * uSkyWarm);
+          vec3 bellyShade = mix(uSkyHor * 0.62, uSkyTop * 0.88, 0.44) * (0.38 + 0.62 * uSkyDay);
+          vec3 scat = mix(uSkyGlow, vec3(1.0, 0.44, 0.16), 0.75 * uSkyWarm);
+          float silver = pow(mu, 6.0) * (1.0 - dens * 0.65) * 1.45 * uSkyDay;
+          vec3 col = mix(bellyShade, topWhite, lit) + (scat + vec3(0.32, 0.30, 0.26) * uSkyDay) * silver;
+          // Gently blend distant cloud fringes into horizon haze
+          float distFog = 1.0 - exp(-pow(camDist * 0.00014, 1.55));
+          col = mix(col, uSkyHor * (0.45 + 0.55 * uSkyDay), clamp(distFog, 0.0, 0.82));
+          gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.92));
+        }
+      `,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.y = L.y;
+    mesh.renderOrder = 3 + li;
+    mesh.frustumCulled = false;
+    grp.add(mesh);
+  }
+  return grp;
 }
 
 function synthesizeProceduralSkyboxTexture(biome, seed) {
@@ -51274,7 +51759,7 @@ function applyActiveBiomeAtmosphere() {
     htSky.horizon.value.setRGB(...bStyle.skyHorizon.map((c) => Math.pow(c, 0.86)), THREE.SRGBColorSpace);
     htSky.top.value.setRGB(...bStyle.skyTop.map((c) => Math.pow(c, 0.80)), THREE.SRGBColorSpace);
     htSky.glow.value.setRGB(...bStyle.skyGlow.map((c) => Math.pow(c, 0.86)), THREE.SRGBColorSpace);
-    htSky.cover.value = { beach: 0.50, desert: 0.36, jungle: 0.62, volcanic: 0.58, arctic: 0.50, martian: 0.34 }[htTerrainParams.biome] ?? 0.5;
+    htSky.cover.value = { beach: 0.58, desert: 0.42, jungle: 0.68, volcanic: 0.62, arctic: 0.56, martian: 0.40 }[htTerrainParams.biome] ?? 0.55;
     htSky.aurora.value = htTerrainParams.biome === "arctic" ? 1.0 : 0.0;
     hmSkyDomeMesh.material.vertexColors = false;
     hmSkyDomeMesh.material.color.setHex(0xffffff);
@@ -52045,6 +52530,13 @@ function ensureHeightMap3DRoomMounted() {
   hmRoomGroup.add(hmHorizonMountainsGroup);
   window._hmHorizonMountainsGroup = hmHorizonMountainsGroup;
 
+  // 1c. True 3D World-Space Volumetric Cumulus Cloud Deck (345m & 475m MSL, wind-drifted, fly-through with FPV Drone!)
+  if (!renderer.isHeadlessStub) {
+    hmCloudDeckGroup = buildVolumetricCloudDeckGroup();
+    hmRoomGroup.add(hmCloudDeckGroup);
+    window._hmCloudDeckGroup = hmCloudDeckGroup;
+  }
+
   // Dedicated wide-area directional lighting across the 2,800m x 2,400m sub-continental landmass
   const valleySun = new THREE.DirectionalLight(0xffb48a, 1.92);
   valleySun.position.set(-640, 420, -340);
@@ -52109,6 +52601,8 @@ function ensureHeightMap3DRoomMounted() {
   const hmTerrainRockB = { value: new THREE.Color().setRGB(...htRock[1], THREE.SRGBColorSpace) };
   hmTerrainMat.userData.htRockA = hmTerrainRockA;
   hmTerrainMat.userData.htRockB = hmTerrainRockB;
+  const hmTerrainWindUniform = htSky.wind;
+  const hmTerrainCloudCoverUniform = htSky.cover;
   if (!renderer.isHeadlessStub) {
     hmTerrainMat.onBeforeCompile = (sh) => {
       sh.uniforms.uHtRockA = hmTerrainRockA;
@@ -52119,6 +52613,8 @@ function ensureHeightMap3DRoomMounted() {
       sh.uniforms.uHtSeaTime = hmTerrainTimeUniform;
       sh.uniforms.uHtShallowCol = hmTerrainShallowUniform;
       sh.uniforms.uHtDeepCol = hmTerrainDeepUniform;
+      sh.uniforms.uHtCloudWind = hmTerrainWindUniform;
+      sh.uniforms.uHtCloudCover = hmTerrainCloudCoverUniform;
       sh.vertexShader = "varying vec3 vHtWPos;\nvarying vec3 vHtWNrm;\n" + sh.vertexShader.replace(
         "#include <worldpos_vertex>",
         `#include <worldpos_vertex>
@@ -52130,6 +52626,8 @@ uniform float uHtSeaLevel;
 uniform float uHtSeaTime;
 uniform vec3 uHtShallowCol;
 uniform vec3 uHtDeepCol;
+uniform vec2 uHtCloudWind;
+uniform float uHtCloudCover;
 varying vec3 vHtWPos;
 varying vec3 vHtWNrm;
 uniform vec3 uHtRockA;
@@ -52273,7 +52771,7 @@ float htTrDetailH(vec2 wp, float slope, float biome, float wMed, float wFine, fl
           // At close range (< 25 m), override the blocky 21 cm canvas bumpMap with crisp world-space micro-normals!
           normal = normalize(mix(normal, normalize((viewMatrix * vec4(wN, 0.0)).xyz), clamp(htNearMed * 0.94, 0.0, 0.96)));
         }`)
-        .replace("#include <lights_fragment_begin>", htOccLightsChunk("htOccSun(vHtWPos, normalize(vHtWNrm))"))
+        .replace("#include <lights_fragment_begin>", htOccLightsChunk("htOccSun(vHtWPos, normalize(vHtWNrm)) * mix(1.0, 0.56, smoothstep(0.56 - 0.24 * uHtCloudCover, 0.78 - 0.20 * uHtCloudCover, htTrFbm((vHtWPos.xz - (clamp(uHtCloudWind, vec2(-18.0), vec2(18.0)) * (uHtSeaTime * 4.2) + vec2(uHtSeaTime * 9.5, uHtSeaTime * 3.4)) - uHtSunDirW.xz / max(0.18, uHtSunDirW.y) * max(0.0, 345.0 - vHtWPos.y)) * 0.00074)))"))
         .replace("#include <aomap_fragment>", `#include <aomap_fragment>
         {
           float htAo = htOccAO(vHtWPos);
@@ -56530,12 +57028,47 @@ function applyHairTriggerBoard(board, curPlayer = "sam") {
   hmWorldAgentTarget.lilySilos = Array.isArray(board.lily_silos) ? board.lily_silos.filter((x) => x && x.state === "online").length : undefined;
   syncHairTriggerEconomyHud();
 
-  // Show the aim the game engine actually used for the last shot (no per-update GPU re-solve + synchronous readPixels stall).
+  // Show the aim the game engine actually used for the last shot, making it 100% unmistakable whether
+  // the default SEL ballistic solver aimed the barrel or the commander/LLM supplied explicit firing angles!
   {
     const la = board.last_aim;
+    const isDirectAngles = la && la.aimSource === "explicit_angles";
+    const shooterLbl = la ? (la.shooter === "twin" ? "West" : "East") : "";
+    const cmdSrc = la?.commanderSource || "llm";
+    const cmdPrefix = cmdSrc === "scripted_reference"
+      ? "🤖 NO LLM (Scripted Ref)"
+      : (cmdSrc === "bootstrap_ranker"
+          ? "🪶 NO LLM (1.9M Ranker)"
+          : (cmdSrc === "human" ? "👤 Human" : `🧠 ${shooterLbl} LLM`));
     hmLastGpuAimSummary = la && la.el !== undefined
-      ? `Last SEL argmin shot (${la.shooter === "twin" ? "West" : "East"}): elev ${Number(la.el).toFixed(1)}° · az ${Number(la.az).toFixed(1)}° · ${Number(la.speed).toFixed(0)} m/s`
-      : "SEL argmin solver idle";
+      ? (isDirectAngles
+          ? `🎯 DIRECT BARREL AIM (${cmdPrefix}, NO SOLVER): elev ${Number(la.el).toFixed(1)}° · az ${Number(la.az).toFixed(1)}° · ${Number(la.speed).toFixed(0)} m/s`
+          : `🧮 AUTO-AIM SOLVER (${cmdPrefix} picked [${la.actionKind || "fire"}], default SEL solver aimed): elev ${Number(la.el).toFixed(1)}° · az ${Number(la.az).toFixed(1)}° · ${Number(la.speed).toFixed(0)} m/s`)
+      : "🧮 Ballistic solver idle (no shot fired yet)";
+    const aimPillEl = document.getElementById("ht-aim-source-pill");
+    if (aimPillEl) {
+      if (la && la.el !== undefined) {
+        aimPillEl.style.display = "block";
+        if (isDirectAngles) {
+          aimPillEl.textContent = `🎯 DIRECT AIM (NO SOLVER) · ${cmdPrefix} aimed el ${Number(la.el).toFixed(1)}° · az ${Number(la.az).toFixed(1)}° · ${Number(la.speed).toFixed(0)} m/s`;
+          aimPillEl.style.borderColor = "rgba(52,211,153,.82)";
+          aimPillEl.style.color = "#a7f3d0";
+          aimPillEl.style.background = "rgba(6,46,38,.90)";
+        } else if (cmdSrc === "scripted_reference" || cmdSrc === "bootstrap_ranker") {
+          aimPillEl.textContent = `${cmdPrefix} + 🧮 DEFAULT SEL SOLVER · el ${Number(la.el).toFixed(1)}° · az ${Number(la.az).toFixed(1)}° · ${Number(la.speed).toFixed(0)} m/s`;
+          aimPillEl.style.borderColor = "rgba(248,113,113,.78)";
+          aimPillEl.style.color = "#fecaca";
+          aimPillEl.style.background = "rgba(69,10,10,.88)";
+        } else {
+          aimPillEl.textContent = `🧮 DEFAULT SOLVER AIM · ${shooterLbl} LLM chose [${String(la.actionKind || "fire").toUpperCase()}] target only — SEL solver aimed el ${Number(la.el).toFixed(1)}° · az ${Number(la.az).toFixed(1)}° · ${Number(la.speed).toFixed(0)} m/s`;
+          aimPillEl.style.borderColor = "rgba(251,191,36,.78)";
+          aimPillEl.style.color = "#fde68a";
+          aimPillEl.style.background = "rgba(30,22,8,.90)";
+        }
+      } else {
+        aimPillEl.style.display = "none";
+      }
+    }
     const mw = Array.isArray(board.mid_wind) ? board.mid_wind : [w0, 0, wz0];
     const dipBadge = String(board.diplomatic_badge || `DEFCON ${board.defcon ?? 2}`);
     const bannerEl = document.getElementById("ht-gpu-banner");
@@ -56932,12 +57465,28 @@ function captureLilyFirstPersonRetina(forceBoth = false) {
           fetch("/vision/frame", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ image: fr.result }),
+            body: JSON.stringify({ image: fr.result, side: "east" }),
           }).catch(() => {});
         }
       };
       fr.readAsDataURL(blob);
     }, "image/jpeg", 0.78);
+    if (doWest && westEyeCv && typeof westEyeCv.toBlob === "function") {
+      westEyeCv.toBlob((wBlob) => {
+        if (!wBlob) return;
+        const wFr = new FileReader();
+        wFr.onloadend = () => {
+          if (typeof wFr.result === "string") {
+            fetch("/vision/frame", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ image: wFr.result, side: "west" }),
+            }).catch(() => {});
+          }
+        };
+        wFr.readAsDataURL(wBlob);
+      }, "image/jpeg", 0.78);
+    }
   }
 }
 
@@ -57803,7 +58352,7 @@ for (const r of document.querySelectorAll('input[name="ht-vision-mode"]')) {
   show();
   apply();
 })();
-// Camera Viscosity slider (Settings): 0 = fast/light, 0.95 = smooth default, 1 = heavy viscous precision.
+// Camera Viscosity slider (Settings): 0 = fast/light, 0.90 = smooth default, 1 = heavy viscous precision.
 // Persisted in localStorage (HT_CAM_VISCOSITY_STORAGE_KEY) so users can dial in their exact map drag & zoom feel.
 (() => {
   const sl = document.getElementById("ht-cam-viscosity");
@@ -60119,7 +60668,7 @@ function setWorkspaceView(view) {
   }
   const realtimeRtsChk = document.getElementById("ht-realtime-rts-chk");
   const realtimePillBtn = document.getElementById("ht-realtime-pill-btn");
-  let htRealtimeRts = (() => { try { return localStorage.getItem("ht_realtime_rts") === "1"; } catch { return false; } })();
+  let htRealtimeRts = (() => { try { return localStorage.getItem("ht_realtime_rts_v2") !== "0"; } catch { return true; } })();
   const syncRealtimeUi = (on) => {
     htRealtimeRts = Boolean(on);
     if (realtimeRtsChk) realtimeRtsChk.checked = htRealtimeRts;
@@ -60133,7 +60682,10 @@ function setWorkspaceView(view) {
   syncRealtimeUi(htRealtimeRts);
   window.htSetRealtimeRts = async (on) => {
     syncRealtimeUi(on);
-    try { localStorage.setItem("ht_realtime_rts", htRealtimeRts ? "1" : "0"); } catch {}
+    try {
+      localStorage.setItem("ht_realtime_rts_v2", htRealtimeRts ? "1" : "0");
+      localStorage.setItem("ht_realtime_rts", htRealtimeRts ? "1" : "0");
+    } catch {}
     try {
       const r = await fetch("/game/action", {
         method: "POST",
@@ -60146,6 +60698,11 @@ function setWorkspaceView(view) {
   };
   realtimeRtsChk?.addEventListener("change", () => { void window.htSetRealtimeRts(realtimeRtsChk.checked); });
   realtimePillBtn?.addEventListener("click", (ev) => { ev.stopPropagation(); void window.htSetRealtimeRts(!htRealtimeRts); });
+  if (htRealtimeRts) {
+    setTimeout(() => {
+      if (htRealtimeRts) void window.htSetRealtimeRts(true);
+    }, 120);
+  }
   const buildingTexChk = document.getElementById("ht-building-tex-chk");
   if (buildingTexChk) {
     buildingTexChk.checked = htUseBuildingTextures;
@@ -60285,7 +60842,49 @@ function setWorkspaceView(view) {
   };
 
   oppSel?.addEventListener("change", (ev) => {
-    void applyHtOpponentSelection(ev.target.value);
+    const v = ev.target.value;
+    const westSel = document.getElementById("ht-west-model-select");
+    if (v === "twin" && westSel) westSel.value = "__same";
+    void applyHtOpponentSelection(v);
+  });
+
+  const westModelSel = document.getElementById("ht-west-model-select");
+  const westNpzInp = document.getElementById("ht-west-npz-input");
+  for (const evtName of ["click", "mousedown", "mouseup", "pointerdown", "pointerup", "touchstart", "keydown"]) {
+    westModelSel?.addEventListener(evtName, (ev) => ev.stopPropagation());
+  }
+  westModelSel?.addEventListener("change", async (ev) => {
+    const val = ev.target.value;
+    if (val === "__same") {
+      if (oppSel) oppSel.value = "twin";
+      await applyHtOpponentSelection("twin");
+      return;
+    }
+    if (val === "__local_west") {
+      westNpzInp?.click();
+      return;
+    }
+    if (oppSel && oppSel.value !== "nontwin_llm") {
+      oppSel.value = "nontwin_llm";
+      await applyHtOpponentSelection("nontwin_llm");
+    }
+    if (typeof window.htLoadWestModel === "function") {
+      await window.htLoadWestModel(val);
+    } else {
+      await fetch("/model/west", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ key: val }),
+      }).catch(() => {});
+    }
+  });
+  westNpzInp?.addEventListener("change", async (ev) => {
+    const f = ev.target.files?.[0];
+    if (f && typeof window.htLoadWestLocalNpz === "function") {
+      if (oppSel) oppSel.value = "nontwin_llm";
+      await window.htLoadWestLocalNpz(f, f.name);
+    }
+    if (westNpzInp) westNpzInp.value = "";
   });
 
   eastSel?.addEventListener("change", async (ev) => {
@@ -62539,9 +63138,15 @@ function renderArenaState(st) {
       // Whole history, so the last order of each side stays visible after a new round opens.
       const rawTr = Array.isArray(st.historyTranscript) && st.historyTranscript.length ? st.historyTranscript : (Array.isArray(st.transcript) ? st.transcript : []);
       const wTitleEl = document.getElementById("ht-west-bubble-title");
-      if (wTitleEl) wTitleEl.textContent = htSideLabels.west.bubble;
+      if (wTitleEl) {
+        const wMod = b.west_model_label && b.west_model_label !== "Human" ? ` · ${b.west_model_label}` : "";
+        wTitleEl.textContent = `${htSideLabels.west.bubble}${wMod}`;
+      }
       const eTitleEl = document.getElementById("ht-east-bubble-title");
-      if (eTitleEl) eTitleEl.textContent = htSideLabels.east.bubble;
+      if (eTitleEl) {
+        const eMod = b.east_model_label && b.east_model_label !== "Human" ? ` · ${b.east_model_label}` : "";
+        eTitleEl.textContent = `${htSideLabels.east.bubble}${eMod}`;
+      }
       let lastWest = null, lastWestRef = "";
       let lastEast = null, lastEastRef = "";
       for (let i = 0; i < rawTr.length; i++) {
@@ -62567,22 +63172,36 @@ function renderArenaState(st) {
         const mTag = s.match(/^(.*?)\s*\[([^\]]+)\]\s*$/);
         return mTag ? { clean: mTag[1].trim() || s, bracket: mTag[2].trim() } : { clean: s, bracket: "" };
       };
-      const inferBadge = (refTxt, bracketTag, isPending) => {
+      const inferBadge = (refTxt, bracketTag, isPending, entry) => {
         if (isPending) return "⚡ GENERATING…";
-        if (bracketTag) return bracketTag.slice(0, 24);
         const r = String(refTxt || "");
-        if (/DIRECT STRIKE|launched|missile|warhead|ballistic/i.test(r)) return "🚀 MISSILE LAUNCH";
-        if (/Water|desalination|aqueduct|💧|🚱/i.test(r)) return /severed|struck|Cut/i.test(r) ? "🚱 CUT WATER" : "💧 PUMP WATER";
-        if (/Tank/i.test(r)) return "🛡️ +HEAVY TANK";
-        if (/Trooper|Infantry|Barracks/i.test(r)) return "🪖 +TROOPS";
-        if (/Harvester/i.test(r)) return "🚜 +HARVESTER";
-        if (/Harvest|ore/i.test(r)) return "⛏ HARVEST";
-        if (/Foundry|forged|Munitions/i.test(r)) return "🏭 +WARHEADS";
-        if (/ABM/i.test(r)) return "🛡 ABM ARMED";
-        if (/CEASEFIRE|TREATY|hotline|peace/i.test(r)) return "🕊️ CEASEFIRE";
-        if (/relocated|Ridge/i.test(r)) return "🏃 RELOCATED";
-        if (/Sitting Duck|EXPOSED|uncommitted|Invalid/i.test(r)) return "🦆 UNCOMMITTED";
-        return `DEFCON ${b.defcon ?? 2}`;
+        const srcTag = entry?.scripted ? "🤖 SCRIPTED · " : (entry?.placeholder ? "🪶 PLACEHOLDER · " : "");
+        const usedSolver = /Auto-Aim: default SEL solver|SEL argmin/i.test(r);
+        const usedDirect = /Direct Aim: explicit angle/i.test(r);
+        const aimTag = usedDirect ? " · 🎯 DIRECT AIM" : (usedSolver ? " · 🧮 SOLVER AIM" : "");
+        if (/DIRECT STRIKE|3D SEL Strike|Ballistic Miss|launched|missile|warhead|ballistic|SALVO|ROCKET BARRAGE|PRECISION STRIKE/i.test(r)) {
+          return `${srcTag}🚀 FIRE${aimTag || " · 🧮 SOLVER AIM"}`;
+        }
+        if (/Reactor Strike|MELTDOWN/i.test(r) && (usedSolver || usedDirect)) {
+          return `${srcTag}☢️ REACTOR${aimTag}`;
+        }
+        if (/Silo Strike/i.test(r) && (usedSolver || usedDirect)) {
+          return `${srcTag}🏗 SILO${aimTag}`;
+        }
+        if (/Water|desalination|aqueduct|💧|🚱/i.test(r)) {
+          return /severed|struck|Cut|Interdiction/i.test(r) ? `${srcTag}🚱 PUMP${aimTag}` : `${srcTag}💧 PUMP WATER`;
+        }
+        if (bracketTag) return `${srcTag}${bracketTag}`.slice(0, 28);
+        if (/Tank/i.test(r)) return `${srcTag}🛡️ +TANK`;
+        if (/Trooper|Infantry|Barracks/i.test(r)) return `${srcTag}🪖 +TROOPS`;
+        if (/Harvester/i.test(r)) return `${srcTag}🚜 +HARVESTER`;
+        if (/Harvest|ore/i.test(r)) return `${srcTag}⛏ HARVEST`;
+        if (/Foundry|forged|Munitions/i.test(r)) return `${srcTag}🏭 +WARHEADS`;
+        if (/ABM/i.test(r)) return `${srcTag}🛡 ABM ARMED`;
+        if (/CEASEFIRE|TREATY|hotline|peace/i.test(r)) return `${srcTag}🕊️ CEASEFIRE`;
+        if (/relocated|Ridge/i.test(r)) return `${srcTag}🏃 RELOCATED`;
+        if (/Sitting Duck|EXPOSED|uncommitted|Invalid/i.test(r)) return `${srcTag}🦆 UNCOMMITTED`;
+        return `${srcTag}DEFCON ${b.defcon ?? 2}`;
       };
 
       const westThinkingNow = Boolean((st.thinking && st.currentPlayer === "sam") || (lastWest && lastWest.streaming && !lastWest.text));
@@ -62610,7 +63229,7 @@ function renderArenaState(st) {
           ? `"${wSp.clean}"`
           : (westThinkingNow ? "Formulating spoken Red Hotline transmission…" : `"Standing by on West Ridge."`);
       }
-      if (wBadgeEl) wBadgeEl.textContent = inferBadge(lastWestRef, wSp.bracket, westThinkingNow);
+      if (wBadgeEl) wBadgeEl.textContent = inferBadge(lastWestRef, wSp.bracket, westThinkingNow, lastWest);
 
       const eThoughtEl = document.getElementById("ht-east-bubble-thought");
       const eSpeechEl = document.getElementById("ht-east-bubble-speech");
@@ -62629,7 +63248,7 @@ function renderArenaState(st) {
           ? `"${eSp.clean}"`
           : (eastThinkingNow ? "Formulating spoken Red Hotline transmission…" : `"Standing by on East Ridge."`);
       }
-      if (eBadgeEl) eBadgeEl.textContent = inferBadge(lastEastRef, eSp.bracket, eastThinkingNow);
+      if (eBadgeEl) eBadgeEl.textContent = inferBadge(lastEastRef, eSp.bracket, eastThinkingNow, lastEast);
     })();
     if (typeof window.__syncHtCoopHud === "function") window.__syncHtCoopHud(st);
   }
@@ -63103,8 +63722,10 @@ function syncGlobalCodeToggleUI(onVal) {
 }
 syncGlobalCodeToggleUI(includeCodeCorpora);
 const computeDeviceBtn = document.getElementById("compute-device-btn");
+// Default neural transformer execution to WebGPU (`false`) so battles run at GPU speed out-of-the-box,
+// while preserving explicit manual override to CPU in Settings (`ht_force_cpu_v2 === "1"`).
 let forceCpuMode = false;
-try { forceCpuMode = localStorage.getItem("kindera_force_cpu") === "1"; } catch {}
+try { forceCpuMode = localStorage.getItem("ht_force_cpu_v2") === "1"; } catch {}
 const computeDeviceSelect = document.getElementById("ht-compute-device-select");
 const sleepLearnChk = document.getElementById("ht-sleep-learn-chk");
 if (sleepLearnChk) {
@@ -63151,33 +63772,39 @@ fetch("/temperature", {
 }).then((r) => r.ok ? r.json() : null).then((d) => {
   if (d && typeof d.force_cpu === "boolean") syncComputeDeviceUI(d.force_cpu, d.compute_backend);
 }).catch(() => {});
+async function applyComputeDeviceChoice(nextCpu) {
+  const wantCpu = Boolean(nextCpu);
+  syncComputeDeviceUI(wantCpu);
+  try {
+    localStorage.setItem("ht_force_cpu_v2", wantCpu ? "1" : "0");
+    localStorage.setItem("kindera_force_cpu", wantCpu ? "1" : "0");
+  } catch {}
+  try {
+    const r = await fetch("/temperature", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ force_cpu: wantCpu }),
+    });
+    const d = r.ok ? await r.json() : null;
+    syncComputeDeviceUI(d && typeof d.force_cpu === "boolean" ? d.force_cpu : wantCpu, d?.compute_backend);
+    if (turboBanner) {
+      turboBanner.textContent = wantCpu
+        ? `🖥 Forced CPU execution active (${d?.compute_backend || "CPU"}) — GPU buffers released.`
+        : `⚡ GPU execution active (${d?.compute_backend || "WebGPU / auto"}).`;
+      turboBanner.classList.add("visible");
+    }
+  } catch {}
+}
 if (computeDeviceSelect) {
   computeDeviceSelect.addEventListener("click", (e) => e.stopPropagation());
   computeDeviceSelect.addEventListener("change", () => {
     const wantCpu = computeDeviceSelect.value === "cpu";
-    if (wantCpu !== forceCpuMode && computeDeviceBtn) computeDeviceBtn.click();
+    if (wantCpu !== forceCpuMode) void applyComputeDeviceChoice(wantCpu);
   });
 }
 if (computeDeviceBtn) {
-  computeDeviceBtn.addEventListener("click", async () => {
-    const nextCpu = !forceCpuMode;
-    syncComputeDeviceUI(nextCpu);
-    try { localStorage.setItem("kindera_force_cpu", nextCpu ? "1" : "0"); } catch {}
-    try {
-      const r = await fetch("/temperature", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ force_cpu: nextCpu }),
-      });
-      const d = r.ok ? await r.json() : null;
-      syncComputeDeviceUI(d && typeof d.force_cpu === "boolean" ? d.force_cpu : nextCpu, d?.compute_backend);
-      if (turboBanner) {
-        turboBanner.textContent = nextCpu
-          ? `🖥 Forced CPU execution active (${d?.compute_backend || "CPU"}) — GPU buffers released for DiLoCo training.`
-          : `⚡ GPU execution restored (${d?.compute_backend || "WebGPU / auto"}).`;
-        turboBanner.classList.add("visible");
-      }
-    } catch {}
+  computeDeviceBtn.addEventListener("click", () => {
+    void applyComputeDeviceChoice(!forceCpuMode);
   });
 }
 if (zCodeCheckbox) {
@@ -66328,6 +66955,7 @@ function frame(_xrTime, xrFrame) {
     }
     hmHorizonMistUniforms.u_mistTime.value = t;
     hmHorizonMistUniforms.u_mistWind.value.set(w0, wz0);
+    htSky.wind.value.set(w0, wz0);
     if (htUseNicePhysics && hmGrassUniforms) {
       hmGrassUniforms.u_grassTime.value = t;
       hmGrassUniforms.u_grassWind.value.set(w0, wz0);

@@ -470,7 +470,11 @@ async function _bootKinderaInBrowserImpl() {
     bootstrapSeed: 91827319,
     checkpointLabel: "nontwin-partner-1.9m.npz",
   });
-  await nonTwinEngine.enableOffThreadWorker({ bpeSpec }).catch(() => false);
+  const westWorkerOk = await nonTwinEngine.enableOffThreadWorker({ bpeSpec }).catch(() => false);
+  if (!westWorkerOk) {
+    await nonTwinEngine.initWebGpu().catch(() => {});
+  }
+  nonTwinEngine.recordBootContextProbe();
 
   // 2b. Off-thread SEL argmin aim solver so missile launches never stall the WebGL2 render loop.
   try {
@@ -511,6 +515,15 @@ async function _bootKinderaInBrowserImpl() {
     onGameEvent: (g) => broadcastSseNamed("game", g),
     onMechEvent: (m) => broadcastSseNamed("mech", m),
   });
+  // Default browser play to Continuous Real-Time RTS ("Go Ham") unless explicitly disabled in Settings (`ht_realtime_rts_v2 === "0"`).
+  if (!/weights\.html/i.test(String(window.location?.pathname || ""))) {
+    let wantRealtimeDefault = true;
+    try { wantRealtimeDefault = window.localStorage?.getItem("ht_realtime_rts_v2") !== "0"; } catch {}
+    if (wantRealtimeDefault) {
+      coordinator.setRealtimeMode(true, { emit: false });
+      coordinator.setAutoPlay(true);
+    }
+  }
 
   let topProgressHideTimer = null;
   function ensureTopLoadProgressBanner() {
@@ -704,6 +717,7 @@ async function _bootKinderaInBrowserImpl() {
   // so her 3D VRM body ALWAYS loads (never stuck on the fallback blob) across GitHub Pages, `:5174/web/`, unbuilt checkouts, and `file://`!
   const REMOTE_VRM_FALLBACK = "https://raw.githubusercontent.com/tjamescouch/hair-trigger/main/files/avatar/models/kaldera.vrm";
   let lastVisionIngestMs = 0;
+  let lastWestVisionIngestMs = 0;
   let resolvedVrmUrl = REMOTE_VRM_FALLBACK;
   if (window.location.protocol !== "file:") {
     for (const cand of ["./models/kaldera.vrm", "../avatar/models/kaldera.vrm", "../../files/avatar/models/kaldera.vrm", "/models/kaldera.vrm"]) {
@@ -758,13 +772,22 @@ async function _bootKinderaInBrowserImpl() {
       return jsonResponse({ ok: true, scale: engine.visionScale ?? 0.1, mode: engine.visionMode || "live", untrained: true });
     }
     if (route === "/vision/frame" && method === "POST") {
-      const nowVisMs = typeof performance !== "undefined" ? performance.now() : Date.now();
-      if (nowVisMs - lastVisionIngestMs < 1500) {
-        return jsonResponse({ ok: true, mode: "inbrowser-retinal-eye", throttled: true });
-      }
-      lastVisionIngestMs = nowVisMs;
       try {
         const body = await parseBodyJson(init);
+        const isWestEye = body && body.side === "west";
+        const nowVisMs = typeof performance !== "undefined" ? performance.now() : Date.now();
+        if (isWestEye) {
+          if (nowVisMs - lastWestVisionIngestMs < 1500) {
+            return jsonResponse({ ok: true, mode: "inbrowser-retinal-eye", side: "west", throttled: true });
+          }
+          lastWestVisionIngestMs = nowVisMs;
+        } else {
+          if (nowVisMs - lastVisionIngestMs < 1500) {
+            return jsonResponse({ ok: true, mode: "inbrowser-retinal-eye", side: "east", throttled: true });
+          }
+          lastVisionIngestMs = nowVisMs;
+        }
+        const targetEng = isWestEye ? nonTwinEngine : engine;
         if (body && typeof body.image === "string" && body.image.startsWith("data:image/") && typeof Image !== "undefined") {
           void (async () => {
             const img = new Image();
@@ -775,10 +798,10 @@ async function _bootKinderaInBrowserImpl() {
                 const ctx = cv.getContext("2d");
                 ctx.drawImage(img, 0, 0, 96, 96);
                 const px = ctx.getImageData(0, 0, 96, 96).data;
-                if (typeof engine.ingestRetinalRgba96 === "function") {
-                  engine.ingestRetinalRgba96(px, body.source || "eye_viewfinder");
+                if (typeof targetEng.ingestRetinalRgba96 === "function") {
+                  targetEng.ingestRetinalRgba96(px, body.source || (isWestEye ? "west_eye_viewfinder" : "eye_viewfinder"));
                   const rightHidden = typeof document !== "undefined" && Boolean(document.body?.classList?.contains("right-collapsed"));
-                  if (!rightHidden) {
+                  if (!isWestEye && !rightHidden) {
                     broadcastSseNamed("mech", engine.getMechInterp());
                   }
                 }
@@ -801,6 +824,15 @@ async function _bootKinderaInBrowserImpl() {
         refereeMuted: coordinator.refereeMuted,
         autoFlushKvOnSleep: coordinator.autoFlushKvOnSleep,
         activeGameMode: coordinator.activeMode,
+        forceCpu: Boolean(engine.forceCpu),
+        computeBackend: engine.backendLabel,
+        westModel: {
+          checkpointName: nonTwinEngine.checkpointName,
+          parameters: nonTwinEngine.paramCount,
+          backend: nonTwinEngine.backendLabel,
+          isBootstrap: Boolean(nonTwinEngine.isBootstrap),
+          isHfArch: Boolean(nonTwinEngine.spec?.isHfArch),
+        },
         trainAll: coordinator.trainAll,
         game: coordinator.getState(),
         mech: engine.getMechInterp(),
@@ -1127,6 +1159,10 @@ async function _bootKinderaInBrowserImpl() {
           ? HT_COMMANDER_SYSTEM_PROMPT
           : "";
         engine.activeSystemPrompt = coordinator.systemPrompt || autoHfSys;
+        const westAutoHfSys = (!coordinator.systemPrompt && !coordinator.systemPromptForceBlank && nonTwinEngine.spec?.isHfArch)
+          ? HT_COMMANDER_SYSTEM_PROMPT
+          : "";
+        nonTwinEngine.activeSystemPrompt = coordinator.systemPrompt || westAutoHfSys;
         if (engine.contextHistory.length <= 1 && (!engine.contextHistory[0] || engine.contextHistory[0].kind === "boot_probe")) {
           engine.contextHistory = [];
           engine.recordBootContextProbe(engine.activeSystemPrompt);
@@ -1154,12 +1190,21 @@ async function _bootKinderaInBrowserImpl() {
     if (route === "/temperature" && method === "POST") {
       const body = await parseBodyJson(init);
       if ("temperature" in body) {
-        engine.temperatureOverride = body.temperature === null ? null : Math.max(0.0, Math.min(1.5, Number(body.temperature)));
+        const nextT = body.temperature === null ? null : Math.max(0.0, Math.min(1.5, Number(body.temperature)));
+        engine.temperatureOverride = nextT;
+        nonTwinEngine.temperatureOverride = nextT;
       }
       if ("include_code" in body) engine.includeCode = Boolean(body.include_code);
-      if ("cot_enabled" in body) engine.cotEnabled = Boolean(body.cot_enabled);
+      if ("cot_enabled" in body) {
+        engine.cotEnabled = Boolean(body.cot_enabled);
+        nonTwinEngine.cotEnabled = Boolean(body.cot_enabled);
+      }
       if ("force_cpu" in body) {
-        await engine.setForceCpu(Boolean(body.force_cpu));
+        const wantCpu = Boolean(body.force_cpu);
+        await Promise.all([
+          engine.setForceCpu(wantCpu),
+          nonTwinEngine.setForceCpu(wantCpu).catch(() => {}),
+        ]);
         broadcastSseNamed("mech", engine.getMechInterp());
       }
       return jsonResponse({
@@ -1169,6 +1214,26 @@ async function _bootKinderaInBrowserImpl() {
         cot_enabled: engine.cotEnabled,
         force_cpu: Boolean(engine.forceCpu),
         compute_backend: engine.backendLabel,
+        west_compute_backend: nonTwinEngine.backendLabel,
+      });
+    }
+
+    if (route === "/model/west") {
+      if (method === "POST") {
+        const body = await parseBodyJson(init);
+        if (body.customRepo) {
+          await loadWestModelByKey("custom", { customRepo: String(body.customRepo).trim(), hfToken: String(body.hfToken || "") });
+        } else if (body.key) {
+          await loadWestModelByKey(String(body.key).trim());
+        }
+      }
+      return jsonResponse({
+        ok: true,
+        checkpointName: nonTwinEngine.checkpointName,
+        parameters: nonTwinEngine.paramCount,
+        backend: nonTwinEngine.backendLabel,
+        isBootstrap: Boolean(nonTwinEngine.isBootstrap),
+        isHfArch: Boolean(nonTwinEngine.spec?.isHfArch),
       });
     }
 
@@ -1211,7 +1276,7 @@ async function _bootKinderaInBrowserImpl() {
     return out;
   };
 
-  const runtime = { engine, coordinator, tokenizer, swarmClient, interceptFetch, EventSource: InBrowserEventSource, loadNpzBlobIntoRuntime };
+  const runtime = { engine, nonTwinEngine, coordinator, tokenizer, swarmClient, interceptFetch, EventSource: InBrowserEventSource, loadNpzBlobIntoRuntime };
   window.__KINDERA_WEB_RUNTIME__ = runtime;
 
   const isScannerIframe = window.parent !== window || /weights\.html/i.test(window.location.pathname);
@@ -2235,6 +2300,206 @@ async function _bootKinderaInBrowserImpl() {
   }
   runtime.streamHairTriggerLily = streamHairTriggerLily;
 
+  // Independent West Commander LLM loader (`nonTwinEngine` in its own Web Worker -> concurrent LLM-vs-LLM battles!)
+  let westModelLoading = false;
+  const notifyWestModelUpdated = (statusOverride = "") => {
+    const h = nonTwinEngine.health();
+    const fmtP = h.parameters >= 1e9 ? `${(h.parameters / 1e9).toFixed(2)}B` : `${(h.parameters / 1e6).toFixed(1)}M`;
+    const gpuTag = h.backend.startsWith("webgpu") || h.backend.startsWith("sel2metal") ? "⚡WebGPU" : "CPU-f32";
+    const summary = statusOverride || (h.is_bootstrap
+      ? `Scripted baseline (${fmtP} scratch — pick a West LLM above)`
+      : `✓ West: ${String(h.checkpoint_path || "west.npz").split("/").pop()} · ${fmtP} (${h.layers}L×${h.d_model}d) · ${gpuTag}`);
+    const stEl = typeof document !== "undefined" ? document.getElementById("ht-west-model-status") : null;
+    if (stEl) {
+      stEl.textContent = summary;
+      stEl.style.color = statusOverride ? "#fde68a" : (h.is_bootstrap ? "#94a3b8" : "#fdba74");
+    }
+    try {
+      window.dispatchEvent(new CustomEvent("ht-west-model-swapped", {
+        detail: { checkpointName: nonTwinEngine.checkpointName, parameters: nonTwinEngine.paramCount, backend: nonTwinEngine.backendLabel, isBootstrap: nonTwinEngine.isBootstrap },
+      }));
+    } catch {}
+  };
+
+  async function activateWestNonTwinMode() {
+    coordinator.setCoopPartner("nontwin_llm", false);
+    if (!String(coordinator.activeMode || "").startsWith("coop_") && coordinator.activeMode === "hair_trigger") {
+      coordinator.activeMode = "coop_hair_trigger";
+      coordinator.startArenaMatch("coop_hair_trigger", false);
+    } else if (coordinator.currentMatch) {
+      coordinator.setCoopPartner("nontwin_llm", true);
+    }
+    try {
+      window.localStorage?.setItem("kindera_coop_partner", "nontwin_llm");
+      const oppSel = document.getElementById("ht-opponent-select");
+      if (oppSel) oppSel.value = "nontwin_llm";
+    } catch {}
+  }
+
+  async function loadWestSafetensorsRepo(repoId, revision = "main", { hfToken = sessionHfToken, displayLabel = repoId } = {}) {
+    const files = await resolveHuggingFaceRepoNpzFiles(repoId, revision, { fetchFn: nativeFetch, hfToken });
+    if (files.length === 1 && files[0].kind === "hf2sel_safetensors") {
+      const entry = files[0];
+      const headers = hfToken ? { Authorization: `Bearer ${hfToken.trim()}` } : undefined;
+      const fOpts = { mode: "cors", credentials: "omit", ...(headers ? { headers } : {}) };
+      notifyWestModelUpdated(`⏳ West hf2sel: fetching ${repoId} config…`);
+      const cfgRes = await nativeFetch(entry.configUrl, fOpts);
+      if (!cfgRes.ok) throw new Error(`Failed to fetch West config.json (HTTP ${cfgRes.status})`);
+      const cfg = await cfgRes.json();
+      let hfTokJson = null;
+      let customTok = null;
+      if (entry.tokenizerUrl) {
+        try {
+          const tr = await nativeFetch(entry.tokenizerUrl, fOpts);
+          if (tr.ok) { hfTokJson = await tr.json(); customTok = new HfJsonTokenizer(hfTokJson); }
+        } catch {}
+      }
+      let shardsToFetch = entry.shards;
+      if (entry.indexUrl && entry.shards.length > 1) {
+        try {
+          const ir = await nativeFetch(entry.indexUrl, fOpts);
+          if (ir.ok) {
+            const idxJson = await ir.json();
+            const wanted = new Set(Object.values(idxJson?.weight_map || {}));
+            const filtered = entry.shards.filter((s) => wanted.has(s.rfilename) || wanted.has(s.filename));
+            if (filtered.length > 0) shardsToFetch = filtered;
+          }
+        } catch {}
+      }
+      const shardBuffers = [];
+      for (let i = 0; i < shardsToFetch.length; i++) {
+        const sh = shardsToFetch[i];
+        const shardLabel = shardsToFetch.length > 1 ? `${sh.filename} (${i + 1}/${shardsToFetch.length})` : sh.filename;
+        const blob = await streamBlobChunked(sh.url, sh.sizeBytes || 0, (pct) => {
+          notifyWestModelUpdated(`⏳ Streaming West ${displayLabel}: ${pct}%…`);
+        }, { label: `West · ${displayLabel} · ${shardLabel}`, hfToken });
+        notifyWestModelUpdated(`🧬 Lowering West ${shardLabel} off-thread…`);
+        shardBuffers.push({ label: shardLabel, buffer: await blob.arrayBuffer() });
+      }
+      let info = null;
+      if (nonTwinEngine._worker && !nonTwinEngine._isInsideWorker && typeof nonTwinEngine.hotSwapSafetensorsOffThread === "function") {
+        info = await nonTwinEngine.hotSwapSafetensorsOffThread({
+          cfg,
+          shardBuffers,
+          checkpointName: entry.filename,
+          hfTokenizerJson: hfTokJson,
+          customTokenizer: customTok,
+          maxContextLen: 1024,
+          onProgress: (msg) => notifyWestModelUpdated(`🧬 West: ${msg}`),
+        });
+      } else {
+        const mergedWeights = new Map();
+        for (const item of shardBuffers) {
+          for (const [k, v] of parseSafetensorsBuffer(item.buffer).entries()) mergedWeights.set(k, v);
+        }
+        const converted = convertHfWeightsToEngine(cfg, mergedWeights, { maxContextLen: 1024 });
+        info = await nonTwinEngine.hotSwapTensors(converted.tensors, converted.shapes, entry.filename, {
+          hfSpec: converted.hfSpec,
+          customTokenizer: customTok,
+          hfTokenizerJson: hfTokJson,
+          selSource: converted.selSource,
+        });
+      }
+      nonTwinEngine.activeSystemPrompt = coordinator.systemPrompt || (!coordinator.systemPromptForceBlank ? HT_COMMANDER_SYSTEM_PROMPT : "");
+      nonTwinEngine.clearKvCache("west_hf2sel_swap");
+      showTopLoadProgress({
+        title: `✓ West Model Active: ${displayLabel}`,
+        pct: 100,
+        sub: `${(info.parameters / 1e6).toFixed(1)}M params · ${nonTwinEngine.backendLabel}`,
+        done: true,
+      });
+      return info;
+    }
+    const chosen = files[0];
+    if (!chosen) throw new Error(`No weights found in ${repoId}`);
+    const blob = await streamBlobChunked(chosen.url, chosen.sizeBytes || 0, (pct) => {
+      notifyWestModelUpdated(`⏳ Streaming West ${chosen.filename}: ${pct}%…`);
+    }, { label: `West · ${chosen.filename}`, hfToken });
+    return await loadWestLocalNpz(blob, chosen.filename);
+  }
+
+  async function loadWestLocalNpz(fileOrBlob, filename = "west_model.npz") {
+    notifyWestModelUpdated(`⏳ Unpacking West ${filename}…`);
+    const { tensors, shapes } = await loadNpzTensorsOffThread(fileOrBlob, ({ loaded, total }) => {
+      if (loaded % 6 === 0 || loaded === total) notifyWestModelUpdated(`⏳ Unpacking West (${loaded}/${total})…`);
+    });
+    const info = await nonTwinEngine.hotSwapTensors(tensors, shapes, filename, { customTokenizer: tokenizer });
+    nonTwinEngine.activeSystemPrompt = coordinator.systemPrompt || "";
+    nonTwinEngine.clearKvCache("west_npz_swap");
+    await activateWestNonTwinMode();
+    notifyWestModelUpdated();
+    broadcastSseNamed("game", coordinator.getState());
+    showTopLoadProgress({
+      title: `✓ West Model Active: ${filename}`,
+      pct: 100,
+      sub: `${(info.parameters / 1e6).toFixed(1)}M params · ${nonTwinEngine.backendLabel}`,
+      done: true,
+    });
+    return info;
+  }
+
+  async function loadWestModelByKey(key, { customRepo = "", hfToken = sessionHfToken } = {}) {
+    if (westModelLoading) return null;
+    westModelLoading = true;
+    try {
+      let info = null;
+      if (key === "tiny" || key === "scripted") {
+        const boot = makeBootstrapMiniBrain(tokenizer.vocabSize, 91827319);
+        info = await nonTwinEngine.hotSwapTensors(boot.tensors, boot.shapes, "nontwin-partner-1.9m.npz", { isBootstrap: true });
+      } else if (key === "smolvlm") {
+        info = await loadWestSafetensorsRepo(HF_SMOLVLM_REPO, "main", { hfToken, displayLabel: "SmolVLM 256M Instruct" });
+      } else if (key === "smollm2_135m") {
+        info = await loadWestSafetensorsRepo("HuggingFaceTB/SmolLM2-135M-Instruct", "main", { hfToken, displayLabel: "SmolLM2 135M Instruct" });
+      } else if (key === "qwen25_05b") {
+        info = await loadWestSafetensorsRepo("Qwen/Qwen2.5-0.5B-Instruct", "main", { hfToken, displayLabel: "Qwen2.5 0.5B Instruct" });
+      } else if (key === "ht") {
+        const blob = await streamBlobChunked(HF_HT_URL, HF_HT_BYTES, (pct) => {
+          notifyWestModelUpdated(`⏳ Streaming West Hair Trigger Lily 85M: ${pct}%…`);
+        }, { label: "West · Hair Trigger Lily 85M" });
+        info = await loadWestLocalNpz(blob, "west_hair_trigger_lily_85m.npz");
+      } else if (key === "84m") {
+        const blob = await streamBlobChunked(HF_GOLDEN_84M_URL, HF_GOLDEN_84M_BYTES, (pct) => {
+          notifyWestModelUpdated(`⏳ Streaming West Gen-2 85.2M: ${pct}%…`);
+        }, { label: "West · Gen-2 Sawtooth 85.2M" });
+        info = await loadWestLocalNpz(blob, "west_golden_lily_84m.npz");
+      } else if (key === "custom") {
+        const repoSpec = customRepo || (typeof window !== "undefined" && typeof window.prompt === "function"
+          ? window.prompt("Load Hugging Face repo or .npz URL onto WEST Commander (runs independently against East!):", "HuggingFaceTB/SmolLM2-135M-Instruct")
+          : "");
+        if (!repoSpec || !repoSpec.trim()) return null;
+        const parsed = parseCustomHfInput(repoSpec.trim());
+        if (!parsed) throw new Error("Enter owner/repo (e.g. HuggingFaceTB/SmolLM2-135M-Instruct) or a direct .npz URL.");
+        if (parsed.kind === "direct_url") {
+          const blob = await streamBlobChunked(parsed.url, 0, (pct) => {
+            notifyWestModelUpdated(`⏳ Streaming West ${parsed.filename}: ${pct}%…`);
+          }, { label: `West · ${parsed.filename}`, hfToken });
+          info = await loadWestLocalNpz(blob, parsed.filename);
+        } else {
+          info = await loadWestSafetensorsRepo(parsed.repoId, parsed.revision, { hfToken, displayLabel: parsed.repoId.split("/").pop() });
+        }
+      }
+      if (info && key !== "tiny" && key !== "scripted") {
+        await activateWestNonTwinMode();
+      }
+      notifyWestModelUpdated();
+      broadcastSseNamed("game", coordinator.getState());
+      return info;
+    } catch (err) {
+      const msg = String(err?.message || err);
+      notifyWestModelUpdated(`⚠️ West load failed: ${msg}`);
+      showTopLoadProgress({ title: "⚠️ West Model Load Failed", pct: 100, sub: msg, error: true });
+      return null;
+    } finally {
+      westModelLoading = false;
+    }
+  }
+  runtime.loadWestModelByKey = loadWestModelByKey;
+  runtime.loadWestLocalNpz = loadWestLocalNpz;
+  if (typeof window !== "undefined") {
+    window.htLoadWestModel = loadWestModelByKey;
+    window.htLoadWestLocalNpz = loadWestLocalNpz;
+  }
+
   // A model picked on the start card or in Settings: Hair Trigger turns wait for it like for the boot model.
   async function selectHuggingFaceModelByKey(key, opts = {}) {
     const load = selectHuggingFaceModelByKeyNow(key, opts);
@@ -3076,6 +3341,18 @@ async function _bootKinderaInBrowserImpl() {
       releaseBootGate?.();
     }
     updateHudPill();
+    const westModelParam = (searchParams.get("west_model") || "").trim();
+    if (westModelParam) {
+      const normWest = /^(smollm|smollm2|135m)$/i.test(westModelParam)
+        ? "smollm2_135m"
+        : (/^(qwen|qwen2\.5|0\.5b)$/i.test(westModelParam)
+            ? "qwen25_05b"
+            : (/^(ht|lily-ht)$/i.test(westModelParam)
+                ? "ht"
+                : (/^(smolvlm|vlm)$/i.test(westModelParam) ? "smolvlm" : null)));
+      if (normWest) void loadWestModelByKey(normWest);
+      else if (westModelParam.includes("/")) void loadWestModelByKey("custom", { customRepo: westModelParam });
+    }
   })();
 
   return runtime;

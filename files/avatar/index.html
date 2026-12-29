@@ -1142,6 +1142,7 @@
   <div id="lily-thought-cloud-text"></div>
 </div>
 <div id="ht-tactical-overlay" style="display:none;position:fixed;inset:0;pointer-events:none;z-index:24;font:700 10px/1.25 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.04em">
+  <div id="ht-aim-source-pill" role="status" aria-live="polite" style="display:none;position:fixed;top:46px;left:50%;transform:translateX(-50%);padding:4px 10px;border-radius:999px;background:rgba(15,23,42,.92);border:1.5px solid rgba(251,191,36,.72);color:#fde68a;font:700 10px/1.25 ui-monospace,SFMono-Regular,Menlo,monospace;box-shadow:0 6px 20px rgba(0,0,0,.65);white-space:nowrap;max-width:calc(100vw - 28px);overflow:hidden;text-overflow:ellipsis"></div>
   <div id="ht-west-chat-bubble" class="ht-cmd-bubble" aria-live="polite">
     <div class="ht-cb-hdr" style="color:#fdba74">
       <span id="ht-west-bubble-title">⌖ WEST</span>
@@ -1704,10 +1705,10 @@
     <div style="font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#38bdf8;margin-bottom:6px">🎥 Camera &amp; Map Viscosity</div>
     <div style="display:flex;align-items:center;gap:8px">
       <label for="ht-cam-viscosity" style="white-space:nowrap">Viscosity</label>
-      <input id="ht-cam-viscosity" type="range" min="0" max="1" step="0.05" value="0.95" aria-label="Camera pan, orbit and zoom viscosity (0 = fast, 1 = heavy precision)" style="flex:1">
-      <span id="ht-cam-viscosity-val" style="min-width:52px;text-align:right">0.95</span>
+      <input id="ht-cam-viscosity" type="range" min="0" max="1" step="0.05" value="0.90" aria-label="Camera pan, orbit and zoom viscosity (0 = fast, 1 = heavy precision)" style="flex:1">
+      <span id="ht-cam-viscosity-val" style="min-width:52px;text-align:right">0.90</span>
     </div>
-    <div style="color:#94a3b8;font-size:10px;margin-top:3px">Higher viscosity slows down map dragging, scroll zoom, and WASD glide with heavier inertia so close-up small units aren't touchy (0.00 = fast sweep, 0.95 = smooth default, 1.00 = precision micro-pan).</div>
+    <div style="color:#94a3b8;font-size:10px;margin-top:3px">Higher viscosity slows down map dragging, scroll zoom, and WASD glide with heavier inertia so close-up small units aren't touchy (0.00 = fast sweep, 0.90 = smooth default, 1.00 = precision micro-pan).</div>
   </div>
   <div id="ht-settings-model-section" style="margin-bottom:10px;padding-bottom:9px;border-bottom:1px solid rgba(148,163,184,.18)">
     <div style="font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#5eead4;margin-bottom:6px">🧠 Model &amp; Simulation Agents</div>
@@ -1729,14 +1730,33 @@
         <span id="ht-twin-diff-pill" title="Live Twin vs Non-Twin Elo &amp; Win-Rate Comparison" style="color:#5eead4;font-size:9.5px;font-weight:700">Twin Δ +0 Elo</span>
       </div>
       <select id="ht-opponent-select" aria-label="Select West Commander" style="width:100%;background:rgba(15,23,36,.95);color:#e2e8f0;border:1px solid rgba(94,234,212,.36);border-radius:6px;padding:4px 7px;font:600 10.5px ui-monospace,Menlo,monospace;cursor:pointer">
-        <optgroup label="⌖ West AI">
-          <option value="twin">⌖ West (Active Model Weights)</option>
+        <optgroup label="⌖ West AI (Shared Weights)">
+          <option value="twin">⌖ West (Same Model as East — Shared Worker)</option>
         </optgroup>
-        <optgroup label="🤝 Co-op &amp; Independent">
-          <option value="nontwin_llm">🤖 West (Independent 85M)</option>
+        <optgroup label="⚔️ LLM vs. Different LLM &amp; Co-op">
+          <option value="nontwin_llm">🤖 West (Independent LLM — Separate Worker)</option>
           <option value="human">👤 Human Commander (West)</option>
         </optgroup>
       </select>
+      <div id="ht-west-model-box" style="margin-top:4px;padding:6px 7px;border-radius:7px;background:rgba(30,20,12,.52);border:1px solid rgba(251,146,60,.38);display:flex;flex-direction:column;gap:4px">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+          <label for="ht-west-model-select" style="color:#fdba74;font-size:9.5px;font-weight:700">⚔️ WEST MODEL (LLM vs LLM):</label>
+          <span style="color:#94a3b8;font-size:9px">Faster LLM fires faster!</span>
+        </div>
+        <select id="ht-west-model-select" aria-label="Select Independent West LLM Model" style="width:100%;background:rgba(15,23,36,.95);color:#ffedd5;border:1px solid rgba(251,146,60,.45);border-radius:6px;padding:4px 6px;font:600 10px ui-monospace,Menlo,monospace;cursor:pointer">
+          <option value="__same">⌖ Mirror East Model (Twin Mode)</option>
+          <option value="smollm2_135m">⚡ SmolLM2 135M Instruct (hf2sel · Fast Text)</option>
+          <option value="smolvlm">🧬 SmolVLM 256M Instruct (hf2sel · Vision+Text)</option>
+          <option value="ht">🎯 Hair Trigger Lily 85M (SFT v4 · Ultra-Fast)</option>
+          <option value="qwen25_05b">🧠 Qwen2.5 0.5B Instruct (hf2sel · Heavy 494M)</option>
+          <option value="84m">🤗 Gen-2 Sawtooth 85.2M</option>
+          <option value="custom">🔗 Custom HF Repo / URL for West…</option>
+          <option value="__local_west">📂 Load Local .npz File for West…</option>
+          <option value="scripted">🤖 Scripted Reference Baseline (No West LLM)</option>
+        </select>
+        <input id="ht-west-npz-input" type="file" accept=".npz" style="display:none" />
+        <div id="ht-west-model-status" style="font-size:9.5px;color:#94a3b8;line-height:1.3;word-break:break-word">Pick any West model above to pit two different LLMs head-to-head in real time.</div>
+      </div>
       <label for="ht-east-select" style="color:#94a3b8;font-size:10px;font-weight:700;margin-top:3px">EAST COMMANDER:</label>
       <select id="ht-east-select" aria-label="Who commands East" style="width:100%;background:rgba(15,23,36,.95);color:#e2e8f0;border:1px solid rgba(94,234,212,.36);border-radius:6px;padding:4px 7px;font:600 10.5px ui-monospace,Menlo,monospace;cursor:pointer">
         <option value="lily">⌖ East (Active Model)</option>
@@ -1813,9 +1833,9 @@
       <span style="font-size:10.5px;font-weight:600;color:#e2e8f0">〰️ Opt-In NURBS Terrain Surface (C² Bicubic)</span>
       <input id="ht-nurbs-terrain-chk" type="checkbox" aria-label="Opt-In Bicubic NURBS Terrain Surface" style="accent-color:#38bdf8;cursor:pointer;margin:0;width:15px;height:15px" />
     </label>
-    <label title="Opt-in Continuous Real-Time RTS ('Go Ham' mode): lifts discrete turn lockstep so both commanders fire, build, and maneuver simultaneously on real-time cooldowns (3.2 s command cooldown, 8 s economy pulse, unlimited first-person walking) using the exact same single rulebook!" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 8px;margin-bottom:6px;border-radius:7px;background:rgba(14,34,52,.48);border:1px solid rgba(148,163,184,.28);cursor:pointer;user-select:none">
+    <label title="Continuous Real-Time RTS ('Go Ham' mode, default): lifts discrete turn lockstep so both commanders fire, build, and maneuver simultaneously on real-time cooldowns (3.2 s command cooldown, 8 s economy pulse, unlimited first-person walking) — faster models think and fire more often!" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 8px;margin-bottom:6px;border-radius:7px;background:rgba(14,34,52,.48);border:1px solid rgba(148,163,184,.28);cursor:pointer;user-select:none">
       <span style="font-size:10.5px;font-weight:600;color:#e2e8f0">⚡ Continuous Real-Time RTS Mode (Go Ham)</span>
-      <input id="ht-realtime-rts-chk" type="checkbox" aria-label="Opt-In Continuous Real-Time RTS Mode" style="accent-color:#f4f4f5;cursor:pointer;margin:0;width:15px;height:15px" />
+      <input id="ht-realtime-rts-chk" type="checkbox" checked aria-label="Continuous Real-Time RTS Mode (Go Ham)" style="accent-color:#f4f4f5;cursor:pointer;margin:0;width:15px;height:15px" />
     </label>
     <div title="Purely visual day/night lighting for the 3D world (sun & moon, sky, fog, ocean tint, glowing city lights). Never affects game rules or outcomes." style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:5px 8px;margin-bottom:6px;border-radius:7px;background:rgba(14,34,52,.48);border:1px solid rgba(148,163,184,.28)">
       <label style="display:flex;align-items:center;gap:6px;cursor:pointer;user-select:none;font-size:10.5px;font-weight:600;color:#e2e8f0">
@@ -2427,14 +2447,14 @@ orbitControls.zoomSpeed = 0.75;
 orbitControls.minDistance = 0.30;
 orbitControls.maxDistance = 320.0;
 orbitControls.target.set(0, 0, 0);
-const HT_DEFAULT_CAM_VISCOSITY = 0.95;
-const HT_CAM_VISCOSITY_STORAGE_KEY = "ht_cam_viscosity_v2";
+const HT_DEFAULT_CAM_VISCOSITY = 0.90;
+const HT_CAM_VISCOSITY_STORAGE_KEY = "ht_cam_viscosity_v3";
 let htCamViscosity = (() => {
   const raw = typeof localStorage !== "undefined" ? Number.parseFloat(localStorage.getItem(HT_CAM_VISCOSITY_STORAGE_KEY)) : NaN;
   return Number.isFinite(raw) ? Math.max(0, Math.min(1, raw)) : HT_DEFAULT_CAM_VISCOSITY;
 })();
 function htCamViscositySpeedMult(v = htCamViscosity) {
-  // v = 0 -> 1.15x (fast sweep), v = 0.95 (default) -> 0.14x (calm precision), v = 1 -> 0.08x (heavy micro-pan)
+  // v = 0 -> 1.15x (fast sweep), v = 0.90 (default) -> 0.19x (calm precision), v = 1 -> 0.08x (heavy micro-pan)
   return 1.15 * Math.pow(1 - Math.max(0, Math.min(1, v)) * 0.84, 1.4);
 }
 function applyHairTriggerCameraViscosity(nextV = htCamViscosity) {
@@ -4573,26 +4593,35 @@ function synthesizeProceduralTerrainMaps(biome, seed) {
 const htSky = {
   horizon: { value: new THREE.Color(0.4, 0.6, 0.75) }, top: { value: new THREE.Color(0.02, 0.08, 0.2) },
   glow: { value: new THREE.Color(0.2, 0.1, 0.03) }, cover: { value: 0.5 }, aurora: { value: 0.0 },
-  time: { value: 0.0 }, day: { value: 1.0 }, warm: { value: 0.0 },
+  time: { value: 0.0 }, day: { value: 1.0 }, warm: { value: 0.0 }, wind: { value: new THREE.Vector2(3.5, 1.2) },
 };
+let hmCloudDeckGroup = null;
 function htInstallShaderSky(mat) {
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, {
       uSkyHor: htSky.horizon, uSkyTop: htSky.top, uSkyGlow: htSky.glow, uSkyCover: htSky.cover, uSkyAurora: htSky.aurora,
-      uSkyTime: htSky.time, uSkyDay: htSky.day, uSkyWarm: htSky.warm, uHtSunDirW: htOcc.sunDir,
+      uSkyTime: htSky.time, uSkyDay: htSky.day, uSkyWarm: htSky.warm, uSkyWind: htSky.wind, uHtSunDirW: htOcc.sunDir,
     });
     sh.vertexShader = "varying vec3 vSkyDir;\n" + sh.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\n  vSkyDir = position;");
     sh.fragmentShader = `
 varying vec3 vSkyDir;
 uniform vec3 uSkyHor; uniform vec3 uSkyTop; uniform vec3 uSkyGlow; uniform vec3 uHtSunDirW;
 uniform float uSkyCover; uniform float uSkyAurora; uniform float uSkyTime; uniform float uSkyDay; uniform float uSkyWarm;
+uniform vec2 uSkyWind;
 float skHash(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
 float skNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
   return mix(mix(skHash(i), skHash(i + vec2(1.0, 0.0)), f.x), mix(skHash(i + vec2(0.0, 1.0)), skHash(i + vec2(1.0, 1.0)), f.x), f.y); }
 float skFbm(vec2 p) { float a = 0.5, s = 0.0; mat2 m = mat2(1.6, 1.2, -1.2, 1.6);
   for (int i = 0; i < 6; i++) { s += a * skNoise(p); p = m * p + 7.3; a *= 0.5; } return s; }
-float skCloud(vec2 p) { vec2 w = vec2(skNoise(p * 0.7 + 3.1), skNoise(p * 0.7 + 9.7)) - 0.5;
-  float d = skFbm(p + w * 0.9); return smoothstep(0.80 - 0.52 * uSkyCover, 1.06 - 0.44 * uSkyCover, d); }
+// Billowy cumulus density: blend regular FBM with inverted-ridge billow lobes so clouds have crisp silver-lined cauliflower tops!
+float skCloud(vec2 p) {
+  vec2 w = vec2(skNoise(p * 0.68 + 3.1), skNoise(p * 0.68 + 9.7)) - 0.5;
+  vec2 q = p + w * 0.88;
+  float f = skFbm(q);
+  float billow = 1.0 - abs(skNoise(q * 2.15 + 5.4) * 2.0 - 1.0);
+  float d = f * 0.84 + billow * 0.24;
+  return smoothstep(0.74 - 0.54 * uSkyCover, 1.02 - 0.42 * uSkyCover, d);
+}
 vec3 htSkyColor(vec3 d) {
   float e = max(d.y, 0.0);
   vec3 sunD = normalize(uHtSunDirW);
@@ -4603,21 +4632,23 @@ vec3 htSkyColor(vec3 d) {
   vec3 scat = mix(uSkyGlow, vec3(1.0, 0.42, 0.14), 0.75 * uSkyWarm);
   col += scat * uSkyDay * (0.55 * pow(mu, 5.0) + 0.9 * pow(mu, 40.0)) * (0.55 + 0.9 * lowSun);
   col += vec3(1.0, 0.38, 0.12) * uSkyWarm * 0.34 * exp(-e * 6.0) * (0.35 + 0.65 * mu);
-  if (d.y > 0.012) {
-    vec2 p = d.xz / (d.y + 0.10) * 1.15 + uSkyTime * vec2(0.0045, 0.0016);
+  if (d.y > 0.008) {
+    vec2 windDrift = clamp(uSkyWind, vec2(-18.0), vec2(18.0)) * 0.0014 + vec2(0.0032, 0.0011);
+    vec2 p = d.xz / (d.y + 0.085) * 1.12 + uSkyTime * windDrift;
     float c = skCloud(p);
     if (c > 0.001) {
-      float toward = skCloud(p + normalize(sunD.xz + 1e-4) * 0.16);           // thicker toward the sun = shaded here
-      float lit = clamp(0.78 - 0.62 * toward + 0.30 * (1.0 - c), 0.0, 1.0);
-      vec3 bright = mix(uSkyHor * 1.25 + 0.16, vec3(1.0, 0.66, 0.42), 0.65 * uSkyWarm);
-      vec3 dark = mix(uSkyHor, uSkyTop, 0.35) * 0.74;
-      vec3 cc = mix(dark, bright, lit) + scat * uSkyDay * pow(mu, 12.0) * (1.0 - c) * 1.4;
-      float fade = smoothstep(0.012, 0.20, d.y);
-      col = mix(col, cc, c * fade * 0.90);
+      float toward = skCloud(p + normalize(sunD.xz + 1e-4) * 0.18);           // thicker toward the sun = shaded here
+      float lit = clamp(0.84 - 0.66 * toward + 0.34 * (1.0 - c), 0.0, 1.0);
+      vec3 bright = mix(vec3(0.95, 0.97, 1.0) * (0.55 + 0.55 * uSkyDay) + uSkyHor * 0.30, vec3(1.0, 0.68, 0.40), 0.68 * uSkyWarm);
+      vec3 dark = mix(uSkyHor * 0.68, uSkyTop * 0.92, 0.42) * (0.42 + 0.58 * uSkyDay);
+      float silverRim = pow(mu, 7.0) * (1.0 - c * 0.72) * 1.55;
+      vec3 cc = mix(dark, bright, lit) + (scat + vec3(0.35, 0.32, 0.28) * uSkyDay) * silverRim;
+      float fade = smoothstep(0.008, 0.16, d.y);
+      col = mix(col, cc, clamp(c * fade * 0.96, 0.0, 0.97));
     }
-    // high thin cirrus
-    float ci = skFbm(vec2(p.x * 0.35, p.y * 1.5) + 21.0);
-    col = mix(col, uSkyHor * 1.15 + 0.10, smoothstep(0.52, 0.86, ci) * 0.28 * smoothstep(0.08, 0.4, d.y) * (1.0 - c));
+    // High-altitude windswept cirrus streaks
+    float ci = skFbm(vec2(p.x * 0.32, p.y * 1.45) + 21.0 - uSkyTime * windDrift * 0.35);
+    col = mix(col, mix(uSkyHor * 1.18 + 0.14, vec3(1.0, 0.74, 0.52), 0.55 * uSkyWarm), smoothstep(0.48, 0.84, ci) * 0.34 * smoothstep(0.06, 0.38, d.y) * (1.0 - c * 0.85));
     if (uSkyAurora > 0.5 && uSkyDay < 0.98) {
       float a = atan(d.z, d.x), n = skNoise(vec2(a * 3.0, uSkyTime * 0.02));
       float band = pow(max(0.0, sin(a * 5.0 + n * 5.0 + uSkyTime * 0.03)), 3.0) * smoothstep(0.12, 0.3, d.y) * (1.0 - smoothstep(0.35, 0.8, d.y));
@@ -4628,7 +4659,122 @@ vec3 htSkyColor(vec3 d) {
 }
 ` + sh.fragmentShader.replace("#include <map_fragment>", "diffuseColor.rgb *= htSkyColor(normalize(vSkyDir));");
   };
-  mat.customProgramCacheKey = () => "ht-shader-sky-v1";
+  mat.customProgramCacheKey = () => "ht-shader-sky-v2";
+}
+
+// True 3D World-Space Volumetric Cumulus Cloud Deck (340 m & 470 m MSL)!
+// Gives real spatial parallax from the Wide island camera, lets the FPV drone fly right under/through/above clouds,
+// and drifted continuously by the live SEL wind vector field!
+function buildVolumetricCloudDeckGroup() {
+  const grp = new THREE.Group();
+  grp.name = "ht-volumetric-cloud-deck";
+  const layers = IS_QUEST_OR_XR_HEADSET
+    ? [{ y: 365.0, span: 11200.0, scale: 0.00072, seedOff: 0.0, opacity: 0.78 }]
+    : [
+        { y: 345.0, span: 12400.0, scale: 0.00074, seedOff: 0.0, opacity: 0.88 },
+        { y: 475.0, span: 13600.0, scale: 0.00056, seedOff: 19.7, opacity: 0.68 },
+      ];
+  for (let li = 0; li < layers.length; li++) {
+    const L = layers[li];
+    const geo = new THREE.PlaneGeometry(L.span, L.span, 1, 1);
+    geo.rotateX(-Math.PI / 2);
+    const mat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      depthTest: true,
+      side: THREE.DoubleSide,
+      uniforms: {
+        uSkyHor: htSky.horizon,
+        uSkyTop: htSky.top,
+        uSkyGlow: htSky.glow,
+        uSkyCover: htSky.cover,
+        uSkyTime: htSky.time,
+        uSkyDay: htSky.day,
+        uSkyWarm: htSky.warm,
+        uSkyWind: htSky.wind,
+        uHtSunDirW: htOcc.sunDir,
+        uLayerScale: { value: L.scale },
+        uSeedOff: { value: L.seedOff },
+        uLayerOpacity: { value: L.opacity },
+      },
+      vertexShader: `
+        varying vec3 vCloudWPos;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vCloudWPos = wp.xyz;
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        varying vec3 vCloudWPos;
+        uniform vec3 uSkyHor; uniform vec3 uSkyTop; uniform vec3 uSkyGlow; uniform vec3 uHtSunDirW;
+        uniform float uSkyCover; uniform float uSkyTime; uniform float uSkyDay; uniform float uSkyWarm;
+        uniform vec2 uSkyWind; uniform float uLayerScale; uniform float uSeedOff; uniform float uLayerOpacity;
+        float clHash(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
+        float clNoise(vec2 p) {
+          vec2 i = floor(p), f = fract(p);
+          f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+          return mix(mix(clHash(i), clHash(i + vec2(1.0, 0.0)), f.x),
+                     mix(clHash(i + vec2(0.0, 1.0)), clHash(i + vec2(1.0, 1.0)), f.x), f.y);
+        }
+        float clFbm(vec2 p) {
+          float a = 0.52, s = 0.0;
+          const mat2 m = mat2(1.6, 1.2, -1.2, 1.6);
+          for (int i = 0; i < ${IS_QUEST_OR_XR_HEADSET ? 3 : 5}; i++) {
+            s += a * clNoise(p);
+            p = m * p + 5.7;
+            a *= 0.5;
+          }
+          return s;
+        }
+        float clDensity(vec2 uv) {
+          vec2 warp = vec2(clNoise(uv * 0.75 + 2.3), clNoise(uv * 0.75 + 8.9)) - 0.5;
+          vec2 q = uv + warp * 0.72;
+          float base = clFbm(q);
+          float puff = 1.0 - abs(clNoise(q * 2.4 + 4.1) * 2.0 - 1.0);
+          float d = base * 0.82 + puff * 0.25;
+          return smoothstep(0.68 - 0.48 * uSkyCover, 0.98 - 0.36 * uSkyCover, d);
+        }
+        void main() {
+          float rHoriz = length(vCloudWPos.xz);
+          float edgeFade = 1.0 - smoothstep(3200.0, 5600.0, rHoriz);
+          if (edgeFade <= 0.005) discard;
+          // Soft camera-proximity fade so flying the FPV drone straight through a cloud bank feels silky with zero hard clip plane!
+          float camDist = length(cameraPosition - vCloudWPos);
+          float nearFade = smoothstep(8.0, 58.0, camDist);
+          vec2 driftMeters = clamp(uSkyWind, vec2(-18.0), vec2(18.0)) * (uSkyTime * 4.2) + vec2(uSkyTime * 9.5, uSkyTime * 3.4);
+          vec2 uv = (vCloudWPos.xz - driftMeters) * uLayerScale + vec2(uSeedOff, uSeedOff * 0.63);
+          float dens = clDensity(uv);
+          float alpha = dens * edgeFade * nearFade * uLayerOpacity;
+          if (alpha < 0.012) discard;
+
+          vec3 sunD = normalize(uHtSunDirW);
+          vec3 viewDir = normalize(vCloudWPos - cameraPosition);
+          float mu = max(dot(viewDir, sunD), 0.0);
+          // Self-shadow step toward the sun + bright top when viewed from above in Wide/UAV camera vs dark belly from below!
+          float sunOcc = clDensity(uv + normalize(sunD.xz + vec2(1e-4)) * 0.20);
+          float fromAbove = smoothstep(-0.15, 0.25, cameraPosition.y - vCloudWPos.y);
+          float lit = clamp(0.76 - 0.62 * sunOcc + 0.26 * (1.0 - dens) + 0.24 * fromAbove, 0.0, 1.0);
+
+          vec3 topWhite = mix(vec3(0.97, 0.98, 1.0) * (0.48 + 0.56 * uSkyDay) + uSkyHor * 0.24, vec3(1.0, 0.66, 0.38), 0.72 * uSkyWarm);
+          vec3 bellyShade = mix(uSkyHor * 0.62, uSkyTop * 0.88, 0.44) * (0.38 + 0.62 * uSkyDay);
+          vec3 scat = mix(uSkyGlow, vec3(1.0, 0.44, 0.16), 0.75 * uSkyWarm);
+          float silver = pow(mu, 6.0) * (1.0 - dens * 0.65) * 1.45 * uSkyDay;
+          vec3 col = mix(bellyShade, topWhite, lit) + (scat + vec3(0.32, 0.30, 0.26) * uSkyDay) * silver;
+          // Gently blend distant cloud fringes into horizon haze
+          float distFog = 1.0 - exp(-pow(camDist * 0.00014, 1.55));
+          col = mix(col, uSkyHor * (0.45 + 0.55 * uSkyDay), clamp(distFog, 0.0, 0.82));
+          gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.92));
+        }
+      `,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.y = L.y;
+    mesh.renderOrder = 3 + li;
+    mesh.frustumCulled = false;
+    grp.add(mesh);
+  }
+  return grp;
 }
 
 function synthesizeProceduralSkyboxTexture(biome, seed) {
@@ -6034,7 +6180,7 @@ function applyActiveBiomeAtmosphere() {
     htSky.horizon.value.setRGB(...bStyle.skyHorizon.map((c) => Math.pow(c, 0.86)), THREE.SRGBColorSpace);
     htSky.top.value.setRGB(...bStyle.skyTop.map((c) => Math.pow(c, 0.80)), THREE.SRGBColorSpace);
     htSky.glow.value.setRGB(...bStyle.skyGlow.map((c) => Math.pow(c, 0.86)), THREE.SRGBColorSpace);
-    htSky.cover.value = { beach: 0.50, desert: 0.36, jungle: 0.62, volcanic: 0.58, arctic: 0.50, martian: 0.34 }[htTerrainParams.biome] ?? 0.5;
+    htSky.cover.value = { beach: 0.58, desert: 0.42, jungle: 0.68, volcanic: 0.62, arctic: 0.56, martian: 0.40 }[htTerrainParams.biome] ?? 0.55;
     htSky.aurora.value = htTerrainParams.biome === "arctic" ? 1.0 : 0.0;
     hmSkyDomeMesh.material.vertexColors = false;
     hmSkyDomeMesh.material.color.setHex(0xffffff);
@@ -6805,6 +6951,13 @@ function ensureHeightMap3DRoomMounted() {
   hmRoomGroup.add(hmHorizonMountainsGroup);
   window._hmHorizonMountainsGroup = hmHorizonMountainsGroup;
 
+  // 1c. True 3D World-Space Volumetric Cumulus Cloud Deck (345m & 475m MSL, wind-drifted, fly-through with FPV Drone!)
+  if (!renderer.isHeadlessStub) {
+    hmCloudDeckGroup = buildVolumetricCloudDeckGroup();
+    hmRoomGroup.add(hmCloudDeckGroup);
+    window._hmCloudDeckGroup = hmCloudDeckGroup;
+  }
+
   // Dedicated wide-area directional lighting across the 2,800m x 2,400m sub-continental landmass
   const valleySun = new THREE.DirectionalLight(0xffb48a, 1.92);
   valleySun.position.set(-640, 420, -340);
@@ -6869,6 +7022,8 @@ function ensureHeightMap3DRoomMounted() {
   const hmTerrainRockB = { value: new THREE.Color().setRGB(...htRock[1], THREE.SRGBColorSpace) };
   hmTerrainMat.userData.htRockA = hmTerrainRockA;
   hmTerrainMat.userData.htRockB = hmTerrainRockB;
+  const hmTerrainWindUniform = htSky.wind;
+  const hmTerrainCloudCoverUniform = htSky.cover;
   if (!renderer.isHeadlessStub) {
     hmTerrainMat.onBeforeCompile = (sh) => {
       sh.uniforms.uHtRockA = hmTerrainRockA;
@@ -6879,6 +7034,8 @@ function ensureHeightMap3DRoomMounted() {
       sh.uniforms.uHtSeaTime = hmTerrainTimeUniform;
       sh.uniforms.uHtShallowCol = hmTerrainShallowUniform;
       sh.uniforms.uHtDeepCol = hmTerrainDeepUniform;
+      sh.uniforms.uHtCloudWind = hmTerrainWindUniform;
+      sh.uniforms.uHtCloudCover = hmTerrainCloudCoverUniform;
       sh.vertexShader = "varying vec3 vHtWPos;\nvarying vec3 vHtWNrm;\n" + sh.vertexShader.replace(
         "#include <worldpos_vertex>",
         `#include <worldpos_vertex>
@@ -6890,6 +7047,8 @@ uniform float uHtSeaLevel;
 uniform float uHtSeaTime;
 uniform vec3 uHtShallowCol;
 uniform vec3 uHtDeepCol;
+uniform vec2 uHtCloudWind;
+uniform float uHtCloudCover;
 varying vec3 vHtWPos;
 varying vec3 vHtWNrm;
 uniform vec3 uHtRockA;
@@ -7033,7 +7192,7 @@ float htTrDetailH(vec2 wp, float slope, float biome, float wMed, float wFine, fl
           // At close range (< 25 m), override the blocky 21 cm canvas bumpMap with crisp world-space micro-normals!
           normal = normalize(mix(normal, normalize((viewMatrix * vec4(wN, 0.0)).xyz), clamp(htNearMed * 0.94, 0.0, 0.96)));
         }`)
-        .replace("#include <lights_fragment_begin>", htOccLightsChunk("htOccSun(vHtWPos, normalize(vHtWNrm))"))
+        .replace("#include <lights_fragment_begin>", htOccLightsChunk("htOccSun(vHtWPos, normalize(vHtWNrm)) * mix(1.0, 0.56, smoothstep(0.56 - 0.24 * uHtCloudCover, 0.78 - 0.20 * uHtCloudCover, htTrFbm((vHtWPos.xz - (clamp(uHtCloudWind, vec2(-18.0), vec2(18.0)) * (uHtSeaTime * 4.2) + vec2(uHtSeaTime * 9.5, uHtSeaTime * 3.4)) - uHtSunDirW.xz / max(0.18, uHtSunDirW.y) * max(0.0, 345.0 - vHtWPos.y)) * 0.00074)))"))
         .replace("#include <aomap_fragment>", `#include <aomap_fragment>
         {
           float htAo = htOccAO(vHtWPos);
@@ -11290,12 +11449,47 @@ function applyHairTriggerBoard(board, curPlayer = "sam") {
   hmWorldAgentTarget.lilySilos = Array.isArray(board.lily_silos) ? board.lily_silos.filter((x) => x && x.state === "online").length : undefined;
   syncHairTriggerEconomyHud();
 
-  // Show the aim the game engine actually used for the last shot (no per-update GPU re-solve + synchronous readPixels stall).
+  // Show the aim the game engine actually used for the last shot, making it 100% unmistakable whether
+  // the default SEL ballistic solver aimed the barrel or the commander/LLM supplied explicit firing angles!
   {
     const la = board.last_aim;
+    const isDirectAngles = la && la.aimSource === "explicit_angles";
+    const shooterLbl = la ? (la.shooter === "twin" ? "West" : "East") : "";
+    const cmdSrc = la?.commanderSource || "llm";
+    const cmdPrefix = cmdSrc === "scripted_reference"
+      ? "🤖 NO LLM (Scripted Ref)"
+      : (cmdSrc === "bootstrap_ranker"
+          ? "🪶 NO LLM (1.9M Ranker)"
+          : (cmdSrc === "human" ? "👤 Human" : `🧠 ${shooterLbl} LLM`));
     hmLastGpuAimSummary = la && la.el !== undefined
-      ? `Last SEL argmin shot (${la.shooter === "twin" ? "West" : "East"}): elev ${Number(la.el).toFixed(1)}° · az ${Number(la.az).toFixed(1)}° · ${Number(la.speed).toFixed(0)} m/s`
-      : "SEL argmin solver idle";
+      ? (isDirectAngles
+          ? `🎯 DIRECT BARREL AIM (${cmdPrefix}, NO SOLVER): elev ${Number(la.el).toFixed(1)}° · az ${Number(la.az).toFixed(1)}° · ${Number(la.speed).toFixed(0)} m/s`
+          : `🧮 AUTO-AIM SOLVER (${cmdPrefix} picked [${la.actionKind || "fire"}], default SEL solver aimed): elev ${Number(la.el).toFixed(1)}° · az ${Number(la.az).toFixed(1)}° · ${Number(la.speed).toFixed(0)} m/s`)
+      : "🧮 Ballistic solver idle (no shot fired yet)";
+    const aimPillEl = document.getElementById("ht-aim-source-pill");
+    if (aimPillEl) {
+      if (la && la.el !== undefined) {
+        aimPillEl.style.display = "block";
+        if (isDirectAngles) {
+          aimPillEl.textContent = `🎯 DIRECT AIM (NO SOLVER) · ${cmdPrefix} aimed el ${Number(la.el).toFixed(1)}° · az ${Number(la.az).toFixed(1)}° · ${Number(la.speed).toFixed(0)} m/s`;
+          aimPillEl.style.borderColor = "rgba(52,211,153,.82)";
+          aimPillEl.style.color = "#a7f3d0";
+          aimPillEl.style.background = "rgba(6,46,38,.90)";
+        } else if (cmdSrc === "scripted_reference" || cmdSrc === "bootstrap_ranker") {
+          aimPillEl.textContent = `${cmdPrefix} + 🧮 DEFAULT SEL SOLVER · el ${Number(la.el).toFixed(1)}° · az ${Number(la.az).toFixed(1)}° · ${Number(la.speed).toFixed(0)} m/s`;
+          aimPillEl.style.borderColor = "rgba(248,113,113,.78)";
+          aimPillEl.style.color = "#fecaca";
+          aimPillEl.style.background = "rgba(69,10,10,.88)";
+        } else {
+          aimPillEl.textContent = `🧮 DEFAULT SOLVER AIM · ${shooterLbl} LLM chose [${String(la.actionKind || "fire").toUpperCase()}] target only — SEL solver aimed el ${Number(la.el).toFixed(1)}° · az ${Number(la.az).toFixed(1)}° · ${Number(la.speed).toFixed(0)} m/s`;
+          aimPillEl.style.borderColor = "rgba(251,191,36,.78)";
+          aimPillEl.style.color = "#fde68a";
+          aimPillEl.style.background = "rgba(30,22,8,.90)";
+        }
+      } else {
+        aimPillEl.style.display = "none";
+      }
+    }
     const mw = Array.isArray(board.mid_wind) ? board.mid_wind : [w0, 0, wz0];
     const dipBadge = String(board.diplomatic_badge || `DEFCON ${board.defcon ?? 2}`);
     const bannerEl = document.getElementById("ht-gpu-banner");
@@ -11692,12 +11886,28 @@ function captureLilyFirstPersonRetina(forceBoth = false) {
           fetch("/vision/frame", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ image: fr.result }),
+            body: JSON.stringify({ image: fr.result, side: "east" }),
           }).catch(() => {});
         }
       };
       fr.readAsDataURL(blob);
     }, "image/jpeg", 0.78);
+    if (doWest && westEyeCv && typeof westEyeCv.toBlob === "function") {
+      westEyeCv.toBlob((wBlob) => {
+        if (!wBlob) return;
+        const wFr = new FileReader();
+        wFr.onloadend = () => {
+          if (typeof wFr.result === "string") {
+            fetch("/vision/frame", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ image: wFr.result, side: "west" }),
+            }).catch(() => {});
+          }
+        };
+        wFr.readAsDataURL(wBlob);
+      }, "image/jpeg", 0.78);
+    }
   }
 }
 
@@ -12563,7 +12773,7 @@ for (const r of document.querySelectorAll('input[name="ht-vision-mode"]')) {
   show();
   apply();
 })();
-// Camera Viscosity slider (Settings): 0 = fast/light, 0.95 = smooth default, 1 = heavy viscous precision.
+// Camera Viscosity slider (Settings): 0 = fast/light, 0.90 = smooth default, 1 = heavy viscous precision.
 // Persisted in localStorage (HT_CAM_VISCOSITY_STORAGE_KEY) so users can dial in their exact map drag & zoom feel.
 (() => {
   const sl = document.getElementById("ht-cam-viscosity");
@@ -14879,7 +15089,7 @@ function setWorkspaceView(view) {
   }
   const realtimeRtsChk = document.getElementById("ht-realtime-rts-chk");
   const realtimePillBtn = document.getElementById("ht-realtime-pill-btn");
-  let htRealtimeRts = (() => { try { return localStorage.getItem("ht_realtime_rts") === "1"; } catch { return false; } })();
+  let htRealtimeRts = (() => { try { return localStorage.getItem("ht_realtime_rts_v2") !== "0"; } catch { return true; } })();
   const syncRealtimeUi = (on) => {
     htRealtimeRts = Boolean(on);
     if (realtimeRtsChk) realtimeRtsChk.checked = htRealtimeRts;
@@ -14893,7 +15103,10 @@ function setWorkspaceView(view) {
   syncRealtimeUi(htRealtimeRts);
   window.htSetRealtimeRts = async (on) => {
     syncRealtimeUi(on);
-    try { localStorage.setItem("ht_realtime_rts", htRealtimeRts ? "1" : "0"); } catch {}
+    try {
+      localStorage.setItem("ht_realtime_rts_v2", htRealtimeRts ? "1" : "0");
+      localStorage.setItem("ht_realtime_rts", htRealtimeRts ? "1" : "0");
+    } catch {}
     try {
       const r = await fetch("/game/action", {
         method: "POST",
@@ -14906,6 +15119,11 @@ function setWorkspaceView(view) {
   };
   realtimeRtsChk?.addEventListener("change", () => { void window.htSetRealtimeRts(realtimeRtsChk.checked); });
   realtimePillBtn?.addEventListener("click", (ev) => { ev.stopPropagation(); void window.htSetRealtimeRts(!htRealtimeRts); });
+  if (htRealtimeRts) {
+    setTimeout(() => {
+      if (htRealtimeRts) void window.htSetRealtimeRts(true);
+    }, 120);
+  }
   const buildingTexChk = document.getElementById("ht-building-tex-chk");
   if (buildingTexChk) {
     buildingTexChk.checked = htUseBuildingTextures;
@@ -15045,7 +15263,49 @@ function setWorkspaceView(view) {
   };
 
   oppSel?.addEventListener("change", (ev) => {
-    void applyHtOpponentSelection(ev.target.value);
+    const v = ev.target.value;
+    const westSel = document.getElementById("ht-west-model-select");
+    if (v === "twin" && westSel) westSel.value = "__same";
+    void applyHtOpponentSelection(v);
+  });
+
+  const westModelSel = document.getElementById("ht-west-model-select");
+  const westNpzInp = document.getElementById("ht-west-npz-input");
+  for (const evtName of ["click", "mousedown", "mouseup", "pointerdown", "pointerup", "touchstart", "keydown"]) {
+    westModelSel?.addEventListener(evtName, (ev) => ev.stopPropagation());
+  }
+  westModelSel?.addEventListener("change", async (ev) => {
+    const val = ev.target.value;
+    if (val === "__same") {
+      if (oppSel) oppSel.value = "twin";
+      await applyHtOpponentSelection("twin");
+      return;
+    }
+    if (val === "__local_west") {
+      westNpzInp?.click();
+      return;
+    }
+    if (oppSel && oppSel.value !== "nontwin_llm") {
+      oppSel.value = "nontwin_llm";
+      await applyHtOpponentSelection("nontwin_llm");
+    }
+    if (typeof window.htLoadWestModel === "function") {
+      await window.htLoadWestModel(val);
+    } else {
+      await fetch("/model/west", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ key: val }),
+      }).catch(() => {});
+    }
+  });
+  westNpzInp?.addEventListener("change", async (ev) => {
+    const f = ev.target.files?.[0];
+    if (f && typeof window.htLoadWestLocalNpz === "function") {
+      if (oppSel) oppSel.value = "nontwin_llm";
+      await window.htLoadWestLocalNpz(f, f.name);
+    }
+    if (westNpzInp) westNpzInp.value = "";
   });
 
   eastSel?.addEventListener("change", async (ev) => {
@@ -17299,9 +17559,15 @@ function renderArenaState(st) {
       // Whole history, so the last order of each side stays visible after a new round opens.
       const rawTr = Array.isArray(st.historyTranscript) && st.historyTranscript.length ? st.historyTranscript : (Array.isArray(st.transcript) ? st.transcript : []);
       const wTitleEl = document.getElementById("ht-west-bubble-title");
-      if (wTitleEl) wTitleEl.textContent = htSideLabels.west.bubble;
+      if (wTitleEl) {
+        const wMod = b.west_model_label && b.west_model_label !== "Human" ? ` · ${b.west_model_label}` : "";
+        wTitleEl.textContent = `${htSideLabels.west.bubble}${wMod}`;
+      }
       const eTitleEl = document.getElementById("ht-east-bubble-title");
-      if (eTitleEl) eTitleEl.textContent = htSideLabels.east.bubble;
+      if (eTitleEl) {
+        const eMod = b.east_model_label && b.east_model_label !== "Human" ? ` · ${b.east_model_label}` : "";
+        eTitleEl.textContent = `${htSideLabels.east.bubble}${eMod}`;
+      }
       let lastWest = null, lastWestRef = "";
       let lastEast = null, lastEastRef = "";
       for (let i = 0; i < rawTr.length; i++) {
@@ -17327,22 +17593,36 @@ function renderArenaState(st) {
         const mTag = s.match(/^(.*?)\s*\[([^\]]+)\]\s*$/);
         return mTag ? { clean: mTag[1].trim() || s, bracket: mTag[2].trim() } : { clean: s, bracket: "" };
       };
-      const inferBadge = (refTxt, bracketTag, isPending) => {
+      const inferBadge = (refTxt, bracketTag, isPending, entry) => {
         if (isPending) return "⚡ GENERATING…";
-        if (bracketTag) return bracketTag.slice(0, 24);
         const r = String(refTxt || "");
-        if (/DIRECT STRIKE|launched|missile|warhead|ballistic/i.test(r)) return "🚀 MISSILE LAUNCH";
-        if (/Water|desalination|aqueduct|💧|🚱/i.test(r)) return /severed|struck|Cut/i.test(r) ? "🚱 CUT WATER" : "💧 PUMP WATER";
-        if (/Tank/i.test(r)) return "🛡️ +HEAVY TANK";
-        if (/Trooper|Infantry|Barracks/i.test(r)) return "🪖 +TROOPS";
-        if (/Harvester/i.test(r)) return "🚜 +HARVESTER";
-        if (/Harvest|ore/i.test(r)) return "⛏ HARVEST";
-        if (/Foundry|forged|Munitions/i.test(r)) return "🏭 +WARHEADS";
-        if (/ABM/i.test(r)) return "🛡 ABM ARMED";
-        if (/CEASEFIRE|TREATY|hotline|peace/i.test(r)) return "🕊️ CEASEFIRE";
-        if (/relocated|Ridge/i.test(r)) return "🏃 RELOCATED";
-        if (/Sitting Duck|EXPOSED|uncommitted|Invalid/i.test(r)) return "🦆 UNCOMMITTED";
-        return `DEFCON ${b.defcon ?? 2}`;
+        const srcTag = entry?.scripted ? "🤖 SCRIPTED · " : (entry?.placeholder ? "🪶 PLACEHOLDER · " : "");
+        const usedSolver = /Auto-Aim: default SEL solver|SEL argmin/i.test(r);
+        const usedDirect = /Direct Aim: explicit angle/i.test(r);
+        const aimTag = usedDirect ? " · 🎯 DIRECT AIM" : (usedSolver ? " · 🧮 SOLVER AIM" : "");
+        if (/DIRECT STRIKE|3D SEL Strike|Ballistic Miss|launched|missile|warhead|ballistic|SALVO|ROCKET BARRAGE|PRECISION STRIKE/i.test(r)) {
+          return `${srcTag}🚀 FIRE${aimTag || " · 🧮 SOLVER AIM"}`;
+        }
+        if (/Reactor Strike|MELTDOWN/i.test(r) && (usedSolver || usedDirect)) {
+          return `${srcTag}☢️ REACTOR${aimTag}`;
+        }
+        if (/Silo Strike/i.test(r) && (usedSolver || usedDirect)) {
+          return `${srcTag}🏗 SILO${aimTag}`;
+        }
+        if (/Water|desalination|aqueduct|💧|🚱/i.test(r)) {
+          return /severed|struck|Cut|Interdiction/i.test(r) ? `${srcTag}🚱 PUMP${aimTag}` : `${srcTag}💧 PUMP WATER`;
+        }
+        if (bracketTag) return `${srcTag}${bracketTag}`.slice(0, 28);
+        if (/Tank/i.test(r)) return `${srcTag}🛡️ +TANK`;
+        if (/Trooper|Infantry|Barracks/i.test(r)) return `${srcTag}🪖 +TROOPS`;
+        if (/Harvester/i.test(r)) return `${srcTag}🚜 +HARVESTER`;
+        if (/Harvest|ore/i.test(r)) return `${srcTag}⛏ HARVEST`;
+        if (/Foundry|forged|Munitions/i.test(r)) return `${srcTag}🏭 +WARHEADS`;
+        if (/ABM/i.test(r)) return `${srcTag}🛡 ABM ARMED`;
+        if (/CEASEFIRE|TREATY|hotline|peace/i.test(r)) return `${srcTag}🕊️ CEASEFIRE`;
+        if (/relocated|Ridge/i.test(r)) return `${srcTag}🏃 RELOCATED`;
+        if (/Sitting Duck|EXPOSED|uncommitted|Invalid/i.test(r)) return `${srcTag}🦆 UNCOMMITTED`;
+        return `${srcTag}DEFCON ${b.defcon ?? 2}`;
       };
 
       const westThinkingNow = Boolean((st.thinking && st.currentPlayer === "sam") || (lastWest && lastWest.streaming && !lastWest.text));
@@ -17370,7 +17650,7 @@ function renderArenaState(st) {
           ? `"${wSp.clean}"`
           : (westThinkingNow ? "Formulating spoken Red Hotline transmission…" : `"Standing by on West Ridge."`);
       }
-      if (wBadgeEl) wBadgeEl.textContent = inferBadge(lastWestRef, wSp.bracket, westThinkingNow);
+      if (wBadgeEl) wBadgeEl.textContent = inferBadge(lastWestRef, wSp.bracket, westThinkingNow, lastWest);
 
       const eThoughtEl = document.getElementById("ht-east-bubble-thought");
       const eSpeechEl = document.getElementById("ht-east-bubble-speech");
@@ -17389,7 +17669,7 @@ function renderArenaState(st) {
           ? `"${eSp.clean}"`
           : (eastThinkingNow ? "Formulating spoken Red Hotline transmission…" : `"Standing by on East Ridge."`);
       }
-      if (eBadgeEl) eBadgeEl.textContent = inferBadge(lastEastRef, eSp.bracket, eastThinkingNow);
+      if (eBadgeEl) eBadgeEl.textContent = inferBadge(lastEastRef, eSp.bracket, eastThinkingNow, lastEast);
     })();
     if (typeof window.__syncHtCoopHud === "function") window.__syncHtCoopHud(st);
   }
@@ -17863,8 +18143,10 @@ function syncGlobalCodeToggleUI(onVal) {
 }
 syncGlobalCodeToggleUI(includeCodeCorpora);
 const computeDeviceBtn = document.getElementById("compute-device-btn");
+// Default neural transformer execution to WebGPU (`false`) so battles run at GPU speed out-of-the-box,
+// while preserving explicit manual override to CPU in Settings (`ht_force_cpu_v2 === "1"`).
 let forceCpuMode = false;
-try { forceCpuMode = localStorage.getItem("kindera_force_cpu") === "1"; } catch {}
+try { forceCpuMode = localStorage.getItem("ht_force_cpu_v2") === "1"; } catch {}
 const computeDeviceSelect = document.getElementById("ht-compute-device-select");
 const sleepLearnChk = document.getElementById("ht-sleep-learn-chk");
 if (sleepLearnChk) {
@@ -17911,33 +18193,39 @@ fetch("/temperature", {
 }).then((r) => r.ok ? r.json() : null).then((d) => {
   if (d && typeof d.force_cpu === "boolean") syncComputeDeviceUI(d.force_cpu, d.compute_backend);
 }).catch(() => {});
+async function applyComputeDeviceChoice(nextCpu) {
+  const wantCpu = Boolean(nextCpu);
+  syncComputeDeviceUI(wantCpu);
+  try {
+    localStorage.setItem("ht_force_cpu_v2", wantCpu ? "1" : "0");
+    localStorage.setItem("kindera_force_cpu", wantCpu ? "1" : "0");
+  } catch {}
+  try {
+    const r = await fetch("/temperature", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ force_cpu: wantCpu }),
+    });
+    const d = r.ok ? await r.json() : null;
+    syncComputeDeviceUI(d && typeof d.force_cpu === "boolean" ? d.force_cpu : wantCpu, d?.compute_backend);
+    if (turboBanner) {
+      turboBanner.textContent = wantCpu
+        ? `🖥 Forced CPU execution active (${d?.compute_backend || "CPU"}) — GPU buffers released.`
+        : `⚡ GPU execution active (${d?.compute_backend || "WebGPU / auto"}).`;
+      turboBanner.classList.add("visible");
+    }
+  } catch {}
+}
 if (computeDeviceSelect) {
   computeDeviceSelect.addEventListener("click", (e) => e.stopPropagation());
   computeDeviceSelect.addEventListener("change", () => {
     const wantCpu = computeDeviceSelect.value === "cpu";
-    if (wantCpu !== forceCpuMode && computeDeviceBtn) computeDeviceBtn.click();
+    if (wantCpu !== forceCpuMode) void applyComputeDeviceChoice(wantCpu);
   });
 }
 if (computeDeviceBtn) {
-  computeDeviceBtn.addEventListener("click", async () => {
-    const nextCpu = !forceCpuMode;
-    syncComputeDeviceUI(nextCpu);
-    try { localStorage.setItem("kindera_force_cpu", nextCpu ? "1" : "0"); } catch {}
-    try {
-      const r = await fetch("/temperature", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ force_cpu: nextCpu }),
-      });
-      const d = r.ok ? await r.json() : null;
-      syncComputeDeviceUI(d && typeof d.force_cpu === "boolean" ? d.force_cpu : nextCpu, d?.compute_backend);
-      if (turboBanner) {
-        turboBanner.textContent = nextCpu
-          ? `🖥 Forced CPU execution active (${d?.compute_backend || "CPU"}) — GPU buffers released for DiLoCo training.`
-          : `⚡ GPU execution restored (${d?.compute_backend || "WebGPU / auto"}).`;
-        turboBanner.classList.add("visible");
-      }
-    } catch {}
+  computeDeviceBtn.addEventListener("click", () => {
+    void applyComputeDeviceChoice(!forceCpuMode);
   });
 }
 if (zCodeCheckbox) {
@@ -21088,6 +21376,7 @@ function frame(_xrTime, xrFrame) {
     }
     hmHorizonMistUniforms.u_mistTime.value = t;
     hmHorizonMistUniforms.u_mistWind.value.set(w0, wz0);
+    htSky.wind.value.set(w0, wz0);
     if (htUseNicePhysics && hmGrassUniforms) {
       hmGrassUniforms.u_grassTime.value = t;
       hmGrassUniforms.u_grassWind.value.set(w0, wz0);
