@@ -10,6 +10,7 @@ const daemonPy = join(__dirname_resolved, "..", "src", "python", "textarena", "a
 test("five foundational game theory modes score clean 2-choice actions and run fast turbo_zip", () => {
   const pyScript = `
 import importlib.util, os, sys, tempfile
+from pathlib import Path
 os.environ["KINDERA_MUTE"] = "1"
 elo_tf = tempfile.NamedTemporaryFile(suffix=".json", delete=False)
 elo_tf.close()
@@ -17,6 +18,10 @@ os.environ["KINDERA_SKILL_ELO_PATH"] = elo_tf.name
 spec = importlib.util.spec_from_file_location("arena_daemon", ${JSON.stringify(daemonPy)})
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
+# turbo_zip appends its episodes to ROLLOUTS_PATH, a tracked training file: keep test rows out of it.
+ro_tf = tempfile.NamedTemporaryFile(suffix=".jsonl", delete=False)
+ro_tf.close()
+mod.ROLLOUTS_PATH = Path(ro_tf.name)
 
 sess = mod.LiveArenaSession()
 
@@ -122,6 +127,9 @@ for gk in ("gt_coordination", "gt_anticoordination", "gt_stag_hunt", "gt_iterate
     sess.start_match(gk)
     z = sess.turbo_zip(12)
     assert z["stats"]["episodes_zipped"] >= 12, f"zip failed for {gk}: {z}"
+
+assert os.path.getsize(ro_tf.name) > 0, "turbo_zip rows must go to the temporary rollouts file"
+os.unlink(ro_tf.name)
 
 print("ALL_GT_OK")
 `;

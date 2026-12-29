@@ -2265,6 +2265,8 @@ function htSurfaceMaterial(kind, params = {}) {
   const shared = htSurfaceKindUniforms(kind);
   htApplyBuildingTextures();
   const midLin = mid.map(htSrgbToLinear);
+  // Skyline towers (userData.htFacade: 1 punched windows, 2 curtain wall) get a facade in the box's own frame.
+  const facade = () => mat.userData.htFacade || 0;
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.swAlbedo = shared.swAlbedo;
     sh.uniforms.swNormal = shared.swNormal;
@@ -2326,9 +2328,68 @@ function htSurfaceMaterial(kind, params = {}) {
         }
         normal = normalize((viewMatrix * vec4(normalize(wn), 0.0)).xyz);
       }`);
+    if (facade()) htInstallFacade(sh, facade());
   };
-  mat.customProgramCacheKey = () => "strataweave-surface";
+  mat.customProgramCacheKey = () => `strataweave-surface-${facade()}`;
   return mat;
+}
+function htInstallFacade(sh, kind) {
+  htOccBindUniforms(sh);
+  sh.uniforms.uHtNight = htNightU;
+  sh.vertexShader = "varying vec3 vFcP;\nvarying vec3 vFcN;\nvarying vec3 vFcS;\nvarying float vFcId;\n" + sh.vertexShader.replace("#include <begin_vertex>", `#include <begin_vertex>
+      #ifdef USE_INSTANCING
+        vFcS = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
+        vFcId = fract(sin(dot(instanceMatrix[3].xz, vec2(12.9898, 78.233))) * 43758.5453);
+      #else
+        vFcS = vec3(1.0); vFcId = 0.5;
+      #endif
+      vFcP = position * vFcS;
+      vFcN = normal;`);
+  let fs = sh.fragmentShader
+    // the wall texture follows the box, not the world axes (it sheared into stripes on rotated towers)
+    .replace("vec3 swN = normalize(vSwNrm);", "vec3 swN = normalize(vFcN);")
+    .replace("vec2 swUvX = vSwPos.zy * swPerMetre, swUvY = vSwPos.xz * swPerMetre, swUvZ = vSwPos.xy * swPerMetre;", "vec2 swUvX = vFcP.zy * swPerMetre, swUvY = vFcP.xz * swPerMetre, swUvZ = vFcP.xy * swPerMetre;")
+    .replace("#include <normal_fragment_begin>", "#include <normal_fragment_begin>\nvec3 fcN0 = normal;")
+    .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\n  normal = fcN0;\n  totalEmissiveRadiance *= 0.25;\n  totalEmissiveRadiance += vec3(1.0, 0.72, 0.38) * fcLit * 1.15 * uHtNight;")
+    .replace("#include <metalnessmap_fragment>", "#include <metalnessmap_fragment>\n  roughnessFactor = mix(0.88, 0.12, fcGlass);\n  metalnessFactor = mix(0.02, 0.35, fcGlass);")
+    .replace("#include <lights_fragment_begin>", htOccLightsChunk("htOccSun(vSwPos + normalize(vSwNrm) * 3.0, normalize(vSwNrm))"));
+  const base = kind === 2
+    ? "diffuseColor.rgb = vec3(0.085, 0.10, 0.115);"
+    : "diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.333))), 0.2) * mix(vec3(1.10, 1.02, 0.90), vec3(0.86, 0.90, 0.96), vFcId) * 1.35;";
+  fs = fs.replace("#include <roughnessmap_fragment>", `
+  float fcGlass = 0.0, fcLit = 0.0;
+  {
+    ${base}
+    if (abs(vFcN.y) < 0.5) {
+      bool alongX = abs(vFcN.z) > 0.5;
+      float wallW = alongX ? vFcS.x : vFcS.z;
+      float bays = max(2.0, floor(wallW / ${kind === 2 ? "1.7" : "2.6"} + 0.5));
+      float floors = max(2.0, floor((vFcS.y - 2.6) / 3.2 + 0.5));
+      vec2 uv = vec2(((alongX ? vFcP.x : vFcP.z) / wallW + 0.5) * bays, (vFcP.y - 1.6) / (vFcS.y - 2.6) * floors);
+      vec2 cell = floor(uv), f = fract(uv), fw = fwidth(uv) + 1e-4;
+      vec2 lo = ${kind === 2 ? "vec2(0.06, 0.20)" : "vec2(0.24, 0.30)"}, hi = ${kind === 2 ? "vec2(0.94, 0.97)" : "vec2(0.76, 0.82)"};
+      vec2 w2 = smoothstep(lo - fw * 0.7, lo + fw * 0.7, f) * (1.0 - smoothstep(hi - fw * 0.7, hi + fw * 0.7, f));
+      vec2 avg = hi - lo;
+      vec2 far = smoothstep(0.35, 0.9, fw);
+      w2 = mix(w2, avg, far);                                  // too small to resolve: use the mean, no shimmer
+      float inWall = step(0.0, uv.y) * step(uv.y, floors);
+      fcGlass = w2.x * w2.y * inWall;
+      float rnd = htSwHash2(cell + vFcId * 97.0 + (alongX ? 3.0 : 11.0) + step(0.0, alongX ? vFcN.z : vFcN.x) * 5.0);
+      float on = mix(step(${kind === 2 ? "0.80" : "0.68"}, rnd), 1.0 - ${kind === 2 ? "0.80" : "0.68"}, max(far.x, far.y));
+      fcLit = fcGlass * on * (0.5 + 0.5 * fract(rnd * 17.3));
+      vec3 pane = mix(vec3(0.030, 0.050, 0.070), vec3(0.075, 0.110, 0.140), fract(rnd * 7.7));
+      diffuseColor.rgb = mix(diffuseColor.rgb, pane, fcGlass);
+      diffuseColor.rgb *= 0.72 + 0.28 * smoothstep(0.0, 7.0, vFcP.y - 1.5);   // darker at the foot
+    } else {
+      vec2 edge = vFcS.xz * 0.5 - abs(vFcP.xz);
+      float rim = 1.0 - smoothstep(0.5, 0.8, min(edge.x, edge.y));
+      vec2 pl = abs(vFcP.xz / vFcS.xz - (vec2(vFcId, fract(vFcId * 7.0)) - 0.5) * 0.4);
+      float plant = 1.0 - smoothstep(0.13, 0.15, max(pl.x, pl.y));
+      diffuseColor.rgb = mix(vec3(0.17, 0.165, 0.16), vec3(0.36, 0.35, 0.33), max(rim, plant * 0.8));
+    }
+  }
+  #include <roughnessmap_fragment>`);
+  sh.fragmentShader = `uniform float uHtNight;\nvarying vec3 vFcP;\nvarying vec3 vFcN;\nvarying vec3 vFcS;\nvarying float vFcId;\n` + HT_OCC_GLSL + fs;
 }
 window.htSurfaceMaterial = htSurfaceMaterial;
 const _bootUltraGfx = !IS_QUEST_OR_XR_HEADSET && (() => { try { return localStorage.getItem("ht_use_ultra_gfx") === "1"; } catch { return false; } })();
@@ -3384,6 +3445,12 @@ gltfLoader.register((parser) => new VRMLoaderPlugin(parser));
 
 let mainVrmLoading = false;
 let mainVrmLightsMounted = false;
+// The avatar's portrait rig (key, fill, rim, edge, chin). Directional lights have no range, so while they were on they
+// also lit the whole island at ~4.3 extra units and flattened it. They are only on in the portrait view.
+const htPortraitLights = [];
+function htSyncPortraitLights() {
+  for (const l of htPortraitLights) l.visible = !hmRoomVisible;
+}
 
 function mountLoadedMainVrm(gltf) {
   const v = gltf.userData.vrm;
@@ -3464,6 +3531,8 @@ function mountLoadedMainVrm(gltf) {
       const chinBounce = new THREE.PointLight(0xffeadb, 0.32, 2.8);
       chinBounce.position.set(0, headPos.y - 0.52, headPos.z + FACING * 0.72);
       scene.add(chinBounce);
+      htPortraitLights.push(meshKey, meshFill, hairRim, tealEdge, chinBounce);
+      htSyncPortraitLights();
     }
   }
   if (vrm.lookAt) vrm.lookAt.target = gazeTargetObj;
@@ -3834,7 +3903,7 @@ const HT_BIOME_STYLES = {
     fogHex: 0x1a3548, fogDensity: 0.00018,
     waterOffset: 0.0, hasWater: true,
     skyHorizon: [0.36, 0.58, 0.72], skyTop: [0.05, 0.16, 0.34], skyGlow: [0.38, 0.24, 0.10],
-    shallowCol: [0.10, 0.72, 0.70], deepCol: [0.015, 0.11, 0.27], seabedCol: [0.78, 0.69, 0.46], skyReflect: [0.42, 0.68, 0.82],
+    shallowCol: [0.12, 0.60, 0.62], deepCol: [0.015, 0.11, 0.27], seabedCol: [0.78, 0.69, 0.46], skyReflect: [0.42, 0.68, 0.82],
     eyeSkyTop: [38, 98, 158], eyeSkyBot: [128, 184, 212],
   },
   desert: {
@@ -3849,8 +3918,8 @@ const HT_BIOME_STYLES = {
     label: "🌴 EMERALD RAINFOREST",
     fogHex: 0x142822, fogDensity: 0.00022,
     waterOffset: 0.0, hasWater: true,
-    skyHorizon: [0.22, 0.38, 0.32], skyTop: [0.04, 0.11, 0.14], skyGlow: [0.18, 0.24, 0.10],
-    shallowCol: [0.08, 0.50, 0.38], deepCol: [0.015, 0.11, 0.14], seabedCol: [0.36, 0.38, 0.22], skyReflect: [0.24, 0.42, 0.36],
+    skyHorizon: [0.45, 0.55, 0.50], skyTop: [0.10, 0.23, 0.29], skyGlow: [0.26, 0.24, 0.12],
+    shallowCol: [0.08, 0.50, 0.38], deepCol: [0.015, 0.11, 0.14], seabedCol: [0.36, 0.38, 0.22], skyReflect: [0.38, 0.50, 0.47],
     eyeSkyTop: [32, 68, 62], eyeSkyBot: [92, 138, 118],
   },
   volcanic: {
@@ -3879,6 +3948,125 @@ const HT_BIOME_STYLES = {
   },
 };
 
+// [dark, light] bedrock (display colours) per biome, for the steep faces.
+const HT_BIOME_ROCK = {
+  beach: [[0.42, 0.39, 0.34], [0.68, 0.63, 0.54]],
+  desert: [[0.52, 0.35, 0.26], [0.78, 0.59, 0.44]],
+  jungle: [[0.32, 0.32, 0.27], [0.53, 0.52, 0.44]],
+  volcanic: [[0.21, 0.20, 0.21], [0.39, 0.37, 0.375]],
+  arctic: [[0.32, 0.35, 0.40], [0.54, 0.58, 0.64]],
+  martian: [[0.40, 0.25, 0.20], [0.63, 0.42, 0.33]],
+};
+
+// --- Sun shadows and ambient occlusion from a height map --------------------------------------
+// One 1024² half-float map of "highest thing here" in metres: the rules' terrain, plus the skyline's boxes. Shaders walk
+// it toward the sun (soft shadows of hills and buildings, long at dusk) and compare it with its surroundings (dark
+// valleys and building feet). No shadow-map pass and no extra draw calls, so it runs in the lean profile. Visual only.
+const HT_OCC_N = 1024;
+const htOcc = {
+  tex: { value: null }, on: { value: 0.0 }, sunDir: { value: new THREE.Vector3(-0.68, 0.52, -0.42).normalize() },
+  terrain: null, terrainN: 0, dirty: false,
+};
+function htOccSetTerrain(heights, n) {
+  htOcc.terrain = Float32Array.from(heights);
+  htOcc.terrainN = n;
+  htOcc.dirty = true;
+}
+function htOccMarkDirty() { htOcc.dirty = true; }
+function htOccRebuild() {
+  if (!htOcc.dirty || !htOcc.terrain || IS_QUEST_OR_XR_HEADSET || renderer.isHeadlessStub) return;
+  htOcc.dirty = false;
+  const N = HT_OCC_N, n = htOcc.terrainN, src = htOcc.terrain, cell = HT_WORLD_SPAN / N;
+  const h = new Float32Array(N * N);
+  // terrain texels are sampled the way the GPU samples the ocean's bed texture (texel centres)
+  for (let j = 0; j < N; j++) {
+    const v = clamp((j + 0.5) / N * n - 0.5, 0, n - 1), j0 = Math.min(n - 2, Math.floor(v)), fv = v - j0;
+    for (let i = 0; i < N; i++) {
+      const u = clamp((i + 0.5) / N * n - 0.5, 0, n - 1), i0 = Math.min(n - 2, Math.floor(u)), fu = u - i0;
+      const k = j0 * n + i0;
+      h[j * N + i] = (src[k] * (1 - fu) + src[k + 1] * fu) * (1 - fv) + (src[k + n] * (1 - fu) + src[k + n + 1] * fu) * fv;
+    }
+  }
+  const bare = h.slice();   // G channel: ground without buildings and trees
+  for (const b of htSkyline || []) {
+    const top = (b.y ?? evalHairTriggerMeters(b.x, b.z)) + b.h, r = Math.hypot(b.w, b.d) * 0.5;
+    const c = Math.cos(b.rot || 0), sn = Math.sin(b.rot || 0);
+    const toI = (m) => Math.floor((m / HT_WORLD_SPAN + 0.5) * N);
+    for (let j = Math.max(0, toI(b.z - r)); j <= Math.min(N - 1, toI(b.z + r)); j++) {
+      for (let i = Math.max(0, toI(b.x - r)); i <= Math.min(N - 1, toI(b.x + r)); i++) {
+        const dx = (i + 0.5) * cell - HT_WORLD_SPAN / 2 - b.x, dz = (j + 0.5) * cell - HT_WORLD_SPAN / 2 - b.z;
+        if (Math.abs(dx * c - dz * sn) <= b.w * 0.5 && Math.abs(dx * sn + dz * c) <= b.d * 0.5) h[j * N + i] = Math.max(h[j * N + i], top);
+      }
+    }
+  }
+  // scenic trees: one or two texels each, enough for a contact shadow
+  const trees = hmScenicTrunksMesh?.userData?.placements || [];
+  for (const p of trees) {
+    const i0 = (p.tx / HT_WORLD_SPAN + 0.5) * N - 0.5, j0 = (p.tz / HT_WORLD_SPAN + 0.5) * N - 0.5, r = 2.3 * p.sc / cell;
+    for (let j = Math.floor(j0 - r); j <= Math.ceil(j0 + r); j++) for (let i = Math.floor(i0 - r); i <= Math.ceil(i0 + r); i++) {
+      if (i < 0 || j < 0 || i >= N || j >= N) continue;
+      const w = clamp(1.25 - Math.hypot(i - i0, j - j0) / Math.max(r, 0.8), 0, 1);
+      if (w > 0) h[j * N + i] += 7.5 * p.scY * w;
+    }
+  }
+  if (!htOcc.tex.value) {
+    const t = new THREE.DataTexture(new Uint16Array(N * N * 2), N, N, THREE.RGFormat, THREE.HalfFloatType);
+    t.minFilter = t.magFilter = THREE.LinearFilter;
+    htOcc.tex.value = t;
+  }
+  const out = htOcc.tex.value.image.data;
+  for (let k = 0; k < h.length; k++) { out[k * 2] = THREE.DataUtils.toHalfFloat(h[k]); out[k * 2 + 1] = THREE.DataUtils.toHalfFloat(bare[k]); }
+  htOcc.tex.value.needsUpdate = true;
+  htOcc.on.value = 1.0;
+}
+const HT_OCC_GLSL = `
+uniform sampler2D uHtOccTex;
+uniform float uHtOccOn;
+uniform vec3 uHtSunDirW;
+// A coarse ground mesh cuts below the true ground in places; start from the true height so it cannot shadow itself.
+float htOccLift(vec3 p) { return max(p.y, texture2D(uHtOccTex, p.xz / ${HT_WORLD_SPAN.toFixed(1)} + 0.5).g); }
+float htOccH(vec2 xz) { return texture2D(uHtOccTex, xz / ${HT_WORLD_SPAN.toFixed(1)} + 0.5).r; }
+// 1 = in sun, 0 = in shadow. Steps grow with distance, so near building edges stay sharp and far ridges go soft.
+float htOccSun(vec3 p, vec3 n) {
+  if (uHtOccOn < 0.5 || max(abs(p.x), abs(p.z)) > 1690.0) return 1.0;
+  vec3 d = uHtSunDirW;
+  float vis = 1.0, t = 2.0;
+  vec3 o = vec3(p.x, htOccLift(p), p.z) + n * 1.2;
+  for (int i = 0; i < 22; i++) {
+    vec3 q = o + d * t;
+    if (q.y > 330.0) break;
+    float clear = q.y - htOccH(q.xz) + 0.6 + t * 0.012;
+    vis = min(vis, 0.5 + 0.5 * clear / (0.35 + t * 0.035));
+    if (vis <= 0.0) return 0.0;
+    t = t * 1.185 + 1.6;
+  }
+  vis = clamp(vis, 0.0, 1.0);
+  return vis * vis * (3.0 - 2.0 * vis);
+}
+float htOccAO(vec3 p) {
+  if (uHtOccOn < 0.5 || max(abs(p.x), abs(p.z)) > 1600.0) return 1.0;
+  float o = 0.0;
+  p.y = htOccLift(p);
+  for (int i = 0; i < 8; i++) {
+    float a = float(i) * 0.7853982 + 0.3;
+    vec2 dir = vec2(cos(a), sin(a));
+    o += clamp((htOccH(p.xz + dir * 9.0) - p.y - 1.5) / 14.0, 0.0, 1.0) * 0.5;
+    o += clamp((htOccH(p.xz + dir * 70.0) - p.y - 4.0) / 90.0, 0.0, 1.0) * 0.8;
+  }
+  return clamp(1.0 - o / 8.0 * 1.15, 0.25, 1.0);
+}
+`;
+// three's light loop with the sun (found by its direction) scaled by the height-map shadow; needs vHtWPos and vHtWNrm.
+const htOccLightsChunk = (visExpr) => `float htSunVis = ${visExpr};\nvec3 htSunDirV = normalize((viewMatrix * vec4(uHtSunDirW, 0.0)).xyz);\n`
+  + THREE.ShaderChunk.lights_fragment_begin.replace(
+    "getDirectionalLightInfo( directionalLight, directLight );",
+    "getDirectionalLightInfo( directionalLight, directLight );\n\t\tif (dot(directLight.direction, htSunDirV) > 0.9995) directLight.color *= htSunVis;");
+function htOccBindUniforms(sh) {
+  sh.uniforms.uHtOccTex = htOcc.tex;
+  sh.uniforms.uHtOccOn = htOcc.on;
+  sh.uniforms.uHtSunDirW = htOcc.sunDir;
+}
+
 function htMakeSeededRng(seedVal) {
   let s = (Math.abs(Math.floor(Number(seedVal) || 1337)) * 1664525 + 1013904223) >>> 0;
   return () => {
@@ -3896,6 +4084,7 @@ let htTerrainParams = {
   biome: HT_BIOME_KEYS[_initBiomeSeed % HT_BIOME_KEYS.length],
 };
 let hmSkyDomeMesh = null;
+let hmSkyHemi = null;
 let hmHorizonMountainsGroup = null;
 const hmHorizonMistUniforms = {
   u_mistTime: { value: 0.0 },
@@ -3904,6 +4093,8 @@ const hmHorizonMistUniforms = {
   u_ridgeCol: { value: new THREE.Vector3(0.18, 0.26, 0.36) },
   u_peakGlow: { value: new THREE.Vector3(0.76, 0.72, 0.70) },
   u_seaLevel: { value: -8.5 },
+  uHtSunDirW: { value: new THREE.Vector3(-0.68, 0.52, -0.42).normalize() },
+  u_snow: { value: 0.0 },
 };
 let hmGrassMesh = null;
 const hmGrassUniforms = {
@@ -3984,6 +4175,7 @@ const HT_OCEAN_FARFIELD_GLSL = `
   }
 `;
 window.htSetRegionalSeaLevel = (v) => { const n = Number(v); if (Number.isFinite(n)) htRegionalSeaLevel = n; htApplyWaterLevel(); return htRegionalSeaLevel; };
+const htNightU = { value: 0.0 };
 const htDn = {
   valleySun: null, coldFill: null, sunSprite: null, moonSprite: null, stars: null,
   lights: [], mats: [], gen: 0, lastCollectT: -1e9, identityApplied: false,
@@ -3999,6 +4191,8 @@ const htDn = {
   mistBase: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()],
   mistBaseReady: false,
 };
+const HT_SUN_INTENSITY = 4.1;
+const HT_DAY_FILL_INTENSITY = 0.42;
 function htDnSmooth(a, b, x) {
   const k = Math.min(1, Math.max(0, (x - a) / (b - a)));
   return k * k * (3 - 2 * k);
@@ -4121,24 +4315,25 @@ function htDnApplyState(identity) {
   const sun = htDn.valleySun, fill = htDn.coldFill;
   if (sun) {
     if (identity) {
-      sun.position.copy(htDn.baseSunPos); sun.color.copy(htDn.baseSunCol); sun.intensity = 1.92;
+      sun.position.copy(htDn.baseSunPos); sun.color.copy(htDn.baseSunCol); sun.intensity = HT_SUN_INTENSITY;
     } else {
       htDn.sunCol.copy(htDn.warmSun).lerp(htDn.noonSun, htDnSmooth(0.02, 0.45, sinEl));
       sun.color.copy(htDn.sunCol);
-      sun.intensity = 2.05 * dayF;
+      sun.intensity = HT_SUN_INTENSITY * dayF;
       sun.position.set(htDn.sunDir.x * 800, Math.max(0.06, htDn.sunDir.y) * 800, htDn.sunDir.z * 800);
     }
   }
   if (fill) {
     if (identity) {
-      fill.position.copy(htDn.baseFillPos); fill.color.copy(htDn.baseFillCol); fill.intensity = 1.12;
+      fill.position.copy(htDn.baseFillPos); fill.color.copy(htDn.baseFillCol); fill.intensity = HT_DAY_FILL_INTENSITY;
     } else {
       htDn.tmpV.copy(htDn.moonDir).multiplyScalar(800);
       fill.position.copy(htDn.baseFillPos).lerp(htDn.tmpV, nightF);
       fill.color.copy(htDn.baseFillCol).lerp(htDn.moonCol, nightF);
-      fill.intensity = 1.12 - 0.32 * nightF;
+      fill.intensity = HT_DAY_FILL_INTENSITY + (0.95 - HT_DAY_FILL_INTENSITY) * nightF;
     }
   }
+  if (sun) htOcc.sunDir.value.copy(sun.position).normalize();
   // Every other light in the scene: scale intensity; hemisphere/ambient drift toward cool blue at night.
   for (let i = 0; i < htDn.lights.length; i++) {
     const L = htDn.lights[i], ud = L.userData;
@@ -4159,11 +4354,12 @@ function htDnApplyState(identity) {
   // Fog & background (only while the 3D world owns them)
   if (hmRoomVisible) {
     if (scene.fog && scene.fog.color) {
-      scene.fog.color.setHex(bStyle.fogHex).multiply(htDn.tLin);
+      htFogColor(bStyle, scene.fog.color).multiply(htDn.tLin);
       scene.fog.color.r += 0.004 * nightF; scene.fog.color.g += 0.007 * nightF; scene.fog.color.b += 0.018 * nightF;
       if (scene.background && scene.background.isColor) scene.background.copy(scene.fog.color);
     }
   }
+  htSky.day.value = dayF; htSky.warm.value = warmF; htNightU.value = nightF;
   // Sky dome: tint the cached procedural texture through the material color (no texture regeneration).
   if (hmSkyDomeMesh && hmSkyDomeMesh.material && hmSkyDomeMesh.material.map) {
     hmSkyDomeMesh.material.color.copy(htDn.tLin);
@@ -4227,6 +4423,8 @@ function htDnApplyState(identity) {
 // Called once per frame. When disabled or the 3D world is hidden, restores the original look once and then idles.
 function htDnUpdate(dt, t) {
   if (!hmRoomGroup) return;
+  if (hmRoomVisible) htOccRebuild();
+  htSky.time.value = t % 36000;
   if (!htDayNightEnabled || !hmRoomVisible) {
     if (!htDn.identityApplied) { htDnApplyState(true); htDn.identityApplied = true; }
     return;
@@ -4315,10 +4513,9 @@ function synthesizeProceduralTerrainMaps(biome, seed) {
       let lum = 0.85, hVal = fbm, rTint = 1.0, gTint = 1.0, bTint = 1.0;
 
       if (biome === "desert" || biome === "beach") {
-        // Wind-sculpted sand ripples + fine quartz/coral grain
-        const ripple = 0.5 + 0.5 * Math.sin((u * 18 + v * 6 + fbm * 2.2) * Math.PI * 2);
-        hVal = 0.55 * ripple + 0.30 * fbm + 0.15 * fine;
-        lum = 0.78 + 0.28 * hVal;
+        // Soft wind-worked sand + fine quartz/coral grain (the ripples are drawn in world space, near the camera only)
+        hVal = 0.72 * fbm + 0.28 * fine;
+        lum = 0.80 + 0.24 * hVal;
         rTint = 1.03; gTint = 1.0; bTint = 0.94;
       } else if (biome === "jungle") {
         // Woven tropical canopy clusters, mossy fronds & organic soil micro-relief
@@ -4327,10 +4524,9 @@ function synthesizeProceduralTerrainMaps(biome, seed) {
         lum = 0.72 + 0.36 * hVal;
         rTint = 0.94; gTint = 1.06; bTint = 0.92;
       } else if (biome === "arctic") {
-        // Wind-carved glacial sastrugi ridges & crystalline ice facets
-        const sastrugi = Math.pow(0.5 + 0.5 * Math.sin((u * 10 - v * 14 + fbm * 3.1) * Math.PI * 2), 1.6);
-        hVal = 0.50 * sastrugi + 0.35 * fbm + 0.15 * fine;
-        lum = 0.80 + 0.25 * hVal;
+        // Packed snow: broad soft drifts + fine crystal grain
+        hVal = 0.80 * fbm + 0.20 * fine;
+        lum = 0.86 + 0.16 * hVal;
         rTint = 0.96; gTint = 1.0; bTint = 1.05;
       } else {
         // Cracked volcanic basalt / Martian regolith ridges & grit
@@ -4365,6 +4561,69 @@ function synthesizeProceduralTerrainMaps(biome, seed) {
   bumpTex.repeat.set(64, 64);
   bumpTex.anisotropy = maxAniso;
   return { diffTex, bumpTex };
+}
+
+// Per-pixel sky for desktop GPUs (headsets keep the cheap 768x384 texture below). It replaces the texture sample in the
+// dome's material, so the day/night tint (material.color) still applies on top.
+const htSky = {
+  horizon: { value: new THREE.Color(0.4, 0.6, 0.75) }, top: { value: new THREE.Color(0.02, 0.08, 0.2) },
+  glow: { value: new THREE.Color(0.2, 0.1, 0.03) }, cover: { value: 0.5 }, aurora: { value: 0.0 },
+  time: { value: 0.0 }, day: { value: 1.0 }, warm: { value: 0.0 },
+};
+function htInstallShaderSky(mat) {
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, {
+      uSkyHor: htSky.horizon, uSkyTop: htSky.top, uSkyGlow: htSky.glow, uSkyCover: htSky.cover, uSkyAurora: htSky.aurora,
+      uSkyTime: htSky.time, uSkyDay: htSky.day, uSkyWarm: htSky.warm, uHtSunDirW: htOcc.sunDir,
+    });
+    sh.vertexShader = "varying vec3 vSkyDir;\n" + sh.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\n  vSkyDir = position;");
+    sh.fragmentShader = `
+varying vec3 vSkyDir;
+uniform vec3 uSkyHor; uniform vec3 uSkyTop; uniform vec3 uSkyGlow; uniform vec3 uHtSunDirW;
+uniform float uSkyCover; uniform float uSkyAurora; uniform float uSkyTime; uniform float uSkyDay; uniform float uSkyWarm;
+float skHash(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
+float skNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+  return mix(mix(skHash(i), skHash(i + vec2(1.0, 0.0)), f.x), mix(skHash(i + vec2(0.0, 1.0)), skHash(i + vec2(1.0, 1.0)), f.x), f.y); }
+float skFbm(vec2 p) { float a = 0.5, s = 0.0; mat2 m = mat2(1.6, 1.2, -1.2, 1.6);
+  for (int i = 0; i < 6; i++) { s += a * skNoise(p); p = m * p + 7.3; a *= 0.5; } return s; }
+float skCloud(vec2 p) { vec2 w = vec2(skNoise(p * 0.7 + 3.1), skNoise(p * 0.7 + 9.7)) - 0.5;
+  float d = skFbm(p + w * 0.9); return smoothstep(0.80 - 0.52 * uSkyCover, 1.06 - 0.44 * uSkyCover, d); }
+vec3 htSkyColor(vec3 d) {
+  float e = max(d.y, 0.0);
+  vec3 sunD = normalize(uHtSunDirW);
+  float mu = max(dot(d, sunD), 0.0);
+  vec3 col = mix(uSkyHor, uSkyTop, 1.0 - exp(-e * 3.4));
+  col += uSkyHor * 0.22 * exp(-e * 16.0);                                  // bright band of haze at the horizon
+  float lowSun = 1.0 - smoothstep(0.05, 0.55, sunD.y);
+  vec3 scat = mix(uSkyGlow, vec3(1.0, 0.42, 0.14), 0.75 * uSkyWarm);
+  col += scat * uSkyDay * (0.55 * pow(mu, 5.0) + 0.9 * pow(mu, 40.0)) * (0.55 + 0.9 * lowSun);
+  col += vec3(1.0, 0.38, 0.12) * uSkyWarm * 0.34 * exp(-e * 6.0) * (0.35 + 0.65 * mu);
+  if (d.y > 0.012) {
+    vec2 p = d.xz / (d.y + 0.10) * 1.15 + uSkyTime * vec2(0.0045, 0.0016);
+    float c = skCloud(p);
+    if (c > 0.001) {
+      float toward = skCloud(p + normalize(sunD.xz + 1e-4) * 0.16);           // thicker toward the sun = shaded here
+      float lit = clamp(0.78 - 0.62 * toward + 0.30 * (1.0 - c), 0.0, 1.0);
+      vec3 bright = mix(uSkyHor * 1.25 + 0.16, vec3(1.0, 0.66, 0.42), 0.65 * uSkyWarm);
+      vec3 dark = mix(uSkyHor, uSkyTop, 0.35) * 0.74;
+      vec3 cc = mix(dark, bright, lit) + scat * uSkyDay * pow(mu, 12.0) * (1.0 - c) * 1.4;
+      float fade = smoothstep(0.012, 0.20, d.y);
+      col = mix(col, cc, c * fade * 0.90);
+    }
+    // high thin cirrus
+    float ci = skFbm(vec2(p.x * 0.35, p.y * 1.5) + 21.0);
+    col = mix(col, uSkyHor * 1.15 + 0.10, smoothstep(0.52, 0.86, ci) * 0.28 * smoothstep(0.08, 0.4, d.y) * (1.0 - c));
+    if (uSkyAurora > 0.5 && uSkyDay < 0.98) {
+      float a = atan(d.z, d.x), n = skNoise(vec2(a * 3.0, uSkyTime * 0.02));
+      float band = pow(max(0.0, sin(a * 5.0 + n * 5.0 + uSkyTime * 0.03)), 3.0) * smoothstep(0.12, 0.3, d.y) * (1.0 - smoothstep(0.35, 0.8, d.y));
+      col += vec3(0.10, 0.95, 0.55) * band * (0.5 + 0.5 * skNoise(vec2(a * 60.0, 1.0))) * (1.0 - uSkyDay) * 1.6;
+    }
+  }
+  return col;
+}
+` + sh.fragmentShader.replace("#include <map_fragment>", "diffuseColor.rgb *= htSkyColor(normalize(vSkyDir));");
+  };
+  mat.customProgramCacheKey = () => "ht-shader-sky-v1";
 }
 
 function synthesizeProceduralSkyboxTexture(biome, seed) {
@@ -4601,7 +4860,7 @@ let hmScenicTrunksMesh = null;
 let hmScenicCrownsLowMesh = null;
 let hmScenicCrownsHighMesh = null;
 
-function htGetBiomeTreePalette(biome, rngShift = 0) {
+function htTreePaletteDisplay(biome, rngShift = 0) {
   const s = rngShift;
   if (biome === "jungle") return { bark: 0x4a2e1b, c1: new THREE.Color(clamp(0.08 + s, 0.03, 0.3), clamp(0.46 + s, 0.25, 0.72), clamp(0.16 + s * 0.5, 0.06, 0.34)), c2: new THREE.Color(clamp(0.14 + s, 0.05, 0.38), clamp(0.56 + s, 0.3, 0.82), clamp(0.20 + s * 0.5, 0.08, 0.38)) };
   if (biome === "beach") return { bark: 0x6b4423, c1: new THREE.Color(clamp(0.16 + s, 0.06, 0.4), clamp(0.54 + s, 0.3, 0.8), clamp(0.22 + s * 0.5, 0.1, 0.4)), c2: new THREE.Color(clamp(0.26 + s, 0.1, 0.5), clamp(0.64 + s, 0.35, 0.88), clamp(0.24 + s * 0.5, 0.1, 0.42)) };
@@ -4610,26 +4869,128 @@ function htGetBiomeTreePalette(biome, rngShift = 0) {
   if (biome === "martian") return { bark: 0x4c241d, c1: new THREE.Color(clamp(0.54 + s, 0.32, 0.78), clamp(0.24 + s * 0.5, 0.1, 0.42), clamp(0.18 + s * 0.5, 0.08, 0.35)), c2: new THREE.Color(clamp(0.72 + s, 0.45, 0.92), clamp(0.36 + s, 0.18, 0.58), clamp(0.20 + s * 0.5, 0.08, 0.38)) };
   return { bark: 0x4d311e, c1: new THREE.Color(clamp(0.12 + s * 0.6, 0.05, 0.32), clamp(0.38 + s, 0.2, 0.62), clamp(0.18 + s * 0.5, 0.08, 0.35)), c2: new THREE.Color(clamp(0.18 + s * 0.6, 0.08, 0.38), clamp(0.48 + s, 0.26, 0.72), clamp(0.22 + s * 0.5, 0.1, 0.4)) };
 }
+// The palette's numbers are display colours; three.js wants linear light. Greens are pulled toward olive.
+function htGetBiomeTreePalette(biome, rngShift = 0) {
+  const p = htTreePaletteDisplay(biome, rngShift);
+  for (const c of [p.c1, p.c2]) {
+    const l = c.r * 0.3 + c.g * 0.59 + c.b * 0.11, green = c.g > c.r && biome !== "arctic";
+    c.setRGB(lerp(c.r, l, 0.30) + (green ? 0.05 : 0), lerp(c.g, l, 0.30) * (green ? 0.92 : 1), lerp(c.b, l, 0.20), THREE.SRGBColorSpace);
+  }
+  return p;
+}
+
+// Tree shapes per biome (trunk, lower crown, upper crown), about 8.5 m tall at scale 1, cached. Vertex colour is baked
+// shade: dark inside and underneath, light at the tips. Same three instanced draws as before.
+const htTreeGeoCache = {};
+function htTreeGeos(biome) {
+  const kind = biome === "beach" ? "palm" : biome === "jungle" ? "broadleaf" : biome === "desert" ? "acacia" : "conifer";
+  if (htTreeGeoCache[kind]) return htTreeGeoCache[kind];
+  const rng = htMakeSeededRng(90210 + kind.length * 77);
+  const mk = () => ({ p: [], c: [] });
+  const tri = (o, a, b, c, sa, sb, sc) => { o.p.push(...a, ...b, ...c); for (const v of [sa, sb, sc]) o.c.push(v, v, v); };
+  const fin = (o) => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(o.p), 3));
+    g.setAttribute("color", new THREE.BufferAttribute(new Float32Array(o.c), 3));
+    g.computeVertexNormals();
+    return g;
+  };
+  // a skirt of drooping boughs: star-shaped rim, tips lower and lighter than the notches
+  const skirt = (o, y, r, h, n, rot) => {
+    const rim = [];
+    for (let k = 0; k < n * 2; k++) {
+      const tip = k % 2 === 0, a = rot + k / (n * 2) * Math.PI * 2 + (rng() - 0.5) * 0.12, rr = r * (tip ? 1 + (rng() - 0.5) * 0.24 : 0.62);
+      rim.push([[Math.cos(a) * rr, y - (tip ? 0.34 * r * 0.5 : 0), Math.sin(a) * rr], tip ? 1.12 : 0.62]);
+    }
+    for (let k = 0; k < rim.length; k++) {
+      const [a, sa] = rim[k], [b, sb] = rim[(k + 1) % rim.length];
+      tri(o, [0, y + h, 0], b, a, 0.80, sb, sa);
+      tri(o, [0, y + h * 0.18, 0], a, b, 0.22, sa * 0.42, sb * 0.42);
+    }
+  };
+  // a lumpy leaf mass
+  const blob = (o, cx, cy, cz, r, sy) => {
+    const g = new THREE.IcosahedronGeometry(1, 1), q = g.attributes.position, sh = (x, y, z) => 1 + 0.26 * Math.sin(x * 5.1 + cx * 3) * Math.cos(z * 4.7 + cy) + 0.12 * Math.sin(y * 9.0 + cz * 2);
+    const V = (i) => { const x = q.getX(i), y = q.getY(i), z = q.getZ(i), k = sh(x, y, z) * r; return [[cx + x * k, cy + y * k * sy, cz + z * k], 0.42 + 0.68 * clamp(y * 0.5 + 0.55, 0, 1)]; };
+    for (let i = 0; i < q.count; i += 3) { const a = V(i), b = V(i + 1), c = V(i + 2); tri(o, a[0], b[0], c[0], a[1], b[1], c[1]); }
+    g.dispose();
+  };
+  const tube = (o, pts, rs, n = 6) => {
+    for (let s = 0; s < pts.length - 1; s++) for (let k = 0; k < n; k++) {
+      const P = (i, kk) => { const a = kk / n * Math.PI * 2; return [pts[i][0] + Math.cos(a) * rs[i], pts[i][1], pts[i][2] + Math.sin(a) * rs[i]]; };
+      const a = P(s, k), b = P(s, k + 1), c = P(s + 1, k), d = P(s + 1, k + 1), l = 0.75 + 0.3 * (s / pts.length);
+      tri(o, a, c, b, l, l, l); tri(o, b, c, d, l, l, l);
+    }
+  };
+  const trunk = mk(), low = mk(), high = mk();
+  if (kind === "conifer") {
+    tube(trunk, [[0, 0, 0], [0, 3.4, 0]], [0.34, 0.2]);
+    skirt(low, 1.7, 2.25, 2.3, 7, 0.0); skirt(low, 2.9, 1.95, 2.2, 7, 0.5); skirt(low, 4.0, 1.62, 2.0, 7, 0.9);
+    skirt(high, 5.1, 1.28, 1.8, 6, 0.2); skirt(high, 6.1, 0.94, 1.6, 6, 0.8); skirt(high, 7.0, 0.58, 1.7, 5, 0.4);
+  } else if (kind === "palm") {
+    const pts = [[0, 0, 0], [0.12, 1.8, 0], [0.40, 3.7, 0.05], [0.85, 5.5, 0.1], [1.4, 7.2, 0.1]];
+    tube(trunk, pts, [0.36, 0.25, 0.21, 0.19, 0.17]);
+    const top = pts[4];
+    const frond = (o, a, len, rise, droop, w) => {
+      const ca = Math.cos(a), sa = Math.sin(a), N = 6; let prev = null;
+      for (let k = 0; k <= N; k++) {
+        const t = k / N, x = t * len, y = rise * Math.sin(t * 1.9) - droop * t * t, ww = w * Math.sin(Math.min(1, 0.16 + t * 0.95) * Math.PI) ** 0.7 + 0.03;
+        const m = [top[0] + ca * x, top[1] + y, top[2] + sa * x], L = [m[0] - sa * ww, m[1] - ww * 0.55, m[2] + ca * ww], R = [m[0] + sa * ww, m[1] - ww * 0.55, m[2] - ca * ww], s = 0.6 + 0.55 * t;
+        if (prev) { tri(o, prev.m, prev.L, m, prev.s, prev.s * 0.72, s); tri(o, prev.L, L, m, prev.s * 0.72, s * 0.72, s); tri(o, prev.m, m, prev.R, prev.s, s, prev.s * 0.72); tri(o, prev.R, m, R, prev.s * 0.72, s, s * 0.72); }
+        prev = { m, L, R, s };
+      }
+    };
+    for (let k = 0; k < 7; k++) frond(low, k / 7 * 6.283 + 0.3 + rng() * 0.3, 3.1 + rng() * 0.5, 0.35, 2.5, 0.46);
+    for (let k = 0; k < 7; k++) frond(high, k / 7 * 6.283 + rng() * 0.3, 3.3 + rng() * 0.5, 1.35, 1.7, 0.46);
+  } else if (kind === "broadleaf") {
+    tube(trunk, [[0, 0, 0], [0.1, 2.2, 0], [0, 4.4, 0.1]], [0.46, 0.28, 0.2]);
+    blob(low, 1.35, 4.3, 0.3, 1.75, 0.72); blob(low, -1.15, 4.6, 0.95, 1.7, 0.74); blob(low, -0.25, 4.2, -1.4, 1.7, 0.7);
+    blob(high, 0.15, 6.0, 0.1, 2.05, 0.80); blob(high, 0.9, 6.9, -0.5, 1.15, 0.8);
+  } else {
+    tube(trunk, [[0, 0, 0], [0.25, 1.9, 0], [-0.1, 4.0, 0.1]], [0.34, 0.2, 0.14]);
+    tube(trunk, [[0.25, 1.9, 0], [1.4, 4.1, 0.3]], [0.17, 0.09], 5);
+    blob(low, 1.5, 4.5, 0.3, 1.75, 0.34); blob(low, -1.2, 4.4, -0.6, 1.6, 0.34);
+    blob(high, 0.1, 5.15, 0.2, 2.2, 0.32);
+  }
+  return (htTreeGeoCache[kind] = { trunk: fin(trunk), low: fin(low), high: fin(high) });
+}
+// Crown/trunk material: double-sided leaves, and one height-map sun sample per tree so trees behind a hill go dark.
+function htTreeMaterial(params) {
+  const m = new THREE.MeshStandardMaterial({ roughness: 0.88, metalness: 0.0, vertexColors: true, side: THREE.DoubleSide, envMapIntensity: 0.5, ...params });
+  if (renderer.isHeadlessStub) return m;
+  m.onBeforeCompile = (sh) => {
+    htOccBindUniforms(sh);
+    sh.vertexShader = "varying vec3 vHtTreeP;\n" + sh.vertexShader.replace("#include <begin_vertex>", `#include <begin_vertex>
+      #ifdef USE_INSTANCING
+        vHtTreeP = (modelMatrix * instanceMatrix * vec4(0.0, 9.0, 0.0, 1.0)).xyz;
+      #else
+        vHtTreeP = modelMatrix[3].xyz + vec3(0.0, 9.0, 0.0);
+      #endif`);
+    sh.fragmentShader = "varying vec3 vHtTreeP;\n" + HT_OCC_GLSL + sh.fragmentShader.replace("#include <lights_fragment_begin>", htOccLightsChunk("htOccSun(vHtTreeP, vec3(0.0, 1.0, 0.0))"));
+  };
+  m.customProgramCacheKey = () => "ht-tree-v1";
+  return m;
+}
 
 function populateBiomeScenicTrees() {
   if (!hmRoomGroup) return;
   const MAX_SCENIC = 480;
   if (!hmScenicTrunksMesh) {
-    const trkGeo = new THREE.CylinderGeometry(0.24, 0.48, 3.6, 6);
-    trkGeo.translate(0, 1.8, 0);
-    const crLowGeo = new THREE.ConeGeometry(2.15, 4.4, 7);
-    crLowGeo.translate(0, 4.3, 0);
-    const crHighGeo = new THREE.ConeGeometry(1.55, 3.8, 7);
-    crHighGeo.translate(0, 6.6, 0);
-    const trkMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.9, metalness: 0.05, flatShading: true });
-    const crMat1 = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.78, metalness: 0.04, flatShading: true });
-    const crMat2 = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.75, metalness: 0.04, flatShading: true });
+    const { trunk: trkGeo, low: crLowGeo, high: crHighGeo } = htTreeGeos(htTerrainParams.biome || "volcanic");
+    const trkMat = htTreeMaterial({ color: 0x5c3a21 });
+    const crMat1 = htTreeMaterial({ color: 0xffffff });
+    const crMat2 = htTreeMaterial({ color: 0xffffff });
     hmScenicTrunksMesh = new THREE.InstancedMesh(trkGeo, trkMat, MAX_SCENIC);
     hmScenicCrownsLowMesh = new THREE.InstancedMesh(crLowGeo, crMat1, MAX_SCENIC);
     hmScenicCrownsHighMesh = new THREE.InstancedMesh(crHighGeo, crMat2, MAX_SCENIC);
     hmRoomGroup.add(hmScenicTrunksMesh, hmScenicCrownsLowMesh, hmScenicCrownsHighMesh);
   }
   const biome = htTerrainParams.biome || "volcanic";
+  const treeGeos = htTreeGeos(biome);
+  hmScenicTrunksMesh.geometry = treeGeos.trunk;
+  hmScenicCrownsLowMesh.geometry = treeGeos.low;
+  hmScenicCrownsHighMesh.geometry = treeGeos.high;
+  htOccMarkDirty();
   const rng = htMakeSeededRng(htTerrainParams.seed + 55123);
   const bSea = getActiveBiomeSeaLevel();
   const minH = Math.max(2.0, bSea + 2.2);
@@ -4698,21 +5059,10 @@ function createHarvestableTreeMesh(rng, biome, isOldGrowth = false) {
   root.add(stump, ringTop);
 
   const upper = new THREE.Group();
-  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.46, 3.8, 7), barkMat);
-  trunk.position.y = 2.2;
-  upper.add(trunk);
-
-  const cMat1 = new THREE.MeshStandardMaterial({ color: pal.c1, roughness: 0.78, metalness: 0.04, flatShading: true });
-  const cMat2 = new THREE.MeshStandardMaterial({ color: pal.c2, roughness: 0.74, metalness: 0.04, flatShading: true });
-  const tier1 = new THREE.Mesh(new THREE.ConeGeometry(2.25, 3.6, 7), cMat1);
-  tier1.position.y = 4.2;
-  const tier2 = new THREE.Mesh(new THREE.ConeGeometry(1.78, 3.2, 7), cMat2);
-  tier2.position.y = 5.95;
-  tier2.rotation.y = 0.45;
-  const tier3 = new THREE.Mesh(new THREE.ConeGeometry(1.22, 2.5, 7), cMat1);
-  tier3.position.y = 7.45;
-  tier3.rotation.y = 0.9;
-  upper.add(tier1, tier2, tier3);
+  const geos = htTreeGeos(biome);
+  const cMat1 = htTreeMaterial({ color: pal.c1 });
+  const cMat2 = htTreeMaterial({ color: pal.c2 });
+  upper.add(new THREE.Mesh(geos.trunk, htTreeMaterial({ color: pal.bark })), new THREE.Mesh(geos.low, cMat1), new THREE.Mesh(geos.high, cMat2));
   if (isOldGrowth) {
     upper.scale.setScalar(1.24);
   }
@@ -4720,6 +5070,7 @@ function createHarvestableTreeMesh(rng, biome, isOldGrowth = false) {
   root.userData.upperTree = upper;
   root.userData.crownMat1 = cMat1;
   root.userData.crownMat2 = cMat2;
+  root.userData.treeParts = upper.children.slice(0, 3);   // trunk, low, high: reshaped when the biome changes
   return root;
 }
 
@@ -4900,6 +5251,7 @@ function syncHairTriggerSkyline(board) {
   if (key === htSkylineKey || !hmRoomGroup) return;
   htSkylineKey = key;
   htSkyline = list;
+  htOccMarkDirty();
   if (htSkylineMesh) {
     hmRoomGroup.remove(htSkylineMesh);
     for (const mesh of htSkylineMesh.children) { mesh.geometry.dispose(); mesh.material.dispose(); }
@@ -4917,6 +5269,7 @@ function syncHairTriggerSkyline(board) {
     geo.translate(0, 0.5, 0);
     const mesh = new THREE.InstancedMesh(geo, HT_SKYLINE_MATERIALS[style](), blds.length);
     mesh.name = `ht-skyline-${style}`;
+    if (!IS_QUEST_OR_XR_HEADSET) mesh.material.userData.htFacade = style === "glass" ? 2 : 1;
     blds.forEach((b, i) => {
       q.setFromAxisAngle(up, b.rot || 0);
       // sink 1.5 m so slopes never show a gap under the footprint
@@ -5466,39 +5819,46 @@ function buildHorizonMountainAndMistGroup() {
       varying vec3 v_wPos;
       varying float v_normH;
       varying float v_ringLayer;
+      uniform vec3 uHtSunDirW;
+      uniform float u_snow;
+      float mHash(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
+      float mNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(mHash(i), mHash(i + vec2(1.0, 0.0)), f.x), mix(mHash(i + vec2(0.0, 1.0)), mHash(i + vec2(1.0, 1.0)), f.x), f.y); }
+      float mFbm(vec2 p) { return 0.5 * mNoise(p) + 0.27 * mNoise(p * 2.1 + 3.7) + 0.15 * mNoise(p * 4.3 + 9.1) + 0.08 * mNoise(p * 8.9 + 1.3); }
+      float mRidge(vec2 p) { return 1.0 - abs(2.0 * mFbm(p) - 1.0); }
       void main() {
         float elev = v_wPos.y - u_seaLevel;
         if (elev <= -2.0) discard;
-        float ang = atan(v_wPos.z, v_wPos.x);
-        float drift = u_mistTime * 0.035 + dot(normalize(u_mistWind + vec2(0.01)), vec2(cos(ang), sin(ang))) * 0.45;
-        // Multi-band drifting wispy cloud ribbons wrapping around distant mountain slopes & passes
-        float wisp1 = 0.5 + 0.5 * sin(ang * 11.0 + drift * 2.1 + sin(elev * 0.019 - drift * 1.4) * 2.2);
-        float wisp2 = 0.5 + 0.5 * cos(ang * 23.0 - drift * 1.6 + cos(elev * 0.031 + drift) * 1.8);
-        float cloudVeil = smoothstep(0.32, 0.88, 0.58 * wisp1 + 0.42 * wisp2);
-
-        // Aerial perspective: far ring (v_ringLayer=1) blends deeper into horizon sky haze than mid ring (0)
-        float aerial = mix(0.62, 0.82, v_ringLayer);
-        vec3 baseRock = mix(u_ridgeCol, u_peakGlow, smoothstep(0.38, 0.96, v_normH));
-        vec3 col = mix(baseRock, u_mistCol, aerial);
-
-        // Luminous sea-level mist skirt + mid-altitude wispy orographic cloud bands
-        float baseMist = 1.0 - smoothstep(4.0, 155.0 + v_ringLayer * 95.0, elev);
-        float midBand = exp(-pow((v_normH - 0.52) / 0.20, 2.0)) * cloudVeil * 0.58;
-        float summitWisp = smoothstep(0.72, 1.0, v_normH) * cloudVeil * 0.36;
-        col = mix(col, mix(u_mistCol, u_peakGlow, 0.32), clamp(baseMist * 0.82 + midBand + summitWisp, 0.0, 0.94));
-
-        // Soft wispy silhouette dissolve at sea base and upper cloud-kissed ridges
-        // Hard cut at the sea base (the mist curtains hide it); the far ring's haze is in the colour (aerial), not alpha.
         if (elev < 0.0) discard;
-        gl_FragColor = vec4(col, 1.0);
+        float ang = atan(v_wPos.z, v_wPos.x);
+        // Ridge-and-gully relief from noise on the sheet, lit by the sun
+        vec2 q = vec2(ang * mix(22.0, 30.0, v_ringLayer), elev * mix(0.0052, 0.0034, v_ringLayer));
+        q.x += (mFbm(q * 0.8) - 0.5) * 1.6;
+        float h0 = mRidge(q), hx = mRidge(q + vec2(0.05, 0.0)), hy = mRidge(q + vec2(0.0, 0.05));
+        vec3 radial = vec3(-cos(ang), 0.0, -sin(ang)), tang = vec3(-sin(ang), 0.0, cos(ang));
+        vec3 n = normalize(radial * 0.8 + vec3(0.0, 0.75, 0.0) - tang * (hx - h0) * 5.0 - vec3(0.0, 1.0, 0.0) * (hy - h0) * 2.5);
+        float lit = max(dot(n, normalize(uHtSunDirW)), 0.0);
+        float snow = smoothstep(0.42, 0.60, v_normH + (h0 - 0.5) * 0.35) * u_snow;
+        vec3 rock = mix(u_ridgeCol, u_peakGlow * 0.72, clamp(v_normH * 0.55 + h0 * 0.35, 0.0, 1.0));
+        rock = mix(rock, u_mistCol * 0.45 + 0.52 * dot(u_mistCol, vec3(0.6)), snow);
+        vec3 col = rock * (0.42 + 1.05 * lit);
+        // Aerial perspective: the far ring sits deeper in the haze, and haze is thickest at sea level
+        float drift = u_mistTime * 0.02;
+        float veil = mFbm(vec2(ang * 14.0 + drift, elev * 0.006 - drift * 0.3));
+        float aerial = mix(0.58, 0.80, v_ringLayer);
+        aerial += (1.0 - aerial) * (1.0 - smoothstep(0.0, mix(190.0, 330.0, v_ringLayer), elev + (veil - 0.5) * 150.0)) * 0.92;
+        col = mix(col, u_mistCol, clamp(aerial, 0.0, 1.0));
+        gl_FragColor = vec4(pow(max(col, vec3(0.0)), vec3(2.2)), 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }
     `,
   });
 
   const makeHorizonPanoramaRibbon = (radiusM, maxPeakH, layerIdx, seedOffset) => {
     // Single-sheet inward-facing 360-degree mountain panorama (zero front/back self-overlap stripes!)
-    const segA = 240;
-    const segY = 5;
+    const segA = IS_QUEST_OR_XR_HEADSET ? 240 : 1200;
+    const segY = IS_QUEST_OR_XR_HEADSET ? 5 : 14;
     const vCount = (segA + 1) * (segY + 1);
     const pos = new Float32Array(vCount * 3);
     const normH = new Float32Array(vCount);
@@ -5516,7 +5876,8 @@ function buildHorizonMountainAndMistGroup() {
       const archMask = Math.pow(clamp((chainEnv - 0.34) / 0.32, 0.0, 1.0), 1.15);
       const r1 = 1.0 - Math.abs(2.0 * htFbm2D(nx * 2.1, nz * 2.1, seedBase + 101, 4) - 1.0);
       const r2 = 1.0 - Math.abs(2.0 * htFbm2D(nx * 4.8, nz * 4.8, seedBase + 307, 3) - 1.0);
-      const crestFrac = clamp(archMask * Math.pow(clamp(0.64 * r1 + 0.36 * r2, 0.0, 1.0), 1.45), 0.0, 1.0);
+      const r3 = 1.0 - Math.abs(2.0 * htFbm2D(nx * 17.0, nz * 17.0, seedBase + 611, 4) - 1.0);
+      const crestFrac = clamp(archMask * Math.pow(clamp(0.60 * r1 + 0.30 * r2 + 0.12 * r3, 0.0, 1.0), 1.45), 0.0, 1.0);
       const crestY = -14.0 + crestFrac * maxPeakH;
 
       for (let iy = 0; iy <= segY; iy++) {
@@ -5600,8 +5961,10 @@ function buildHorizonMountainAndMistGroup() {
         float baseAlpha = (v_bandId < 0.5) ? 0.16 : ((v_bandId < 1.5) ? 0.30 : 0.26);
         float alpha = vBell * wisps * baseAlpha;
         if (alpha < 0.004) discard;
-        vec3 mistTint = mix(u_mistCol, u_peakGlow, v_uv.y * 0.36 + wisps * 0.14);
-        gl_FragColor = vec4(mistTint, alpha);
+        vec3 mistTint = mix(u_mistCol, u_peakGlow, v_uv.y * 0.10);
+        gl_FragColor = vec4(pow(max(mistTint, vec3(0.0)), vec3(2.2)), alpha);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }
     `,
   });
@@ -5635,14 +5998,27 @@ function buildHorizonMountainAndMistGroup() {
 }
 window.buildHorizonMountainAndMistGroup = buildHorizonMountainAndMistGroup;
 
+// Haze takes the horizon's colour, so distance fades into the sky and not into black.
+function htFogColor(bStyle, out = new THREE.Color()) {
+  return out.setRGB(...bStyle.skyHorizon.map((c) => Math.pow(c, 0.86)), THREE.SRGBColorSpace);
+}
 function applyActiveBiomeAtmosphere() {
   const bStyle = HT_BIOME_STYLES[htTerrainParams.biome] || HT_BIOME_STYLES.volcanic;
   if (hmRoomVisible || renderer?.xr?.isPresenting) {
-    scene.fog = new THREE.FogExp2(bStyle.fogHex, bStyle.fogDensity);
+    scene.fog = new THREE.FogExp2(bStyle.fogHex, bStyle.fogDensity * 1.35);
+    scene.fog.color.copy(htFogColor(bStyle));
     scene.background = new THREE.Color(bStyle.fogHex);
     if (typeof renderer.setClearColor === "function") {
       renderer.setClearColor(bStyle.fogHex, 1.0);
     }
+  }
+  if (hmSkyHemi) {
+    // three.js keeps the base colour in userData.dnBaseCol once the day/night cycle has collected the light
+    const sk = bStyle.skyHorizon, gd = bStyle.seabedCol || [0.4, 0.38, 0.32];
+    const skyC = new THREE.Color().setRGB(0.45 + 0.75 * sk[0], 0.45 + 0.75 * sk[1], 0.45 + 0.75 * sk[2], THREE.SRGBColorSpace);
+    hmSkyHemi.color.copy(skyC);
+    hmSkyHemi.userData.dnBaseCol = skyC.clone();
+    hmSkyHemi.groundColor.setRGB(gd[0] * 0.8, gd[1] * 0.8, gd[2] * 0.8, THREE.SRGBColorSpace);
   }
   if (hmSkyDomeMesh) {
     const skyTex = synthesizeProceduralSkyboxTexture(htTerrainParams.biome, htTerrainParams.seed);
@@ -5650,6 +6026,11 @@ function applyActiveBiomeAtmosphere() {
       try { hmSkyDomeMesh.material.map.dispose(); } catch {}
     }
     hmSkyDomeMesh.material.map = skyTex;
+    htSky.horizon.value.setRGB(...bStyle.skyHorizon.map((c) => Math.pow(c, 0.86)), THREE.SRGBColorSpace);
+    htSky.top.value.setRGB(...bStyle.skyTop.map((c) => Math.pow(c, 0.80)), THREE.SRGBColorSpace);
+    htSky.glow.value.setRGB(...bStyle.skyGlow.map((c) => Math.pow(c, 0.86)), THREE.SRGBColorSpace);
+    htSky.cover.value = { beach: 0.50, desert: 0.36, jungle: 0.62, volcanic: 0.58, arctic: 0.50, martian: 0.34 }[htTerrainParams.biome] ?? 0.5;
+    htSky.aurora.value = htTerrainParams.biome === "arctic" ? 1.0 : 0.0;
     hmSkyDomeMesh.material.vertexColors = false;
     hmSkyDomeMesh.material.color.setHex(0xffffff);
     hmSkyDomeMesh.material.needsUpdate = true;
@@ -5660,12 +6041,15 @@ function applyActiveBiomeAtmosphere() {
     if (hmTerrainMesh.material.bumpMap) { try { hmTerrainMesh.material.bumpMap.dispose(); } catch {} }
     const bIdx = { desert: 0, beach: 0, jungle: 1, arctic: 2, volcanic: 3, martian: 3 }[htTerrainParams.biome] ?? 3;
     if (hmTerrainMesh.material.userData?.htNearBiome) hmTerrainMesh.material.userData.htNearBiome.value = bIdx;
+    const rock = HT_BIOME_ROCK[htTerrainParams.biome] || HT_BIOME_ROCK.volcanic;
+    hmTerrainMesh.material.userData?.htRockA?.value.setRGB(...rock[0], THREE.SRGBColorSpace);
+    hmTerrainMesh.material.userData?.htRockB?.value.setRGB(...rock[1], THREE.SRGBColorSpace);
     if (hmTerrainMesh.material.userData?.htSeaLevel) hmTerrainMesh.material.userData.htSeaLevel.value = -8.5 + htWaterOffsetTotal();
     if (hmTerrainMesh.material.userData?.htShallowCol) hmTerrainMesh.material.userData.htShallowCol.value.set(...bStyle.shallowCol);
     if (hmTerrainMesh.material.userData?.htDeepCol) hmTerrainMesh.material.userData.htDeepCol.value.set(...bStyle.deepCol);
     hmTerrainMesh.material.map = diffTex;
     hmTerrainMesh.material.bumpMap = bumpTex;
-    hmTerrainMesh.material.bumpScale = 1.65;
+    hmTerrainMesh.material.bumpScale = htTerrainParams.biome === "arctic" ? 0.7 : 1.2;
     hmTerrainMesh.material.flatShading = false;
     hmTerrainMesh.material.needsUpdate = true;
   }
@@ -5690,11 +6074,7 @@ function applyActiveBiomeAtmosphere() {
   const horCol = new THREE.Color(...(bStyle.skyHorizon || [0.42, 0.56, 0.68]));
   const glowCol = new THREE.Color(...(bStyle.skyGlow || [0.68, 0.62, 0.58]));
   const deepCol = new THREE.Color(...(bStyle.deepCol || [0.06, 0.14, 0.22]));
-  hmHorizonMistUniforms.u_mistCol.value.set(
-    lerp(fogCol.r, horCol.r, 0.62),
-    lerp(fogCol.g, horCol.g, 0.62),
-    lerp(fogCol.b, horCol.b, 0.62),
-  );
+  hmHorizonMistUniforms.u_mistCol.value.set(...bStyle.skyHorizon.map((c) => Math.pow(c, 0.86)));
   hmHorizonMistUniforms.u_ridgeCol.value.set(
     lerp(deepCol.r, fogCol.r, 0.45),
     lerp(deepCol.g, fogCol.g, 0.45),
@@ -5706,6 +6086,8 @@ function applyActiveBiomeAtmosphere() {
     clamp(lerp(horCol.b, glowCol.b, 0.48) + 0.16, 0, 1),
   );
   hmHorizonMistUniforms.u_seaLevel.value = -8.5 + htWaterOffsetTotal();
+  hmHorizonMistUniforms.uHtSunDirW.value = htOcc.sunDir.value;
+  hmHorizonMistUniforms.u_snow.value = { arctic: 1.0, beach: 0.55 }[htTerrainParams.biome] ?? 0.0;
   htDnCaptureMistBase();
   if (hmHorizonMountainsGroup?.userData?.rebuildRanges && hmHorizonMountainsGroup.userData.lastSeed !== htTerrainParams.seed) {
     hmHorizonMountainsGroup.userData.lastSeed = htTerrainParams.seed;
@@ -5777,6 +6159,8 @@ function rebuildSeededHairTriggerTerrain(cratersList = []) {
         const pal = htGetBiomeTreePalette(biomeNow, (rng() - 0.5) * 0.10);
         if (rn.mesh.userData.crownMat1) rn.mesh.userData.crownMat1.color.copy(pal.c1);
         if (rn.mesh.userData.crownMat2) rn.mesh.userData.crownMat2.color.copy(pal.c2);
+        const parts = rn.mesh.userData.treeParts, geos = parts && htTreeGeos(biomeNow);
+        if (parts) { parts[0].geometry = geos.trunk; parts[1].geometry = geos.low; parts[2].geometry = geos.high; }
       } else {
         rn.baseY = ry + 0.75;
         rn.mesh.position.set(rn.x, rn.baseY, rn.z);
@@ -5795,14 +6179,22 @@ function evalSelWindFieldJS(x, y, z, w0, wz0, swirl) {
 }
 
 // Multi-Biome Procedural Terrain Strata Synthesizer (`beach`, `desert`, `jungle`, `volcanic`, `arctic`, `martian`) across -8.5m .. +250m!
+const HT_BIOME_SEABED = {
+  beach: [0.16, 0.36, 0.38], desert: [0.34, 0.26, 0.18], jungle: [0.12, 0.22, 0.17],
+  arctic: [0.10, 0.16, 0.22], martian: [0.20, 0.10, 0.10], volcanic: [0.05, 0.055, 0.068],
+};
 function htGrimStrataColor(h, xm, zm, craterHeat = 0) {
   // The colour bands below were written for the old -8.5 m sea datum. Near and below the map's regional sea level
   // they now follow it (fading out 40 m above the water): on a low-sea map the exposed shelf was coloured as seabed
   // with a hard per-vertex step, which drew a stippled teal ring around the island at the waterline.
   const seaNow = Number.isFinite(htRegionalSeaLevel) ? htRegionalSeaLevel : -8.5;
+  const hIn = h;
   h -= (seaNow + 8.5) * clamp(1 - (h - seaNow) / 40, 0, 1);
   const band = 1.6 * Math.sin(xm * 0.048 + zm * 0.037) + 0.85 * Math.cos(xm * 0.14 - zm * 0.11);
-  const hv = h + band;
+  // Above the water the land bands apply; the seabed colour comes in with real depth (at the end), so the noisy band
+  // edge can no longer paint seabed patches on dry low ground.
+  const depthM = seaNow - hIn;
+  const hv = Math.max(h + band, -3.9);
   const biome = htTerrainParams.biome || "volcanic";
   let r = 0.2, g = 0.2, b = 0.2;
 
@@ -5814,13 +6206,13 @@ function htGrimStrataColor(h, xm, zm, craterHeat = 0) {
       r = lerp(0.68, 0.88, t); g = lerp(0.62, 0.79, t); b = lerp(0.45, 0.56, t);
     } else if (hv < 38.0) {
       const t = clamp((hv - 3.5) / 34.5, 0, 1);
-      r = lerp(0.84, 0.20, t); g = lerp(0.76, 0.48, t); b = lerp(0.52, 0.22, t);
+      r = lerp(0.84, 0.33, t); g = lerp(0.76, 0.45, t); b = lerp(0.52, 0.22, t);
     } else if (hv < 125.0) {
       const t = clamp((hv - 38.0) / 87.0, 0, 1);
-      r = lerp(0.20, 0.36, t); g = lerp(0.48, 0.44, t); b = lerp(0.22, 0.34, t);
+      r = lerp(0.33, 0.42, t); g = lerp(0.45, 0.46, t); b = lerp(0.22, 0.32, t);
     } else {
       const t = clamp((hv - 125.0) / 115.0, 0, 1);
-      r = lerp(0.36, 0.68, t); g = lerp(0.44, 0.66, t); b = lerp(0.34, 0.60, t);
+      r = lerp(0.42, 0.68, t); g = lerp(0.46, 0.66, t); b = lerp(0.32, 0.58, t);
     }
   } else if (biome === "desert") {
     // 🏜️ Red-Rock Badlands: salt-flat shore -> golden ochre sand dunes -> terraced terracotta sandstone mesas -> sun-bleached canyon rims!
@@ -5828,15 +6220,15 @@ function htGrimStrataColor(h, xm, zm, craterHeat = 0) {
     if (hv < -4.0) { r = 0.34; g = 0.26; b = 0.18; }
     else if (hv < 18.0) {
       const t = clamp((hv + 4.0) / 22.0, 0, 1);
-      r = lerp(0.76, 0.82, t); g = lerp(0.62, 0.55, t); b = lerp(0.40, 0.28, t);
+      r = lerp(0.74, 0.79, t); g = lerp(0.63, 0.58, t); b = lerp(0.46, 0.37, t);
     } else if (hv < 95.0) {
       const t = clamp((hv - 18.0) / 77.0, 0, 1);
-      r = lerp(0.80, 0.62, t) + 0.07 * strataWave;
-      g = lerp(0.52, 0.28, t) + 0.04 * strataWave;
-      b = lerp(0.26, 0.16, t);
+      r = lerp(0.79, 0.66, t) + 0.05 * strataWave;
+      g = lerp(0.57, 0.42, t) + 0.04 * strataWave;
+      b = lerp(0.36, 0.29, t);
     } else {
       const t = clamp((hv - 95.0) / 140.0, 0, 1);
-      r = lerp(0.64, 0.82, t); g = lerp(0.30, 0.58, t); b = lerp(0.17, 0.42, t);
+      r = lerp(0.68, 0.80, t); g = lerp(0.43, 0.62, t); b = lerp(0.30, 0.47, t);
     }
   } else if (biome === "jungle") {
     // 🌴 Emerald Rainforest: river mudbank -> dense emerald rainforest floor -> mossy jade canopy slopes -> misty limestone karst spires!
@@ -5844,40 +6236,40 @@ function htGrimStrataColor(h, xm, zm, craterHeat = 0) {
     if (hv < -4.5) { r = 0.08; g = 0.18; b = 0.14; }
     else if (hv < 6.0) {
       const t = clamp((hv + 4.5) / 10.5, 0, 1);
-      r = lerp(0.32, 0.16, t); g = lerp(0.30, 0.36, t); b = lerp(0.18, 0.14, t);
+      r = lerp(0.40, 0.21, t); g = lerp(0.35, 0.34, t); b = lerp(0.23, 0.13, t);
     } else if (hv < 105.0) {
       const t = clamp((hv - 6.0) / 99.0, 0, 1);
-      r = lerp(0.11, 0.17, t) + 0.04 * canopyPatch;
-      g = lerp(0.34, 0.44, t) + 0.08 * canopyPatch;
-      b = lerp(0.13, 0.19, t);
+      r = lerp(0.19, 0.26, t) + 0.05 * canopyPatch;
+      g = lerp(0.31, 0.38, t) + 0.05 * canopyPatch;
+      b = lerp(0.12, 0.19, t);
     } else {
       const t = clamp((hv - 105.0) / 130.0, 0, 1);
-      r = lerp(0.19, 0.46, t); g = lerp(0.44, 0.52, t); b = lerp(0.21, 0.44, t);
+      r = lerp(0.28, 0.48, t); g = lerp(0.42, 0.52, t); b = lerp(0.21, 0.43, t);
     }
   } else if (biome === "arctic") {
     // ❄️ Glacial Fjord: dark wet slate -> tundra lichen -> blue glacier ice -> crisp wind-carved alpine snow!
     if (hv < -4.0) { r = 0.06; g = 0.11; b = 0.17; }
     else if (hv < 18.0) {
       const t = clamp((hv + 4.0) / 22.0, 0, 1);
-      r = lerp(0.18, 0.32, t); g = lerp(0.22, 0.38, t); b = lerp(0.26, 0.44, t);
+      r = lerp(0.40, 0.72, Math.sqrt(t)); g = lerp(0.43, 0.76, Math.sqrt(t)); b = lerp(0.47, 0.82, Math.sqrt(t));
     } else if (hv < 110.0) {
       const t = clamp((hv - 18.0) / 92.0, 0, 1);
-      r = lerp(0.32, 0.58, t); g = lerp(0.38, 0.68, t); b = lerp(0.46, 0.80, t);
+      r = lerp(0.72, 0.84, t); g = lerp(0.76, 0.87, t); b = lerp(0.82, 0.92, t);
     } else {
       const t = clamp((hv - 110.0) / 120.0, 0, 1);
-      r = lerp(0.58, 0.86, t); g = lerp(0.68, 0.90, t); b = lerp(0.80, 0.95, t);
+      r = lerp(0.84, 0.92, t); g = lerp(0.87, 0.94, t); b = lerp(0.92, 0.97, t);
     }
   } else if (biome === "martian") {
     // 🪐 Martian Canyon: dark basalt basin -> iron-oxide rust regolith -> crimson canyon walls -> dusty copper highlands!
     if (hv < 4.0) {
       const t = clamp((hv + 7.0) / 11.0, 0, 1);
-      r = lerp(0.18, 0.44, t); g = lerp(0.09, 0.18, t); b = lerp(0.10, 0.14, t);
+      r = lerp(0.26, 0.50, t); g = lerp(0.16, 0.29, t); b = lerp(0.14, 0.22, t);
     } else if (hv < 110.0) {
       const t = clamp((hv - 4.0) / 106.0, 0, 1);
-      r = lerp(0.44, 0.68, t); g = lerp(0.18, 0.27, t); b = lerp(0.14, 0.18, t);
+      r = lerp(0.50, 0.66, t); g = lerp(0.29, 0.37, t); b = lerp(0.22, 0.27, t);
     } else {
       const t = clamp((hv - 110.0) / 130.0, 0, 1);
-      r = lerp(0.68, 0.78, t); g = lerp(0.27, 0.46, t); b = lerp(0.18, 0.36, t);
+      r = lerp(0.66, 0.76, t); g = lerp(0.37, 0.50, t); b = lerp(0.27, 0.40, t);
     }
   } else {
     // 🌋 Obsidian Caldera: obsidian coast -> glowing magma cracks in low valleys -> charcoal basalt -> sulfur-ash summit ridges!
@@ -5896,6 +6288,11 @@ function htGrimStrataColor(h, xm, zm, craterHeat = 0) {
       const t = clamp((hv - 115.0) / 125.0, 0, 1);
       r = lerp(0.34, 0.62, t); g = lerp(0.30, 0.58, t); b = lerp(0.31, 0.59, t);
     }
+  }
+
+  if (depthM > 0) {
+    const bed = HT_BIOME_SEABED[biome] || HT_BIOME_SEABED.volcanic, k = clamp(depthM / 7, 0, 1);
+    r = lerp(r, bed[0], k); g = lerp(g, bed[1], k); b = lerp(b, bed[2], k);
   }
 
   if (craterHeat > 0.01) {
@@ -6394,6 +6791,7 @@ function ensureHeightMap3DRoomMounted() {
   const skyCols = new Float32Array(skyPos.count * 3);
   skyGeo.setAttribute("color", new THREE.BufferAttribute(skyCols, 3));
   hmSkyDomeMesh = new THREE.Mesh(skyGeo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, depthWrite: false, fog: false }));
+  if (!renderer.isHeadlessStub && !IS_QUEST_OR_XR_HEADSET) htInstallShaderSky(hmSkyDomeMesh.material);
   hmRoomGroup.add(hmSkyDomeMesh);
 
   // 1b. Distant 360-Degree Wispy Horizon Mountain Archipelago Ranges (5.6km..13.4km) & Drifting Atmospheric Mist Curtains
@@ -6410,6 +6808,9 @@ function ensureHeightMap3DRoomMounted() {
   coldFill.position.set(540, 340, 560);
   hmRoomGroup.add(coldFill);
   htDnMountSky(valleySun, coldFill);
+  // Sky light: blue from above, warm ground bounce from below (tinted per biome in applyActiveBiomeAtmosphere).
+  hmSkyHemi = new THREE.HemisphereLight(0xbcd4ea, 0x6b6250, 1.35);
+  hmRoomGroup.add(hmSkyHemi);
 
   // 2. Progressive Multi-Resolution & C^1 Island-Graded Continental Heightmap (65x65 instant Frame-0 -> 129 -> 257 -> 385x385 background refinement!)
   const oceanHeightData = new Uint8Array(HT_GRID_N * HT_GRID_N * 4);
@@ -6458,8 +6859,16 @@ function ensureHeightMap3DRoomMounted() {
   hmTerrainMat.userData.htSeaTime = hmTerrainTimeUniform;
   hmTerrainMat.userData.htShallowCol = hmTerrainShallowUniform;
   hmTerrainMat.userData.htDeepCol = hmTerrainDeepUniform;
+  const htRock = (HT_BIOME_ROCK[htTerrainParams.biome] || HT_BIOME_ROCK.volcanic);
+  const hmTerrainRockA = { value: new THREE.Color().setRGB(...htRock[0], THREE.SRGBColorSpace) };
+  const hmTerrainRockB = { value: new THREE.Color().setRGB(...htRock[1], THREE.SRGBColorSpace) };
+  hmTerrainMat.userData.htRockA = hmTerrainRockA;
+  hmTerrainMat.userData.htRockB = hmTerrainRockB;
   if (!renderer.isHeadlessStub) {
     hmTerrainMat.onBeforeCompile = (sh) => {
+      sh.uniforms.uHtRockA = hmTerrainRockA;
+      sh.uniforms.uHtRockB = hmTerrainRockB;
+      htOccBindUniforms(sh);
       sh.uniforms.uHtNearBiome = hmNearBiomeUniform;
       sh.uniforms.uHtSeaLevel = hmTerrainSeaUniform;
       sh.uniforms.uHtSeaTime = hmTerrainTimeUniform;
@@ -6478,6 +6887,9 @@ uniform vec3 uHtShallowCol;
 uniform vec3 uHtDeepCol;
 varying vec3 vHtWPos;
 varying vec3 vHtWNrm;
+uniform vec3 uHtRockA;
+uniform vec3 uHtRockB;
+${HT_OCC_GLSL}
 float htTrHash(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
   p3 += dot(p3, p3.yzx + 33.33);
@@ -6521,15 +6933,18 @@ float htTrDetailH(vec2 wp, float slope, float biome, float wMed, float wFine, fl
   float h0 = n0 - 0.5;
   if (biome < 0.5) {
     // Desert / beach: wind-blown curved sand ripples + fine mineral grain
+    // (ripples come in patches, on flat ground only)
+    float patchy = smoothstep(0.48, 0.66, htTrNoise(wp * 0.045 + 4.7)) * (1.0 - smoothstep(0.05, 0.16, slope));
     float rip = sin(p0.x * 7.2 + p0.y * 2.6 + n0 * 4.2) * 0.5;
-    h0 = mix(rip * 0.50 + (n0 - 0.5) * 0.50, ridge0 - 0.5, slope);
+    h0 = mix(rip * 0.16 * patchy + (n0 - 0.5) * 0.50, ridge0 - 0.5, slope);
   } else if (biome < 1.5) {
     // Jungle: organic soil clods, mossy micro-tufts & forest loam
     h0 = (ridge0 - 0.5) * 0.55 + (n1 - 0.5) * 0.45;
   } else if (biome < 2.5) {
     // Arctic: wind-carved sastrugi snow ridges & crystalline facets
-    float sas = sin(p0.x * 5.4 - p0.y * 7.0 + n0 * 4.6) * 0.5;
-    h0 = mix(sas * 0.55 + (n0 - 0.5) * 0.45, ridge0 - 0.5, slope);
+    float patchy = smoothstep(0.50, 0.70, htTrNoise(wp * 0.04 + 9.2)) * (1.0 - smoothstep(0.05, 0.18, slope));
+    float sas = sin(p0.x * 3.1 - p0.y * 4.0 + n0 * 5.6) * 0.5;
+    h0 = mix(sas * 0.14 * patchy + (n0 - 0.5) * 0.34, ridge0 - 0.5, slope);
   } else {
     // Volcanic / Martian: natural weathered basalt / regolith strata & organic grit
     h0 = (ridge0 - 0.5) * 0.58 + (n0 - 0.5) * 0.42;
@@ -6559,6 +6974,19 @@ float htTrDetailH(vec2 wp, float slope, float biome, float wMed, float wFine, fl
         float htNearMicro = (1.0 - smoothstep(3.5, 19.0, htCamD)) * (1.0 - smoothstep(0.42, 1.15, htFwMicro));
         float htSlope = clamp(1.0 - abs(normalize(vHtWNrm).y), 0.0, 1.0);
         float htDetH = 0.0;
+        // Ground cover by slope: bedrock breaks through on steep faces, with a noisy edge and horizontal strata; broad
+        // tone drift (60-400 m) keeps large areas from reading as one flat colour. World space, so nothing tiles.
+        float htMac = htTrFbm(vHtWPos.xz * 0.0065);
+        float htMid = htTrFbm(vHtWPos.xz * 0.045 + 13.0);
+        float htRockM = 0.0;
+        {
+          float edge = (htMid - 0.5) * 0.20 + (htMac - 0.5) * 0.08;
+          htRockM = smoothstep(0.17, 0.30, htSlope + edge);
+          float bands = htTrNoise(vec2(vHtWPos.y * 0.16 + htMid * 2.4, htMac * 3.0));
+          vec3 rockCol = mix(uHtRockA, uHtRockB, clamp(bands * 0.75 + (htMid - 0.5) * 0.7, 0.0, 1.0));
+          diffuseColor.rgb *= 0.74 + 0.52 * mix(htMac, htMid, 0.45);
+          diffuseColor.rgb = mix(diffuseColor.rgb, rockCol, htRockM * step(uHtSeaLevel, vHtWPos.y + 0.5));
+        }
         if (htNearMed > 0.001) {
           htDetH = htTrDetailH(vHtWPos.xz, htSlope, uHtNearBiome, htNearMed, htNearFine, htNearMicro);
           // Crisp close-range mineral/soil albedo contrast + subtle warm/cool pebble hue variation
@@ -6599,9 +7027,17 @@ float htTrDetailH(vec2 wp, float slope, float biome, float wMed, float wFine, fl
           vec3 wN = normalize(normalize(vHtWNrm) * faceDirection - vec3(hx / eps, 0.0, hz / eps) * (0.12 + 0.08 * htNearFine));
           // At close range (< 25 m), override the blocky 21 cm canvas bumpMap with crisp world-space micro-normals!
           normal = normalize(mix(normal, normalize((viewMatrix * vec4(wN, 0.0)).xyz), clamp(htNearMed * 0.94, 0.0, 0.96)));
+        }`)
+        .replace("#include <lights_fragment_begin>", htOccLightsChunk("htOccSun(vHtWPos, normalize(vHtWNrm))"))
+        .replace("#include <aomap_fragment>", `#include <aomap_fragment>
+        {
+          float htAo = htOccAO(vHtWPos);
+          reflectedLight.indirectDiffuse *= htAo;
+          reflectedLight.indirectSpecular *= htAo * (1.0 - 0.6 * htRockM);
+          reflectedLight.directDiffuse *= mix(1.0, htAo, 0.35);
         }`);
     };
-    hmTerrainMat.customProgramCacheKey = () => "ht-terrain-nearfield-v3";
+    hmTerrainMat.customProgramCacheKey = () => "ht-terrain-nearfield-v4";
   }
   hmTerrainMesh = new THREE.Mesh(
     new THREE.BufferGeometry(),
@@ -6616,7 +7052,8 @@ float htTrDetailH(vec2 wp, float slope, float biome, float wMed, float wFine, fl
     nurbsEnabled: htUseNurbsTerrain,
     evalHeightFn: (xm, zm) => evalHairTriggerMeters(xm, zm),
     evalGradFn: (xm, zm) => evalHairTriggerGradient(xm, zm),
-    evalColorFn: (h, xm, zm, scorch) => htGrimStrataColor(h, xm, zm, scorch),
+    // htGrimStrataColor's numbers are display (sRGB) colours; vertex colours are read as linear light.
+    evalColorFn: (h, xm, zm, scorch) => htGrimStrataColor(h, xm, zm, scorch).map(htSrgbToLinear),
     onRungReady: (bufs) => {
       hmBaseHeights = bufs.baseHeights;
       hmLiveHeights = bufs.liveHeights;
@@ -6642,6 +7079,7 @@ float htTrDetailH(vec2 wp, float slope, float biome, float wMed, float wFine, fl
       oceanHeightData.set(rgba8);
       oceanHeightTex.needsUpdate = true;
       htUploadOceanBed(heightsFloat32, gridN);
+      htOccSetTerrain(heightsFloat32, gridN);
       if (selGpuEngine) {
         selGpuEngine.uploadHeightField(heightsFloat32, gridN, HT_WORLD_SPAN);
       }
@@ -7664,6 +8102,8 @@ float htTrDetailH(vec2 wp, float slope, float biome, float wMed, float wFine, fl
     u_skyReflect: { value: new THREE.Vector3(...initB.skyReflect) },
     u_heightTex: { value: oceanHeightTex },
     u_bedTex: { value: oceanBedTex },
+    u_hazeCol: hmHorizonMistUniforms.u_mistCol,
+    uHtOccTex: htOcc.tex, uHtOccOn: htOcc.on, uHtSunDirW: htOcc.sunDir,
     u_usePde: { value: htUseOceanPde ? 1.0 : 0.0 },
     u_highFidelityOcean: { value: htUseNicePhysics ? 1.0 : 0.0 },
     u_pdeTex: { value: oceanHeightTex },
@@ -7780,6 +8220,8 @@ float htTrDetailH(vec2 wp, float slope, float biome, float wMed, float wFine, fl
       varying float v_waveH;
       varying float v_swellH;
       varying vec2 v_waveGrad;
+      uniform vec3 u_hazeCol;
+      ${HT_OCC_GLSL}
       ${SEL_WATER_GLSL}
       ${oceanFlowGlsl}
       // Value noise with its analytic gradient (cubic Hermite), for flow-mapped detail and foam texture.
@@ -7895,8 +8337,8 @@ float htTrDetailH(vec2 wp, float slope, float biome, float wMed, float wFine, fl
         float streamBoost = 0.55 + 1.15 * smoothstep(0.10, 1.35, sp);
         float coarseAtten = 1.0 / (1.0 + dist * 0.00055);
         float detailAtten = 1.0 / (1.0 + dist * 0.0018);
-        dhdx += (nCoarse.y * 1.45 * coarseAtten + nd.y * 0.95 * detailAtten) * streamBoost;
-        dhdz += (nCoarse.z * 1.45 * coarseAtten + nd.z * 0.95 * detailAtten) * streamBoost;
+        dhdx += (nCoarse.y * 0.55 * coarseAtten + nd.y * 0.95 * detailAtten) * streamBoost;
+        dhdz += (nCoarse.z * 0.55 * coarseAtten + nd.z * 0.95 * detailAtten) * streamBoost;
         vec3 nrm = normalize(vec3(-dhdx * 1.65, 1.0, -dhdz * 1.65));
         vec3 viewDir = normalize(cameraPosition - v_worldPos);
         float cosTheta = max(0.0, dot(nrm, viewDir));
@@ -7917,7 +8359,7 @@ float htTrDetailH(vec2 wp, float slope, float biome, float wMed, float wFine, fl
         vec2 cUv2 = mat2(0.8, -0.6, 0.6, 0.8) * (refrPos * 0.31) + vec2(-u_time * 0.15, u_time * 0.17);
         float causRaw = 1.0 - abs(htNoiseG(cUv1).x + htNoiseG(cUv2).x - 1.0);
         float caustics = pow(clamp(causRaw, 0.0, 1.0), 4.0) * (1.0 - smoothstep(0.4, 11.0, smoothDepth)) * clamp(u_sunDir.y * 1.7, 0.18, 1.0) * detailAtten;
-        vec3 seabedLit = u_seabedCol * bedDetail * (0.76 + 0.34 * max(0.15, u_sunDir.y)) + u_sunCol * caustics * 0.48;
+        vec3 seabedLit = u_seabedCol * bedDetail * (0.76 + 0.34 * max(0.15, u_sunDir.y)) + u_sunCol * caustics * 0.24;
 
         // 2. Beer-Lambert spectral absorption (red attenuates first, green/cyan carries across shallow shelves, deep cobalt in channels)
         vec3 transmittance = exp(-vec3(0.44, 0.135, 0.088) * min(opticalDepth, 32.0));
@@ -7925,16 +8367,16 @@ float htTrDetailH(vec2 wp, float slope, float biome, float wMed, float wFine, fl
         vec3 waterBody = mix(u_shallowCol, u_deepCol, scatterDepthM);
         // Subtle turquoise reef-shelf backscatter boost in 0.6..9 m shallows
         float shelfGlow = smoothstep(0.15, 2.2, smoothDepth) * (1.0 - smoothstep(3.5, 13.5, smoothDepth));
-        waterBody = mix(waterBody, u_shallowCol * 1.16, shelfGlow * 0.38);
+        waterBody = mix(waterBody, u_shallowCol * 1.05, shelfGlow * 0.18);
 
         vec3 underWaterCol = seabedLit * transmittance + waterBody * (1.0 - transmittance);
         vec3 col = underWaterCol;
         // Subtle sunlit/moonlit current ripple sheen so ripples pop even at night or away from direct sun glare
         float rippleHighlight = smoothstep(0.52, 0.92, nCoarse.x) * smoothstep(0.12, 1.1, sp) * coarseAtten;
-        col += mix(u_shallowCol, vec3(0.55, 0.80, 0.92), 0.55) * rippleHighlight * 0.24;
+        col += mix(u_shallowCol, vec3(0.55, 0.80, 0.92), 0.55) * rippleHighlight * 0.05;
         // Cut harsh mirror gloss in coastal shallows (< 6 m) and add real alpha translucency so the 3D seabed shows right through the water!
         float shallowClear = mix(0.22, 1.0, smoothstep(0.35, 6.5, smoothDepth));
-        col = mix(col, u_skyReflect, clamp(fresnel * 0.44 * shallowClear, 0.0, 0.56));
+        col = mix(col, u_skyReflect, clamp(fresnel * 0.80 * shallowClear, 0.0, 0.72));
         vec3 sunDir = u_sunDir;
         // Tight, crisp sun glint instead of wide plastic gloss sheet
         float spec = pow(max(0.0, dot(reflect(-sunDir, nrm), viewDir)), 76.0);
@@ -7959,7 +8401,7 @@ float htTrDetailH(vec2 wp, float slope, float biome, float wMed, float wFine, fl
         float shoreFoam = (u_noGroundDiscard < 0.5) ? (smoothstep(4.2, 0.25, shoreDepth) * (0.34 + 0.44 * surfWave)) : 0.0;
         // Whitecaps on the swell crests + stream rapids in fast channels
         float crestFoam = smoothstep(-7.68 + u_waterOffset, -7.08 + u_waterOffset, swellH) * 0.26 * gradAtten * (0.6 + 0.8 * streak);
-        float streamRippleFoam = smoothstep(0.45, 1.45, sp) * smoothstep(0.58 - aa, 0.78 + aa, streak) * 0.26 * coarseAtten;
+        float streamRippleFoam = smoothstep(0.45, 1.45, sp) * smoothstep(0.58 - aa, 0.78 + aa, streak) * 0.12 * coarseAtten;
         // Simulated ocean: the foam tracer the solver's flow carries (sources: fast current, shear, steep fronts,
         // swash, rule-resolved impacts), drawn with the streak texture.
         // More tracer -> more of the streak pattern is white; never a flat sheet.
@@ -7982,7 +8424,15 @@ float htTrDetailH(vec2 wp, float slope, float biome, float wMed, float wFine, fl
           }
         }
         float distFog = 1.0 - exp(-pow(dist * 0.000085, 2.0));
-        col = mix(col, u_skyReflect * 0.82, clamp(distFog, 0.0, 0.80));
+        // Hills and towers shade the water too (height-map sun shadow); then haze to the sky's own horizon colour.
+        col *= mix(0.60, 1.0, mix(1.0, htOccSun(v_worldPos, vec3(0.0, 1.0, 0.0)), clamp(u_sunDir.y * 4.0, 0.0, 1.0)));
+        vec3 hazeCol = pow(max(u_hazeCol, vec3(0.0)), vec3(2.2));
+        #ifdef TONE_MAPPING
+          hazeCol = toneMapping(hazeCol);
+        #endif
+        hazeCol = pow(hazeCol, vec3(1.0 / 2.2));
+        distFog = 1.0 - exp(-pow(dist * 0.000165, 1.6));
+        col = mix(col, hazeCol, clamp(distFog, 0.0, 0.94));
         // Real depth-varying alpha channel: crystal-clear translucent water at the shoreline (alpha 0.14 -> 0.55 across 0..3 m)
         // darkening smoothly to deep ocean opacity (0.98) offshore, with foam & distant horizon remaining opaque!
         float rawDepth = max(0.0, waveH - landH);
@@ -8845,6 +9295,7 @@ function syncHairTriggerWorldVisibility(wantVisible) {
   const nextVis = !!wantVisible;
   const changed = hmRoomVisible !== nextVis;
   hmRoomVisible = nextVis;
+  htSyncPortraitLights();
   if (hmRoomGroup) hmRoomGroup.visible = nextVis;
   const roomBtn = document.getElementById("hm-room-btn");
   if (roomBtn) roomBtn.classList.toggle("active", nextVis);
