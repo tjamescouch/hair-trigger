@@ -1749,6 +1749,10 @@
         <option value="65">65×65 Ultra-Lean</option>
       </select>
     </div>
+    <label title="Opt-in Clamped Bicubic Tensor-Product NURBS Surface over the entire heightmap control net: evaluates C² smooth cubic B-spline basis functions with rational curvature weights on ridges and crater rims, eliminating piecewise-linear triangle creases when walking at 1.6 m eye height. Visual only (off by default)." style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 8px;margin-bottom:6px;border-radius:7px;background:rgba(14,34,52,.48);border:1px solid rgba(148,163,184,.28);cursor:pointer;user-select:none">
+      <span style="font-size:10.5px;font-weight:600;color:#e2e8f0">〰️ Opt-In NURBS Terrain Surface (C² Bicubic)</span>
+      <input id="ht-nurbs-terrain-chk" type="checkbox" aria-label="Opt-In Bicubic NURBS Terrain Surface" style="accent-color:#38bdf8;cursor:pointer;margin:0;width:15px;height:15px" />
+    </label>
     <div title="Purely visual day/night lighting for the 3D world (sun & moon, sky, fog, ocean tint, glowing city lights). Never affects game rules or outcomes." style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:5px 8px;margin-bottom:6px;border-radius:7px;background:rgba(14,34,52,.48);border:1px solid rgba(148,163,184,.28)">
       <label style="display:flex;align-items:center;gap:6px;cursor:pointer;user-select:none;font-size:10.5px;font-weight:600;color:#e2e8f0">
         <input id="ht-daynight-chk" type="checkbox" checked aria-label="Day/Night cycle" style="accent-color:#fbbf24;cursor:pointer;margin:0;width:15px;height:15px" />
@@ -3400,6 +3404,11 @@ let htUseOceanSwe = (() => {
 if (htUseOceanSwe) htUseOceanPde = false;
 let htUseNicePhysics = localStorage.getItem("ht_use_nice_physics") === "1";
 let htUseUltraGfx = localStorage.getItem("ht_use_ultra_gfx") === "1";
+let htUseNurbsTerrain = (() => {
+  const q = new URLSearchParams(location.search).get("nurbs");
+  if (q === "1" || q === "0") return q === "1";
+  try { return localStorage.getItem("ht_nurbs_terrain") === "1"; } catch { return false; }
+})();
 let htAutoPhysicsGovernor = localStorage.getItem("ht_auto_phys_gov") !== "0";
 let _htEmaFrameMs = 16.7;
 let _htSlowFrameStreak = 0;
@@ -3450,6 +3459,8 @@ function applyHairTriggerPerfProfile({ fromGovernor = false, reasonText = "" } =
   if (oceanSel) oceanSel.value = htUseOceanSwe ? ((typeof window.htGetSweGrid === "function" && window.htGetSweGrid() === 512) ? "swe512" : "swe") : (htUseOceanPde ? "pde" : "analytic");
   const buildingTexChk = document.getElementById("ht-building-tex-chk");
   if (buildingTexChk) buildingTexChk.checked = Boolean(htUseBuildingTextures);
+  const nurbsChk = document.getElementById("ht-nurbs-terrain-chk");
+  if (nurbsChk) nurbsChk.checked = Boolean(htUseNurbsTerrain);
   const progSel = document.getElementById("ht-prog-mesh-select");
   if (progSel) progSel.value = String(htProgMeshCap);
   const govSt = document.getElementById("ht-perf-gov-status");
@@ -3458,9 +3469,9 @@ function applyHairTriggerPerfProfile({ fromGovernor = false, reasonText = "" } =
       govSt.textContent = reasonText;
       govSt.style.color = fromGovernor ? "#fbbf24" : "#5eead4";
     } else {
-      const anyHeavy = htUseNicePhysics || htUseUltraGfx || htUseOceanPde || htUseOceanSwe || htProgMeshCap > 129;
+      const anyHeavy = htUseNicePhysics || htUseUltraGfx || htUseOceanPde || htUseOceanSwe || htUseNurbsTerrain || htProgMeshCap > 129;
       govSt.textContent = anyHeavy
-        ? `Opt-in physics active (${htProgMeshCap} mesh${htUseOceanPde ? " · Wave PDE" : ""}${htUseOceanSwe ? " · Simulated ocean" : ""}${htUseNicePhysics ? " · Wind/Grass" : ""})`
+        ? `Opt-in physics active (${htProgMeshCap} mesh${htUseNurbsTerrain ? " · NURBS C²" : ""}${htUseOceanPde ? " · Wave PDE" : ""}${htUseOceanSwe ? " · Simulated ocean" : ""}${htUseNicePhysics ? " · Wind/Grass" : ""})`
         : "Lean 60 FPS mode active — heavy physics opt-in";
       govSt.style.color = "#5eead4";
     }
@@ -3511,12 +3522,16 @@ function stepHairTriggerPhysicsGovernor(frameMs) {
   }
   _htSlowFrameStreak = 0;
   const approxFps = Math.max(1, Math.round(1000 / _htEmaFrameMs));
-  const hadOptInHeavy = htUseOceanPde || htUseOceanSwe || htUseNicePhysics || htUseUltraGfx || htProgMeshCap > 129;
+  const hadOptInHeavy = htUseOceanPde || htUseOceanSwe || htUseNicePhysics || htUseUltraGfx || htUseNurbsTerrain || htProgMeshCap > 129;
   if (hadOptInHeavy) {
     htUseOceanPde = false;
     htUseOceanSwe = false;
     htUseNicePhysics = false;
     htUseUltraGfx = false;
+    if (htUseNurbsTerrain) {
+      htUseNurbsTerrain = false;
+      if (hmProgressiveMesher) hmProgressiveMesher.setNurbsEnabled(false, hmPendingCraters || []);
+    }
     if (htProgMeshCap > 129) {
       htProgMeshCap = 129;
       if (hmProgressiveMesher) hmProgressiveMesher.setMaxGridCap(129, hmPendingCraters || []);
@@ -6138,6 +6153,7 @@ float htTrDetailH(vec2 wp, float slope, float biome, float wMed, float wFine, fl
   hmProgressiveMesher = new ProgressiveHeightmapMesher({
     worldSpan: HT_WORLD_SPAN,
     bathymetryN: HT_GRID_N,
+    nurbsEnabled: htUseNurbsTerrain,
     evalHeightFn: (xm, zm) => evalHairTriggerMeters(xm, zm),
     evalGradFn: (xm, zm) => evalHairTriggerGradient(xm, zm),
     evalColorFn: (h, xm, zm, scorch) => htGrimStrataColor(h, xm, zm, scorch),
@@ -13517,6 +13533,20 @@ function setWorkspaceView(view) {
       applyHairTriggerPerfProfile();
     });
   }
+  window.htSetNurbsTerrain = (on, { persist = true } = {}) => {
+    htUseNurbsTerrain = Boolean(on);
+    _htSlowFrameStreak = 0;
+    _htGovShedStage = 0;
+    if (persist) { try { localStorage.setItem("ht_nurbs_terrain", htUseNurbsTerrain ? "1" : "0"); } catch {} }
+    if (hmProgressiveMesher) hmProgressiveMesher.setNurbsEnabled(htUseNurbsTerrain, hmPendingCraters || []);
+    applyHairTriggerPerfProfile();
+    return htUseNurbsTerrain;
+  };
+  const nurbsTerrainChk = document.getElementById("ht-nurbs-terrain-chk");
+  if (nurbsTerrainChk) {
+    nurbsTerrainChk.checked = htUseNurbsTerrain;
+    nurbsTerrainChk.addEventListener("change", () => { window.htSetNurbsTerrain(nurbsTerrainChk.checked); });
+  }
   const buildingTexChk = document.getElementById("ht-building-tex-chk");
   if (buildingTexChk) {
     buildingTexChk.checked = htUseBuildingTextures;
@@ -16557,13 +16587,24 @@ zHint.addEventListener("keydown", (e) => {
 // --- debug: force emotions from the keyboard to test the rendering ---------
 const TESTS = { j:"joy", c:"calm", a:"anger", s:"sadness", f:"fear", u:"surprise",
                 x:"excitement", d:"confidence", r:"curiosity", v:"affection", z:"confusion" };
+function htWalkKeyFromEvent(e) {
+  const c = e.code || "";
+  if (c === "KeyW") return "w";
+  if (c === "KeyA") return "a";
+  if (c === "KeyS") return "s";
+  if (c === "KeyD") return "d";
+  if (c === "KeyQ") return "q";
+  if (c === "KeyE") return "e";
+  return (e.key || "").toLowerCase();
+}
 addEventListener("keydown", (e) => {
   const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : "";
   if (tag === "input" || tag === "textarea" || tag === "select") return;
-  const k = e.key.toLowerCase();
+  const k = htWalkKeyFromEvent(e);
   if (hmRoomVisible) {
     if (k === "c" && htDroneFpvEnabled) htDroneLookRecenter();
     if (["w", "a", "s", "d", "q", "e", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(k)) {
+      if (k.startsWith("arrow")) e.preventDefault();
       htKeysDown.add(k);
       htDirectorTweenLeft = 0;
       htManualCamHoldUntil = performance.now() + 20000;
@@ -16580,9 +16621,11 @@ addEventListener("keydown", (e) => {
     head: { tilt, degrees: 12 }, gaze: "you", breath: { periodMs: 3200 } });
 });
 addEventListener("keyup", (e) => {
-  htKeysDown.delete(e.key.toLowerCase());
+  htKeysDown.delete(htWalkKeyFromEvent(e));
+  htKeysDown.delete((e.key || "").toLowerCase());
 });
 addEventListener("blur", () => htKeysDown.clear());
+document.addEventListener("visibilitychange", () => { if (document.hidden) htKeysDown.clear(); });
 
 // --- Meta Quest / Horizon OS WebXR FPV Recon & Strike Drone Pilot System ---
 const xrRig = new THREE.Group();
@@ -17243,6 +17286,10 @@ function HT_CMDR_FOLLOW(dt) { return 1 - Math.exp(-dt * 10.0); }
  * on the drawn surface. x/z still come from the rules. Falls back to the rules' height without a mesh.
  */
 function htDrawnGroundY(x, z) {
+  if (htUseNurbsTerrain && hmProgressiveMesher && typeof hmProgressiveMesher.evalNurbsAtWorld === "function") {
+    const nb = hmProgressiveMesher.evalNurbsAtWorld(x, z);
+    if (nb && Number.isFinite(nb.h)) return nb.h;
+  }
   const rules = evalHairTriggerMeters(x, z);
   const pa = hmTerrainMesh && hmTerrainMesh.geometry && hmTerrainMesh.geometry.attributes.position;
   if (!pa || pa.count < 4) return rules;
@@ -17382,9 +17429,13 @@ function htCmdrApplyBoard(b) {
     const over = Boolean(htCmdr.board.done || htCmdr.board.end_reason);
     // Read the rules' alive flag and end state; never offer walking once the commander is dead or the match is over.
     let status = "";
+    const blkWhy = htCmdr.lastBlocked;
+    const blkTag = blkWhy === "walk budget used up this round"
+      ? " · ⏸ 150 m round limit reached (issue an order to advance round)"
+      : (blkWhy === "water" ? " · 🌊 shoreline" : (blkWhy === "too steep" ? " · ⛰ steep cliff" : ""));
     if (mine && !mine.alive) status = `💀 ${U} commander killed (decapitated: ${mine.cause || "unknown cause"}, round ${mine.round ?? htCmdr.board.round ?? "?"})`;
     else if (mine && over) status = `🏁 match over (${htCmdr.board.end_reason || "ended"}) · ${U} commander alive`;
-    else if (mine) status = `👣 ${U} · walk ${Math.round(left ?? 0)} m left`;
+    else if (mine) status = `👣 ${U} · walk ${Math.round(left ?? 0)} m left${blkTag}`;
     // recon drone, from the rules: integrity, or shot down and when the replacement launches
     const rc = htCmdr.mySide ? htCmdr.board[`${htCmdr.mySide}_recon`] : null;
     if (rc && rc.alive === false && rc.lost) status += ` · 🛩️ drone shot down (${rc.lost.cause}, r${rc.lost.round}; back r${rc.relaunch_round})`;
@@ -17438,7 +17489,10 @@ async function htCmdrSend(body) {
     const r = await fetch("/game/ht_input", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     if (r.ok) {
       const out = await r.json();
-      if (out && out.ok) htCmdrApplyBoard(out);
+      if (out && out.ok) {
+        htCmdr.lastBlocked = (out.walk && out.walk.moved <= 0.01 && out.walk.blocked) ? out.walk.blocked : null;
+        htCmdrApplyBoard(out);
+      }
       if (out && out.done && out.end_reason === "decapitated") fetch("/game/state").then((s) => s.json()).then((st) => renderGameState(st)).catch(() => {});
     }
   } catch (e) {
@@ -17456,6 +17510,10 @@ function htCmdrFrame(dt) {
   const me = ht && side ? b[`${side}_cmdr`] : null;
   // Walk input (W/S forward/back, A/D strafe) relative to where the commander looks.
   if (htCmdr.walkEnabled && me && me.alive && !b.done) {
+    // Blur any lingering clicked button/input when pressing walk keys so focus never eats WASD!
+    if (htKeysDown.size && document.activeElement && document.activeElement.tagName === "BUTTON") {
+      try { document.activeElement.blur(); } catch {}
+    }
     const dir = htDroneLookDir(0, 0, htDroneLook);
     let fx = dir[0], fz = dir[2];
     const fl = Math.hypot(fx, fz) || 1;
@@ -17465,21 +17523,30 @@ function htCmdrFrame(dt) {
     if (htKeysDown.has("s") || htKeysDown.has("arrowdown")) { mx -= fx; mz -= fz; }
     if (htKeysDown.has("d") || htKeysDown.has("arrowright")) { mx += -fz; mz += fx; }
     if (htKeysDown.has("a") || htKeysDown.has("arrowleft")) { mx -= -fz; mz -= fx; }
-    if (mx || mz) {
-      htCmdr.pendDir = [mx, mz];
+    const mLen = Math.hypot(mx, mz);
+    if (mLen > 1e-6) {
+      // Accumulate time-weighted displacement vector (instead of overwriting pendDir on last frame!)
+      htCmdr.pendVecX = (htCmdr.pendVecX || 0) + (mx / mLen) * dt;
+      htCmdr.pendVecZ = (htCmdr.pendVecZ || 0) + (mz / mLen) * dt;
       htCmdr.pendDt += dt;
     }
   }
   if (ht && side && htDroneFpvEnabled && b[`${side}_recon`] && b[`${side}_recon`].alive !== false) htCmdr.reconDt += dt;
   const now = performance.now();
-  if (ht && side && !htCmdr.inflight && now - htCmdr.lastSendMs > 55 && (htCmdr.pendDt > 0 || htCmdr.reconDt > 0)) {
+  if (ht && side && !htCmdr.inflight && now - htCmdr.lastSendMs > 40 && (htCmdr.pendDt > 0 || htCmdr.reconDt > 0)) {
     const body = { side };
-    if (htCmdr.pendDt > 0) body.walk = { dx: htCmdr.pendDir[0], dz: htCmdr.pendDir[1], dt: Math.min(0.5, htCmdr.pendDt) };
+    if (htCmdr.pendDt > 0) {
+      const vx = htCmdr.pendVecX || 0, vz = htCmdr.pendVecZ || 0;
+      const vLen = Math.hypot(vx, vz) || 1;
+      body.walk = { dx: vx / vLen, dz: vz / vLen, dt: Math.min(0.5, htCmdr.pendDt) };
+    }
     if (htCmdr.reconDt > 0) {
       const dp = htPlayerDrone.root.position;
       body.recon = { x: dp.x, z: dp.z, dt: Math.min(0.5, htCmdr.reconDt) };
     }
     htCmdr.pendDt = 0;
+    htCmdr.pendVecX = 0;
+    htCmdr.pendVecZ = 0;
     htCmdr.reconDt = 0;
     htCmdr.lastSendMs = now;
     htCmdrSend(body);
@@ -17544,8 +17611,11 @@ function htCmdrFrame(dt) {
     const eyeH = HT_CMDR_EYE_HEIGHT_M;
     const baseKey = side === "west" ? "twin" : "lily";
     const bx = Number(b[`${baseKey}_x`] ?? me.x), bz = Number(b[`${baseKey}_z`] ?? me.z);
-    const onPadCenter = Math.hypot(me.x - bx, me.z - bz) < 3.5;
-    const goalX = onPadCenter ? me.x + (side === "west" ? 5.8 : -5.8) : me.x;
+    // Smooth continuous bunker-tube pushout: instead of a discontinuous 5.8 m step at r = 3.5 m (which froze the camera
+    // while walking out from r=0..3.5m and jumped backward at r=3.5m!), smoothly fade the 5.8 m terrace offset across 0..5.8 m!
+    const distBase = Math.hypot(me.x - bx, me.z - bz);
+    const tubePush = Math.max(0, 1 - distBase / 5.8) * 5.8;
+    const goalX = me.x + (side === "west" ? tubePush : -tubePush);
     const goalZ = me.z;
     // Teleport immediately on camera switch / hot-seat turn swap (or any jump > 12 m) so the camera NEVER glides across the island!
     if (htCmdr.snapNext || Math.hypot(goalX - camera.position.x, goalZ - camera.position.z) > 12.0) {
