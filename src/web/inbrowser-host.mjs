@@ -2987,8 +2987,8 @@ async function _bootKinderaInBrowserImpl() {
         updateHudPill("⚠️ 1.61B auto-download paused (<8 GB RAM)");
         return;
       }
-      if (bootPlan.kind === "local-then-smolvlm" || bootPlan.kind === "local-then-ht" || bootPlan.kind === "cache-only") {
-        // Local dev: a checkpoint you loaded before (IndexedDB) or ./checkpoints/default.npz wins over the download.
+      if (bootPlan.kind === "local-then-ht" || bootPlan.kind === "cache-only") {
+        // Explicit local-NPZ / headset cache-only boot: IndexedDB or ./checkpoints/default.npz wins over the download.
         const cached = await loadCheckpointFromIdb(({ loaded, total }) => {
           if (loaded % 10 === 0 || loaded === total) updateHudPill(`⏳ Restoring IndexedDB (${loaded}/${total})…`);
         });
@@ -2999,6 +2999,8 @@ async function _bootKinderaInBrowserImpl() {
           broadcastSseNamed("game", coordinator.getState());
           return;
         }
+      }
+      if (bootPlan.kind === "local-then-smolvlm" || bootPlan.kind === "local-then-ht" || bootPlan.kind === "cache-only") {
         try {
           const defResp = await nativeFetch(new URL("./checkpoints/default.npz", window.location.href), { method: "GET" });
           if (defResp.ok && (defResp.headers.get("content-type") || "").indexOf("text/html") === -1) {
@@ -3008,7 +3010,7 @@ async function _bootKinderaInBrowserImpl() {
               return;
             }
           }
-        } catch { /* no local default: fall through to SmolVLM 256M Instruct */ }
+        } catch { /* no local ./checkpoints/default.npz: fall through to SmolVLM 256M Instruct (cached in 24 MB HF disk shards!) */ }
       }
       if (want84mDeepLink) {
         // Yield 800ms so the 3D terrain, ocean, skybox and start card get their first frames before the download starts.

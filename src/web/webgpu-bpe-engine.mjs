@@ -3281,7 +3281,7 @@ export class KinderaBrowserEngine {
     if (this.spec?.isHfArch) {
       // Instruction-tuned HF models (SmolVLM, SmolLM2, Qwen2.5, Llama, Gemma): run a single native Assistant turn
       // instead of BigBabyTalk's `"Lily thought, \""` storybook wrapper, and surface any pre-`[ACTION: ...]` reasoning in the thought bubble!
-      const hfMaxTokens = Math.max(maxNewTokens, 56);
+      const hfMaxTokens = Math.max(maxNewTokens, 112);
       const reply = await this.generateReply(messages, {
         maxNewTokens: hfMaxTokens,
         temperature: temperature <= 1e-4 ? 0 : Math.max(0.18, Math.min(temperature, 0.38)),

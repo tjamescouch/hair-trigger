@@ -221,9 +221,12 @@ export function solvePureSelArgminAim(
 
 /** Single round cap used by the world, the prompt, the end-of-match check, the probes, and the UIs. */
 export const HT_MAX_ROUNDS = 32;
-// Reply budget for a Hair Trigger turn: '[ACTION: name] short flavour text' is ~20-30 BPE tokens; 24 clipped it mid-sentence.
-// Prompt (<=400) + thought (<=28 + wrapper) + this must stay inside the 512-token context (a test checks it).
+// Reply budget for a Hair Trigger turn:
+//   - Lily 85M (512-token context): 40 BPE tokens (prompt <=400 + thought <=28 + wrapper + 40 < 512, checked in tests).
+//   - External HF/VLM models via hf2sel (1024-token context, single-pass Assistant turn): 112 tokens so the model can think
+//     through board numbers in 1-2 sentences and still emit the closing `[ACTION: <name>]` tag without getting clipped!
 export const HT_REPLY_TOKENS = 40;
+export const HT_HF_REPLY_TOKENS = 112;
 // Transcript labels for play that does NOT come from a loaded model (bootstrap, i.e. no real checkpoint).
 export const HT_WEST_SCRIPTED_TAG = "[scripted reference player, no model loaded]";
 export const HT_EAST_PLACEHOLDER_TAG = "[placeholder: Mini-Lily 1.9M ranking canned lines, 85M not loaded]";
@@ -3761,6 +3764,7 @@ export const CONCISE_WORD_BUDGETS = {
   gt_stag_hunt: 9,
   gt_iterated_pd: 9,
   gt_ultimatum: 9,
+  hair_trigger: 48,
 };
 
 export function unwrapCoopMode(rawKey) {
@@ -4739,11 +4743,12 @@ export class BrowserGameCoordinator {
         : (!this.engine?.isBootstrap ? this.engine : null);
       if (eng) {
         const isHeavyCpu = !eng.gpu && !eng._workerHasGpu && !eng._worker && eng.paramCount >= 20_000_000;
+        const rtReplyBudget = eng.spec?.isHfArch ? HT_HF_REPLY_TOKENS : HT_REPLY_TOKENS;
         if (!isHeavyCpu && typeof eng.generateThoughtAndReply === "function") {
           const g = await eng.generateThoughtAndReply(this._htMessages(side, promptMsg, eng), {
             conciseBudget: 12,
             maxThoughtTokens: 24,
-            maxNewTokens: HT_REPLY_TOKENS,
+            maxNewTokens: rtReplyBudget,
             temperature: side === "west" ? 0.42 : 0.34,
             fullContext: true,
           });
@@ -4751,7 +4756,7 @@ export class BrowserGameCoordinator {
           spoken = String(g?.reply || "").trim();
         } else {
           spoken = String(await eng.generateReply(this._htMessages(side, promptMsg, eng), {
-            maxNewTokens: HT_REPLY_TOKENS,
+            maxNewTokens: rtReplyBudget,
             temperature: 0.38,
             skipCaptureProbe: true,
             fullContext: true,
@@ -5538,12 +5543,15 @@ export class BrowserGameCoordinator {
                 m.transcript.push(wStreamEntry);
                 this.onGameEvent?.(this._arenaSnapshot());
                 let lastWestStreamUiMs = 0;
+                const wReplyBudget = baseKey === "hair_trigger"
+                  ? (westEngine.spec?.isHfArch ? HT_HF_REPLY_TOKENS : HT_REPLY_TOKENS)
+                  : 22;
                 const wGen = await westEngine.generateThoughtAndReply(
                   this._htMessages("west", westPromptMsg, westEngine),
                   {
                     conciseBudget: 16,
                     maxThoughtTokens: baseKey === "hair_trigger" ? 28 : 16,
-                    maxNewTokens: baseKey === "hair_trigger" ? HT_REPLY_TOKENS : 22,
+                    maxNewTokens: wReplyBudget,
                     temperature: 0.42,
                     fullContext: baseKey === "hair_trigger",
                     onStream: ({ thought: pt, reply: pr }) => {
@@ -5564,7 +5572,7 @@ export class BrowserGameCoordinator {
               } else {
                 const ntLine = await westEngine.generateReply(
                   this._htMessages("west", westPromptMsg, westEngine),
-                  { maxNewTokens: isHeavyWestCpu ? 16 : 24, temperature: 0.48, skipCaptureProbe: isHeavyWestCpu },
+                  { maxNewTokens: westEngine.spec?.isHfArch ? HT_HF_REPLY_TOKENS : (isHeavyWestCpu ? 16 : HT_REPLY_TOKENS), temperature: 0.48, skipCaptureProbe: isHeavyWestCpu, fullContext: baseKey === "hair_trigger" },
                 );
                 if (ntLine && ntLine.trim()) westSpoken = ntLine.trim();
               }
@@ -5650,11 +5658,14 @@ export class BrowserGameCoordinator {
         // Real loaded `.npz` checkpoint (`!isBootstrap`): two-stage causal Chain-of-Thought -> spoken order!
         const isHeavyCpuFallback = !this.engine.gpu && !this.engine._workerHasGpu && !this.engine._worker && this.engine.paramCount >= 20_000_000;
         const bBudget = baseKey === "sam_and_lily" ? 0 : (CONCISE_WORD_BUDGETS[baseKey] ?? 10);
+        const eReplyBudget = baseKey === "hair_trigger"
+          ? (this.engine.spec?.isHfArch ? HT_HF_REPLY_TOKENS : HT_REPLY_TOKENS)
+          : 24;
         if (isHeavyCpuFallback) {
           lilyThought = "";
           lilyText = await this.engine.generateReply(
             this._htMessages("east", eastPromptForLily, this.engine),
-            { maxNewTokens: baseKey === "hair_trigger" ? HT_REPLY_TOKENS : 16, temperature: 0.34, skipCaptureProbe: true, fullContext: baseKey === "hair_trigger" },
+            { maxNewTokens: baseKey === "hair_trigger" ? eReplyBudget : 16, temperature: 0.34, skipCaptureProbe: true, fullContext: baseKey === "hair_trigger" },
           );
         } else {
           const eStreamEntry = { speaker: "lily", name: "Lily", text: "", thought: "", streaming: true, delta: 0 };
@@ -5666,7 +5677,7 @@ export class BrowserGameCoordinator {
             {
               conciseBudget: bBudget,
               maxThoughtTokens: baseKey === "hair_trigger" ? 28 : 16,
-              maxNewTokens: baseKey === "hair_trigger" ? HT_REPLY_TOKENS : 24,
+              maxNewTokens: eReplyBudget,
               temperature: 0.34,
               fullContext: baseKey === "hair_trigger",
               onStream: ({ thought: pt, reply: pr }) => {
