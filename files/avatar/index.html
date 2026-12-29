@@ -1704,10 +1704,10 @@
     <div style="font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#38bdf8;margin-bottom:6px">🎥 Camera &amp; Map Viscosity</div>
     <div style="display:flex;align-items:center;gap:8px">
       <label for="ht-cam-viscosity" style="white-space:nowrap">Viscosity</label>
-      <input id="ht-cam-viscosity" type="range" min="0" max="1" step="0.05" value="0.70" aria-label="Camera pan, orbit and zoom viscosity (0 = fast, 1 = heavy precision)" style="flex:1">
-      <span id="ht-cam-viscosity-val" style="min-width:52px;text-align:right">0.70</span>
+      <input id="ht-cam-viscosity" type="range" min="0" max="1" step="0.05" value="0.95" aria-label="Camera pan, orbit and zoom viscosity (0 = fast, 1 = heavy precision)" style="flex:1">
+      <span id="ht-cam-viscosity-val" style="min-width:52px;text-align:right">0.95</span>
     </div>
-    <div style="color:#94a3b8;font-size:10px;margin-top:3px">Higher viscosity slows down map dragging, scroll zoom, and WASD glide with heavier inertia so close-up small units aren't touchy (0.00 = fast sweep, 0.70 = smooth default, 1.00 = precision micro-pan).</div>
+    <div style="color:#94a3b8;font-size:10px;margin-top:3px">Higher viscosity slows down map dragging, scroll zoom, and WASD glide with heavier inertia so close-up small units aren't touchy (0.00 = fast sweep, 0.95 = smooth default, 1.00 = precision micro-pan).</div>
   </div>
   <div id="ht-settings-model-section" style="margin-bottom:10px;padding-bottom:9px;border-bottom:1px solid rgba(148,163,184,.18)">
     <div style="font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#5eead4;margin-bottom:6px">🧠 Model &amp; Simulation Agents</div>
@@ -2361,16 +2361,18 @@ orbitControls.zoomSpeed = 0.75;
 orbitControls.minDistance = 0.30;
 orbitControls.maxDistance = 320.0;
 orbitControls.target.set(0, 0, 0);
+const HT_DEFAULT_CAM_VISCOSITY = 0.95;
+const HT_CAM_VISCOSITY_STORAGE_KEY = "ht_cam_viscosity_v2";
 let htCamViscosity = (() => {
-  const raw = typeof localStorage !== "undefined" ? Number.parseFloat(localStorage.getItem("ht_cam_viscosity")) : NaN;
-  return Number.isFinite(raw) ? Math.max(0, Math.min(1, raw)) : 0.70;
+  const raw = typeof localStorage !== "undefined" ? Number.parseFloat(localStorage.getItem(HT_CAM_VISCOSITY_STORAGE_KEY)) : NaN;
+  return Number.isFinite(raw) ? Math.max(0, Math.min(1, raw)) : HT_DEFAULT_CAM_VISCOSITY;
 })();
 function htCamViscositySpeedMult(v = htCamViscosity) {
-  // v = 0 -> 1.15x (fast sweep), v = 0.70 (default) -> 0.36x (~4x calmer than old 1.45), v = 1 -> 0.08x (heavy micro-pan)
+  // v = 0 -> 1.15x (fast sweep), v = 0.95 (default) -> 0.14x (calm precision), v = 1 -> 0.08x (heavy micro-pan)
   return 1.15 * Math.pow(1 - Math.max(0, Math.min(1, v)) * 0.84, 1.4);
 }
 function applyHairTriggerCameraViscosity(nextV = htCamViscosity) {
-  htCamViscosity = Number.isFinite(nextV) ? Math.max(0, Math.min(1, nextV)) : 0.70;
+  htCamViscosity = Number.isFinite(nextV) ? Math.max(0, Math.min(1, nextV)) : HT_DEFAULT_CAM_VISCOSITY;
   const mult = htCamViscositySpeedMult(htCamViscosity);
   if (typeof hmRoomVisible === "undefined" || hmRoomVisible) {
     orbitControls.panSpeed = Number((0.92 * mult).toFixed(3));
@@ -12085,8 +12087,8 @@ for (const r of document.querySelectorAll('input[name="ht-vision-mode"]')) {
   show();
   apply();
 })();
-// Camera Viscosity slider (Settings): 0 = fast/light, 0.65 = smooth default, 1 = heavy viscous precision.
-// Persisted in localStorage (ht_cam_viscosity) so users can dial in their exact map drag & zoom feel.
+// Camera Viscosity slider (Settings): 0 = fast/light, 0.95 = smooth default, 1 = heavy viscous precision.
+// Persisted in localStorage (HT_CAM_VISCOSITY_STORAGE_KEY) so users can dial in their exact map drag & zoom feel.
 (() => {
   const sl = document.getElementById("ht-cam-viscosity");
   const out = document.getElementById("ht-cam-viscosity-val");
@@ -12096,7 +12098,7 @@ for (const r of document.querySelectorAll('input[name="ht-vision-mode"]')) {
     const v = applyHairTriggerCameraViscosity(Number(sl.value));
     out.textContent = v.toFixed(2);
     if (persist) {
-      try { localStorage.setItem("ht_cam_viscosity", String(v)); } catch {}
+      try { localStorage.setItem(HT_CAM_VISCOSITY_STORAGE_KEY, String(v)); } catch {}
     }
   };
   sl.addEventListener("input", () => sync(true));
