@@ -64613,7 +64613,10 @@ function stepFpvDronePhysics(dt, inPitch, inRoll, inYaw, inThrottle) {
   dPos.z = clamp(dPos.z, -1350, 1350);
 
   // Nap-of-the-earth terrain & wave collision floor (+3.2m AGL minimum above both drawn mesh/NURBS ground and live water!)
-  const newFloor = htMinSurfaceYAt(dPos.x, dPos.z, tSec) + 3.2;
+  const surfY = typeof htMinSurfaceYAt === "function"
+    ? htMinSurfaceYAt(dPos.x, dPos.z, tSec)
+    : Math.max(evalHairTriggerMeters(dPos.x, dPos.z), getActiveBiomeSeaLevel());
+  const newFloor = surfY + 3.2;
   if (dPos.y < newFloor) {
     dPos.y = newFloor;
     if (htPlayerDrone.vel.y < 0) htPlayerDrone.vel.y = 0;
