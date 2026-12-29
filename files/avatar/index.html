@@ -1186,6 +1186,32 @@
     <button type="button" id="ht-human-cmd-send" class="ht-tbtn ht-tbtn-send">Send</button>
   </div>
   <div id="ht-manual-aim-hud" style="display:none;position:absolute;left:50%;bottom:120px;transform:translateX(-50%);pointer-events:none;padding:5px 12px;border-radius:7px;background:rgba(4,5,7,.95);border:1px solid rgba(255,255,255,.26);color:#f4f4f5;font:700 10.5px/1.35 ui-monospace,Menlo,monospace;white-space:nowrap;box-shadow:0 6px 18px rgba(0,0,0,.85)"></div>
+  <div id="ht-binocular-overlay" aria-label="Artillery Rangefinder Binoculars" style="display:none;position:fixed;inset:0;pointer-events:none;z-index:22">
+    <svg viewBox="0 0 1000 600" preserveAspectRatio="xMidYMid slice" style="width:100%;height:100%;display:block">
+      <defs>
+        <mask id="ht-bino-mask">
+          <rect x="0" y="0" width="1000" height="600" fill="#fff"/>
+          <circle cx="355" cy="300" r="242" fill="#000"/>
+          <circle cx="645" cy="300" r="242" fill="#000"/>
+        </mask>
+      </defs>
+      <rect x="0" y="0" width="1000" height="600" fill="rgba(2,4,6,0.88)" mask="url(#ht-bino-mask)"/>
+      <circle cx="355" cy="300" r="242" fill="none" stroke="rgba(94,234,212,0.34)" stroke-width="1.6"/>
+      <circle cx="645" cy="300" r="242" fill="none" stroke="rgba(94,234,212,0.34)" stroke-width="1.6"/>
+      <!-- Center laser rangefinder stadia & mil-dot ladder -->
+      <line x1="260" y1="300" x2="478" y2="300" stroke="rgba(244,244,245,0.48)" stroke-width="1"/>
+      <line x1="522" y1="300" x2="740" y2="300" stroke="rgba(244,244,245,0.48)" stroke-width="1"/>
+      <line x1="500" y1="150" x2="500" y2="278" stroke="rgba(244,244,245,0.48)" stroke-width="1"/>
+      <line x1="500" y1="322" x2="500" y2="465" stroke="rgba(244,244,245,0.48)" stroke-width="1"/>
+      <circle cx="500" cy="300" r="14" fill="none" stroke="rgba(94,234,212,0.75)" stroke-width="1.3"/>
+      <g stroke="rgba(251,191,36,0.72)" stroke-width="1.2">
+        <line x1="340" y1="295" x2="340" y2="305"/><line x1="380" y1="296" x2="380" y2="304"/><line x1="420" y1="295" x2="420" y2="305"/><line x1="460" y1="296" x2="460" y2="304"/>
+        <line x1="540" y1="296" x2="540" y2="304"/><line x1="580" y1="295" x2="580" y2="305"/><line x1="620" y1="296" x2="620" y2="304"/><line x1="660" y1="295" x2="660" y2="305"/>
+        <line x1="495" y1="340" x2="505" y2="340"/><line x1="494" y1="380" x2="506" y2="380"/><line x1="495" y1="420" x2="505" y2="420"/>
+      </g>
+    </svg>
+    <div id="ht-bino-readout" style="position:absolute;left:50%;top:52px;transform:translateX(-50%);padding:5px 14px;border-radius:7px;background:rgba(3,7,11,.92);border:1px solid rgba(94,234,212,.45);color:#a7f3d0;font:700 11px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:nowrap;box-shadow:0 6px 20px rgba(0,0,0,.8)">🔭 4.0× RANGEFINDER · RNG — m · AZ —° · X-WIND — m/s · SOUND LAG — s</div>
+  </div>
   <div id="ht-hotline-ticker" style="position:absolute;left:50%;bottom:12px;transform:translateX(-50%);max-width:min(680px,calc(100vw - 380px));padding:4px 12px;border-radius:999px;background:rgba(4,5,7,.90);border:1px solid rgba(255,255,255,.14);color:#a1a1aa;font:600 10px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;box-shadow:0 4px 16px rgba(0,0,0,.72);backdrop-filter:blur(8px);text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">📡 RED HOTLINE · Ready</div>
 </div>
 <div id="lily-retina-hud" title="Drag anywhere to reposition Dual Eyes" style="display:none;position:fixed;left:12px;bottom:50px;z-index:26;width:192px;padding:6px 7px;border-radius:10px;background:rgba(4,5,7,.94);border:1px solid rgba(255,255,255,.16);box-shadow:0 6px 20px rgba(0,0,0,.78);backdrop-filter:blur(8px);font:10px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;color:#d4d4d8;cursor:grab;user-select:none;touch-action:none">
@@ -1207,6 +1233,7 @@
     <button type="button" class="ht-cam-btn" data-htcam="rocket" title="Warhead Nose-Cone Perspective" style="flex:1;background:rgba(14,15,19,.95);color:#d4d4d8;border:1px solid rgba(255,255,255,.18);border-radius:4px;padding:2px 3px;cursor:pointer;font-size:9px">🚀</button>
     <button type="button" class="ht-cam-btn" data-htcam="west" title="Inspect West Commander &amp; Base" style="flex:1;background:rgba(14,15,19,.95);color:#d4d4d8;border:1px solid rgba(255,255,255,.18);border-radius:4px;padding:2px 3px;cursor:pointer;font-size:9px">W</button>
     <button type="button" class="ht-cam-btn" data-htcam="east" title="Inspect East Commander &amp; Base" style="flex:1;background:rgba(14,15,19,.95);color:#d4d4d8;border:1px solid rgba(255,255,255,.18);border-radius:4px;padding:2px 3px;cursor:pointer;font-size:9px">E</button>
+    <button type="button" id="ht-bino-btn" title="4× Artillery Rangefinder Binoculars &amp; Crosswind Flag Scope (Shortcut: B)" style="flex:1;background:rgba(14,15,19,.95);color:#5eead4;border:1px solid rgba(94,234,212,.35);border-radius:4px;padding:2px 3px;cursor:pointer;font-size:9px">🔭</button>
   </div>
 </div>
 <div id="yt-play-overlay" role="button" tabindex="0" aria-label="Play">
@@ -6929,13 +6956,106 @@ const htAudio = {
       }
     });
   },
-  playMissileTransit(durationSec = 5.2) {
+  SPEED_OF_SOUND_MPS: 343.0,
+  _dopplerRig: null,
+  _shockQueue: [],
+  syncListenerFromCamera() {
+    const ctx = this.ctx;
+    if (!ctx || !ctx.listener || typeof camera === "undefined") return;
+    const L = ctx.listener;
+    const p = camera.position;
+    const fwd = this._fwdScratch || (this._fwdScratch = new THREE.Vector3());
+    const up = this._upScratch || (this._upScratch = new THREE.Vector3());
+    camera.getWorldDirection(fwd);
+    up.set(0, 1, 0).applyQuaternion(camera.quaternion);
+    const t = ctx.currentTime;
+    if (typeof L.positionX !== "undefined") {
+      L.positionX.setValueAtTime(p.x, t);
+      L.positionY.setValueAtTime(p.y, t);
+      L.positionZ.setValueAtTime(p.z, t);
+      L.forwardX.setValueAtTime(fwd.x, t);
+      L.forwardY.setValueAtTime(fwd.y, t);
+      L.forwardZ.setValueAtTime(fwd.z, t);
+      L.upX.setValueAtTime(up.x, t);
+      L.upY.setValueAtTime(up.y, t);
+      L.upZ.setValueAtTime(up.z, t);
+    } else if (typeof L.setPosition === "function") {
+      L.setPosition(p.x, p.y, p.z);
+      L.setOrientation(fwd.x, fwd.y, fwd.z, up.x, up.y, up.z);
+    }
+  },
+  computeSoundDelaySec(worldPos) {
+    if (!worldPos || typeof camera === "undefined") return 0;
+    const dx = (Number(worldPos.x ?? worldPos[0]) || 0) - camera.position.x;
+    const dy = (Number(worldPos.y ?? worldPos[1]) || 0) - camera.position.y;
+    const dz = (Number(worldPos.z ?? worldPos[2]) || 0) - camera.position.z;
+    const distM = Math.hypot(dx, dy, dz);
+    return { distM, delaySec: Math.min(8.5, distM / this.SPEED_OF_SOUND_MPS) };
+  },
+  computeDopplerRatio(srcPos, srcVel, listenerPos) {
+    const c = this.SPEED_OF_SOUND_MPS;
+    const rx = listenerPos.x - srcPos.x;
+    const ry = listenerPos.y - srcPos.y;
+    const rz = listenerPos.z - srcPos.z;
+    const dist = Math.hypot(rx, ry, rz);
+    if (dist < 1.0) return 1.0;
+    const vr = (srcVel.x * rx + srcVel.y * ry + srcVel.z * rz) / dist;
+    const clampedVr = Math.max(-0.72 * c, Math.min(0.72 * c, vr));
+    return c / (c - clampedVr);
+  },
+  createSpatialPanner(ctx, worldPos) {
+    if (!ctx || typeof ctx.createPanner !== "function") return null;
+    const pan = ctx.createPanner();
+    pan.panningModel = "HRTF";
+    pan.distanceModel = "inverse";
+    pan.refDistance = 120.0;
+    pan.maxDistance = 6000.0;
+    pan.rolloffFactor = 0.82;
+    const x = Number(worldPos?.x ?? worldPos?.[0]) || 0;
+    const y = Number(worldPos?.y ?? worldPos?.[1]) || 0;
+    const z = Number(worldPos?.z ?? worldPos?.[2]) || 0;
+    if (typeof pan.positionX !== "undefined") {
+      pan.positionX.setValueAtTime(x, ctx.currentTime);
+      pan.positionY.setValueAtTime(y, ctx.currentTime);
+      pan.positionZ.setValueAtTime(z, ctx.currentTime);
+    } else if (typeof pan.setPosition === "function") {
+      pan.setPosition(x, y, z);
+    }
+    return pan;
+  },
+  playMissileTransit(durationSec = 5.2, launchPos = null) {
     if (!narrateZorkDm) return;
     const ctx = this.ensure();
     if (!ctx) return;
     if (ctx.state === "suspended") ctx.resume().catch(() => {});
+    this.syncListenerFromCamera();
     const now = ctx.currentTime;
-    // Filtered noise rocket hiss ("shhhhhhhhh...") + eerie falling ballistic whistle across 5.2s
+
+    // 1. Speed-of-sound delayed distant launch ignition thump (c = 343 m/s from launch silo!)
+    if (launchPos) {
+      const { distM, delaySec } = this.computeSoundDelaySec(launchPos);
+      const tBoom = now + delaySec;
+      const lOsc = ctx.createOscillator();
+      const lGain = ctx.createGain();
+      lOsc.type = "triangle";
+      lOsc.frequency.setValueAtTime(76, tBoom);
+      lOsc.frequency.exponentialRampToValueAtTime(26, tBoom + 0.65);
+      const atten = clamp(240.0 / Math.max(160.0, distM), 0.14, 1.0);
+      lGain.gain.setValueAtTime(0.0001, now);
+      lGain.gain.setValueAtTime(0.20 * atten, tBoom);
+      lGain.gain.exponentialRampToValueAtTime(0.0001, tBoom + 0.72);
+      const lPan = this.createSpatialPanner(ctx, launchPos);
+      lOsc.connect(lGain);
+      if (lPan) { lGain.connect(lPan); lPan.connect(this.outNode()); }
+      else lGain.connect(this.outNode());
+      lOsc.start(tBoom);
+      lOsc.stop(tBoom + 0.76);
+      if (distM > 180) {
+        this._shockQueue.push({ kind: "LAUNCH", distM, arriveAtMs: performance.now() + delaySec * 1000 });
+      }
+    }
+
+    // 2. Live 3D HRTF + Doppler-shifted incoming warhead whistle & rocket plume!
     const bufLen = Math.floor(ctx.sampleRate * durationSec);
     const nBuf = ctx.createBuffer(1, bufLen, ctx.sampleRate);
     const ch = nBuf.getChannelData(0);
@@ -6944,36 +7064,100 @@ const htAudio = {
     src.buffer = nBuf;
     const bp = ctx.createBiquadFilter();
     bp.type = "bandpass";
-    bp.frequency.setValueAtTime(1450, now);
-    bp.frequency.exponentialRampToValueAtTime(340, now + durationSec);
-    bp.Q.value = 2.4;
+    bp.frequency.setValueAtTime(1150, now);
+    bp.Q.value = 3.2;
+
+    const whistle = ctx.createOscillator();
+    whistle.type = "sine";
+    whistle.frequency.setValueAtTime(640, now);
+    const wGain = ctx.createGain();
+    wGain.gain.setValueAtTime(0.022, now);
+
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.001, now);
-    g.gain.linearRampToValueAtTime(0.075, now + 0.35);
-    g.gain.setValueAtTime(0.055, now + durationSec * 0.78);
-    g.gain.exponentialRampToValueAtTime(0.095, now + durationSec - 0.05);
+    g.gain.linearRampToValueAtTime(0.085, now + 0.30);
+    g.gain.setValueAtTime(0.070, now + durationSec * 0.78);
+    g.gain.exponentialRampToValueAtTime(0.115, now + durationSec - 0.05);
     g.gain.exponentialRampToValueAtTime(0.0001, now + durationSec);
+
+    const pan = launchPos ? this.createSpatialPanner(ctx, launchPos) : null;
     src.connect(bp);
     bp.connect(g);
-    g.connect(this.outNode());
+    whistle.connect(wGain);
+    wGain.connect(g);
+    if (pan) { g.connect(pan); pan.connect(this.outNode()); }
+    else g.connect(this.outNode());
+
     src.start(now);
-    src.stop(now + durationSec + 0.05);
+    whistle.start(now);
+    src.stop(now + durationSec + 0.08);
+    whistle.stop(now + durationSec + 0.08);
+    this._dopplerRig = {
+      bp, whistle, pan, endTime: now + durationSec,
+      prevPos: launchPos ? new THREE.Vector3(
+        Number(launchPos.x ?? launchPos[0]) || 0,
+        Number(launchPos.y ?? launchPos[1]) || 0,
+        Number(launchPos.z ?? launchPos[2]) || 0,
+      ) : null,
+    };
   },
-  playDetonation() {
+  updateInFlightDoppler(shellPos, dt) {
+    const rig = this._dopplerRig;
+    const ctx = this.ctx;
+    if (!rig || !ctx || !shellPos || dt <= 1e-4) return;
+    if (ctx.currentTime >= rig.endTime) { this._dopplerRig = null; return; }
+    this.syncListenerFromCamera();
+    const t = ctx.currentTime;
+    if (rig.pan) {
+      if (typeof rig.pan.positionX !== "undefined") {
+        rig.pan.positionX.setTargetAtTime(shellPos.x, t, 0.02);
+        rig.pan.positionY.setTargetAtTime(shellPos.y, t, 0.02);
+        rig.pan.positionZ.setTargetAtTime(shellPos.z, t, 0.02);
+      } else if (typeof rig.pan.setPosition === "function") {
+        rig.pan.setPosition(shellPos.x, shellPos.y, shellPos.z);
+      }
+    }
+    if (rig.prevPos) {
+      const vel = {
+        x: (shellPos.x - rig.prevPos.x) / dt,
+        y: (shellPos.y - rig.prevPos.y) / dt,
+        z: (shellPos.z - rig.prevPos.z) / dt,
+      };
+      const ratio = this.computeDopplerRatio(shellPos, vel, camera.position);
+      rig.whistle.frequency.setTargetAtTime(clamp(560.0 * ratio, 210, 1650), t, 0.025);
+      rig.bp.frequency.setTargetAtTime(clamp(1080.0 * ratio, 280, 2900), t, 0.025);
+      rig.prevPos.copy(shellPos);
+    } else {
+      rig.prevPos = shellPos.clone();
+    }
+  },
+  playDetonation(impactPos = null) {
     if (!narrateZorkDm) return;
     const ctx = this.ensure();
     if (!ctx) return;
-    const now = ctx.currentTime;
-    // Deep concussive thermobaric sub-bass shockwave thud + harsh crackle
+    this.syncListenerFromCamera();
+    const { distM, delaySec } = impactPos ? this.computeSoundDelaySec(impactPos) : { distM: 0, delaySec: 0 };
+    const now = ctx.currentTime + delaySec;
+    const distAtten = impactPos ? clamp(320.0 / Math.max(180.0, distM), 0.18, 1.0) : 1.0;
+    const hfCutoff = impactPos ? clamp(920.0 - distM * 0.24, 150.0, 780.0) : 520.0;
+    if (impactPos && distM > 180) {
+      this._shockQueue.push({ kind: "BLAST", distM, arriveAtMs: performance.now() + delaySec * 1000 });
+    }
+    // Deep concussive thermobaric sub-bass shockwave thud + distance-muffled crackle arriving at c = 343 m/s!
+    const pan = impactPos ? this.createSpatialPanner(ctx, impactPos) : null;
+    const dest = pan || this.outNode();
+    if (pan) pan.connect(this.outNode());
+
     const osc = ctx.createOscillator();
     const og = ctx.createGain();
     osc.type = "sine";
     osc.frequency.setValueAtTime(92, now);
     osc.frequency.exponentialRampToValueAtTime(22, now + 1.25);
-    og.gain.setValueAtTime(0.28, now);
+    og.gain.setValueAtTime(0.0001, ctx.currentTime);
+    og.gain.setValueAtTime(0.30 * distAtten, now);
     og.gain.exponentialRampToValueAtTime(0.0001, now + 1.35);
     osc.connect(og);
-    og.connect(this.outNode());
+    og.connect(dest);
     osc.start(now);
     osc.stop(now + 1.4);
 
@@ -6985,14 +7169,15 @@ const htAudio = {
     ns.buffer = nb;
     const lp = ctx.createBiquadFilter();
     lp.type = "lowpass";
-    lp.frequency.setValueAtTime(520, now);
-    lp.frequency.exponentialRampToValueAtTime(95, now + 1.0);
+    lp.frequency.setValueAtTime(hfCutoff, now);
+    lp.frequency.exponentialRampToValueAtTime(85, now + 1.0);
     const ng = ctx.createGain();
-    ng.gain.setValueAtTime(0.18, now);
+    ng.gain.setValueAtTime(0.0001, ctx.currentTime);
+    ng.gain.setValueAtTime(0.20 * distAtten, now);
     ng.gain.exponentialRampToValueAtTime(0.0001, now + 1.05);
     ns.connect(lp);
     lp.connect(ng);
-    ng.connect(this.outNode());
+    ng.connect(dest);
     ns.start(now);
   },
   _grassNoiseBuf: null,
@@ -10756,7 +10941,10 @@ function startHtSalvo(arcs) {
     sl.interceptDone = false;
     sl.hit[0] = Number(a.hit[0]) || 0; sl.hit[1] = Number(a.hit[1]) || 0; sl.hit[2] = Number(a.hit[2]) || 0;
   }
-  htAudio.playMissileTransit(5.2);
+  const firstLaunch = htSalvo.slots[0] && htSalvo.slots[0].active
+    ? [htSalvo.slots[0].trailPos[0], htSalvo.slots[0].trailPos[1], htSalvo.slots[0].trailPos[2]]
+    : null;
+  htAudio.playMissileTransit(5.2, firstLaunch);
 }
 
 function htSalvoBlast(x, y, z, color) {
@@ -10798,7 +10986,7 @@ function animateHtSalvo(dt) {
         const nowMs = performance.now();
         if (nowMs - htSalvo.lastBoomMs > 140) {
           htSalvo.lastBoomMs = nowMs;
-          htAudio.playDetonation();
+          htAudio.playDetonation(sl.hit);
         }
         if (!htSalvoScratch.v) htSalvoScratch.v = new THREE.Vector3();
         htSalvoScratch.v.set(sl.hit[0], sl.hit[1], sl.hit[2]);
@@ -10854,7 +11042,7 @@ function animateHtSalvo(dt) {
         if (ab) { ab.slot = -1; ab.mesh.visible = false; }
         htSalvoBlast(x, y, z, 0x67e8f9);
         hmCamShake = Math.max(hmCamShake || 0, 0.9);
-        htAudio.playDetonation();
+        htAudio.playDetonation([x, y, z]);
         if (sl.by !== "laser" && typeof window.spawnAbmInterceptShrapnel === "function") {
           if (!htSalvoScratch.v) htSalvoScratch.v = new THREE.Vector3();
           if (!htSalvoScratch.tang) htSalvoScratch.tang = new THREE.Vector3();
@@ -11917,7 +12105,7 @@ function applyHairTriggerBoard(board, curPlayer = "sam") {
         hmShellMesh.position.copy(pts[0]);
         hmShellMesh.visible = true;
       }
-      htAudio.playMissileTransit(5.2);
+      htAudio.playMissileTransit(5.2, pts[0]);
       // Arm automatic ABM Missile Defense radar intercept ~48% of turns when the defender isn't frozen as a sitting duck!
       const incomingToEast = String(board.last_shooter || "twin") === "twin";
       const defenderAlive = incomingToEast ? hmWorldAgentTarget.lilyHp > 0 : hmWorldAgentTarget.twinHp > 0;
@@ -20642,7 +20830,7 @@ function frame(_xrTime, xrFrame) {
         }
         hmCamShake = 2.85;
         renderer.toneMappingExposure = 2.75;
-        htAudio.playDetonation();
+        htAudio.playDetonation(impactPt);
         if (typeof window.triggerHairTriggerOceanPdeSplash === "function") {
           window.triggerHairTriggerOceanPdeSplash(impactPt.x, impactPt.z, -24.0, 52.0);
         }
@@ -20766,6 +20954,7 @@ function frame(_xrTime, xrFrame) {
         }
         if (hmArcLine) hmArcLine.geometry.setDrawRange(0, Math.max(2, i1 + 1));
 
+        htAudio.updateInFlightDoppler(hmShellMesh.position, dt);
         // Proportional-Navigation Mid-Air ABM Missile Defense Interceptor!
         if (hmAbmState.active && hmActiveArcT >= 0.24 && hmAbmState.mesh && hmAbmState.trailLine) {
           const launchT = 0.24;
@@ -20817,7 +21006,7 @@ function frame(_xrTime, xrFrame) {
             }
             hmCamShake = 1.65;
             renderer.toneMappingExposure = 2.25;
-            htAudio.playDetonation();
+            htAudio.playDetonation(skyHit);
             const tickerEl = document.getElementById("ht-hotline-ticker");
             if (tickerEl) {
               tickerEl.textContent = `🛡💥 ABM INTERCEPT AT ${skyHit.y.toFixed(0)}m ALTITUDE! Warhead shattered — 32 burning shrapnel fragments raining downwind onto valley below!`;
@@ -21812,11 +22001,103 @@ function frame(_xrTime, xrFrame) {
     updateMetaQuestWebXR(dt, performance.now(), xrFrame || null);
   }
   htCmdrHideOwnBody();
+  updateHtBinocularsAndShockwaves();
   renderer.render(scene, camera);
   htCmdrRestoreHidden();
   captureEyeViewfinderAfterRender(performance.now());
 }
 renderer.setAnimationLoop(frame);
+
+// --- 4x Artillery Rangefinder Binoculars (`[B]` / `🔭`) & Speed-of-Sound Shockwave Arrivals ---
+let htBinocularsActive = false;
+let htSavedPreBinoFov = 47;
+const _htBinoFwd = new THREE.Vector3();
+const _htBinoRight = new THREE.Vector3();
+function toggleHtBinoculars(forceState = null) {
+  if (!hmRoomVisible) return false;
+  const next = typeof forceState === "boolean" ? forceState : !htBinocularsActive;
+  if (next === htBinocularsActive) return htBinocularsActive;
+  htBinocularsActive = next;
+  const ov = document.getElementById("ht-binocular-overlay");
+  const btn = document.getElementById("ht-bino-btn");
+  if (htBinocularsActive) {
+    htSavedPreBinoFov = camera.fov || 47;
+    camera.fov = Math.max(11.5, htSavedPreBinoFov * 0.28); // ~3.6x-4.0x optical magnification
+    camera.updateProjectionMatrix();
+    if (ov) ov.style.display = "block";
+    if (btn) btn.style.background = "rgba(13,148,136,.45)";
+  } else {
+    camera.fov = htSavedPreBinoFov || 47;
+    camera.updateProjectionMatrix();
+    if (ov) ov.style.display = "none";
+    if (btn) btn.style.background = "rgba(14,15,19,.95)";
+  }
+  return htBinocularsActive;
+}
+window.toggleHtBinoculars = toggleHtBinoculars;
+window.htAudio = htAudio;
+
+document.getElementById("ht-bino-btn")?.addEventListener("click", (ev) => {
+  ev.stopPropagation();
+  toggleHtBinoculars();
+});
+window.addEventListener("keydown", (ev) => {
+  if (ev.repeat || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+  const tag = (document.activeElement?.tagName || "").toLowerCase();
+  if (tag === "input" || tag === "textarea" || tag === "select" || document.activeElement?.isContentEditable) return;
+  if ((ev.key === "b" || ev.key === "B") && hmRoomVisible) {
+    toggleHtBinoculars();
+  } else if (ev.key === "Escape" && htBinocularsActive) {
+    toggleHtBinoculars(false);
+  }
+});
+
+function updateHtBinocularsAndShockwaves() {
+  // 1. Announce arriving c = 343 m/s acoustic shockwaves when they physically reach the camera!
+  if (htAudio._shockQueue.length > 0) {
+    const nowMs = performance.now();
+    for (let i = htAudio._shockQueue.length - 1; i >= 0; i--) {
+      const ev = htAudio._shockQueue[i];
+      if (nowMs >= ev.arriveAtMs) {
+        htAudio._shockQueue.splice(i, 1);
+        const ticker = document.getElementById("ht-hotline-ticker");
+        if (ticker && hmRoomVisible) {
+          const dtSec = (ev.distM / htAudio.SPEED_OF_SOUND_MPS).toFixed(1);
+          ticker.textContent = `🔊 ACOUSTIC ${ev.kind} WAVE ARRIVED · ${(ev.distM / 1000).toFixed(2)} km away (${dtSec}s @ 343 m/s)`;
+        }
+      }
+    }
+  }
+  // 2. Live laser rangefinder, crosswind shear, and acoustic lag telemetry when looking through binoculars!
+  if (!htBinocularsActive || !hmRoomVisible) return;
+  const rd = document.getElementById("ht-bino-readout");
+  if (!rd) return;
+  camera.getWorldDirection(_htBinoFwd);
+  const sea = typeof getActiveBiomeSeaLevel === "function" ? getActiveBiomeSeaLevel() : 0;
+  let hitDist = 2600.0, hx = camera.position.x + _htBinoFwd.x * 2600, hy = sea, hz = camera.position.z + _htBinoFwd.z * 2600;
+  // Fast 64-step terrain/sea raymarch along optical sightline (zero Three.js mesh triangle raycast stall!)
+  let prevAbove = 1;
+  for (let s = 1; s <= 72; s++) {
+    const d = 18.0 + (s / 72) * 2650.0;
+    const px = camera.position.x + _htBinoFwd.x * d;
+    const py = camera.position.y + _htBinoFwd.y * d;
+    const pz = camera.position.z + _htBinoFwd.z * d;
+    const groundY = Math.max(evalHairTriggerMeters(px, pz), sea);
+    if (py <= groundY && prevAbove > 0) {
+      hitDist = d; hx = px; hy = groundY; hz = pz;
+      break;
+    }
+    prevAbove = py - groundY;
+  }
+  const azDeg = ((Math.atan2(_htBinoFwd.z, _htBinoFwd.x) * 180) / Math.PI + 360) % 360;
+  const midX = 0.5 * (camera.position.x + hx), midY = 0.5 * (camera.position.y + hy) + 85.0, midZ = 0.5 * (camera.position.z + hz);
+  const [wx, , wz] = evalSelWindFieldJS(midX, midY, midZ, hmWindUniforms.u_w0.value, hmWindUniforms.u_wz0.value, hmWindUniforms.u_swirl.value);
+  _htBinoRight.set(-_htBinoFwd.z, 0, _htBinoFwd.x).normalize();
+  const crossWind = wx * _htBinoRight.x + wz * _htBinoRight.z;
+  const soundLag = hitDist / htAudio.SPEED_OF_SOUND_MPS;
+  const xwArrow = Math.abs(crossWind) < 0.3 ? "·" : (crossWind > 0 ? "→" : "←");
+  rd.textContent = `🔭 3.6× RANGEFINDER · RNG ${hitDist.toFixed(0)} m · AZ ${azDeg.toFixed(0)}° · X-WIND ${xwArrow}${Math.abs(crossWind).toFixed(1)} m/s · SOUND LAG ${soundLag.toFixed(1)} s`;
+}
 
 // --- Opt-In Pure-Pixel Embodied RL Bridge (`?gym_ws=ws://127.0.0.1:PORT`) ---
 // Activated ONLY when `?gym_ws=...` is present in the URL. Streams pure rendered 3D WebGL RGB frames
