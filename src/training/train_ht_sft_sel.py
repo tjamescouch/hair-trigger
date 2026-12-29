@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import time
@@ -29,8 +30,100 @@ sys.path.insert(0, str(EI_PURE_SEL))
 if "SEL2METAL" not in os.environ:
     print("[sel-sft] set SEL2METAL=/path/to/sel2metal (or put it on PATH)", file=sys.stderr)
 
-from emergent_inference.menagerie import SelBpeSpec, Sel2MetalBpeRunner  # noqa: E402
+from emergent_inference.menagerie import EMERGENT_GAME_BPE_SEL, SelBpeSpec, Sel2MetalBpeRunner  # noqa: E402
 from emergent_inference.sel_stream import SelGameBatch  # noqa: E402
+
+
+def step_chunk_minibatched(
+    runner: Sel2MetalBpeRunner,
+    batch: SelGameBatch,
+    *,
+    lr: float,
+    steps: int,
+    minibatch_size: int,
+) -> dict[str, float]:
+    """Run `steps` Adam updates of size `minibatch_size` without evaluating un-batched `game_obj`.
+
+    `Sel2MetalBpeRunner.step_batch` passes `measure {n_rows}` (re-evaluating all `steps` tiles at the end)
+    and requests target `game_obj` (an un-minibatched full-`Dtr` forward pass of shape `[steps * batch, L]`,
+    which allocates >60 GB VRAM when `steps * batch = 3000`). Running `fit` + `tok_loss` with
+    `measure {min(n_rows, max(eff_b, 4))}` keeps peak VRAM strictly at `batch = eff_b` and runs ~2x faster.
+    """
+    n_rows = int(batch.Xtr.shape[0])
+    eff_b = max(1, min(n_rows, int(minibatch_size)))
+    meas_rows = min(n_rows, max(eff_b, 4))
+    via = f"fit via adam({float(lr):.8g}, {int(steps)}) batch {eff_b} measure {meas_rows}"
+
+    payload = runner.spec.sel_dims_payload()
+    payload["EPS"] = np.asarray(runner.eps, dtype=np.float64)
+    payload["BETA"] = np.asarray(runner.beta, dtype=np.float64)
+    payload["ALPHA_SFT"] = np.asarray(runner.alpha_sft, dtype=np.float64)
+    payload["Xtr"] = np.asarray(batch.Xtr, dtype=np.int32)
+    payload["Ytr"] = np.asarray(batch.Ytr, dtype=np.int32)
+    payload["OldNLL"] = np.asarray(batch.OldNLL, dtype=np.float64)
+    payload["RefNLL"] = np.asarray(batch.RefNLL, dtype=np.float64)
+    payload["Adv"] = np.asarray(batch.Adv, dtype=np.float64)
+    payload["MsgMask"] = np.asarray(batch.MsgMask, dtype=np.float64)
+    payload["AnsMask"] = np.asarray(batch.AnsMask, dtype=np.float64)
+    payload["SftMask"] = np.asarray(batch.SftMask, dtype=np.float64)
+    payload["Xte"] = np.asarray(batch.Xtr[: max(1, min(4, n_rows))], dtype=np.int32)
+    payload["Yte"] = np.asarray(batch.Ytr[: max(1, min(4, n_rows))], dtype=np.int32)
+
+    for pname, arr in runner.params.items():
+        payload[f"p::{pname}"] = arr
+        payload[f"opt_m::{pname}"] = runner.opt_m[pname]
+        payload[f"opt_v::{pname}"] = runner.opt_v[pname]
+    payload["opt::step"] = np.asarray(float(runner.cur_step), dtype=np.float64)
+
+    first_pname = next(iter(runner.shapes))
+    with tempfile.TemporaryDirectory() as td:
+        in_npz = Path(td) / "in.npz"
+        out_npz = Path(td) / "out.npz"
+        np.savez(in_npz, **payload)
+        proc = subprocess.run(
+            [
+                str(runner.exe),
+                "run",
+                str(EMERGENT_GAME_BPE_SEL),
+                "fit",
+                "tok_loss",
+                "--data",
+                str(in_npz),
+                "--via",
+                via,
+                "--seed",
+                str(runner.seed * 100_003 + runner.cur_step),
+                "--backend",
+                runner.backend,
+                "--out",
+                str(out_npz),
+            ],
+            capture_output=True,
+            text=True,
+        )
+        if proc.returncode != 0:
+            raise RuntimeError(
+                f"sel2metal bpe run failed ({proc.returncode}):\n{(proc.stderr or proc.stdout).strip()}"
+            )
+        with np.load(out_npz, allow_pickle=False) as z:
+            runner.params = {
+                pname: np.asarray(z[f"fit.{pname}"], dtype=runner.state_dtype).reshape(pshape)
+                for pname, pshape in runner.shapes.items()
+            }
+            if f"fit.opt_m.{first_pname}" in z.files:
+                runner.opt_m = {
+                    pname: np.asarray(z[f"fit.opt_m.{pname}"], dtype=runner.state_dtype).reshape(pshape)
+                    for pname, pshape in runner.shapes.items()
+                }
+                runner.opt_v = {
+                    pname: np.asarray(z[f"fit.opt_v.{pname}"], dtype=runner.state_dtype).reshape(pshape)
+                    for pname, pshape in runner.shapes.items()
+                }
+            fit_obj_val = float(np.asarray(z["fit"]).reshape(-1)[0]) if "fit" in z.files else float("nan")
+            tok_loss_val = float(np.asarray(z["tok_loss"]).reshape(-1)[0])
+
+    runner.cur_step += int(steps)
+    return {"game_obj": fit_obj_val, "tok_loss": tok_loss_val}
 
 
 def load_params(path: str) -> dict[str, np.ndarray]:
@@ -119,7 +212,7 @@ def main() -> None:
         idx = rng.integers(0, len(rows), size=steps * args.batch)
         batch = make_batch([rows[i] for i in idx], spec.L)
         t1 = time.time()
-        m = runner.step_batch(batch, lr=args.lr, steps=steps, minibatch_size=args.batch)
+        m = step_chunk_minibatched(runner, batch, lr=args.lr, steps=steps, minibatch_size=args.batch)
         done += steps
         print(f"[sel-sft] step {done}/{args.steps} tok_loss(first 4 rows)={m['tok_loss']:.4f} game_obj={m['game_obj']:.5f} "
               f"chunk {time.time()-t1:.0f}s total {time.time()-t0:.0f}s", flush=True)
