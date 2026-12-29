@@ -1793,7 +1793,7 @@ function _htCmdrGroundOk(w, x, z, fromX = null, fromZ = null) {
   if (Math.abs(x) > C.maxAbsX || Math.abs(z) > C.maxAbsZ) return "edge of the map";
   const t = _htTP(w);
   const y1 = _htTerrainY(x, z, ...t);
-  if (y1 <= hairTriggerSeaLevel(w) + C.shoreMargin) return "water";
+  if (y1 <= hairTriggerSeaLevel(w) + C.shoreMargin + 0.02) return "water";
   const sl1 = _htSlopeAt(x, z, t);
   if (sl1 > C.maxSlope) {
     // Allow descending or easing off an already-steep perch onto flatter/lower ground so a commander never gets trapped!
@@ -1848,17 +1848,19 @@ export function hairTriggerWalkCommander(w, side, dx, dz, dtSec) {
   let budget = Math.min(C.walkSpeed * dt, Math.max(0, C.walkPerRound - (c.walked ?? 0)));
   if (len < 1e-9 || budget <= 0) return { ok: true, x: c.x, z: c.z, moved: 0, left: Math.max(0, C.walkPerRound - (c.walked ?? 0)), blocked: budget <= 0 && len > 0 ? "walk budget used up this round" : null };
   const ux = dx / len, uz = dz / len;
-  // Slide cleanly along diagonal contour lines or shorelines (±30°, ±60°, ±85°, plus axis projections)
+  // Slide cleanly along diagonal contour lines or shorelines (±20°, ±40°, ±60°, ±80°, ±95° tangent escape, plus axis projections)
   const rot = (ang) => {
     const ca = Math.cos(ang), sa = Math.sin(ang);
     return [ux * ca - uz * sa, ux * sa + uz * ca];
   };
   const slideDirs = [
     [ux, uz],
-    rot(0.5236), rot(-0.5236),   // ±30°
+    rot(0.3491), rot(-0.3491),   // ±20°
+    rot(0.6981), rot(-0.6981),   // ±40°
     rot(1.0472), rot(-1.0472),   // ±60°
     [ux, 0], [0, uz],
-    rot(1.4835), rot(-1.4835),   // ±85° contour slide
+    rot(1.3963), rot(-1.3963),   // ±80° contour slide
+    rot(1.6581), rot(-1.6581),   // ±95° concave cove / ridge-saddle escape
   ];
   let moved = 0, blocked = null;
   while (budget > 1e-9) {
@@ -1867,8 +1869,8 @@ export function hairTriggerWalkCommander(w, side, dx, dz, dtSec) {
     for (const [rx, rz] of slideDirs) {
       const sx = rx * st, sz = rz * st;
       if (Math.hypot(sx, sz) < 1e-6) continue;
-      // Only slide in directions within 88° of intended input (never walk backwards)
-      if (rx * ux + rz * uz < 0.03) continue;
+      // Allow up to 95° tangent slide around concave shoreline pockets or ridge saddles (never walk backwards)
+      if (rx * ux + rz * uz < -0.10) continue;
       const why = _htCmdrGroundOk(w, c.x + sx, c.z + sz, c.x, c.z);
       if (why) { if (!blocked) blocked = why; continue; }
       c.x += sx; c.z += sz;
