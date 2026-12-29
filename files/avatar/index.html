@@ -2461,14 +2461,49 @@ function applyHairTriggerCameraViscosity(nextV = htCamViscosity) {
   htCamViscosity = Number.isFinite(nextV) ? Math.max(0, Math.min(1, nextV)) : HT_DEFAULT_CAM_VISCOSITY;
   const mult = htCamViscositySpeedMult(htCamViscosity);
   if (typeof hmRoomVisible === "undefined" || hmRoomVisible) {
+    orbitControls.maxDistance = 1850.0;
     orbitControls.panSpeed = Number((0.92 * mult).toFixed(3));
     orbitControls.rotateSpeed = Number((0.70 * mult).toFixed(3));
     orbitControls.zoomSpeed = Number((0.26 + 0.65 * mult).toFixed(3));
     orbitControls.dampingFactor = Number((0.14 - 0.10 * htCamViscosity).toFixed(3));
+  } else {
+    orbitControls.maxDistance = 320.0;
   }
   return htCamViscosity;
 }
 window.applyHairTriggerCameraViscosity = applyHairTriggerCameraViscosity;
+
+// Adaptive proximity viscosity & collapsed-pivot guard: preserves full 0.90 precision when inspecting tiny 1.7m units
+// close-up on land, while automatically compensating for collapsed camera-to-target distance and opening up pan/zoom
+// speeds over open ocean or high altitude so the camera never crawls out at sea!
+function htComputeOpenSeaAndAltitudeBlend(cx, cy, cz, timeSec = 0) {
+  const rulesY = typeof evalHairTriggerMeters === "function" ? evalHairTriggerMeters(cx, cz) : 0;
+  const waterY = typeof htWaterSurfaceYAt === "function" ? htWaterSurfaceYAt(cx, cz, timeSec) : -8.5;
+  const surfY = Math.max(Number.isFinite(rulesY) ? rulesY : -8.5, Number.isFinite(waterY) ? waterY : -8.5);
+  const waterDepth = Number.isFinite(waterY) && Number.isFinite(rulesY) ? (waterY - rulesY) : 0;
+  const radialOffshore = Math.max(0, (Math.hypot(cx, cz) - 620.0) / 380.0);
+  const overSea = clamp(Math.max((waterDepth - 0.6) / 6.5, radialOffshore), 0, 1);
+  const agl = Math.max(0, cy - surfY);
+  const highAlt = clamp((agl - 42.0) / 170.0, 0, 1);
+  return { overSea, agl, highAlt, surfY, release: Math.max(overSea, highAlt * 0.85) };
+}
+function updateDynamicCameraRigSpeeds(timeSec = 0) {
+  if (!hmRoomVisible || htDroneFpvEnabled || htCmdr.walkEnabled || htRocketPovEnabled) return;
+  orbitControls.maxDistance = 1850.0;
+  const baseMult = htCamViscositySpeedMult(htCamViscosity);
+  const env = htComputeOpenSeaAndAltitudeBlend(camera.position.x, camera.position.y, camera.position.z, timeSec);
+  // Over land near units (release = 0): exact user viscosity; over open sea or high up (release -> 1): fluid wide-map traversal!
+  const effMult = baseMult + (Math.max(baseMult, 0.86) - baseMult) * env.release;
+  const targetDist = Math.max(0.5, camera.position.distanceTo(orbitControls.target));
+  // Three.js OrbitControls multiplies panSpeed by targetDist; when zoomed near flat water/ground, compensate lever arm!
+  const minPanLever = 16.0 + 78.0 * env.overSea + 36.0 * env.highAlt;
+  const leverBoost = targetDist < minPanLever ? Math.min(18.0, minPanLever / targetDist) : 1.0;
+  const zoomNearBoost = targetDist < 22.0 ? (1.0 + (1.35 + 1.15 * env.overSea) * (1.0 - targetDist / 22.0)) : 1.0;
+  orbitControls.panSpeed = Number((0.92 * effMult * leverBoost).toFixed(3));
+  orbitControls.rotateSpeed = Number((0.70 * (baseMult + (Math.max(baseMult, 0.62) - baseMult) * env.release)).toFixed(3));
+  orbitControls.zoomSpeed = Number(((0.26 + 0.65 * effMult) * zoomNearBoost).toFixed(3));
+}
+window.updateDynamicCameraRigSpeeds = updateDynamicCameraRigSpeeds;
 orbitControls.update();
 const defaultCamPos = camera.position.clone();
 const defaultCamTarget = new THREE.Vector3(0, 0, 0);
@@ -4643,8 +4678,8 @@ vec3 htSkyColor(vec3 d) {
       vec3 dark = mix(uSkyHor * 0.68, uSkyTop * 0.92, 0.42) * (0.42 + 0.58 * uSkyDay);
       float silverRim = pow(mu, 7.0) * (1.0 - c * 0.72) * 1.55;
       vec3 cc = mix(dark, bright, lit) + (scat + vec3(0.35, 0.32, 0.28) * uSkyDay) * silverRim;
-      float fade = smoothstep(0.008, 0.16, d.y);
-      col = mix(col, cc, clamp(c * fade * 0.96, 0.0, 0.97));
+      float fade = smoothstep(0.008, 0.14, d.y) * (1.0 - smoothstep(0.22, 0.58, d.y));
+      col = mix(col, cc, clamp(c * fade * 0.58, 0.0, 0.62));
     }
     // High-altitude windswept cirrus streaks
     float ci = skFbm(vec2(p.x * 0.32, p.y * 1.45) + 21.0 - uSkyTime * windDrift * 0.35);
@@ -4662,118 +4697,187 @@ vec3 htSkyColor(vec3 d) {
   mat.customProgramCacheKey = () => "ht-shader-sky-v2";
 }
 
-// True 3D World-Space Volumetric Cumulus Cloud Deck (340 m & 470 m MSL)!
-// Gives real spatial parallax from the Wide island camera, lets the FPV drone fly right under/through/above clouds,
-// and drifted continuously by the live SEL wind vector field!
+// True 3D Raymarched Volumetric Cumulus Cloud Volume (285 m .. 595 m MSL — 310 meters of real 3D vertical thickness)!
+// Replaces flat 2D planes with a 3D AABB raymarcher (`THREE.BackSide` so hardware depth culls behind 260m peaks AND
+// works seamlessly whether viewing from sea level, high above, or flying the FPV drone straight inside a cumulus tower!).
 function buildVolumetricCloudDeckGroup() {
   const grp = new THREE.Group();
   grp.name = "ht-volumetric-cloud-deck";
-  const layers = IS_QUEST_OR_XR_HEADSET
-    ? [{ y: 365.0, span: 11200.0, scale: 0.00072, seedOff: 0.0, opacity: 0.78 }]
-    : [
-        { y: 345.0, span: 12400.0, scale: 0.00074, seedOff: 0.0, opacity: 0.88 },
-        { y: 475.0, span: 13600.0, scale: 0.00056, seedOff: 19.7, opacity: 0.68 },
-      ];
-  for (let li = 0; li < layers.length; li++) {
-    const L = layers[li];
-    const geo = new THREE.PlaneGeometry(L.span, L.span, 1, 1);
-    geo.rotateX(-Math.PI / 2);
-    const mat = new THREE.ShaderMaterial({
-      transparent: true,
-      depthWrite: false,
-      depthTest: true,
-      side: THREE.DoubleSide,
-      uniforms: {
-        uSkyHor: htSky.horizon,
-        uSkyTop: htSky.top,
-        uSkyGlow: htSky.glow,
-        uSkyCover: htSky.cover,
-        uSkyTime: htSky.time,
-        uSkyDay: htSky.day,
-        uSkyWarm: htSky.warm,
-        uSkyWind: htSky.wind,
-        uHtSunDirW: htOcc.sunDir,
-        uLayerScale: { value: L.scale },
-        uSeedOff: { value: L.seedOff },
-        uLayerOpacity: { value: L.opacity },
-      },
-      vertexShader: `
-        varying vec3 vCloudWPos;
-        void main() {
-          vec4 wp = modelMatrix * vec4(position, 1.0);
-          vCloudWPos = wp.xyz;
-          gl_Position = projectionMatrix * viewMatrix * wp;
+  const spanXZ = 11600.0;
+  const yMin = 285.0;
+  const yMax = 595.0;
+  const boxH = yMax - yMin;
+  const geo = new THREE.BoxGeometry(spanXZ, boxH, spanXZ, 1, 1, 1);
+  const marchSteps = IS_QUEST_OR_XR_HEADSET ? 7 : 14;
+  const fbmOctaves = IS_QUEST_OR_XR_HEADSET ? 3 : 4;
+  const mat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    depthTest: true,
+    side: THREE.BackSide,
+    uniforms: {
+      uSkyHor: htSky.horizon,
+      uSkyTop: htSky.top,
+      uSkyGlow: htSky.glow,
+      uSkyCover: htSky.cover,
+      uSkyTime: htSky.time,
+      uSkyDay: htSky.day,
+      uSkyWarm: htSky.warm,
+      uSkyWind: htSky.wind,
+      uHtSunDirW: htOcc.sunDir,
+      uBoxMin: { value: new THREE.Vector3(-spanXZ * 0.5, yMin, -spanXZ * 0.5) },
+      uBoxMax: { value: new THREE.Vector3(spanXZ * 0.5, yMax, spanXZ * 0.5) },
+    },
+    vertexShader: `
+      varying vec3 vCloudWPos;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vCloudWPos = wp.xyz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      varying vec3 vCloudWPos;
+      uniform vec3 uSkyHor; uniform vec3 uSkyTop; uniform vec3 uSkyGlow; uniform vec3 uHtSunDirW;
+      uniform float uSkyCover; uniform float uSkyTime; uniform float uSkyDay; uniform float uSkyWarm;
+      uniform vec2 uSkyWind; uniform vec3 uBoxMin; uniform vec3 uBoxMax;
+
+      float clHash3(vec3 p) {
+        p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+        p += dot(p, p.yxz + 33.33);
+        return fract((p.x + p.y) * p.z);
+      }
+      float clNoise3(vec3 x) {
+        vec3 i = floor(x), f = fract(x);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(
+          mix(mix(clHash3(i), clHash3(i + vec3(1,0,0)), f.x),
+              mix(clHash3(i + vec3(0,1,0)), clHash3(i + vec3(1,1,0)), f.x), f.y),
+          mix(mix(clHash3(i + vec3(0,0,1)), clHash3(i + vec3(1,0,1)), f.x),
+              mix(clHash3(i + vec3(0,1,1)), clHash3(i + vec3(1,1,1)), f.x), f.y),
+          f.z
+        );
+      }
+      float clFbm3(vec3 p) {
+        float a = 0.54, s = 0.0;
+        for (int i = 0; i < ${fbmOctaves}; i++) {
+          s += a * clNoise3(p);
+          p = vec3(p.x * 1.62 + p.z * 1.18, p.y * 2.04 + 3.1, -p.x * 1.18 + p.z * 1.62) + 5.3;
+          a *= 0.48;
         }
-      `,
-      fragmentShader: `
-        varying vec3 vCloudWPos;
-        uniform vec3 uSkyHor; uniform vec3 uSkyTop; uniform vec3 uSkyGlow; uniform vec3 uHtSunDirW;
-        uniform float uSkyCover; uniform float uSkyTime; uniform float uSkyDay; uniform float uSkyWarm;
-        uniform vec2 uSkyWind; uniform float uLayerScale; uniform float uSeedOff; uniform float uLayerOpacity;
-        float clHash(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
-        float clNoise(vec2 p) {
-          vec2 i = floor(p), f = fract(p);
-          f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
-          return mix(mix(clHash(i), clHash(i + vec2(1.0, 0.0)), f.x),
-                     mix(clHash(i + vec2(0.0, 1.0)), clHash(i + vec2(1.0, 1.0)), f.x), f.y);
-        }
-        float clFbm(vec2 p) {
-          float a = 0.52, s = 0.0;
-          const mat2 m = mat2(1.6, 1.2, -1.2, 1.6);
-          for (int i = 0; i < ${IS_QUEST_OR_XR_HEADSET ? 3 : 5}; i++) {
-            s += a * clNoise(p);
-            p = m * p + 5.7;
-            a *= 0.5;
+        return s;
+      }
+      // Sculpted 3D cumulus density: crisp dew-point flat condensation base at 285m + billowing 3D cauliflower turrets to 595m!
+      float clVolumetricDensity(vec3 wp, vec3 drift) {
+        float rHoriz = length(wp.xz);
+        float radialFade = 1.0 - smoothstep(3200.0, 5600.0, rHoriz);
+        if (radialFade <= 0.005) return 0.0;
+        float h = clamp((wp.y - uBoxMin.y) / (uBoxMax.y - uBoxMin.y), 0.0, 1.0);
+        vec3 q = (wp - drift) * vec3(0.00086, 0.0029, 0.00086);
+        // Macro 2.5D cell placement + 3D turret height modulation
+        float macro = clNoise3(vec3(q.xz * 0.62, 1.7)) * 0.64 + clNoise3(vec3(q.xz * 1.35 + 4.3, 3.9)) * 0.36;
+        float coverThresh = 0.61 - 0.36 * uSkyCover;
+        float cellMask = smoothstep(coverThresh, coverThresh + 0.25, macro);
+        if (cellMask <= 0.004) return 0.0;
+        // Flat cumulus base + tall rounded domes whose peak height scales with cellMask
+        float baseProfile = smoothstep(0.0, 0.14, h);
+        float topCap = 1.0 - smoothstep(0.26 + 0.72 * cellMask, 1.0, h);
+        float hEnv = baseProfile * topCap;
+        if (hEnv <= 0.004) return 0.0;
+        // 3D cauliflower billow lobes & turbulent edge erosion in (x, y, z)
+        float fbm = clFbm3(q * 2.15);
+        float billow = 1.0 - abs(clNoise3(q * 4.6 + vec3(2.1, -1.4, 3.7)) * 2.0 - 1.0);
+        float shape = cellMask * hEnv * 1.32 - (1.0 - fbm) * 0.44 - (1.0 - billow) * 0.14 * (0.4 + 0.6 * h);
+        return clamp(shape * 2.4, 0.0, 1.0) * radialFade;
+      }
+      vec2 clIntersectBox(vec3 ro, vec3 rd, vec3 bMin, vec3 bMax) {
+        vec3 invD = 1.0 / ( sign(rd) * max(abs(rd), vec3(1e-5)) );
+        vec3 t0 = (bMin - ro) * invD;
+        vec3 t1 = (bMax - ro) * invD;
+        vec3 tSmaller = min(t0, t1);
+        vec3 tBigger = max(t0, t1);
+        float tNear = max(max(tSmaller.x, tSmaller.y), tSmaller.z);
+        float tFar = min(min(tBigger.x, tBigger.y), tBigger.z);
+        return vec2(max(tNear, 0.0), tFar);
+      }
+      float clHgPhase(float mu, float g) {
+        float g2 = g * g;
+        return (1.0 - g2) / (4.0 * 3.14159265 * pow(max(0.05, 1.0 + g2 - 2.0 * g * mu), 1.5));
+      }
+      void main() {
+        vec3 ro = cameraPosition;
+        vec3 rd = normalize(vCloudWPos - ro);
+        vec2 hit = clIntersectBox(ro, rd, uBoxMin, uBoxMax);
+        if (hit.y <= hit.x + 1.0) discard;
+        // Bound march range so steep horizon rays stay crisp and fast at 60 FPS
+        float tStart = hit.x;
+        float tEnd = min(hit.y, tStart + 3400.0);
+        float span = tEnd - tStart;
+        if (span <= 1.0) discard;
+
+        const int STEPS = ${marchSteps};
+        float dtStep = span / float(STEPS);
+        // Screen-space interleaved gradient jitter eliminates slice banding completely!
+        float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+        vec3 drift = vec3(
+          clamp(uSkyWind.x, -18.0, 18.0) * (uSkyTime * 4.2) + uSkyTime * 9.5,
+          uSkyTime * 0.65,
+          clamp(uSkyWind.y, -18.0, 18.0) * (uSkyTime * 4.2) + uSkyTime * 3.4
+        );
+        vec3 sunD = normalize(uHtSunDirW);
+        float mu = dot(rd, sunD);
+        float phase = mix(0.22, 1.0, clamp(clHgPhase(mu, 0.58) * 1.9 + clHgPhase(mu, -0.25) * 0.5, 0.0, 1.8));
+
+        vec3 sunWhite = mix(vec3(0.99, 0.99, 1.0) * (0.50 + 0.58 * uSkyDay) + uSkyHor * 0.22, vec3(1.0, 0.66, 0.36), 0.72 * uSkyWarm);
+        vec3 ambientBelly = mix(uSkyHor * 0.56, uSkyTop * 0.84, 0.46) * (0.36 + 0.64 * uSkyDay);
+        vec3 rimTint = mix(uSkyGlow, vec3(1.0, 0.46, 0.18), 0.75 * uSkyWarm) + vec3(0.30, 0.28, 0.25) * uSkyDay;
+
+        vec3 accumCol = vec3(0.0);
+        float transmittance = 1.0;
+        float weightedDist = 0.0;
+        float weightSum = 0.0;
+
+        for (int i = 0; i < STEPS; i++) {
+          if (transmittance < 0.025) break;
+          float tRay = tStart + (float(i) + jitter) * dtStep;
+          vec3 pos = ro + rd * tRay;
+          float dens = clVolumetricDensity(pos, drift);
+          if (dens > 0.006) {
+            float hNorm = clamp((pos.y - uBoxMin.y) / (uBoxMax.y - uBoxMin.y), 0.0, 1.0);
+            // 3D directional self-shadow march 68m toward the sun!
+            float sunShadowDens = clVolumetricDensity(pos + sunD * 68.0, drift);
+            float sunTrans = exp(-sunShadowDens * 2.85);
+            // Beer-Powder multiple-scattering approximation for rich fluffy cumulus crevices
+            float powder = 1.0 - 0.55 * exp(-dens * 4.2);
+            float directLight = clamp(sunTrans * powder * (0.45 + 0.75 * phase), 0.0, 1.45);
+            vec3 sampleCol = mix(ambientBelly * (0.68 + 0.44 * hNorm), sunWhite, clamp(directLight * 0.82 + hNorm * 0.22, 0.0, 1.0));
+            sampleCol += rimTint * pow(max(mu, 0.0), 5.0) * sunTrans * (1.0 - dens * 0.55) * 0.65 * uSkyDay;
+
+            float sigmaE = 0.0135;
+            float stepTrans = exp(-dens * dtStep * sigmaE);
+            float stepWeight = transmittance * (1.0 - stepTrans);
+            accumCol += sampleCol * stepWeight;
+            weightedDist += tRay * stepWeight;
+            weightSum += stepWeight;
+            transmittance *= stepTrans;
           }
-          return s;
         }
-        float clDensity(vec2 uv) {
-          vec2 warp = vec2(clNoise(uv * 0.75 + 2.3), clNoise(uv * 0.75 + 8.9)) - 0.5;
-          vec2 q = uv + warp * 0.72;
-          float base = clFbm(q);
-          float puff = 1.0 - abs(clNoise(q * 2.4 + 4.1) * 2.0 - 1.0);
-          float d = base * 0.82 + puff * 0.25;
-          return smoothstep(0.68 - 0.48 * uSkyCover, 0.98 - 0.36 * uSkyCover, d);
-        }
-        void main() {
-          float rHoriz = length(vCloudWPos.xz);
-          float edgeFade = 1.0 - smoothstep(3200.0, 5600.0, rHoriz);
-          if (edgeFade <= 0.005) discard;
-          // Soft camera-proximity fade so flying the FPV drone straight through a cloud bank feels silky with zero hard clip plane!
-          float camDist = length(cameraPosition - vCloudWPos);
-          float nearFade = smoothstep(8.0, 58.0, camDist);
-          vec2 driftMeters = clamp(uSkyWind, vec2(-18.0), vec2(18.0)) * (uSkyTime * 4.2) + vec2(uSkyTime * 9.5, uSkyTime * 3.4);
-          vec2 uv = (vCloudWPos.xz - driftMeters) * uLayerScale + vec2(uSeedOff, uSeedOff * 0.63);
-          float dens = clDensity(uv);
-          float alpha = dens * edgeFade * nearFade * uLayerOpacity;
-          if (alpha < 0.012) discard;
 
-          vec3 sunD = normalize(uHtSunDirW);
-          vec3 viewDir = normalize(vCloudWPos - cameraPosition);
-          float mu = max(dot(viewDir, sunD), 0.0);
-          // Self-shadow step toward the sun + bright top when viewed from above in Wide/UAV camera vs dark belly from below!
-          float sunOcc = clDensity(uv + normalize(sunD.xz + vec2(1e-4)) * 0.20);
-          float fromAbove = smoothstep(-0.15, 0.25, cameraPosition.y - vCloudWPos.y);
-          float lit = clamp(0.76 - 0.62 * sunOcc + 0.26 * (1.0 - dens) + 0.24 * fromAbove, 0.0, 1.0);
-
-          vec3 topWhite = mix(vec3(0.97, 0.98, 1.0) * (0.48 + 0.56 * uSkyDay) + uSkyHor * 0.24, vec3(1.0, 0.66, 0.38), 0.72 * uSkyWarm);
-          vec3 bellyShade = mix(uSkyHor * 0.62, uSkyTop * 0.88, 0.44) * (0.38 + 0.62 * uSkyDay);
-          vec3 scat = mix(uSkyGlow, vec3(1.0, 0.44, 0.16), 0.75 * uSkyWarm);
-          float silver = pow(mu, 6.0) * (1.0 - dens * 0.65) * 1.45 * uSkyDay;
-          vec3 col = mix(bellyShade, topWhite, lit) + (scat + vec3(0.32, 0.30, 0.26) * uSkyDay) * silver;
-          // Gently blend distant cloud fringes into horizon haze
-          float distFog = 1.0 - exp(-pow(camDist * 0.00014, 1.55));
-          col = mix(col, uSkyHor * (0.45 + 0.55 * uSkyDay), clamp(distFog, 0.0, 0.82));
-          gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.92));
-        }
-      `,
-    });
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.position.y = L.y;
-    mesh.renderOrder = 3 + li;
-    mesh.frustumCulled = false;
-    grp.add(mesh);
-  }
+        float alpha = clamp(1.0 - transmittance, 0.0, 0.96);
+        if (alpha < 0.010) discard;
+        vec3 finalCol = accumCol / max(weightSum, 1e-4);
+        float meanDist = weightedDist / max(weightSum, 1e-4);
+        float distFog = 1.0 - exp(-pow(meanDist * 0.000135, 1.55));
+        finalCol = mix(finalCol, uSkyHor * (0.45 + 0.55 * uSkyDay), clamp(distFog, 0.0, 0.80));
+        gl_FragColor = vec4(finalCol, alpha);
+      }
+    `,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.set(0, (yMin + yMax) * 0.5, 0);
+  mesh.renderOrder = 4;
+  mesh.frustumCulled = false;
+  grp.add(mesh);
   return grp;
 }
 
@@ -19439,6 +19543,25 @@ function clampHairTriggerCameraAboveSurface(timeSec = (typeof clock !== "undefin
     camera.position.y = minCamY;
     if (htDroneFpvEnabled || htCmdr.walkEnabled) {
       orbitControls.target.y += lift;
+    } else if (!htRocketPovEnabled && typeof htComputeOpenSeaAndAltitudeBlend === "function") {
+      // Prevent scroll-zooming into water/ground from collapsing camera-to-target distance to ~1.5m straight down!
+      const dx = orbitControls.target.x - camera.position.x;
+      const dz = orbitControls.target.z - camera.position.z;
+      const horizDist = Math.hypot(dx, dz);
+      const env = htComputeOpenSeaAndAltitudeBlend(camera.position.x, camera.position.y, camera.position.z, timeSec);
+      const minHorizSpan = 6.5 + 16.0 * env.overSea;
+      if (horizDist < minHorizSpan) {
+        let dirX = dx, dirZ = dz;
+        if (horizDist < 0.05 && typeof camera.getWorldDirection === "function") {
+          const fwd = new THREE.Vector3();
+          camera.getWorldDirection(fwd);
+          dirX = fwd.x; dirZ = fwd.z;
+        }
+        if (Math.hypot(dirX, dirZ) < 1e-4) { dirX = 0; dirZ = -1; }
+        const inv = 1.0 / Math.max(1e-4, Math.hypot(dirX, dirZ));
+        orbitControls.target.x = clamp(camera.position.x + dirX * inv * minHorizSpan, -maxXZ, maxXZ);
+        orbitControls.target.z = clamp(camera.position.z + dirZ * inv * minHorizSpan, -maxXZ, maxXZ);
+      }
     }
   }
 }
@@ -21060,8 +21183,12 @@ function frame(_xrTime, xrFrame) {
         fwd.normalize();
         const right = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0)).normalize();
         const camDist = clamp(camera.position.distanceTo(orbitControls.target), 6.0, 1800.0);
-        const viscScale = 0.28 + 0.95 * htCamViscositySpeedMult(htCamViscosity);
-        const moveSpd = (14.0 + camDist * 0.42) * viscScale * dt;
+        const envKey = htComputeOpenSeaAndAltitudeBlend(camera.position.x, camera.position.y, camera.position.z, t);
+        const effSpan = Math.max(camDist, envKey.agl * 2.1, envKey.overSea > 0.35 ? 115.0 * envKey.overSea : 12.0);
+        const baseVisc = 0.28 + 0.95 * htCamViscositySpeedMult(htCamViscosity);
+        const viscScale = baseVisc + (1.05 - baseVisc) * envKey.release;
+        const sprint = htKeysDown.has("shift") ? 2.4 : 1.0;
+        const moveSpd = (14.0 + effSpan * 0.46) * viscScale * sprint * dt;
         const deltaMove = new THREE.Vector3();
         if (htKeysDown.has("w") || htKeysDown.has("arrowup")) deltaMove.addScaledVector(fwd, moveSpd);
         if (htKeysDown.has("s") || htKeysDown.has("arrowdown")) deltaMove.addScaledVector(fwd, -moveSpd);
@@ -21418,6 +21545,7 @@ function frame(_xrTime, xrFrame) {
   orbitControls.enabled = !htDroneLookOn;
   if (!htDroneLookOn && document.pointerLockElement === renderer.domElement) document.exitPointerLock?.();
   if (!renderer.xr?.isPresenting) {
+    if (hmRoomVisible) updateDynamicCameraRigSpeeds(t);
     // In the drone view, look straight at the computed line of sight (OrbitControls' polar clamp would block looking up).
     if (htDroneLookOn) camera.lookAt(orbitControls.target);
     else orbitControls.update();
