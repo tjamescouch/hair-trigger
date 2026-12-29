@@ -44318,7 +44318,11 @@ Proceed anyway?`
         else if (action === "start" || action === "reset") st = coordinator.startArenaMatch(m, true);
         else if (action === "switch") st = coordinator.startArenaMatch(m, false);
         else if (action === "step") st = await coordinator.stepArenaMatch(hint || "", false, { side: side === "west" || side === "east" ? side : null });
-        else if (action === "turbo") st = await coordinator.turboZipArena(episodes ?? 100, m);
+        else if (action === "ref_step" && coordinator.arenaWorld) {
+          const refSide = side === "west" ? "west" : "east";
+          const refOrder = selectStateAwareHairTriggerAction(coordinator.arenaWorld, refSide);
+          st = await coordinator.stepArenaMatch(refOrder, false, { side: refSide });
+        } else if (action === "turbo") st = await coordinator.turboZipArena(episodes ?? 100, m);
         else if (action === "auto") st = coordinator.setAutoPlay(true);
         else if (action === "pause") st = coordinator.setAutoPlay(false);
         else st = coordinator.getState();
@@ -65688,6 +65692,259 @@ function frame(_xrTime, xrFrame) {
   captureEyeViewfinderAfterRender(performance.now());
 }
 renderer.setAnimationLoop(frame);
+
+// --- Opt-In Pure-Pixel Embodied RL Bridge (`?gym_ws=ws://127.0.0.1:PORT`) ---
+// Activated ONLY when `?gym_ws=...` is present in the URL. Streams pure rendered 3D WebGL RGB frames
+// (`uint8 [H, W, 3]`, zero DOM HUD text, zero board-state strings, zero coordinate leaks) out and accepts
+// a 9-float embodied motor action vector `[fwd, strafe, dyaw, dpitch, view_sel, daz, del, dpower, slot]`.
+(() => {
+  let gymWsUrl = "";
+  try { gymWsUrl = (new URLSearchParams(location.search).get("gym_ws") || "").trim(); } catch {}
+  if (!gymWsUrl) return;
+
+  const gymCv = document.createElement("canvas");
+  const gymCtx = gymCv.getContext("2d", { willReadFrequently: true });
+  const GYM_SLOTS = [
+    "", "fire", "salvo", "abm_defense", "build_reactor", "build_wind", "build_silo",
+    "pump_water", "craft_ammo", "rocket_barrage", "drone_strike", "train_troops",
+    "build_laser", "build_drones", "cut_water", "launch_decoys", "snipe",
+  ];
+  const gymCfg = { obsH: 128, obsW: 128, side: "west", opponent: "reference", realtime: true, maxSteps: 400, stepCount: 0, prevScore: 0 };
+
+  const boardScoreForSide = (b, side) => {
+    if (!b) return 0;
+    const me = side === "west" ? "twin" : "lily";
+    const op = side === "west" ? "lily" : "twin";
+    const myHp = Number(b[`${me}_hp`] ?? 100) + 0.25 * Number(b[`${me}_pop`] ?? 100);
+    const opHp = Number(b[`${op}_hp`] ?? 100) + 0.25 * Number(b[`${op}_pop`] ?? 100);
+    return myHp - opHp;
+  };
+
+  const syncEmbodiedCamera = () => {
+    const side = gymCfg.side;
+    const b = htCmdr.board;
+    const me = b ? b[`${side}_cmdr`] : null;
+    if (htDroneFpvEnabled && b) {
+      const dp = htPlayerDrone.root.position;
+      const ld = htDroneLookDir(0, 0, htDroneLook);
+      camera.position.set(dp.x, dp.y - 0.22, dp.z);
+      orbitControls.target.set(dp.x + ld[0] * 46.0, dp.y - 0.22 + ld[1] * 46.0, dp.z + ld[2] * 46.0);
+      camera.lookAt(orbitControls.target);
+    } else if (me) {
+      const bKey = side === "west" ? "twin" : "lily";
+      const bx = Number(b[`${bKey}_x`] ?? me.x), bz = Number(b[`${bKey}_z`] ?? me.z);
+      const distBase = Math.hypot(me.x - bx, me.z - bz);
+      const tubePush = Math.max(0, 1 - distBase / 5.8) * 5.8;
+      const gx = me.x + (side === "west" ? tubePush : -tubePush);
+      const gz = me.z;
+      const gy = htDrawnGroundY(gx, gz) + (me.alive ? HT_CMDR_EYE_HEIGHT_M : 0.3);
+      const ld = htDroneLookDir(0, 0, htDroneLook);
+      camera.position.set(gx, gy, gz);
+      orbitControls.target.set(gx + ld[0] * 30.0, gy + ld[1] * 30.0, gz + ld[2] * 30.0);
+      camera.lookAt(orbitControls.target);
+    }
+  };
+
+  const captureObservationPacket = (reward, terminated, truncated) => {
+    const H = gymCfg.obsH, W = gymCfg.obsW;
+    if (gymCv.width !== W || gymCv.height !== H) { gymCv.width = W; gymCv.height = H; }
+    if (window._htManualAim) {
+      window._htManualAim.active = true;
+      window._htUpdateManualAimVisuals?.();
+    }
+    syncEmbodiedCamera();
+    htCmdrHideOwnBody();
+    renderer.render(scene, camera);
+    htCmdrRestoreHidden();
+    gymCtx.drawImage(renderer.domElement, 0, 0, W, H);
+    const rgba = gymCtx.getImageData(0, 0, W, H).data;
+    const pkt = new Uint8Array(24 + H * W * 3);
+    const hdr = new Float32Array(pkt.buffer, 0, 6);
+    hdr[0] = reward;
+    hdr[1] = terminated ? 1.0 : 0.0;
+    hdr[2] = truncated ? 1.0 : 0.0;
+    hdr[3] = Number(htCmdr.board?.round ?? 0);
+    hdr[4] = H;
+    hdr[5] = W;
+    let dst = 24;
+    for (let i = 0; i < rgba.length; i += 4) {
+      pkt[dst++] = rgba[i];
+      pkt[dst++] = rgba[i + 1];
+      pkt[dst++] = rgba[i + 2];
+    }
+    return pkt.buffer;
+  };
+
+  const waitBootReady = async () => {
+    for (let k = 0; k < 200; k++) {
+      if (window.__KINDERA_WEB_RUNTIME__ && typeof renderGameState === "function" && renderer?.domElement) return;
+      await new Promise((r) => setTimeout(r, 40));
+    }
+  };
+
+  const connectGym = async () => {
+    await waitBootReady();
+    const ws = new WebSocket(gymWsUrl);
+    ws.binaryType = "arraybuffer";
+    ws.addEventListener("open", () => {
+      ws.send(JSON.stringify({ type: "hello", ready: true }));
+    });
+    ws.addEventListener("message", async (ev) => {
+      let msg;
+      try { msg = JSON.parse(typeof ev.data === "string" ? ev.data : new TextDecoder().decode(ev.data)); } catch { return; }
+      try {
+      if (msg.type === "reset") {
+        gymCfg.obsH = clamp(Math.round(Number(msg.obs_h) || 128), 32, 512);
+        gymCfg.obsW = clamp(Math.round(Number(msg.obs_w) || 128), 32, 512);
+        gymCfg.side = msg.side === "east" ? "east" : "west";
+        gymCfg.opponent = msg.opponent || "reference";
+        gymCfg.realtime = msg.realtime !== false;
+        gymCfg.maxSteps = Math.max(1, Math.round(Number(msg.max_steps) || 400));
+        gymCfg.stepCount = 0;
+        const partner = gymCfg.side === "west" ? "human" : (gymCfg.opponent === "model" ? "nontwin_llm" : "human");
+        const east = gymCfg.side === "east" ? "human" : (gymCfg.opponent === "model" ? "lily" : "human");
+        activeCoopPartner = partner;
+        activeEastCommander = east;
+        const r = await fetch("/game/action", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "start",
+            mode: "coop_hair_trigger",
+            game: "coop_hair_trigger",
+            partner,
+            east,
+            realtime: gymCfg.realtime,
+            cooldownMs: 50,
+            activeHumanSide: gymCfg.side,
+          }),
+        });
+        if (r.ok) renderGameState(await r.json());
+        htCmdr.mySide = gymCfg.side;
+        setHairTriggerCameraPreset("walk");
+        if (window._htManualAim) {
+          window._htManualAim.active = true;
+          window._htManualAim.mode = "fire";
+          window._htManualAim.azDeg = gymCfg.side === "west" ? 0.0 : 180.0;
+          window._htManualAim.elDeg = 36.0;
+          window._htManualAim.speed = 138.0;
+        }
+        gymCfg.prevScore = boardScoreForSide(htCmdr.board, gymCfg.side);
+        ws.send(captureObservationPacket(0.0, false, false));
+      } else if (msg.type === "step") {
+        const a = Array.isArray(msg.action) ? msg.action.map(Number) : [];
+        const fwd = clamp(a[0] || 0, -1, 1);
+        const strafe = clamp(a[1] || 0, -1, 1);
+        const dyaw = clamp(a[2] || 0, -1, 1);
+        const dpitch = clamp(a[3] || 0, -1, 1);
+        const viewSel = clamp(a[4] || 0, -1, 1);
+        const daz = clamp(a[5] || 0, -1, 1);
+        const delDeg = clamp(a[6] || 0, -1, 1);
+        const dpow = clamp(a[7] || 0, -1, 1);
+        const slot = clamp(Math.round(a[8] || 0), 0, GYM_SLOTS.length - 1);
+        const dt = clamp(Number(msg.dt) || 0.25, 0.02, 0.5);
+
+        if (viewSel < -0.33 && htCamPresetCurrent !== "walk") setHairTriggerCameraPreset("walk");
+        else if (viewSel > 0.33 && htCamPresetCurrent !== "drone") setHairTriggerCameraPreset("drone");
+
+        htDroneLook.yaw += dyaw * 0.42;
+        htDroneLook.pitch = clamp(htDroneLook.pitch + dpitch * 0.30, -1.25, 1.25);
+
+        if (window._htManualAim) {
+          window._htManualAim.active = true;
+          window._htManualAim.azDeg += daz * 18.0;
+          window._htManualAim.elDeg = clamp(window._htManualAim.elDeg + delDeg * 10.0, 8.0, 80.0);
+          window._htManualAim.speed = clamp(window._htManualAim.speed + dpow * 18.0, 35.0, 240.0);
+        }
+
+        const b0 = htCmdr.board;
+        const side = gymCfg.side;
+        const me0 = b0 ? b0[`${side}_cmdr`] : null;
+        if (b0 && !b0.done && (Math.hypot(fwd, strafe) > 0.04 || me0?.swimming || htDroneFpvEnabled)) {
+          const ld = htDroneLookDir(0, 0, htDroneLook);
+          let fx = ld[0], fz = ld[2];
+          const fl = Math.hypot(fx, fz) || 1;
+          fx /= fl; fz /= fl;
+          const wx = fwd * fx + strafe * (-fz);
+          const wz = fwd * fz + strafe * fx;
+          const body = { side };
+          if (htDroneFpvEnabled) {
+            const dp = htPlayerDrone.root.position;
+            dp.x += wx * dt * 28.0;
+            dp.z += wz * dt * 28.0;
+            dp.y = Math.max(evalHairTriggerMeters(dp.x, dp.z), getActiveBiomeSeaLevel()) + 60.0;
+            body.recon = { x: dp.x, z: dp.z, dt };
+          } else if (me0?.alive) {
+            const cur = htEvalOceanCurrentAndWaveAt(me0.x || 0, me0.z || 0, clock.getElapsedTime());
+            const wl = Math.hypot(wx, wz);
+            body.walk = { dx: wl > 1e-5 ? wx / wl : 0, dz: wl > 1e-5 ? wz / wl : 0, dt, swim: true, cvx: cur.vx, cvz: cur.vz };
+          }
+          if (body.walk || body.recon) {
+            const ri = await fetch("/game/ht_input", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(body),
+            });
+            if (ri.ok) {
+              const out = await ri.json();
+              if (out?.walk && htCmdr.board?.[`${side}_cmdr`]) {
+                Object.assign(htCmdr.board[`${side}_cmdr`], { x: out.walk.x, z: out.walk.z, swimming: out.walk.swimming, alive: out.walk.alive !== false });
+              }
+            }
+          }
+        }
+
+        if (slot > 0 && htCmdr.board && !htCmdr.board.done) {
+          const kind = GYM_SLOTS[slot];
+          const aim = window._htManualAim || { elDeg: 36, azDeg: 0, speed: 138 };
+          if (kind === "salvo") aim.mode = "salvo";
+          else if (kind === "fire") aim.mode = "fire";
+          const orderStr = (kind === "fire" || kind === "salvo")
+            ? `[ACTION: ${kind}] angle=${aim.elDeg.toFixed(1)} azimuth=${aim.azDeg.toFixed(1)} power=${Math.round(aim.speed)}`
+            : `[ACTION: ${kind}]`;
+          const rs = await fetch("/game/action", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "step", game: "coop_hair_trigger", hint: orderStr, side }),
+          });
+          if (rs.ok) renderGameState(await rs.json());
+
+          const oppSide = side === "west" ? "east" : "west";
+          if (gymCfg.opponent === "reference" && htCmdr.board && !htCmdr.board.done) {
+            const ro = await fetch("/game/action", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ action: "ref_step", game: "coop_hair_trigger", side: oppSide }),
+            });
+            if (ro.ok) renderGameState(await ro.json());
+          }
+        }
+
+        gymCfg.stepCount += 1;
+        const b1 = htCmdr.board;
+        const newScore = boardScoreForSide(b1, side);
+        let reward = 0.01 * (newScore - gymCfg.prevScore);
+        gymCfg.prevScore = newScore;
+        const terminated = Boolean(b1?.done);
+        if (terminated) {
+          const w = String(b1?.winner || "").toLowerCase();
+          const won = (side === "west" && (w.includes("west") || w.includes("twin"))) ||
+                      (side === "east" && (w.includes("east") || w.includes("lily")));
+          const lost = (side === "west" && (w.includes("east") || w.includes("lily"))) ||
+                       (side === "east" && (w.includes("west") || w.includes("twin")));
+          if (won) reward += 1.0;
+          else if (lost) reward -= 1.0;
+        }
+        const truncated = !terminated && gymCfg.stepCount >= gymCfg.maxSteps;
+        ws.send(captureObservationPacket(reward, terminated, truncated));
+      }
+      } catch (err) {
+        ws.send(JSON.stringify({ type: "error", error: String(err?.stack || err) }));
+      }
+    });
+  };
+  void connectGym();
+})();
 </script>
 </body>
 </html>

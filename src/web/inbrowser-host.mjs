@@ -21,7 +21,7 @@ import { convertHfWeightsToEngine, HfJsonTokenizer, parseSafetensorsBuffer } fro
 import { loadNpzTensors, loadNpzTensorsOffThread, exportNpzBytes } from "./npz.mjs";
 import { idbGet, idbSet, loadCheckpointFromIdb, saveCheckpointToIdb, savePlasticityTensorsToIdb } from "./idb-store.mjs";
 import { KinderaBrowserEngine, makeBootstrapMiniBrain } from "./webgpu-bpe-engine.mjs";
-import { BrowserGameCoordinator, HT_COMMANDER_SYSTEM_PROMPT, HT_SYSTEM_PROMPT_PRESETS, setHairTriggerAimSolver } from "./browser-arena.mjs";
+import { BrowserGameCoordinator, HT_COMMANDER_SYSTEM_PROMPT, HT_SYSTEM_PROMPT_PRESETS, selectStateAwareHairTriggerAction, setHairTriggerAimSolver } from "./browser-arena.mjs";
 import { BrowserDiLoCoSwarmClient } from "./diloco-swarm.mjs";
 import { voxDeiTargets, voxDeiSend, VOXDEI_ROLES } from "./voxdei.mjs";
 
@@ -1021,6 +1021,11 @@ async function _bootKinderaInBrowserImpl() {
         else if (action === "start" || action === "reset") st = coordinator.startArenaMatch(m, true);
         else if (action === "switch") st = coordinator.startArenaMatch(m, false);
         else if (action === "step") st = await coordinator.stepArenaMatch(hint || "", false, { side: side === "west" || side === "east" ? side : null });
+        else if (action === "ref_step" && coordinator.arenaWorld) {
+          const refSide = side === "west" ? "west" : "east";
+          const refOrder = selectStateAwareHairTriggerAction(coordinator.arenaWorld, refSide);
+          st = await coordinator.stepArenaMatch(refOrder, false, { side: refSide });
+        }
         else if (action === "turbo") st = await coordinator.turboZipArena(episodes ?? 100, m);
         else if (action === "auto") st = coordinator.setAutoPlay(true);
         else if (action === "pause") st = coordinator.setAutoPlay(false);

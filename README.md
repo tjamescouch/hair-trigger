@@ -36,6 +36,7 @@ node scripts/blue-green-serve.mjs 5174
 | [`examples/`](examples/README.md) | Gameplay gallery with verbatim model outputs and camera presets |
 | [`docs/rules-and-engine.md`](docs/rules-and-engine.md) | Full rulebook (power, silos/salvos, tech trees, cities, tank losses), win-rate benchmarks, and known limits |
 | [`docs/hf2sel-models.md`](docs/hf2sel-models.md) | Loading custom Hugging Face `safetensors` models on-the-fly in WebGPU or offline via `hf2sel` |
+| [`docs/gym-pixel-env.md`](docs/gym-pixel-env.md) | Pure-pixel `gymnasium.Env` WebSocket bridge (`src/python/hair_trigger_gym.py`, zero text scaffolding) |
 | [`src/sel/SEL_PORT_PLAN.md`](src/sel/SEL_PORT_PLAN.md) | Differential port of the JS rulebook into `.sel` for batched GPU self-play |
 | [`src/training/README.md`](src/training/README.md) | Rollout generation and `sel2metal` training pipeline |
 | [`AGENTS.md`](AGENTS.md) | Scientific honesty rules and verified engineering notes |
