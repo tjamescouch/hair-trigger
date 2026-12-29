@@ -948,11 +948,14 @@ async function _bootKinderaInBrowserImpl() {
     }
     if (route === "/game/action" && method === "POST") {
       const body = await parseBodyJson(init);
-      const { action, hint, mode, episodes, durationSec, reward, includeCode, partner, east, side } = body;
+      const { action, hint, mode, episodes, durationSec, reward, includeCode, partner, east, side, realtime, cooldownMs, economyTickMs, activeHumanSide } = body;
       if (partner === "human" || partner === "nontwin_llm") {
         coordinator.setCoopPartner(partner, false);
       }
       if (east === "human" || east === "lily") coordinator.setEastCommander(east, false);
+      if (typeof realtime === "boolean" && action !== "set_realtime") {
+        coordinator.setRealtimeMode(realtime, { cooldownMs, economyTickMs, activeHumanSide, emit: false });
+      }
       if (mode && mode !== coordinator.activeMode) {
         coordinator.setAutoPlay(false);
         coordinator.activeMode = mode;
@@ -983,6 +986,7 @@ async function _bootKinderaInBrowserImpl() {
       } else {
         if (action === "set_partner") st = coordinator.setCoopPartner(partner || "nontwin_llm", true);
         else if (action === "set_east") st = coordinator.setEastCommander(east || "lily", true);
+        else if (action === "set_realtime") st = coordinator.setRealtimeMode(Boolean(realtime), { cooldownMs, economyTickMs, activeHumanSide, emit: true });
         else if (action === "start" || action === "reset") st = coordinator.startArenaMatch(m, true);
         else if (action === "switch") st = coordinator.startArenaMatch(m, false);
         else if (action === "step") st = await coordinator.stepArenaMatch(hint || "", false, { side: side === "west" || side === "east" ? side : null });

@@ -1248,11 +1248,21 @@ function _htAdvanceSilos(w, s) {
 /** Launch silo for the next shot: online, not yet fired this round, least recently fired (ties: lowest index). -1 if none. */
 export function hairTriggerPickLaunchSilo(w, s) {
   const silos = _htSilos(w, s);
+  const nowMs = w._rt_now_ms;
+  const cdMs = w._rt_cooldown_ms || HT_REALTIME.orderCooldownMs;
+  const rtActive = Boolean(w.realtime && Number.isFinite(nowMs));
   let best = -1;
   for (let i = 0; i < silos.length; i++) {
     const sl = silos[i];
-    if (!sl || sl.state !== "online" || sl.fired === w.round) continue;
-    if (best < 0 || sl.fired < silos[best].fired) best = i;
+    if (!sl || sl.state !== "online") continue;
+    if (rtActive) {
+      if (Number.isFinite(sl.fired_at_ms) && nowMs - sl.fired_at_ms < cdMs) continue;
+    } else if (sl.fired === w.round) {
+      continue;
+    }
+    const keyCur = rtActive ? (sl.fired_at_ms ?? -1e12) : sl.fired;
+    const keyBest = best < 0 ? Infinity : (rtActive ? (silos[best].fired_at_ms ?? -1e12) : silos[best].fired);
+    if (best < 0 || keyCur < keyBest) best = i;
   }
   return best;
 }
@@ -1260,6 +1270,7 @@ export function hairTriggerPickLaunchSilo(w, s) {
 function _htMarkFired(w, s, i) {
   const silos = _htSilos(w, s);
   silos[i].fired = w.round;
+  if (w.realtime && Number.isFinite(w._rt_now_ms)) silos[i].fired_at_ms = w._rt_now_ms;
   silos[i].revealed = true;
   w[`${s}_silos`] = silos;
   const p = _htSiloPos(w, s, i);
@@ -1731,6 +1742,8 @@ export function shuffleHairTriggerBoardView(w, rng = Math.random) {
  */
 export const HT_CMDR = Object.freeze({
   walkSpeed: 7,
+  swimSpeed: 1.55,
+  swimSpotMult: 1.85,
   maxStepSec: 0.5,
   walkPerRound: 150,
   subStep: 1,
@@ -1767,6 +1780,18 @@ export const HT_DRONE = Object.freeze({
   loiterSecPerRound: 20,
 });
 
+/**
+ * Opt-in Continuous Real-Time ("Go Ham" RTS) timing constants.
+ * Replaces alternating turn gates with real-time cooldowns & periodic economy ticks while calling the exact same
+ * `advanceHairTriggerRoundEconomy` and `executeHairTriggerSideAction` rulebook functions (zero duplicate rules!).
+ */
+export const HT_REALTIME = Object.freeze({
+  orderCooldownMs: 3200,
+  economyTickMs: 8000,
+  aiMinDelayMs: 650,
+  loopPollMs: 350,
+});
+
 const _HT_CMDR_KEYS = Object.freeze({ west: "twin", east: "lily" });
 const _htOtherSide = (side) => (side === "west" ? "east" : "west");
 
@@ -1788,12 +1813,16 @@ export function hairTriggerDisableCommander(w, side) {
   delete w[`${side}_recon`];
 }
 
-function _htCmdrGroundOk(w, x, z, fromX = null, fromZ = null) {
+function _htCmdrGroundOk(w, x, z, fromX = null, fromZ = null, allowSwim = false) {
   const C = HT_CMDR;
   if (Math.abs(x) > C.maxAbsX || Math.abs(z) > C.maxAbsZ) return "edge of the map";
   const t = _htTP(w);
   const y1 = _htTerrainY(x, z, ...t);
-  if (y1 <= hairTriggerSeaLevel(w) + C.shoreMargin + 0.02) return "water";
+  const sea = hairTriggerSeaLevel(w);
+  if (y1 <= sea + C.shoreMargin + 0.02) {
+    if (allowSwim) return null;
+    return "water";
+  }
   const sl1 = _htSlopeAt(x, z, t);
   if (sl1 > C.maxSlope) {
     // Allow descending or easing off an already-steep perch onto flatter/lower ground so a commander never gets trapped!
@@ -1839,14 +1868,56 @@ function _htApplyDecapitationEnd(w) {
  * Walk `side`'s avatar in direction (dx, dz) for `dtSec` seconds (rules-clamped: speed, per-round budget, water,
  * slope, map edge). Returns { ok, x, z, moved, left, blocked } (`blocked` = reason the last sub-step was refused).
  */
-export function hairTriggerWalkCommander(w, side, dx, dz, dtSec) {
+export function hairTriggerWalkCommander(w, side, dx, dz, dtSec, opts = {}) {
   const c = w[`${side}_cmdr`];
   if (!c || !c.alive || w.done) return { ok: false, reason: c ? (c.alive ? "match over" : "commander is dead") : "no commander" };
   const C = HT_CMDR;
-  const len = Math.hypot(Number(dx) || 0, Number(dz) || 0);
+  const allowSwim = Boolean(opts.allowSwim || w.allow_swim);
+  const curvx = Number(opts.currentVx) || 0;
+  const curvz = Number(opts.currentVz) || 0;
   const dt = Math.max(0, Math.min(C.maxStepSec, Number(dtSec) || 0));
-  let budget = Math.min(C.walkSpeed * dt, Math.max(0, C.walkPerRound - (c.walked ?? 0)));
-  if (len < 1e-9 || budget <= 0) return { ok: true, x: c.x, z: c.z, moved: 0, left: Math.max(0, C.walkPerRound - (c.walked ?? 0)), blocked: budget <= 0 && len > 0 ? "walk budget used up this round" : null };
+  const sea = hairTriggerSeaLevel(w);
+  const tp = _htTP(w);
+  const startGroundY = _htTerrainY(c.x, c.z, ...tp);
+  const wasSwimming = allowSwim && startGroundY <= sea + C.shoreMargin + 0.02;
+
+  // Passive ocean current advection when swimming ("bobbing around in the currents — a sitting duck!")
+  let driftMoved = 0;
+  if (wasSwimming && dt > 0 && (Math.abs(curvx) > 1e-5 || Math.abs(curvz) > 1e-5)) {
+    const cdx = Math.max(-2.5, Math.min(2.5, curvx)) * dt;
+    const cdz = Math.max(-2.5, Math.min(2.5, curvz)) * dt;
+    const nx = Math.max(-C.maxAbsX, Math.min(C.maxAbsX, c.x + cdx));
+    const nz = Math.max(-C.maxAbsZ, Math.min(C.maxAbsZ, c.z + cdz));
+    if (!_htCmdrGroundOk(w, nx, nz, c.x, c.z, true)) {
+      driftMoved = Math.hypot(nx - c.x, nz - c.z);
+      c.x = nx;
+      c.z = nz;
+    }
+  }
+
+  const len = Math.hypot(Number(dx) || 0, Number(dz) || 0);
+  const speed = wasSwimming ? C.swimSpeed : C.walkSpeed;
+  const remCap = w.realtime ? Infinity : Math.max(0, C.walkPerRound - (c.walked ?? 0));
+  let budget = Math.min(speed * dt, remCap);
+  if (len < 1e-9 || budget <= 0) {
+    c.x = Number(c.x.toFixed(2));
+    c.z = Number(c.z.toFixed(2));
+    const gy0 = _htTerrainY(c.x, c.z, ...tp);
+    const swimNow = allowSwim && gy0 <= sea + C.shoreMargin + 0.02;
+    c.swimming = swimNow || undefined;
+    c.y = Number((swimNow ? sea : gy0).toFixed(2));
+    if (_htGarrisonAt(w, side, c.x, c.z)) {
+      _htKillCommander(w, side, "overrun by the enemy garrison");
+      _htApplyDecapitationEnd(w);
+    }
+    return {
+      ok: true, x: c.x, z: c.z, moved: Number(driftMoved.toFixed(3)),
+      left: w.realtime ? C.walkPerRound : Math.max(0, C.walkPerRound - (c.walked ?? 0)),
+      blocked: budget <= 0 && len > 0 ? "walk budget used up this round" : null,
+      swimming: swimNow,
+      alive: c.alive,
+    };
+  }
   const ux = dx / len, uz = dz / len;
   // Slide cleanly along diagonal contour lines or shorelines (±20°, ±40°, ±60°, ±80°, ±95° tangent escape, plus axis projections)
   const rot = (ang) => {
@@ -1871,11 +1942,17 @@ export function hairTriggerWalkCommander(w, side, dx, dz, dtSec) {
       if (Math.hypot(sx, sz) < 1e-6) continue;
       // Allow up to 95° tangent slide around concave shoreline pockets or ridge saddles (never walk backwards)
       if (rx * ux + rz * uz < -0.10) continue;
-      const why = _htCmdrGroundOk(w, c.x + sx, c.z + sz, c.x, c.z);
+      const why = _htCmdrGroundOk(w, c.x + sx, c.z + sz, c.x, c.z, allowSwim);
       if (why) { if (!blocked) blocked = why; continue; }
+      const nextY = _htTerrainY(c.x + sx, c.z + sz, ...tp);
       c.x += sx; c.z += sz;
-      moved += Math.hypot(sx, sz);
+      const stepDist = Math.hypot(sx, sz);
+      // Wading into water costs heavy stamina & immediately drops pace to swimSpeed!
+      moved += stepDist;
       stepped = true;
+      if (allowSwim && nextY <= sea + C.shoreMargin + 0.02) {
+        budget = Math.min(budget, st * (C.swimSpeed / C.walkSpeed));
+      }
       break;
     }
     budget -= st;
@@ -1883,13 +1960,25 @@ export function hairTriggerWalkCommander(w, side, dx, dz, dtSec) {
   }
   c.x = Number(c.x.toFixed(2));
   c.z = Number(c.z.toFixed(2));
-  c.y = Number(_htTerrainY(c.x, c.z, ..._htTP(w)).toFixed(2));
-  c.walked = Number(((c.walked ?? 0) + moved).toFixed(3));
+  const finalGy = _htTerrainY(c.x, c.z, ...tp);
+  const isSwimming = allowSwim && finalGy <= sea + C.shoreMargin + 0.02;
+  c.swimming = isSwimming || undefined;
+  c.y = Number((isSwimming ? sea : finalGy).toFixed(2));
+  c.walked = w.realtime ? 0 : Number(((c.walked ?? 0) + moved * (isSwimming ? 1.8 : 1.0)).toFixed(3));
   if (_htGarrisonAt(w, side, c.x, c.z)) {
     _htKillCommander(w, side, "overrun by the enemy garrison");
     _htApplyDecapitationEnd(w);
   }
-  return { ok: true, x: c.x, z: c.z, moved: Number(moved.toFixed(3)), left: Number(Math.max(0, C.walkPerRound - c.walked).toFixed(3)), blocked, alive: c.alive };
+  return {
+    ok: true,
+    x: c.x,
+    z: c.z,
+    moved: Number((moved + driftMoved).toFixed(3)),
+    left: w.realtime ? C.walkPerRound : Number(Math.max(0, C.walkPerRound - c.walked).toFixed(3)),
+    blocked,
+    swimming: isSwimming,
+    alive: c.alive,
+  };
 }
 
 /** Fly `side`'s recon drone toward (tx, tz) for `dtSec` s at <= reconSpeed m/s (map-edge clamp only). */
@@ -2025,7 +2114,9 @@ export function hairTriggerCommanderSpotted(w, side) {
   const c = w[`${_htOtherSide(side)}_cmdr`];
   if (!c || !c.alive) return null;
   const C = HT_CMDR;
-  let seen = _htSpotterPoints(w, side).some((p) => Math.hypot(p.x - c.x, p.z - c.z) < C.spotRadius);
+  // A commander swimming in open water has zero cover (sitting duck: 1.85x wider spotting radius!)
+  const effSpot = c.swimming ? C.spotRadius * C.swimSpotMult : C.spotRadius;
+  let seen = _htSpotterPoints(w, side).some((p) => Math.hypot(p.x - c.x, p.z - c.z) < effSpot);
   const ds = w.last_drone_strike;
   if (!seen && ds && ds.side === side && ds.round === w.round && ds.target) seen = Math.hypot(ds.target.x - c.x, ds.target.z - c.z) < C.droneSpotRadius;
   if (!seen) return null;
@@ -2443,7 +2534,7 @@ export function executeHairTriggerSideAction(w, side, spokenText, { precomputedA
       w.winner = isWest ? "east" : "west";
       rawDelta -= 24;
       won = false;
-    } else if (side === (w.first_side === "east" ? "west" : "east") && w.round >= HT_MAX_ROUNDS) {
+    } else if (!w.realtime && side === (w.first_side === "east" ? "west" : "east") && w.round >= HT_MAX_ROUNDS) {
       // The round cap ends the game after the SECOND mover's action, so both sides get all HT_MAX_ROUNDS actions.
       w.done = true;
       const eScore = w.lily_hp + w.lily_cities * 2 + w.lily_tanks * 4 + w.lily_water_pumps * 5;
@@ -3846,6 +3937,19 @@ export class BrowserGameCoordinator {
     this.activeMode = "hair_trigger";
     this.coopPartner = "nontwin_llm"; // "human" | "nontwin_llm" (West, in coop_* modes)
     this.eastCommander = "lily"; // "lily" (the model) | "human" (Hair Trigger only)
+    this.realtimeEnabled = false;
+    this.realtimeOrderCooldownMs = HT_REALTIME.orderCooldownMs;
+    this.realtimeEconomyTickMs = HT_REALTIME.economyTickMs;
+    this._rtTimer = null;
+    this._rtEconTimer = null;
+    this._rtAiInFlight = false;
+    this._rtSideReadyAt = { west: 0, east: 0 };
+    this._rtActiveHumanSide = "west";
+    if (typeof window !== "undefined" && window.localStorage) {
+      try {
+        this.realtimeEnabled = window.localStorage.getItem("ht_realtime_rts") === "1";
+      } catch {}
+    }
     this._arenaStepInFlight = false;
     this._zorkStepInFlight = false;
     this.modeStats = {};
@@ -4278,6 +4382,17 @@ export class BrowserGameCoordinator {
 
   /** "west" | "east" when the order due next belongs to a human side, else null. */
   _htAwaitingHumanSide() {
+    if (this.realtimeEnabled) {
+      const m = this.currentMatch;
+      const w = m?.scenario?.meta?.ht;
+      if (!m || !w || w.done) return null;
+      const hw = this._htSideIsHuman("west", m.gameKey);
+      const he = this._htSideIsHuman("east", m.gameKey);
+      if (hw && he) return this._rtActiveHumanSide === "east" ? "east" : "west";
+      if (hw) return "west";
+      if (he) return "east";
+      return null;
+    }
     const side = this._htPendingSide();
     return side && this._htSideIsHuman(side) ? side : null;
   }
@@ -4311,7 +4426,20 @@ export class BrowserGameCoordinator {
     if (!w || (side !== "west" && side !== "east") || !w[`${side}_cmdr`]) return { ok: false, reason: "no commander for that side" };
     const wasDone = Boolean(w.done);
     const out = { ok: true };
-    if (walk) out.walk = hairTriggerWalkCommander(w, side, Number(walk.dx) || 0, Number(walk.dz) || 0, Number(walk.dt) || 0);
+    if (walk) {
+      out.walk = hairTriggerWalkCommander(
+        w,
+        side,
+        Number(walk.dx) || 0,
+        Number(walk.dz) || 0,
+        Number(walk.dt) || 0,
+        {
+          allowSwim: Boolean(walk.swim),
+          currentVx: Number(walk.cvx) || 0,
+          currentVz: Number(walk.cvz) || 0,
+        },
+      );
+    }
     if (recon) {
       out.recon = hairTriggerFlyRecon(w, side, Number(recon.x) || 0, Number(recon.z) || 0, Number(recon.dt) || 0);
       if (out.recon.lost && out.recon.alive === false) {
@@ -4350,6 +4478,273 @@ export class BrowserGameCoordinator {
   _htMarkHumanPlayed(w, side) {
     if (!w) return;
     w.human_sides = { west: false, east: false, ...(w.human_sides || {}), [side]: true };
+  }
+
+  _rtNow() {
+    return typeof performance !== "undefined" ? performance.now() : Date.now();
+  }
+
+  _htRealtimeBoard(w) {
+    const now = this._rtNow();
+    return {
+      realtime_enabled: Boolean(this.realtimeEnabled),
+      realtime_cooldown_ms: this.realtimeOrderCooldownMs,
+      realtime_econ_ms: this.realtimeEconomyTickMs,
+      realtime_west_cd_ms: Math.max(0, Math.round((this._rtSideReadyAt?.west || 0) - now)),
+      realtime_east_cd_ms: Math.max(0, Math.round((this._rtSideReadyAt?.east || 0) - now)),
+      realtime_active_human_side: this._rtActiveHumanSide || "west",
+    };
+  }
+
+  setRealtimeMode(enabled, opts = {}) {
+    const want = Boolean(enabled);
+    if (Number.isFinite(opts.cooldownMs) && opts.cooldownMs > 0) this.realtimeOrderCooldownMs = Number(opts.cooldownMs);
+    if (Number.isFinite(opts.economyTickMs) && opts.economyTickMs > 0) this.realtimeEconomyTickMs = Number(opts.economyTickMs);
+    if (opts.activeHumanSide === "west" || opts.activeHumanSide === "east") this._rtActiveHumanSide = opts.activeHumanSide;
+    const changed = want !== this.realtimeEnabled;
+    this.realtimeEnabled = want;
+    if (typeof window !== "undefined" && window.localStorage) {
+      try { window.localStorage.setItem("ht_realtime_rts", want ? "1" : "0"); } catch {}
+    }
+    const m = this.currentMatch;
+    const w = m?.scenario?.meta?.ht;
+    if (w) {
+      w.realtime = want;
+      w._rt_cooldown_ms = this.realtimeOrderCooldownMs;
+      if (changed && m?.transcript) {
+        m.transcript.push({
+          speaker: "narrator",
+          name: "Referee",
+          text: want
+            ? `⚡ REAL-TIME RTS MODE ENGAGED: turn lockstep lifted! Both sides can act continuously (${(this.realtimeOrderCooldownMs / 1000).toFixed(1)}s order cooldown · ${(this.realtimeEconomyTickMs / 1000).toFixed(0)}s economy pulse · unlimited walk range).`
+            : "♟️ Turn-Based Lockstep restored.",
+          delta: 0,
+        });
+      }
+    }
+    if (want) this._ensureRealtimeLoop();
+    else this._stopRealtimeLoop();
+    const st = this.getState();
+    if (opts.emit !== false) this.onGameEvent?.(st);
+    return st;
+  }
+
+  _stopRealtimeLoop() {
+    if (this._rtTimer) { clearTimeout(this._rtTimer); clearInterval(this._rtTimer); this._rtTimer = null; }
+    if (this._rtEconTimer) { clearTimeout(this._rtEconTimer); clearInterval(this._rtEconTimer); this._rtEconTimer = null; }
+  }
+
+  _ensureRealtimeLoop() {
+    this._stopRealtimeLoop();
+    if (!this.realtimeEnabled) return;
+    if (typeof setInterval === "undefined") return;
+    this._rtEconTimer = setInterval(() => {
+      if (!this.realtimeEnabled) { this._stopRealtimeLoop(); return; }
+      const m = this.currentMatch;
+      const w = m?.scenario?.meta?.ht;
+      if (!m || !w || unwrapCoopMode(m.gameKey).baseKey !== "hair_trigger") return;
+      if (w.done) return;
+      this.tickRealtimeEconomy();
+    }, this.realtimeEconomyTickMs);
+    const scheduleAi = (delay = HT_REALTIME.loopPollMs) => {
+      if (!this.realtimeEnabled) return;
+      this._rtTimer = setTimeout(async () => {
+        if (!this.realtimeEnabled) return;
+        try {
+          await this._stepRealtimeAiTick();
+        } catch (err) {
+          console.warn("[realtime-rts] AI tick error:", err);
+        }
+        if (this.realtimeEnabled) scheduleAi(HT_REALTIME.loopPollMs);
+      }, delay);
+    };
+    scheduleAi(220);
+  }
+
+  tickRealtimeEconomy() {
+    const m = this.currentMatch;
+    const sc = m?.scenario;
+    const w = sc?.meta?.ht;
+    if (!m || !sc || !w || w.done) return this._arenaSnapshot();
+    w.realtime = Boolean(this.realtimeEnabled);
+    w._rt_cooldown_ms = this.realtimeOrderCooldownMs;
+    advanceHairTriggerRoundEconomy(w);
+    this._htSyncCommanders(w, m.gameKey);
+    advanceHairTriggerCommanders(w);
+    sc.boardExtra = { ...w, current_turn: w.round, max_turns: HT_MAX_ROUNDS };
+    if (w.done) {
+      m.done = true;
+      m.turn = 2;
+    }
+    const snap = this._arenaSnapshot();
+    this.onGameEvent?.(snap);
+    if (w.done) void this._maybeSleepAndLearn(w);
+    return snap;
+  }
+
+  async stepRealtimeOrder(side, rawText, { fromHuman = false, nowMs = null } = {}) {
+    if (!this.currentMatch || unwrapCoopMode(this.currentMatch.gameKey).baseKey !== "hair_trigger") {
+      this.startArenaMatch(this.activeMode, false);
+    }
+    const m = this.currentMatch;
+    const sc = m.scenario;
+    const w = sc.meta?.ht;
+    if (!w) return this._arenaSnapshot();
+    if (w.done) {
+      if (fromHuman) {
+        this.startArenaMatch(m.gameKey, false);
+        return await this.stepRealtimeOrder(side, rawText, { fromHuman, nowMs });
+      }
+      return this._arenaSnapshot();
+    }
+    const clean = String(rawText || "").trim();
+    if (!clean) return this._arenaSnapshot();
+    const s = side === "west" ? "west" : "east";
+    const now = Number.isFinite(nowMs) ? Number(nowMs) : this._rtNow();
+    const readyAt = this._rtSideReadyAt?.[s] || 0;
+    if (now < readyAt) {
+      const waitSec = ((readyAt - now) / 1000).toFixed(1);
+      if (fromHuman && m.transcript) {
+        m.transcript.push({
+          speaker: "narrator",
+          name: "Referee",
+          text: `⏳ ${s === "west" ? "West" : "East"} command link cooling down (${waitSec}s remaining).`,
+          delta: 0,
+        });
+      }
+      const snapCd = this._arenaSnapshot();
+      this.onGameEvent?.(snapCd);
+      return { ...snapCd, cooldownBlocked: true, cooldownRemainingMs: Math.max(0, Math.round(readyAt - now)) };
+    }
+
+    this._rtSideReadyAt[s] = now + this.realtimeOrderCooldownMs;
+    w.realtime = true;
+    w._rt_now_ms = now;
+    w._rt_cooldown_ms = this.realtimeOrderCooldownMs;
+
+    const hpEdgeBefore = (w.lily_hp ?? 0) - (w.twin_hp ?? 0);
+    let out = executeHairTriggerSideActionMaybeAsync(w, s, clean);
+    if (out && typeof out.then === "function") out = await out;
+    if (fromHuman) this._htMarkHumanPlayed(w, s);
+
+    sc.boardExtra = { ...w, current_turn: w.round, max_turns: HT_MAX_ROUNDS };
+    const labels = hairTriggerSideLabels(this._htWestCommander(m.gameKey), this.eastCommander);
+    if (s === "west") {
+      m.transcript.push({
+        speaker: fromHuman ? "sam" : sc.partnerSpeaker,
+        name: fromHuman ? labels.west.name : sc.partnerName,
+        side: "west",
+        human: fromHuman || undefined,
+        text: clean,
+        delta: 0,
+      });
+    } else {
+      m.transcript.push({
+        speaker: fromHuman ? "human_east" : "lily",
+        name: fromHuman ? labels.east.name : "Lily",
+        side: "east",
+        human: fromHuman || undefined,
+        text: clean,
+        delta: fromHuman ? 0 : out.rawDelta,
+      });
+      if (!fromHuman && Array.isArray(this._htExperience)) {
+        const hpEdgeAfter = (w.lily_hp ?? 0) - (w.twin_hp ?? 0);
+        const promptUsed = formatHairTriggerPrompt(w, "east", w.last_west_text, w.last_west_action);
+        this._htExperience.push({ prompt: promptUsed, action: clean, dHp: hpEdgeAfter - hpEdgeBefore });
+        if (this._htExperience.length > 64) this._htExperience.shift();
+      }
+    }
+    m.transcript.push({ speaker: "narrator", name: "Referee", text: out.verdict, delta: 0 });
+    if (m.transcript.length > 90) m.transcript.splice(0, m.transcript.length - 90);
+    if (w.done) {
+      m.done = true;
+      m.turn = 2;
+    }
+    if (!fromHuman) {
+      this.onSpeakEvent?.({ text: clean, speaker: s === "west" ? sc.partnerSpeaker : "lily" });
+    }
+    if (!this.refereeMuted) this.onSpeakEvent?.({ text: out.verdict, speaker: "narrator" });
+    const snap = this._arenaSnapshot(s === "east" && !fromHuman ? out.rawDelta : 0);
+    this.onGameEvent?.(snap);
+    if (w.done) await this._maybeSleepAndLearn(w);
+    return snap;
+  }
+
+  async _stepRealtimeAiTick() {
+    if (!this.realtimeEnabled || this._rtAiInFlight) return this._arenaSnapshot();
+    if (this._modelLoad && this.engine?.isBootstrap) return this._arenaSnapshot();
+    if (!this.currentMatch || unwrapCoopMode(this.currentMatch.gameKey).baseKey !== "hair_trigger") return this._arenaSnapshot();
+    const m = this.currentMatch;
+    const sc = m.scenario;
+    const w = sc.meta?.ht;
+    if (!w) return this._arenaSnapshot();
+    if (w.done) {
+      const anyHuman = this._htSideIsHuman("west", m.gameKey) || this._htSideIsHuman("east", m.gameKey);
+      if (!anyHuman && this._autoPlayEnabled) {
+        this.startArenaMatch(m.gameKey, false);
+      }
+      return this._arenaSnapshot();
+    }
+    const now = this._rtNow();
+    const aiCandidates = ["west", "east"].filter((s) => !this._htSideIsHuman(s, m.gameKey) && now >= (this._rtSideReadyAt?.[s] || 0));
+    if (!aiCandidates.length) return this._arenaSnapshot();
+    // Pick whichever AI side has been ready longest so neither side starves while sharing the WebGPU worker
+    aiCandidates.sort((a, b) => (this._rtSideReadyAt?.[a] || 0) - (this._rtSideReadyAt?.[b] || 0));
+    const side = aiCandidates[0];
+    this._rtAiInFlight = true;
+    try {
+      const isCoop = unwrapCoopMode(m.gameKey).isCoop;
+      const oppText = side === "west" ? w.last_east_text : w.last_west_text;
+      const oppAct = side === "west" ? w.last_east_action : w.last_west_action;
+      const promptMsg = formatHairTriggerPrompt(w, side, oppText, oppAct);
+      let spoken = "";
+      let scripted = false;
+      let placeholder = false;
+      const eng = side === "west"
+        ? ((isCoop && this.nonTwinEngine && !this.nonTwinEngine.isBootstrap) ? this.nonTwinEngine : (!this.engine?.isBootstrap ? this.engine : null))
+        : (!this.engine?.isBootstrap ? this.engine : null);
+      if (eng) {
+        const isHeavyCpu = !eng.gpu && !eng._workerHasGpu && !eng._worker && eng.paramCount >= 20_000_000;
+        if (!isHeavyCpu && typeof eng.generateThoughtAndReply === "function") {
+          const g = await eng.generateThoughtAndReply(this._htMessages(side, promptMsg), {
+            conciseBudget: 12,
+            maxThoughtTokens: 24,
+            maxNewTokens: HT_REPLY_TOKENS,
+            temperature: side === "west" ? 0.42 : 0.34,
+            fullContext: true,
+          });
+          if (g?.thought) this.onThoughtEvent?.({ active: true, text: g.thought.trim(), durationMs: 3600, side });
+          spoken = String(g?.reply || "").trim();
+        } else {
+          spoken = String(await eng.generateReply(this._htMessages(side, promptMsg), {
+            maxNewTokens: HT_REPLY_TOKENS,
+            temperature: 0.38,
+            skipCaptureProbe: true,
+            fullContext: true,
+          }) || "").trim();
+        }
+      } else if (side === "west") {
+        spoken = selectStateAwareHairTriggerAction(w, "west");
+        scripted = true;
+      } else {
+        const picked = this.engine.scoreCandidateOptions(promptMsg, sc.candidates, 0.25);
+        spoken = picked.bestOption;
+        placeholder = true;
+      }
+      if (!spoken || w.done || !this.realtimeEnabled) return this._arenaSnapshot();
+      const snap = await this.stepRealtimeOrder(side, spoken, { fromHuman: false });
+      const lastEntry = m.transcript.slice().reverse().find((e) => e.side === side);
+      if (lastEntry && scripted) {
+        lastEntry.name = `${sc.partnerName} ${HT_WEST_SCRIPTED_TAG}`;
+        lastEntry.scripted = true;
+      } else if (lastEntry && placeholder) {
+        lastEntry.name = `Lily ${HT_EAST_PLACEHOLDER_TAG}`;
+        lastEntry.placeholder = true;
+      }
+      return snap;
+    } finally {
+      this._rtAiInFlight = false;
+    }
   }
 
   _recordModeOutcome(modeKey, won) {
@@ -4562,6 +4957,8 @@ export class BrowserGameCoordinator {
         this._htExperience = [];
       }
       const w = this._htWorld;
+      w.realtime = Boolean(this.realtimeEnabled);
+      w._rt_cooldown_ms = this.realtimeOrderCooldownMs;
       advanceHairTriggerRoundEconomy(w);
       const westStatePrompt = formatHairTriggerPrompt(w, "west", w.last_east_text, w.last_east_action);
       return {
@@ -4804,12 +5201,16 @@ export class BrowserGameCoordinator {
       scenario: sc,
       turn: 0,
       done: false,
-      autoPlay: false,
+      autoPlay: Boolean(this._autoPlayEnabled),
       awaitingHumanPartner: awaitingHuman,
       transcript: [
         { speaker: "narrator", name: "Referee", text: introMsg, delta: 0 },
       ],
     };
+    if (sc.meta?.ht) {
+      this._rtSideReadyAt = { west: 0, east: 0 };
+      if (this.realtimeEnabled) this._ensureRealtimeLoop();
+    }
     if (speakIntro && !this.refereeMuted) {
       this.onSpeakEvent?.({ text: sc.title.replace(/[^\w\s&'-]/g, ""), speaker: "narrator" });
     }
@@ -4824,6 +5225,16 @@ export class BrowserGameCoordinator {
    */
   async stepArenaMatch(userOverrideHint = "", headless = false, opts = {}) {
     const hasHint = Boolean(String(userOverrideHint || "").trim());
+    const gk0 = this.currentMatch?.gameKey || this.activeMode;
+    if (!headless && this.realtimeEnabled && unwrapCoopMode(gk0).baseKey === "hair_trigger") {
+      if (hasHint) {
+        const targetSide = (opts.side === "west" || opts.side === "east")
+          ? opts.side
+          : (this._htAwaitingHumanSide() || "east");
+        return await this.stepRealtimeOrder(targetSide, userOverrideHint, { fromHuman: true });
+      }
+      return await this._stepRealtimeAiTick();
+    }
     if (!headless && this._arenaStepInFlight) {
       // A human order that arrives while a model turn runs waits for it instead of being dropped.
       if (!hasHint || !this._arenaStepPromise) return this._arenaSnapshot();
@@ -5565,6 +5976,7 @@ export class BrowserGameCoordinator {
         // population / unit cap / city unrest, derived from the rules state (HT_POP) for the HUD
         ...(isHt && sc.meta?.ht ? { population: hairTriggerPopulationSummary(sc.meta.ht) } : {}),
         ...(isHt ? this._htCommanderBoard(sc.meta.ht) : {}),
+        ...(isHt ? this._htRealtimeBoard(sc.meta.ht) : {}),
         is_coop: isCoop,
         coop_partner: this.coopPartner,
         base_game_key: baseKey,
