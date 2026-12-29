@@ -1733,9 +1733,9 @@ export const HT_CMDR = Object.freeze({
   walkSpeed: 7,
   maxStepSec: 0.5,
   walkPerRound: 150,
-  subStep: 2,
+  subStep: 1,
   shoreMargin: 0.5,
-  maxSlope: 0.9,
+  maxSlope: 1.15,
   maxAbsX: 1400,
   maxAbsZ: 1200,
   reconSpeed: 60,
@@ -1788,12 +1788,22 @@ export function hairTriggerDisableCommander(w, side) {
   delete w[`${side}_recon`];
 }
 
-function _htCmdrGroundOk(w, x, z) {
+function _htCmdrGroundOk(w, x, z, fromX = null, fromZ = null) {
   const C = HT_CMDR;
   if (Math.abs(x) > C.maxAbsX || Math.abs(z) > C.maxAbsZ) return "edge of the map";
   const t = _htTP(w);
-  if (_htTerrainY(x, z, ...t) <= hairTriggerSeaLevel(w) + C.shoreMargin) return "water";
-  if (_htSlopeAt(x, z, t) > C.maxSlope) return "too steep";
+  const y1 = _htTerrainY(x, z, ...t);
+  if (y1 <= hairTriggerSeaLevel(w) + C.shoreMargin) return "water";
+  const sl1 = _htSlopeAt(x, z, t);
+  if (sl1 > C.maxSlope) {
+    // Allow descending or easing off an already-steep perch onto flatter/lower ground so a commander never gets trapped!
+    if (fromX !== null && fromZ !== null) {
+      const y0 = _htTerrainY(fromX, fromZ, ...t);
+      const sl0 = _htSlopeAt(fromX, fromZ, t);
+      if (y1 <= y0 + 0.05 && sl1 <= Math.max(sl0, C.maxSlope * 1.45)) return null;
+    }
+    return "too steep";
+  }
   return null;
 }
 
@@ -1838,15 +1848,29 @@ export function hairTriggerWalkCommander(w, side, dx, dz, dtSec) {
   let budget = Math.min(C.walkSpeed * dt, Math.max(0, C.walkPerRound - (c.walked ?? 0)));
   if (len < 1e-9 || budget <= 0) return { ok: true, x: c.x, z: c.z, moved: 0, left: Math.max(0, C.walkPerRound - (c.walked ?? 0)), blocked: budget <= 0 && len > 0 ? "walk budget used up this round" : null };
   const ux = dx / len, uz = dz / len;
+  // Slide cleanly along diagonal contour lines or shorelines (±30°, ±60°, ±85°, plus axis projections)
+  const rot = (ang) => {
+    const ca = Math.cos(ang), sa = Math.sin(ang);
+    return [ux * ca - uz * sa, ux * sa + uz * ca];
+  };
+  const slideDirs = [
+    [ux, uz],
+    rot(0.5236), rot(-0.5236),   // ±30°
+    rot(1.0472), rot(-1.0472),   // ±60°
+    [ux, 0], [0, uz],
+    rot(1.4835), rot(-1.4835),   // ±85° contour slide
+  ];
   let moved = 0, blocked = null;
   while (budget > 1e-9) {
     const st = Math.min(C.subStep, budget);
-    const tries = [[ux * st, uz * st], [ux * st, 0], [0, uz * st]];
     let stepped = false;
-    for (const [sx, sz] of tries) {
+    for (const [rx, rz] of slideDirs) {
+      const sx = rx * st, sz = rz * st;
       if (Math.hypot(sx, sz) < 1e-6) continue;
-      const why = _htCmdrGroundOk(w, c.x + sx, c.z + sz);
-      if (why) { blocked = why; continue; }
+      // Only slide in directions within 88° of intended input (never walk backwards)
+      if (rx * ux + rz * uz < 0.03) continue;
+      const why = _htCmdrGroundOk(w, c.x + sx, c.z + sz, c.x, c.z);
+      if (why) { if (!blocked) blocked = why; continue; }
       c.x += sx; c.z += sz;
       moved += Math.hypot(sx, sz);
       stepped = true;

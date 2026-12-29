@@ -676,15 +676,15 @@ export function startBodyServer(port: number): void {
       return;
     }
 
-    if (url === "/favicon.svg" || url === "/favicon.ico" || url === "/logo.png") {
-      const fname = url === "/favicon.svg" ? "favicon.svg" : (url === "/logo.png" ? "logo.png" : "favicon.ico");
+    if (url === "/favicon.svg" || url === "/favicon.ico" || url === "/logo.png" || url === "/social-preview.png") {
+      const fname = url === "/favicon.svg" ? "favicon.svg" : (url === "/logo.png" ? "logo.png" : (url === "/social-preview.png" ? "social-preview.png" : "favicon.ico"));
       const data = avatarBinaryAsset(fname);
       if (!data) {
         res.writeHead(404, { "Content-Type": "text/plain" });
         res.end("asset not found");
         return;
       }
-      const ctype = url === "/favicon.svg" ? "image/svg+xml" : (url === "/logo.png" ? "image/png" : "image/x-icon");
+      const ctype = url === "/favicon.svg" ? "image/svg+xml" : ((url === "/logo.png" || url === "/social-preview.png") ? "image/png" : "image/x-icon");
       res.writeHead(200, { "Content-Type": ctype, "Cache-Control": "public, max-age=3600" });
       res.end(data);
       return;

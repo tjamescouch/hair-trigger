@@ -22,7 +22,7 @@ mkdirSync(join(webDir, "models"), { recursive: true });
 mkdirSync(join(webDir, "checkpoints"), { recursive: true });
 if (existsSync(join(webSrcDir, "default-bpe.json"))) copyFileSync(join(webSrcDir, "default-bpe.json"), join(webDir, "default-bpe.json"));
 
-for (const asset of ["favicon.svg", "favicon.ico", "logo.png", "sel_ballistics_webgl.js", "progressive_heightmap.js", "strataweave_buildings.js"]) {
+for (const asset of ["favicon.svg", "favicon.ico", "logo.png", "social-preview.png", "sel_ballistics_webgl.js", "progressive_heightmap.js", "strataweave_buildings.js"]) {
   const src = join(avatarDir, asset);
   if (existsSync(src)) copyFileSync(src, join(webDir, asset));
 }
@@ -131,6 +131,7 @@ function transformHtmlForStaticWeb(rawHtml, isIndex) {
   let out = rawHtml;
   // Relative favicon & weights iframe paths so sub-path static hosting (GitHub Pages `/kindera/`, `:5174/web/`, `file://`) works!
   out = out.replace(/href="\/favicon\.(svg|ico)"/g, 'href="./favicon.$1"');
+  out = out.replace(/href="\/logo\.png"/g, 'href="./logo.png"');
   out = out.replace(/src="\/logo\.png"/g, 'src="./logo.png"');
   out = out.replace(/href="\/"/g, 'href="./index.html"');
   out = out.replace(/"\/\?v="/g, '"./?v="');
