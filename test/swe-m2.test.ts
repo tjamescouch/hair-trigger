@@ -154,6 +154,13 @@ describe("Shallow-water ocean M2 — page wiring (visual only)", () => {
 
   it("only rule-resolved impacts displace the water, with a size per event type", () => {
     const calls = html.match(/window\.htSweImpact\([^)]*\)/g) || [];
-    assert.deepEqual(calls.sort(), ['window.htSweImpact(impactPt.x, impactPt.z, "main")', 'window.htSweImpact(sl.hit[0], sl.hit[2], "salvo")'].sort());
+    assert.deepEqual(
+      calls.sort(),
+      [
+        'window.htSweImpact(impactPt.x, impactPt.z, "main")',
+        'window.htSweImpact(sl.hit[0], sl.hit[2], "salvo")',
+        'window.htSweImpact(x, z, "meltdown")',
+      ].sort(),
+    );
   });
 });

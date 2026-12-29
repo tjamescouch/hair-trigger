@@ -40,6 +40,72 @@ export function layerNormF32(x, offset = 0, dm = x.length) {
   return out;
 }
 
+export function normVectorF32(x, offset, dm, normKind = "layernorm_noaffine", w = null, b = null, eps = 1e-5) {
+  if (normKind === "rmsnorm" || normKind === "rmsnorm_unit") {
+    let sq = 0.0;
+    for (let i = 0; i < dm; i++) {
+      const v = x[offset + i];
+      sq += v * v;
+    }
+    const inv = 1.0 / Math.sqrt(sq / dm + eps);
+    const out = new Float32Array(dm);
+    const unit = normKind === "rmsnorm_unit" ? 1.0 : 0.0;
+    for (let i = 0; i < dm; i++) {
+      const scale = w ? (unit + w[i]) : 1.0;
+      out[i] = x[offset + i] * inv * scale;
+    }
+    return out;
+  }
+  if (normKind === "layernorm_affine") {
+    let sum = 0.0;
+    for (let i = 0; i < dm; i++) sum += x[offset + i];
+    const mean = sum / dm;
+    let sq = 0.0;
+    for (let i = 0; i < dm; i++) {
+      const d = x[offset + i] - mean;
+      sq += d * d;
+    }
+    const inv = 1.0 / Math.sqrt(sq / dm + eps);
+    const out = new Float32Array(dm);
+    for (let i = 0; i < dm; i++) {
+      const sc = w ? w[i] : 1.0;
+      const bi = b ? b[i] : 0.0;
+      out[i] = (x[offset + i] - mean) * inv * sc + bi;
+    }
+    return out;
+  }
+  return layerNormF32(x, offset, dm);
+}
+
+function erfApprox(x) {
+  const sign = x < 0 ? -1.0 : 1.0;
+  const ax = Math.abs(x);
+  const t = 1.0 / (1.0 + 0.3275911 * ax);
+  const y = 1.0 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-ax * ax);
+  return sign * y;
+}
+
+export function geluScalar(u) {
+  return 0.5 * u * (1.0 + erfApprox(u * Math.SQRT1_2));
+}
+
+export function applyHalfSplitRopeInPlace(vec, nHeads, dk, pos, theta = 10000.0) {
+  const half = dk >> 1;
+  for (let i = 0; i < half; i++) {
+    const freq = 1.0 / Math.pow(theta, (2.0 * i) / dk);
+    const ang = pos * freq;
+    const c = Math.cos(ang);
+    const s = Math.sin(ang);
+    for (let h = 0; h < nHeads; h++) {
+      const base = h * dk;
+      const v1 = vec[base + i];
+      const v2 = vec[base + half + i];
+      vec[base + i] = v1 * c - v2 * s;
+      vec[base + half + i] = v2 * c + v1 * s;
+    }
+  }
+}
+
 export function matVecF32(W, x, rows, cols, out = new Float32Array(rows)) {
   if (W instanceof Uint16Array) {
     for (let r = 0; r < rows; r++) {
@@ -143,10 +209,13 @@ export class Sel2MetalWebGpuAccelerator {
   }
 
   async _initPipelinesAndBuffers(tensors, woFlatByLayer = null, onProgress = null) {
-    const { DM, NH, DK, DH, NL, V } = this.spec;
+    const { DM, NH, DK, DH, NL, V, NKV = NH, isHfArch = false } = this.spec;
     const HD = NH * DK;
+    const KV_HD = NKV * DK;
     this.hasFp16Trunk = Boolean(tensors["ffn0.W1"] instanceof Uint16Array || tensors["attn0.Wq"] instanceof Uint16Array);
+    if (isHfArch) this.selPlan = null;
     const putWeight = (key, arr, forceFp16 = false) => {
+      if (!arr) return;
       if (arr instanceof Uint16Array) {
         this.weightBuffers.set(key, this._makeGpuBuffer(arr));
         this.weightIsFp16.set(key, true);
@@ -160,8 +229,9 @@ export class Sel2MetalWebGpuAccelerator {
       }
     };
 
-    // Upload packed per-layer weights (`Wqkv` [3*HD, DM], `Wo_flat` [DM, HD], `W1`, `b1`, `W2`, `b2`) & `out0.Wo`
+    // Upload packed per-layer weights (`Wqkv` [HD + 2*KV_HD, DM], `Wo_flat` [DM, HD], `W1`, `Wu`, `b1`, `W2`, `b2`) & `out0.Wo`
     // Yielding between layers keeps 3D VRM rendering & browser window movement smooth even on 3.22 GB (1.61B fp16) models!
+    const qkvRows = HD + 2 * KV_HD;
     for (let b = 0; b < NL; b++) {
       if (typeof onProgress === "function") {
         onProgress(`⏳ Staging WebGPU layer ${b + 1}/${NL}…`);
@@ -170,11 +240,19 @@ export class Sel2MetalWebGpuAccelerator {
       const wk = tensors[`attn${b}.Wk`];
       const wv = tensors[`attn${b}.Wv`];
       const qkvFp16 = (wq instanceof Uint16Array) && (wk instanceof Uint16Array) && (wv instanceof Uint16Array);
-      const wqkv = qkvFp16 ? new Uint16Array(3 * HD * DM) : new Float32Array(3 * HD * DM);
+      const wqkv = qkvFp16 ? new Uint16Array(qkvRows * DM) : new Float32Array(qkvRows * DM);
       wqkv.set(wq, 0);
       wqkv.set(wk, HD * DM);
-      wqkv.set(wv, 2 * HD * DM);
+      wqkv.set(wv, (HD + KV_HD) * DM);
       putWeight(`L${b}.Wqkv`, wqkv);
+      if (tensors[`attn${b}.bq`] || tensors[`attn${b}.bk`] || tensors[`attn${b}.bv`]) {
+        const bqkv = new Float32Array(qkvRows);
+        if (tensors[`attn${b}.bq`]) bqkv.set(tensors[`attn${b}.bq`], 0);
+        if (tensors[`attn${b}.bk`]) bqkv.set(tensors[`attn${b}.bk`], HD);
+        if (tensors[`attn${b}.bv`]) bqkv.set(tensors[`attn${b}.bv`], HD + KV_HD);
+        putWeight(`L${b}.bqkv`, bqkv, false);
+      }
+      if (tensors[`attn${b}.bo`]) putWeight(`L${b}.bo`, tensors[`attn${b}.bo`], false);
 
       let woFlat = woFlatByLayer && woFlatByLayer[b];
       if (!woFlat) {
@@ -192,6 +270,7 @@ export class Sel2MetalWebGpuAccelerator {
       }
       putWeight(`L${b}.Wo_flat`, woFlat, this.hasFp16Trunk);
       putWeight(`L${b}.W1`, tensors[`ffn${b}.W1`], this.hasFp16Trunk);
+      if (tensors[`ffn${b}.Wu`]) putWeight(`L${b}.Wu`, tensors[`ffn${b}.Wu`], this.hasFp16Trunk);
       putWeight(`L${b}.b1`, tensors[`ffn${b}.b1`], false);
       putWeight(`L${b}.W2`, tensors[`ffn${b}.W2`], this.hasFp16Trunk);
       putWeight(`L${b}.b2`, tensors[`ffn${b}.b2`], false);
@@ -312,6 +391,7 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid
     this.fusedOwnedBuffers = [];
     this.hasFusedDecode = false;
     this.kvValidLen = 0;
+    if (this.spec.isHfArch) return;
     try {
       const { DM, NH, DK, DH, NL, V, L } = this.spec;
       const HD = NH * DK;
@@ -941,27 +1021,65 @@ export class KinderaBrowserEngine {
     });
   }
 
-  _installTensors(tensors, shapes, { checkpointName = "lily_checkpoint.npz", isBootstrap = false, skipSyncLayerBuild = false } = {}) {
+  _installTensors(tensors, shapes, { checkpointName = "lily_checkpoint.npz", isBootstrap = false, skipSyncLayerBuild = false, hfSpec = null, customTokenizer = null, selSource = "" } = {}) {
     this.tensors = tensors;
     this.shapes = shapes;
     this.checkpointName = checkpointName;
     this.isBootstrap = isBootstrap;
+    if (customTokenizer) this.tokenizer = customTokenizer;
+    if (selSource) this.activeSelSource = selSource;
 
     const emShape = shapes["embed0.Em"];
     const pShape = shapes["posenc0.P"];
     const wqShape = shapes["attn0.Wq"];
+    const wkShape = shapes["attn0.Wk"] || wqShape;
     const w1Shape = shapes["ffn0.W1"];
     let nl = 0;
     while (tensors[`attn${nl}.Wq`]) nl++;
+
+    const autoHf = hfSpec || (
+      tensors["attn0.RmsW"]
+        ? {
+            arch: "llama",
+            normKind: "rmsnorm",
+            posKind: "rope",
+            ffnKind: tensors["ffn0.Wu"] ? "swiglu" : "relu",
+            eps: 1e-5,
+            NKV: wkShape[0],
+            ropeTheta: 10000.0,
+            embedScale: 1.0,
+          }
+        : (tensors["attn0.LnW"]
+            ? {
+                arch: "gpt2",
+                normKind: "layernorm_affine",
+                posKind: "learned",
+                ffnKind: "gelu",
+                eps: 1e-5,
+                NKV: wkShape[0],
+                ropeTheta: 0,
+                embedScale: 1.0,
+              }
+            : null)
+    );
+    this.hfSpec = autoHf;
 
     this.spec = {
       V: emShape[0],
       DM: emShape[1],
       L: pShape[0],
       NH: wqShape[0],
+      NKV: autoHf?.NKV || wkShape[0],
       DK: wqShape[1],
       DH: w1Shape[0],
       NL: nl,
+      isHfArch: Boolean(autoHf),
+      normKind: autoHf?.normKind || "layernorm_noaffine",
+      posKind: autoHf?.posKind || "learned",
+      ffnKind: autoHf?.ffnKind || "relu",
+      eps: Number(autoHf?.eps ?? 1e-5),
+      ropeTheta: Number(autoHf?.ropeTheta ?? 10000.0),
+      embedScale: Number(autoHf?.embedScale ?? 1.0),
     };
     this.paramCount = Object.values(tensors).reduce((acc, arr) => acc + arr.length, 0);
 
@@ -1227,16 +1345,23 @@ export class KinderaBrowserEngine {
     });
   }
 
-  async hotSwapTensors(tensors, shapes, checkpointName = "custom_lily.npz", { onProgress = null, isBootstrap = false } = {}) {
+  async hotSwapTensors(tensors, shapes, checkpointName = "custom_lily.npz", { onProgress = null, isBootstrap = false, hfSpec = null, customTokenizer = null, hfTokenizerJson = null, selSource = "" } = {}) {
     if (this.gpu) {
       this.gpu.destroy();
       this.gpu = null;
     }
-    this._installTensors(tensors, shapes, { checkpointName, isBootstrap: Boolean(isBootstrap), skipSyncLayerBuild: true });
+    this._installTensors(tensors, shapes, {
+      checkpointName,
+      isBootstrap: Boolean(isBootstrap),
+      skipSyncLayerBuild: true,
+      hfSpec,
+      customTokenizer,
+      selSource,
+    });
     if (this._worker && !this._isInsideWorker) {
       const wRes = await this._callWorker(
         "hotSwapTensors",
-        { tensors, shapes, checkpointName, isBootstrap: Boolean(isBootstrap) },
+        { tensors, shapes, checkpointName, isBootstrap: Boolean(isBootstrap), hfSpec, hfTokenizerJson, selSource },
         { onProgress },
       );
       this._workerHasGpu = Boolean(wRes?.hasGpu);
@@ -1318,10 +1443,10 @@ export class KinderaBrowserEngine {
   }
 
   _initKvAndActivationBuffers() {
-    const { L, DM, NH, DK, DH, NL, V } = this.spec;
-    const HD = NH * DK;
-    this.kvK = Array.from({ length: NL }, () => new Float32Array(L * HD));
-    this.kvV = Array.from({ length: NL }, () => new Float32Array(L * HD));
+    const { L, DM, NH, NKV = NH, DK, DH, NL, V } = this.spec;
+    const KV_HD = NKV * DK;
+    this.kvK = Array.from({ length: NL }, () => new Float32Array(L * KV_HD));
+    this.kvV = Array.from({ length: NL }, () => new Float32Array(L * KV_HD));
     this.kvCachedIds = [];
 
     const cap = MAX_ACT_SEQ_TOKENS;
@@ -1358,7 +1483,7 @@ export class KinderaBrowserEngine {
 
   _calibratePositionalHorizon() {
     const specL = this.spec.L;
-    if (specL <= 128 || this.isBootstrap) return specL;
+    if (this.spec.isHfArch || specL <= 128 || this.isBootstrap) return specL;
     // Never run 512 full CPU forward passes synchronously on large (25M..382M+) checkpoints (which would block the browser UI thread for ~120s!).
     // Instead, inspect positional embedding `posenc0.P` 64-token slab L2 norms directly in O(L * DM) (~0.04 ms)!
     if (this.paramCount >= 20_000_000) {
@@ -1430,16 +1555,26 @@ export class KinderaBrowserEngine {
    * Exact single-token KV-cached Selection Calculus forward step at position `pos`.
    */
   _stepSingleTokenCpu(tokenId, pos) {
-    const { DM, NH, DK, DH, NL, V, L } = this.spec;
+    const {
+      DM, NH, NKV = NH, DK, DH, NL, V, L,
+      isHfArch = false, normKind = "layernorm_noaffine", posKind = "learned",
+      ffnKind = "relu", eps = 1e-5, ropeTheta = 10000.0, embedScale = 1.0,
+    } = this.spec;
     const HD = NH * DK;
+    const KV_HD = NKV * DK;
+    const NG = Math.max(1, Math.floor(NH / NKV));
     const invSqrtDk = 1.0 / Math.sqrt(DK);
     const Em = this.tensors["embed0.Em"];
     const P = this.tensors["posenc0.P"];
+    const emFp16 = Em instanceof Uint16Array;
 
     const h = new Float32Array(DM);
     const emOff = (tokenId % V) * DM;
     const pOff = Math.min(pos, L - 1) * DM;
-    for (let i = 0; i < DM; i++) h[i] = Em[emOff + i] + P[pOff + i];
+    for (let i = 0; i < DM; i++) {
+      const ev = (emFp16 ? FP16_TO_F32_LUT[Em[emOff + i]] : Em[emOff + i]) * embedScale;
+      h[i] = posKind === "rope" ? ev : (ev + P[pOff + i]);
+    }
     this._addVisionBias(h, 1);
 
     const attnScores = new Float32Array(pos + 1);
@@ -1447,24 +1582,43 @@ export class KinderaBrowserEngine {
     let topFfnAct = null;
 
     for (let b = 0; b < NL; b++) {
-      const n1 = layerNormF32(h, 0, DM);
+      const n1 = isHfArch
+        ? normVectorF32(
+            h, 0, DM, normKind,
+            this.tensors[`attn${b}.RmsW`] || this.tensors[`attn${b}.LnW`],
+            this.tensors[`attn${b}.LnB`],
+            eps,
+          )
+        : layerNormF32(h, 0, DM);
       const Wq = this.tensors[`attn${b}.Wq`];
       const Wk = this.tensors[`attn${b}.Wk`];
       const Wv = this.tensors[`attn${b}.Wv`];
       const q = matVecF32(Wq, n1, HD, DM);
-      const k = matVecF32(Wk, n1, HD, DM);
-      const v = matVecF32(Wv, n1, HD, DM);
+      const k = matVecF32(Wk, n1, KV_HD, DM);
+      const v = matVecF32(Wv, n1, KV_HD, DM);
+      const bq = this.tensors[`attn${b}.bq`];
+      const bk = this.tensors[`attn${b}.bk`];
+      const bv = this.tensors[`attn${b}.bv`];
+      if (bq) for (let i = 0; i < HD; i++) q[i] += bq[i];
+      if (bk) for (let i = 0; i < KV_HD; i++) k[i] += bk[i];
+      if (bv) for (let i = 0; i < KV_HD; i++) v[i] += bv[i];
+      if (posKind === "rope") {
+        applyHalfSplitRopeInPlace(q, NH, DK, pos, ropeTheta);
+        applyHalfSplitRopeInPlace(k, NKV, DK, pos, ropeTheta);
+      }
 
       const kCache = this.kvK[b];
       const vCache = this.kvV[b];
-      kCache.set(k, pos * HD);
-      vCache.set(v, pos * HD);
+      kCache.set(k, pos * KV_HD);
+      vCache.set(v, pos * KV_HD);
 
       for (let hIdx = 0; hIdx < NH; hIdx++) {
+        const kvIdx = Math.floor(hIdx / NG);
         const qOff = hIdx * DK;
+        const kvHeadOff = kvIdx * DK;
         let mx = -1e30;
         for (let j = 0; j <= pos; j++) {
-          const kOff = j * HD + qOff;
+          const kOff = j * KV_HD + kvHeadOff;
           let dot = 0.0;
           for (let d = 0; d < DK; d++) dot += q[qOff + d] * kCache[kOff + d];
           const sc = dot * invSqrtDk;
@@ -1481,7 +1635,7 @@ export class KinderaBrowserEngine {
         for (let d = 0; d < DK; d++) attnCtx[qOff + d] = 0.0;
         for (let j = 0; j <= pos; j++) {
           const p = attnScores[j] * invSum;
-          const vOff = j * HD + qOff;
+          const vOff = j * KV_HD + kvHeadOff;
           for (let d = 0; d < DK; d++) {
             attnCtx[qOff + d] += p * vCache[vOff + d];
           }
@@ -1489,24 +1643,50 @@ export class KinderaBrowserEngine {
       }
 
       const woOut = matVecF32(this.woFlatByLayer[b], attnCtx, DM, HD);
-      for (let i = 0; i < DM; i++) h[i] += woOut[i];
+      const bo = this.tensors[`attn${b}.bo`];
+      for (let i = 0; i < DM; i++) h[i] += woOut[i] + (bo ? bo[i] : 0.0);
 
-      const n2 = layerNormF32(h, 0, DM);
+      const n2 = isHfArch
+        ? normVectorF32(
+            h, 0, DM, normKind,
+            this.tensors[`ffn${b}.RmsW`] || this.tensors[`ffn${b}.LnW`],
+            this.tensors[`ffn${b}.LnB`],
+            eps,
+          )
+        : layerNormF32(h, 0, DM);
       const W1 = this.tensors[`ffn${b}.W1`];
       const b1 = this.tensors[`ffn${b}.b1`];
       const W2 = this.tensors[`ffn${b}.W2`];
       const b2 = this.tensors[`ffn${b}.b2`];
       const ffnAct = matVecF32(W1, n2, DH, DM);
-      for (let i = 0; i < DH; i++) {
-        const vAct = ffnAct[i] + b1[i];
-        ffnAct[i] = vAct > 0.0 ? vAct : 0.0;
+      if (ffnKind === "swiglu" || ffnKind === "geglu") {
+        const up = matVecF32(this.tensors[`ffn${b}.Wu`], n2, DH, DM);
+        for (let i = 0; i < DH; i++) {
+          const g = ffnAct[i];
+          const act = ffnKind === "geglu" ? geluScalar(g) : (g / (1.0 + Math.exp(-g)));
+          ffnAct[i] = act * up[i];
+        }
+      } else if (ffnKind === "gelu") {
+        for (let i = 0; i < DH; i++) ffnAct[i] = geluScalar(ffnAct[i] + (b1 ? b1[i] : 0.0));
+      } else {
+        for (let i = 0; i < DH; i++) {
+          const vAct = ffnAct[i] + b1[i];
+          ffnAct[i] = vAct > 0.0 ? vAct : 0.0;
+        }
       }
       if (b === NL - 1) topFfnAct = ffnAct;
       const ffnDown = matVecF32(W2, ffnAct, DM, DH);
-      for (let i = 0; i < DM; i++) h[i] += ffnDown[i] + b2[i];
+      for (let i = 0; i < DM; i++) h[i] += ffnDown[i] + (b2 ? b2[i] : 0.0);
     }
 
-    const nf = layerNormF32(h, 0, DM);
+    const nf = isHfArch
+      ? normVectorF32(
+          h, 0, DM, normKind,
+          this.tensors["out0.RmsW"] || this.tensors["out0.LnW"],
+          this.tensors["out0.LnB"],
+          eps,
+        )
+      : layerNormF32(h, 0, DM);
     this.lastNf = nf;
     this.lastFfnAct = topFfnAct;
     return matVecF32(this.tensors["out0.Wo"], nf, V, DM);
@@ -1580,17 +1760,28 @@ export class KinderaBrowserEngine {
       }
       return res.logits;
     }
-    const useSelPlan = Boolean(this.gpu.selPlan && !this.gpu.hasFp16Trunk);
-    const { DM, NH, DK, DH, NL, V, L } = this.spec;
+    const useSelPlan = Boolean(this.gpu.selPlan && !this.gpu.hasFp16Trunk && !this.spec.isHfArch);
+    const {
+      DM, NH, NKV = NH, DK, DH, NL, V, L,
+      isHfArch = false, normKind = "layernorm_noaffine", posKind = "learned",
+      ffnKind = "relu", eps = 1e-5, ropeTheta = 10000.0, embedScale = 1.0,
+    } = this.spec;
     const HD = NH * DK;
+    const KV_HD = NKV * DK;
+    const NG = Math.max(1, Math.floor(NH / NKV));
+    const qkvRows = HD + 2 * KV_HD;
     const invSqrtDk = 1.0 / Math.sqrt(DK);
     const Em = this.tensors["embed0.Em"];
     const P = this.tensors["posenc0.P"];
+    const emFp16 = Em instanceof Uint16Array;
 
     let h = new Float32Array(DM);
     const emOff = (tokenId % V) * DM;
     const pOff = Math.min(pos, L - 1) * DM;
-    for (let i = 0; i < DM; i++) h[i] = Em[emOff + i] + P[pOff + i];
+    for (let i = 0; i < DM; i++) {
+      const ev = (emFp16 ? FP16_TO_F32_LUT[Em[emOff + i]] : Em[emOff + i]) * embedScale;
+      h[i] = posKind === "rope" ? ev : (ev + P[pOff + i]);
+    }
     this._addVisionBias(h, 1);
 
     const attnScores = new Float32Array(pos + 1);
@@ -1604,27 +1795,42 @@ export class KinderaBrowserEngine {
     const blkSz = Math.max(1, Math.floor(DM / nBlocks));
 
     for (let b = 0; b < NL; b++) {
+      const n1 = isHfArch
+        ? normVectorF32(
+            h, 0, DM, normKind,
+            this.tensors[`attn${b}.RmsW`] || this.tensors[`attn${b}.LnW`],
+            this.tensors[`attn${b}.LnB`],
+            eps,
+          )
+        : layerNormF32(h, 0, DM);
+      const bqkvBuf = this.gpu.weightBuffers.get(`L${b}.bqkv`);
       const qkv = useSelPlan
         ? await this.gpu.runSel2MetalTarget("qkv_proj", {
             h_in: h,
             Wqkv: this.gpu.weightBuffers.get(`L${b}.Wqkv`),
           }, 3 * HD)
-        : await this.gpu.runUniversalMatVec(`L${b}.Wqkv`, layerNormF32(h, 0, DM), 3 * HD, DM, 0);
+        : await this.gpu.runUniversalMatVec(`L${b}.Wqkv`, n1, qkvRows, DM, bqkvBuf ? 1 : 0, bqkvBuf || null);
       const q = qkv.subarray(0, HD);
-      const k = qkv.subarray(HD, 2 * HD);
-      const v = qkv.subarray(2 * HD, 3 * HD);
+      const k = qkv.subarray(HD, HD + KV_HD);
+      const v = qkv.subarray(HD + KV_HD, qkvRows);
+      if (posKind === "rope") {
+        applyHalfSplitRopeInPlace(q, NH, DK, pos, ropeTheta);
+        applyHalfSplitRopeInPlace(k, NKV, DK, pos, ropeTheta);
+      }
 
       const kCache = this.kvK[b];
       const vCache = this.kvV[b];
-      kCache.set(k, pos * HD);
-      vCache.set(v, pos * HD);
+      kCache.set(k, pos * KV_HD);
+      vCache.set(v, pos * KV_HD);
 
       const headSummary = recordFastMech ? new Array(NH).fill(0) : null;
       for (let hIdx = 0; hIdx < NH; hIdx++) {
+        const kvIdx = Math.floor(hIdx / NG);
         const qOff = hIdx * DK;
+        const kvHeadOff = kvIdx * DK;
         let mx = -1e30;
         for (let j = 0; j <= pos; j++) {
-          const kOff = j * HD + qOff;
+          const kOff = j * KV_HD + kvHeadOff;
           let dot = 0.0;
           for (let d = 0; d < DK; d++) dot += q[qOff + d] * kCache[kOff + d];
           const sc = dot * invSqrtDk;
@@ -1642,7 +1848,7 @@ export class KinderaBrowserEngine {
         for (let d = 0; d < DK; d++) attnCtx[qOff + d] = 0.0;
         for (let j = 0; j <= pos; j++) {
           const p = attnScores[j] * invSum;
-          const vOff = j * HD + qOff;
+          const vOff = j * KV_HD + kvHeadOff;
           for (let d = 0; d < DK; d++) attnCtx[qOff + d] += p * vCache[vOff + d];
         }
       }
@@ -1676,15 +1882,41 @@ export class KinderaBrowserEngine {
           b2: this.gpu.weightBuffers.get(`L${b}.b2`),
         }, DM);
       } else {
-        h = await this.gpu.runUniversalMatVec(`L${b}.Wo_flat`, attnCtx, DM, HD, 1, h);
-        const ffnAct = await this.gpu.runUniversalMatVec(
-          `L${b}.W1`,
-          layerNormF32(h, 0, DM),
-          DH,
-          DM,
-          2,
-          this.gpu.weightBuffers.get(`L${b}.b1`),
-        );
+        const bo = this.tensors[`attn${b}.bo`];
+        const hAttnBase = bo ? h.map((val, idx) => val + bo[idx]) : h;
+        h = await this.gpu.runUniversalMatVec(`L${b}.Wo_flat`, attnCtx, DM, HD, 1, hAttnBase);
+        const n2 = isHfArch
+          ? normVectorF32(
+              h, 0, DM, normKind,
+              this.tensors[`ffn${b}.RmsW`] || this.tensors[`ffn${b}.LnW`],
+              this.tensors[`ffn${b}.LnB`],
+              eps,
+            )
+          : layerNormF32(h, 0, DM);
+        let ffnAct = null;
+        if (ffnKind === "swiglu" || ffnKind === "geglu") {
+          const gate = await this.gpu.runUniversalMatVec(`L${b}.W1`, n2, DH, DM, 0);
+          const up = await this.gpu.runUniversalMatVec(`L${b}.Wu`, n2, DH, DM, 0);
+          ffnAct = new Float32Array(DH);
+          for (let i = 0; i < DH; i++) {
+            const g = gate[i];
+            const act = ffnKind === "geglu" ? geluScalar(g) : (g / (1.0 + Math.exp(-g)));
+            ffnAct[i] = act * up[i];
+          }
+        } else if (ffnKind === "gelu") {
+          const pre = await this.gpu.runUniversalMatVec(`L${b}.W1`, n2, DH, DM, 1, this.gpu.weightBuffers.get(`L${b}.b1`));
+          ffnAct = new Float32Array(DH);
+          for (let i = 0; i < DH; i++) ffnAct[i] = geluScalar(pre[i]);
+        } else {
+          ffnAct = await this.gpu.runUniversalMatVec(
+            `L${b}.W1`,
+            n2,
+            DH,
+            DM,
+            2,
+            this.gpu.weightBuffers.get(`L${b}.b1`),
+          );
+        }
         if (b === NL - 1) topFfnAct = ffnAct;
         if (reluPct) {
           let actCnt = 0;
@@ -1693,7 +1925,7 @@ export class KinderaBrowserEngine {
         }
         const b2 = this.tensors[`ffn${b}.b2`];
         const hPlusB2 = new Float32Array(DM);
-        for (let i = 0; i < DM; i++) hPlusB2[i] = h[i] + b2[i];
+        for (let i = 0; i < DM; i++) hPlusB2[i] = h[i] + (b2 ? b2[i] : 0.0);
         h = await this.gpu.runUniversalMatVec(`L${b}.W2`, ffnAct, DM, DH, 1, hPlusB2);
       }
 
@@ -1708,7 +1940,14 @@ export class KinderaBrowserEngine {
       }
     }
 
-    const nf = layerNormF32(h, 0, DM);
+    const nf = isHfArch
+      ? normVectorF32(
+          h, 0, DM, normKind,
+          this.tensors["out0.RmsW"] || this.tensors["out0.LnW"],
+          this.tensors["out0.LnB"],
+          eps,
+        )
+      : layerNormF32(h, 0, DM);
     this.lastNf = nf;
     this.lastFfnAct = topFfnAct;
     if (recordFastMech) {
@@ -1738,6 +1977,16 @@ export class KinderaBrowserEngine {
    * Capture full per-layer residual, attention map, FFN ReLU sparsity, and Neural CT `act*` tensors!
    */
   _captureProbe(promptStr) {
+    if (this.spec.isHfArch) {
+      let ids = this.tokenizer.encode(promptStr).slice(0, 8);
+      if (!ids.length) ids = [1];
+      this.kvCachedIds = [];
+      let lg = null;
+      for (let t = 0; t < ids.length; t++) lg = this._stepSingleTokenCpu(ids[t], t);
+      this.kvCachedIds = [];
+      if (this.lastNf && this.lastFfnAct) this._updateFastMechFromReadout(this.lastNf, this.lastFfnAct);
+      return this._captureFastGpuMechSnapshot(lg, ids.length);
+    }
     if (this.paramCount >= 20_000_000 && this.lastNf) {
       const lg = matVecF32(this.tensors["out0.Wo"], this.lastNf, this.spec.V, this.spec.DM);
       if (!this.gpu && this.lastFfnAct) {

@@ -9,6 +9,7 @@
 
 import { BPETokenizer } from "./bpe.mjs";
 import defaultBpeSpec from "./default-bpe.json" with { type: "json" };
+import { HfJsonTokenizer } from "./hf2sel-loader.mjs";
 import { KinderaBrowserEngine } from "./webgpu-bpe-engine.mjs";
 
 export function createLlmWorkerDispatcher(postFn) {
@@ -64,12 +65,18 @@ export function createLlmWorkerDispatcher(postFn) {
       }
 
       if (type === "hotSwapTensors") {
+        const customTok = msg.hfTokenizerJson
+          ? new HfJsonTokenizer(msg.hfTokenizerJson)
+          : (msg.hfSpec ? null : new BPETokenizer(defaultBpeSpec));
         await workerEngine.hotSwapTensors(
           msg.tensors,
           msg.shapes,
           msg.checkpointName || "custom_lily.npz",
           {
             isBootstrap: Boolean(msg.isBootstrap),
+            hfSpec: msg.hfSpec || null,
+            customTokenizer: customTok,
+            selSource: msg.selSource || "",
             onProgress: (text) => postFn({ type: "progress", reqId, text }),
           },
         );

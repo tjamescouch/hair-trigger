@@ -1171,7 +1171,8 @@
   <div id="ht-economy-hud" style="position:absolute;left:50%;top:10px;transform:translateX(-50%);max-width:calc(100vw - 28px);padding:4px 12px;border-radius:8px;background:rgba(4,5,7,.92);border:1px solid rgba(255,255,255,.15);color:#d4d4d8;font-size:9.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;backdrop-filter:blur(8px);box-shadow:0 4px 16px rgba(0,0,0,.65)">WEST 🪵180 · ⛏180 · 🚀3 &nbsp;|&nbsp; EAST 🪵180 · ⛏180 · 🚀3</div>
   <div id="ht-cmdr-note" style="display:none;position:absolute;left:50%;bottom:92px;transform:translateX(-50%);max-width:min(760px,calc(100vw - 240px));padding:3px 11px;border-radius:6px;background:rgba(4,5,7,.92);border:1px solid rgba(255,255,255,.16);color:#d4d4d8;font-size:9.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;backdrop-filter:blur(8px);pointer-events:auto"></div>
   <div id="ht-human-cmd-bar" style="display:none;position:absolute;left:50%;bottom:48px;transform:translateX(-50%);pointer-events:auto;align-items:center;gap:5px;padding:6px 10px;border-radius:9px;background:rgba(4,5,7,.95);border:1px solid rgba(255,255,255,.20);box-shadow:0 10px 28px rgba(0,0,0,.85);backdrop-filter:blur(12px)">
-    <span id="ht-human-cmd-side" style="color:#f4f4f5;font-weight:700;font-size:10px;white-space:nowrap;padding-right:3px">👤 WEST ORDER:</span>
+    <button type="button" id="ht-realtime-pill-btn" class="ht-tbtn" title="Toggle Continuous Real-Time RTS ('Go Ham') vs Turn-Based Lockstep! In Real-Time mode, turn gates are lifted: both sides build, aim, and fire simultaneously on a 3.2s command cooldown with an 8s economy pulse and unlimited walk distance.">♟️ Turn</button>
+    <span id="ht-human-cmd-side" style="color:#f4f4f5;font-weight:700;font-size:10px;white-space:nowrap;padding-right:3px;cursor:pointer" title="In Real-Time Hot-Seat mode, click to flip active commander side (West ↔ East)">👤 WEST ORDER:</span>
     <button type="button" id="ht-aim-fire-btn" class="ht-tbtn ht-tbtn-fire" title="Manual Skill Aim (Single Missile): moves the straight barrel line from your ready silo as you move the mouse! Scroll wheel adjusts launch speed (m/s), Left-Click fires with real wind/gravity &amp; cannon spread (Esc cancels).">🎯 Aim Shot</button>
     <button type="button" id="ht-aim-salvo-btn" class="ht-tbtn ht-tbtn-fire" title="Manual Skill Aim (Full Salvo / Barrage): aim the straight barrel line yourself with the mouse, scroll wheel for launch speed, Left-Click to ripple-fire your salvo with real wind &amp; salvo spread!">🚀 Aim Salvo</button>
     <span style="width:1px;height:16px;background:rgba(255,255,255,.16);margin:0 2px"></span>
@@ -1752,6 +1753,10 @@
     <label title="Opt-in Clamped Bicubic Tensor-Product NURBS Surface over the entire heightmap control net: evaluates C² smooth cubic B-spline basis functions with rational curvature weights on ridges and crater rims, eliminating piecewise-linear triangle creases when walking at 1.6 m eye height. Visual only (off by default)." style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 8px;margin-bottom:6px;border-radius:7px;background:rgba(14,34,52,.48);border:1px solid rgba(148,163,184,.28);cursor:pointer;user-select:none">
       <span style="font-size:10.5px;font-weight:600;color:#e2e8f0">〰️ Opt-In NURBS Terrain Surface (C² Bicubic)</span>
       <input id="ht-nurbs-terrain-chk" type="checkbox" aria-label="Opt-In Bicubic NURBS Terrain Surface" style="accent-color:#38bdf8;cursor:pointer;margin:0;width:15px;height:15px" />
+    </label>
+    <label title="Opt-in Continuous Real-Time RTS ('Go Ham' mode): lifts discrete turn lockstep so both commanders fire, build, and maneuver simultaneously on real-time cooldowns (3.2 s command cooldown, 8 s economy pulse, unlimited first-person walking) using the exact same single rulebook!" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 8px;margin-bottom:6px;border-radius:7px;background:rgba(14,34,52,.48);border:1px solid rgba(148,163,184,.28);cursor:pointer;user-select:none">
+      <span style="font-size:10.5px;font-weight:600;color:#e2e8f0">⚡ Continuous Real-Time RTS Mode (Go Ham)</span>
+      <input id="ht-realtime-rts-chk" type="checkbox" aria-label="Opt-In Continuous Real-Time RTS Mode" style="accent-color:#f4f4f5;cursor:pointer;margin:0;width:15px;height:15px" />
     </label>
     <div title="Purely visual day/night lighting for the 3D world (sun & moon, sky, fog, ocean tint, glowing city lights). Never affects game rules or outcomes." style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:5px 8px;margin-bottom:6px;border-radius:7px;background:rgba(14,34,52,.48);border:1px solid rgba(148,163,184,.28)">
       <label style="display:flex;align-items:center;gap:6px;cursor:pointer;user-select:none;font-size:10.5px;font-weight:600;color:#e2e8f0">
@@ -4358,10 +4363,10 @@ function createProceduralGrassInstancedMesh(maxTufts = 7200) {
     const dz = Math.sin(ang) * 0.42;
     const leanX = -Math.sin(ang) * 0.26;
     const leanZ = Math.cos(ang) * 0.26;
-    // Lower quad (2 triangles) + tapered tip triangle
+    // Lower quad (2 triangles, rooted 0.28 m into the ground so sloped triangles never expose a floating edge!) + tapered tip triangle
     positions.push(
-      -dx, 0.0, -dz,   dx, 0.0, dz,    dx * 0.55 + leanX * 0.4, 0.95, dz * 0.55 + leanZ * 0.4,
-      -dx, 0.0, -dz,   dx * 0.55 + leanX * 0.4, 0.95, dz * 0.55 + leanZ * 0.4,  -dx * 0.55 + leanX * 0.4, 0.95, -dz * 0.55 + leanZ * 0.4,
+      -dx, -0.28, -dz,   dx, -0.28, dz,    dx * 0.55 + leanX * 0.4, 0.95, dz * 0.55 + leanZ * 0.4,
+      -dx, -0.28, -dz,   dx * 0.55 + leanX * 0.4, 0.95, dz * 0.55 + leanZ * 0.4,  -dx * 0.55 + leanX * 0.4, 0.95, -dz * 0.55 + leanZ * 0.4,
       -dx * 0.55 + leanX * 0.4, 0.95, -dz * 0.55 + leanZ * 0.4,  dx * 0.55 + leanX * 0.4, 0.95, dz * 0.55 + leanZ * 0.4,  leanX, 1.95, leanZ
     );
     uvs.push(0, 0, 1, 0, 1, 0.5,  0, 0, 1, 0.5, 0, 0.5,  0, 0.5, 1, 0.5, 0.5, 1.0);
@@ -4417,6 +4422,7 @@ function populateBiomeProceduralGrass() {
   let placed = 0;
   let attempts = 0;
   const capTarget = Math.floor(7200 * targetRatio);
+  const placements = [];
 
   while (placed < capTarget && attempts < 26000) {
     attempts++;
@@ -4428,12 +4434,16 @@ function populateBiomeProceduralGrass() {
     const patch = htTileNoise2D((gx + 1700) * 0.018, (gz + 1700) * 0.018, 64, htTerrainParams.seed | 0);
     if (patch < 0.34) continue;
 
-    dummy.position.set(gx, gy - 0.12, gz);
-    dummy.rotation.set((rng() - 0.5) * 0.18, rng() * Math.PI * 2, (rng() - 0.5) * 0.18);
+    const drawnY = htDrawnGroundY(gx, gz);
+    const rx = (rng() - 0.5) * 0.18, ry = rng() * Math.PI * 2, rz = (rng() - 0.5) * 0.18;
     const sc = (biome === "jungle" ? 1.25 : 0.95) * (0.65 + patch * 1.15) * (0.75 + rng() * 0.65);
-    dummy.scale.set(sc, sc * (0.8 + rng() * 0.75), sc);
+    const scY = sc * (0.8 + rng() * 0.75);
+    dummy.position.set(gx, drawnY - 0.08, gz);
+    dummy.rotation.set(rx, ry, rz);
+    dummy.scale.set(sc, scY, sc);
     dummy.updateMatrix();
     hmGrassMesh.setMatrixAt(placed, dummy.matrix);
+    placements.push({ gx, gz, rx, ry, rz, sc, scY });
 
     const vShift = (rng() - 0.5) * 0.12;
     if (biome === "jungle") col.setRGB(clamp(0.10 + vShift, 0.04, 0.35), clamp(0.42 + patch * 0.18 + vShift, 0.2, 0.75), clamp(0.14 + vShift * 0.5, 0.05, 0.35));
@@ -4451,9 +4461,50 @@ function populateBiomeProceduralGrass() {
     hmGrassMesh.setMatrixAt(i, dummy.matrix);
   }
   hmGrassMesh.count = placed;
+  hmGrassMesh.userData.placements = placements;
   hmGrassMesh.instanceMatrix.needsUpdate = true;
   if (hmGrassMesh.instanceColor) hmGrassMesh.instanceColor.needsUpdate = true;
   populateBiomeScenicTrees();
+}
+
+function htResnapFloraToDrawnGround() {
+  const dummy = new THREE.Object3D();
+  if (hmGrassMesh && Array.isArray(hmGrassMesh.userData.placements)) {
+    const list = hmGrassMesh.userData.placements;
+    for (let i = 0; i < list.length; i++) {
+      const p = list[i];
+      dummy.position.set(p.gx, htDrawnGroundY(p.gx, p.gz) - 0.08, p.gz);
+      dummy.rotation.set(p.rx, p.ry, p.rz);
+      dummy.scale.set(p.sc, p.scY, p.sc);
+      dummy.updateMatrix();
+      hmGrassMesh.setMatrixAt(i, dummy.matrix);
+    }
+    hmGrassMesh.instanceMatrix.needsUpdate = true;
+  }
+  if (hmScenicTrunksMesh && Array.isArray(hmScenicTrunksMesh.userData.placements)) {
+    const tList = hmScenicTrunksMesh.userData.placements;
+    for (let i = 0; i < tList.length; i++) {
+      const p = tList[i];
+      dummy.position.set(p.tx, htDrawnGroundY(p.tx, p.tz) - 0.18, p.tz);
+      dummy.rotation.set(p.rx, p.ry, p.rz);
+      dummy.scale.set(p.sc, p.scY, p.sc);
+      dummy.updateMatrix();
+      hmScenicTrunksMesh.setMatrixAt(i, dummy.matrix);
+      hmScenicCrownsLowMesh.setMatrixAt(i, dummy.matrix);
+      hmScenicCrownsHighMesh.setMatrixAt(i, dummy.matrix);
+    }
+    hmScenicTrunksMesh.instanceMatrix.needsUpdate = true;
+    hmScenicCrownsLowMesh.instanceMatrix.needsUpdate = true;
+    hmScenicCrownsHighMesh.instanceMatrix.needsUpdate = true;
+  }
+  if (Array.isArray(window._htResourceNodes)) {
+    for (const rn of window._htResourceNodes) {
+      if (!rn?.mesh) continue;
+      const dy = htDrawnGroundY(rn.x, rn.z);
+      rn.baseY = rn.kind === "tree" ? dy - 0.08 : dy + 0.75;
+      rn.mesh.position.y = rn.baseY;
+    }
+  }
 }
 
 let hmScenicTrunksMesh = null;
@@ -4496,6 +4547,7 @@ function populateBiomeScenicTrees() {
   const density = biome === "jungle" ? 1.0 : biome === "beach" ? 0.78 : biome === "arctic" ? 0.68 : biome === "desert" ? 0.28 : biome === "martian" ? 0.22 : 0.65;
   const targetCnt = Math.floor(MAX_SCENIC * density);
   const dummy = new THREE.Object3D();
+  const treePlacements = [];
   let placed = 0, tries = 0;
   while (placed < targetCnt && tries < 14000) {
     tries++;
@@ -4509,13 +4561,16 @@ function populateBiomeScenicTrees() {
     const groveNoise = htTileNoise2D((tx + 1300) * 0.014, (tz + 1300) * 0.014, 64, (htTerrainParams.seed + 19) | 0);
     if (groveNoise < 0.36) continue;
     const sc = (0.85 + groveNoise * 0.9) * (0.8 + rng() * 0.55);
-    dummy.position.set(tx, ty - 0.15, tz);
-    dummy.rotation.set((rng() - 0.5) * 0.08, rng() * Math.PI * 2, (rng() - 0.5) * 0.08);
-    dummy.scale.set(sc, sc * (0.88 + rng() * 0.42), sc);
+    const scY = sc * (0.88 + rng() * 0.42);
+    const rx = (rng() - 0.5) * 0.08, ry = rng() * Math.PI * 2, rz = (rng() - 0.5) * 0.08;
+    dummy.position.set(tx, htDrawnGroundY(tx, tz) - 0.18, tz);
+    dummy.rotation.set(rx, ry, rz);
+    dummy.scale.set(sc, scY, sc);
     dummy.updateMatrix();
     hmScenicTrunksMesh.setMatrixAt(placed, dummy.matrix);
     hmScenicCrownsLowMesh.setMatrixAt(placed, dummy.matrix);
     hmScenicCrownsHighMesh.setMatrixAt(placed, dummy.matrix);
+    treePlacements.push({ tx, tz, rx, ry, rz, sc, scY });
     const pal = htGetBiomeTreePalette(biome, (rng() - 0.5) * 0.12);
     hmScenicCrownsLowMesh.setColorAt(placed, pal.c1);
     hmScenicCrownsHighMesh.setColorAt(placed, pal.c2);
@@ -4529,6 +4584,7 @@ function populateBiomeScenicTrees() {
     hmScenicCrownsHighMesh.setMatrixAt(i, dummy.matrix);
   }
   hmScenicTrunksMesh.count = placed;
+  hmScenicTrunksMesh.userData.placements = treePlacements;
   hmScenicCrownsLowMesh.count = placed;
   hmScenicCrownsHighMesh.count = placed;
   hmScenicTrunksMesh.instanceMatrix.needsUpdate = true;
@@ -5959,7 +6015,278 @@ const htAudio = {
     ng.connect(this.outNode());
     ns.start(now);
   },
+  _grassNoiseBuf: null,
+  _stepLeft: true,
+  playGrassFootstep(intensity = 1.0, onConcrete = false) {
+    if (masterAudioVolume <= 0.005) return;
+    const ctx = this.ensure();
+    if (!ctx) return;
+    if (ctx.state === "suspended") ctx.resume().catch(() => {});
+    const now = ctx.currentTime;
+    const sr = ctx.sampleRate;
+    if (!this._grassNoiseBuf || this._grassNoiseBuf.sampleRate !== sr) {
+      // Pre-bake 1.5 s of organic grain-modulated white/pink noise so per-step audio allocates zero large buffers!
+      const len = Math.floor(sr * 1.5);
+      const buf = ctx.createBuffer(1, len, sr);
+      const ch = buf.getChannelData(0);
+      let lpState = 0;
+      for (let i = 0; i < len; i++) {
+        const w = Math.random() * 2 - 1;
+        lpState = lpState * 0.62 + w * 0.38;
+        // Micro-blade crackle bursts (individual grass stems brushing past fabric/boots)
+        const bladeBurst = Math.random() < 0.018 ? (Math.random() * 2 - 1) * 1.45 : 0.0;
+        ch[i] = clamp(w * 0.68 + lpState * 0.32 + bladeBurst, -1, 1);
+      }
+      this._grassNoiseBuf = buf;
+    }
+    this._stepLeft = !this._stepLeft;
+    const footJitter = (this._stepLeft ? -0.06 : 0.06) + (Math.random() - 0.5) * 0.08;
+    const vol = clamp(intensity, 0.25, 1.35);
+
+    if (onConcrete) {
+      // Crisp bunker concrete terrace boot tap + grit scrape
+      const osc = ctx.createOscillator();
+      const og = ctx.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(145 * (1 + footJitter * 0.5), now);
+      osc.frequency.exponentialRampToValueAtTime(48, now + 0.075);
+      og.gain.setValueAtTime(0.11 * vol, now);
+      og.gain.exponentialRampToValueAtTime(0.0001, now + 0.085);
+      osc.connect(og);
+      og.connect(this.outNode());
+      osc.start(now);
+      osc.stop(now + 0.09);
+
+      const grit = ctx.createBufferSource();
+      grit.buffer = this._grassNoiseBuf;
+      const gbp = ctx.createBiquadFilter();
+      gbp.type = "bandpass";
+      gbp.frequency.setValueAtTime(1950 * (1 + footJitter), now);
+      gbp.Q.value = 1.4;
+      const gg = ctx.createGain();
+      gg.gain.setValueAtTime(0.001, now);
+      gg.gain.linearRampToValueAtTime(0.045 * vol, now + 0.012);
+      gg.gain.exponentialRampToValueAtTime(0.0001, now + 0.11);
+      grit.connect(gbp);
+      gbp.connect(gg);
+      gg.connect(this.outNode());
+      grit.start(now, Math.random() * 1.1, 0.12);
+      return;
+    }
+
+    // 1. Soft earth / turf heel-down thump (low damped sine 88 Hz -> 34 Hz)
+    const thump = ctx.createOscillator();
+    const tg = ctx.createGain();
+    thump.type = "sine";
+    thump.frequency.setValueAtTime(88 * (1 + footJitter * 0.4), now);
+    thump.frequency.exponentialRampToValueAtTime(34, now + 0.095);
+    tg.gain.setValueAtTime(0.085 * vol, now);
+    tg.gain.exponentialRampToValueAtTime(0.0001, now + 0.105);
+    thump.connect(tg);
+    tg.connect(this.outNode());
+    thump.start(now);
+    thump.stop(now + 0.115);
+
+    // 2. Crisp grass-blade swish ("shhh-kshh"): upward-then-downward bandpass sweep across 2.4 kHz -> 3.9 kHz -> 1.8 kHz
+    const dur = 0.23 + Math.random() * 0.05;
+    const swish = ctx.createBufferSource();
+    swish.buffer = this._grassNoiseBuf;
+    swish.playbackRate.value = 0.94 + Math.random() * 0.14 + footJitter * 0.3;
+    const hp = ctx.createBiquadFilter();
+    hp.type = "highpass";
+    hp.frequency.setValueAtTime(950, now);
+    const bp = ctx.createBiquadFilter();
+    bp.type = "bandpass";
+    const baseF = 2550 * (1 + footJitter);
+    bp.frequency.setValueAtTime(baseF * 0.85, now);
+    bp.frequency.exponentialRampToValueAtTime(baseF * 1.48, now + dur * 0.38);
+    bp.frequency.exponentialRampToValueAtTime(baseF * 0.72, now + dur);
+    bp.Q.value = 1.15;
+    const sg = ctx.createGain();
+    sg.gain.setValueAtTime(0.0008, now);
+    sg.gain.linearRampToValueAtTime(0.115 * vol, now + 0.032);
+    sg.gain.setValueAtTime(0.088 * vol, now + dur * 0.48);
+    sg.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    swish.connect(hp);
+    hp.connect(bp);
+    bp.connect(sg);
+    sg.connect(this.outNode());
+    swish.start(now, Math.random() * 1.1, dur + 0.03);
+
+    // 3. Dry stalk / leaf brush shimmer (~6.2 kHz airy high shelf) slightly trailing the stride
+    const brush = ctx.createBufferSource();
+    brush.buffer = this._grassNoiseBuf;
+    const bhp = ctx.createBiquadFilter();
+    bhp.type = "bandpass";
+    bhp.frequency.setValueAtTime(5900 * (1 - footJitter * 0.6), now + 0.018);
+    bhp.Q.value = 1.7;
+    const bg = ctx.createGain();
+    bg.gain.setValueAtTime(0.0001, now);
+    bg.gain.linearRampToValueAtTime(0.052 * vol, now + 0.055);
+    bg.gain.exponentialRampToValueAtTime(0.0001, now + dur * 0.92);
+    brush.connect(bhp);
+    bhp.connect(bg);
+    bg.connect(this.outNode());
+    brush.start(now, Math.random() * 1.1, dur);
+  },
+  playWaterSplashFootstep(intensity = 1.0) {
+    if (masterAudioVolume <= 0.005) return;
+    const ctx = this.ensure();
+    if (!ctx) return;
+    if (ctx.state === "suspended") ctx.resume().catch(() => {});
+    const now = ctx.currentTime;
+    const sr = ctx.sampleRate;
+    if (!this._grassNoiseBuf || this._grassNoiseBuf.sampleRate !== sr) {
+      this.playGrassFootstep(0.01, true);
+    }
+    this._stepLeft = !this._stepLeft;
+    const pitchJit = (this._stepLeft ? 0.93 : 1.07) * (0.94 + Math.random() * 0.12);
+    const vol = clamp(intensity, 0.35, 1.35);
+
+    // 1. Hollow water-displacement plunge ("plup-bloop": fast upward cavity pitch chirp 155 Hz -> 410 Hz -> 195 Hz)
+    const bloop = ctx.createOscillator();
+    const bg0 = ctx.createGain();
+    bloop.type = "sine";
+    bloop.frequency.setValueAtTime(155 * pitchJit, now);
+    bloop.frequency.exponentialRampToValueAtTime(410 * pitchJit, now + 0.068);
+    bloop.frequency.exponentialRampToValueAtTime(195 * pitchJit, now + 0.14);
+    bg0.gain.setValueAtTime(0.001, now);
+    bg0.gain.linearRampToValueAtTime(0.115 * vol, now + 0.016);
+    bg0.gain.exponentialRampToValueAtTime(0.0001, now + 0.15);
+    bloop.connect(bg0);
+    bg0.connect(this.outNode());
+    bloop.start(now);
+    bloop.stop(now + 0.16);
+
+    // 2. Crisp shallow-surf slosh & swim stroke ("kshhh-splsh"): resonant watery bandpass sweep 780 Hz -> 2450 Hz -> 860 Hz
+    const dur = 0.30 + Math.random() * 0.07;
+    const slosh = ctx.createBufferSource();
+    slosh.buffer = this._grassNoiseBuf;
+    slosh.playbackRate.value = 0.88 + Math.random() * 0.18;
+    const bp = ctx.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.frequency.setValueAtTime(780 * pitchJit, now);
+    bp.frequency.exponentialRampToValueAtTime(2450 * pitchJit, now + 0.075);
+    bp.frequency.exponentialRampToValueAtTime(860 * pitchJit, now + dur);
+    bp.Q.value = 2.1;
+    const sg = ctx.createGain();
+    sg.gain.setValueAtTime(0.001, now);
+    sg.gain.linearRampToValueAtTime(0.145 * vol, now + 0.028);
+    sg.gain.setValueAtTime(0.095 * vol, now + 0.11);
+    sg.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    slosh.connect(bp);
+    bp.connect(sg);
+    sg.connect(this.outNode());
+    slosh.start(now, Math.random() * 0.9, dur + 0.03);
+
+    // 3. Sparkling droplet / foam trickle bursts (3 staggered high-Q micro-droplets trailing the splash)
+    for (let d = 0; d < 3; d++) {
+      const tOff = 0.045 + d * 0.052 + Math.random() * 0.028;
+      const drop = ctx.createOscillator();
+      const dg = ctx.createGain();
+      const df = (1150 + Math.random() * 1450) * pitchJit;
+      drop.type = "sine";
+      drop.frequency.setValueAtTime(df * 0.78, now + tOff);
+      drop.frequency.exponentialRampToValueAtTime(df * 1.42, now + tOff + 0.036);
+      dg.gain.setValueAtTime(0.0001, now + tOff);
+      dg.gain.linearRampToValueAtTime((0.038 - d * 0.008) * vol, now + tOff + 0.008);
+      dg.gain.exponentialRampToValueAtTime(0.0001, now + tOff + 0.044);
+      drop.connect(dg);
+      dg.connect(this.outNode());
+      drop.start(now + tOff);
+      drop.stop(now + tOff + 0.05);
+    }
+  },
+  playNuclearMeltdownDetonation() {
+    if (masterAudioVolume <= 0.005) return;
+    const ctx = this.ensure();
+    if (!ctx) return;
+    if (ctx.state === "suspended") ctx.resume().catch(() => {});
+    const now = ctx.currentTime;
+    const sr = ctx.sampleRate;
+
+    // 1. Blinding Cherenkov criticality crack + sub-seismic 118 Hz -> 16 Hz tectonic shockwave over 4.4 s
+    const sub = ctx.createOscillator();
+    const sg = ctx.createGain();
+    sub.type = "sine";
+    sub.frequency.setValueAtTime(118, now);
+    sub.frequency.exponentialRampToValueAtTime(28, now + 0.85);
+    sub.frequency.exponentialRampToValueAtTime(16, now + 4.2);
+    sg.gain.setValueAtTime(0.42, now);
+    sg.gain.exponentialRampToValueAtTime(0.18, now + 1.1);
+    sg.gain.exponentialRampToValueAtTime(0.0001, now + 4.4);
+    sub.connect(sg);
+    sg.connect(this.outNode());
+    sub.start(now);
+    sub.stop(now + 4.45);
+
+    // 2. Massive rolling fireball roar (4.2 s shaped brown/pink noise through sweeping lowpass)
+    const rLen = Math.floor(sr * 4.2);
+    const rBuf = ctx.createBuffer(1, rLen, sr);
+    const rd = rBuf.getChannelData(0);
+    let st = 0;
+    for (let i = 0; i < rLen; i++) {
+      const w = Math.random() * 2 - 1;
+      st = st * 0.86 + w * 0.14;
+      const env = Math.min(1, i / (sr * 0.04)) * Math.exp(-i / (sr * 1.45));
+      rd[i] = clamp((st * 2.1 + w * 0.35) * env, -1, 1);
+    }
+    const roar = ctx.createBufferSource();
+    roar.buffer = rBuf;
+    const rlp = ctx.createBiquadFilter();
+    rlp.type = "lowpass";
+    rlp.frequency.setValueAtTime(1650, now);
+    rlp.frequency.exponentialRampToValueAtTime(240, now + 1.6);
+    rlp.frequency.exponentialRampToValueAtTime(75, now + 4.1);
+    const rg = ctx.createGain();
+    rg.gain.setValueAtTime(0.32, now);
+    rg.gain.exponentialRampToValueAtTime(0.0001, now + 4.15);
+    roar.connect(rlp);
+    rlp.connect(rg);
+    rg.connect(this.outNode());
+    roar.start(now);
+
+    // 3. Eerie reactor containment klaxon wail + frantic Geiger-Müller counter clicks trailing the fallout cloud
+    const siren = ctx.createOscillator();
+    const sirG = ctx.createGain();
+    siren.type = "sawtooth";
+    siren.frequency.setValueAtTime(620, now + 0.25);
+    siren.frequency.linearRampToValueAtTime(940, now + 1.05);
+    siren.frequency.linearRampToValueAtTime(540, now + 1.95);
+    siren.frequency.linearRampToValueAtTime(880, now + 2.75);
+    siren.frequency.linearRampToValueAtTime(420, now + 3.6);
+    const sirLp = ctx.createBiquadFilter();
+    sirLp.type = "bandpass";
+    sirLp.frequency.value = 780;
+    sirLp.Q.value = 2.6;
+    sirG.gain.setValueAtTime(0.0001, now);
+    sirG.gain.linearRampToValueAtTime(0.055, now + 0.45);
+    sirG.gain.exponentialRampToValueAtTime(0.0001, now + 3.7);
+    siren.connect(sirLp);
+    sirLp.connect(sirG);
+    sirG.connect(this.outNode());
+    siren.start(now + 0.22);
+    siren.stop(now + 3.75);
+
+    // 26 Poisson-spaced crisp Geiger counter clicks across 0.35s..4.0s
+    for (let c = 0; c < 26; c++) {
+      const ct = now + 0.35 + (c / 26) * 3.4 + (Math.random() - 0.5) * 0.11;
+      const ck = ctx.createOscillator();
+      const cg = ctx.createGain();
+      ck.type = "square";
+      ck.frequency.setValueAtTime(2400 + Math.random() * 1800, ct);
+      cg.gain.setValueAtTime(0.048 * (1 - c / 34), ct);
+      cg.gain.exponentialRampToValueAtTime(0.0001, ct + 0.009);
+      ck.connect(cg);
+      cg.connect(this.outNode());
+      ck.start(ct);
+      ck.stop(ct + 0.011);
+    }
+  },
 };
+window._htPlayGrassFootstep = (intensity = 1.0, onConcrete = false) => htAudio.playGrassFootstep(intensity, onConcrete);
+window._htPlayWaterSplashFootstep = (intensity = 1.0) => htAudio.playWaterSplashFootstep(intensity);
+window._htPlayNuclearMeltdownDetonation = () => htAudio.playNuclearMeltdownDetonation();
 
 function uploadCurrentHeightsToSelWebGL() {
   if (!selGpuEngine || !hmProgressiveMesher) return;
@@ -6033,16 +6360,19 @@ function ensureHeightMap3DRoomMounted() {
   const hmTerrainMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.90, metalness: 0.06, flatShading: false });
   const hmNearBiomeUniform = { value: 3.0 };
   const hmTerrainSeaUniform = { value: -8.5 + htWaterOffsetTotal() };
+  const hmTerrainTimeUniform = { value: 0.0 };
   const hmTerrainShallowUniform = { value: new THREE.Vector3(...((HT_BIOME_STYLES[htTerrainParams.biome] || HT_BIOME_STYLES.volcanic).shallowCol)) };
   const hmTerrainDeepUniform = { value: new THREE.Vector3(...((HT_BIOME_STYLES[htTerrainParams.biome] || HT_BIOME_STYLES.volcanic).deepCol)) };
   hmTerrainMat.userData.htNearBiome = hmNearBiomeUniform;
   hmTerrainMat.userData.htSeaLevel = hmTerrainSeaUniform;
+  hmTerrainMat.userData.htSeaTime = hmTerrainTimeUniform;
   hmTerrainMat.userData.htShallowCol = hmTerrainShallowUniform;
   hmTerrainMat.userData.htDeepCol = hmTerrainDeepUniform;
   if (!renderer.isHeadlessStub) {
     hmTerrainMat.onBeforeCompile = (sh) => {
       sh.uniforms.uHtNearBiome = hmNearBiomeUniform;
       sh.uniforms.uHtSeaLevel = hmTerrainSeaUniform;
+      sh.uniforms.uHtSeaTime = hmTerrainTimeUniform;
       sh.uniforms.uHtShallowCol = hmTerrainShallowUniform;
       sh.uniforms.uHtDeepCol = hmTerrainDeepUniform;
       sh.vertexShader = "varying vec3 vHtWPos;\nvarying vec3 vHtWNrm;\n" + sh.vertexShader.replace(
@@ -6053,6 +6383,7 @@ function ensureHeightMap3DRoomMounted() {
       );
       sh.fragmentShader = `uniform float uHtNearBiome;
 uniform float uHtSeaLevel;
+uniform float uHtSeaTime;
 uniform vec3 uHtShallowCol;
 uniform vec3 uHtDeepCol;
 varying vec3 vHtWPos;
@@ -6144,16 +6475,22 @@ float htTrDetailH(vec2 wp, float slope, float biome, float wMed, float wFine, fl
           vec3 htTint = mix(vec3(0.94, 0.96, 1.03), vec3(1.05, 1.01, 0.94), clamp(0.5 + htDetH * 1.4, 0.0, 1.0));
           diffuseColor.rgb *= htTint * clamp(1.0 + htDetH * (0.30 + 0.18 * htNearMicro), 0.68, 1.36);
         }
-        // Wet shoreline swash band + underwater seabed absorption when terrain dips near/below live sea level
+        // Wet shoreline swash band + real submerged seabed caustics & Beer-Lambert absorption visible through the translucent water alpha!
         float htSubDepth = uHtSeaLevel - vHtWPos.y;
         float htWetBand = smoothstep(-0.75, 0.12, htSubDepth);
         if (htWetBand > 0.001) {
-          diffuseColor.rgb *= mix(1.0, 0.56, htWetBand);
+          diffuseColor.rgb *= mix(1.0, 0.58, htWetBand);
           if (htSubDepth > 0.0) {
-            vec3 htAbsorb = exp(-vec3(0.36, 0.11, 0.07) * min(htSubDepth, 24.0));
-            float htBedDepthM = smoothstep(0.0, 16.0, htSubDepth);
+            // Animated dual-lattice underwater sun caustics dancing directly on the real 3D seabed triangles!
+            vec2 cUvA = vHtWPos.xz * 0.34 + vec2(uHtSeaTime * 0.21, -uHtSeaTime * 0.15);
+            vec2 cUvB = mat2(0.8, -0.6, 0.6, 0.8) * (vHtWPos.xz * 0.39) + vec2(-uHtSeaTime * 0.17, uHtSeaTime * 0.19);
+            float cNet = 1.0 - abs(htTrNoise(cUvA) + htTrNoise(cUvB) - 1.0);
+            float cGlow = pow(clamp(cNet, 0.0, 1.0), 3.6) * (1.0 - smoothstep(0.3, 12.0, htSubDepth));
+            diffuseColor.rgb += mix(uHtShallowCol, vec3(0.95, 0.98, 1.0), 0.55) * cGlow * 0.52;
+            vec3 htAbsorb = exp(-vec3(0.34, 0.10, 0.065) * min(htSubDepth, 26.0));
+            float htBedDepthM = smoothstep(0.0, 18.0, htSubDepth);
             vec3 htWaterVeil = mix(uHtShallowCol, uHtDeepCol, htBedDepthM);
-            diffuseColor.rgb = mix(diffuseColor.rgb * htAbsorb, htWaterVeil, clamp(1.0 - exp(-htSubDepth * 0.22), 0.0, 0.92));
+            diffuseColor.rgb = mix(diffuseColor.rgb * htAbsorb, htWaterVeil, clamp(1.0 - exp(-htSubDepth * 0.16), 0.0, 0.90));
           }
         }`)
         .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>
@@ -6174,7 +6511,7 @@ float htTrDetailH(vec2 wp, float slope, float biome, float wMed, float wFine, fl
           normal = normalize(mix(normal, normalize((viewMatrix * vec4(wN, 0.0)).xyz), clamp(htNearMed * 0.94, 0.0, 0.96)));
         }`);
     };
-    hmTerrainMat.customProgramCacheKey = () => "ht-terrain-nearfield-v2";
+    hmTerrainMat.customProgramCacheKey = () => "ht-terrain-nearfield-v3";
   }
   hmTerrainMesh = new THREE.Mesh(
     new THREE.BufferGeometry(),
@@ -6198,6 +6535,7 @@ float htTrDetailH(vec2 wp, float slope, float biome, float wMed, float wFine, fl
       if (prevGeo && prevGeo !== hmTerrainMesh.geometry) {
         try { prevGeo.dispose(); } catch {}
       }
+      htResnapFloraToDrawnGround();
       window._htProgressiveMeshState = {
         activeGridN: bufs.gridN,
         rungIdx: bufs.rungIdx,
@@ -6914,11 +7252,11 @@ float htTrDetailH(vec2 wp, float slope, float biome, float wMed, float wFine, fl
     st.surfUniforms.u_bed.value = st.bedTex[next];
     htSweUpdateDt(st);
   };
-  // Called where the rules' resolved missile impacts are animated (main arc end, salvo warheads not intercepted).
+  // Called where the rules' resolved missile impacts and reactor meltdowns are animated (main arc end, salvo warheads not intercepted, board.last_meltdown).
   // An impact in water, or on land with water within its radius, displaces the wet cells (zero net volume) and
   // seeds foam there. Amplitude and radius are VISUAL CHOICES per event type (the rules' craters are 3-16 m,
-  // below one 13 m cell), not a yield model: main missile A = -6 m, R = 60 m; salvo warhead A = -3.5 m, R = 38 m.
-  const HT_SWE_IMPACT = { main: [-6.0, 60.0], salvo: [-3.5, 38.0] };
+  // below one 13 m cell), not a yield model: main missile A = -6 m, R = 60 m; salvo warhead A = -3.5 m, R = 38 m; meltdown A = -11 m, R = 96 m.
+  const HT_SWE_IMPACT = { main: [-6.0, 60.0], salvo: [-3.5, 38.0], meltdown: [-11.0, 96.0] };
   window.htSweImpact = (x, z, kind = "main") => {
     if (!htUseOceanSwe || !hmOceanSweState || hmOceanSweState.paused) return false;
     const st = hmOceanSweState;
@@ -7263,7 +7601,7 @@ float htTrDetailH(vec2 wp, float slope, float biome, float wMed, float wFine, fl
       }
   `;
   const oceanMat = new THREE.ShaderMaterial({
-    transparent: false,
+    transparent: true,
     depthWrite: true,
     depthTest: true,
     side: THREE.DoubleSide,
@@ -7504,12 +7842,13 @@ float htTrDetailH(vec2 wp, float slope, float biome, float wMed, float wFine, fl
         // Subtle sunlit/moonlit current ripple sheen so ripples pop even at night or away from direct sun glare
         float rippleHighlight = smoothstep(0.52, 0.92, nCoarse.x) * smoothstep(0.12, 1.1, sp) * coarseAtten;
         col += mix(u_shallowCol, vec3(0.55, 0.80, 0.92), 0.55) * rippleHighlight * 0.24;
-        // Suppress sky-mirror washout in thin coastal shallows (< 2.5 m) so the underwater colour transition pops from first-person beaches
-        float shallowClear = mix(0.42, 1.0, smoothstep(0.25, 3.8, smoothDepth));
-        col = mix(col, u_skyReflect, clamp(fresnel * 0.68 * shallowClear, 0.0, 0.72));
+        // Cut harsh mirror gloss in coastal shallows (< 6 m) and add real alpha translucency so the 3D seabed shows right through the water!
+        float shallowClear = mix(0.22, 1.0, smoothstep(0.35, 6.5, smoothDepth));
+        col = mix(col, u_skyReflect, clamp(fresnel * 0.44 * shallowClear, 0.0, 0.56));
         vec3 sunDir = u_sunDir;
-        float spec = pow(max(0.0, dot(reflect(-sunDir, nrm), viewDir)), 36.0);
-        col += u_sunCol * spec * 0.68 * gradAtten;
+        // Tight, crisp sun glint instead of wide plastic gloss sheet
+        float spec = pow(max(0.0, dot(reflect(-sunDir, nrm), viewDir)), 76.0);
+        col += u_sunCol * spec * 0.36 * gradAtten * mix(0.35, 1.0, shallowClear);
         // Foam texture: the same flow-mapped noise, carried along the flow (streaks follow the current).
         // Isotropic, flow-advected noise (2 octaves). It used to be sampled in a frame rotated by the local flow
         // direction; with world coordinates of ~1 km that lever arm turned small changes of direction into wild
@@ -7537,7 +7876,8 @@ float htTrDetailH(vec2 wp, float slope, float biome, float wMed, float wFine, fl
         float fT = clamp(foamTracer, 0.0, 1.0);
         float edge0 = 0.66 - 0.46 * fT;
         float flowFoam = smoothstep(edge0 - 0.12 - aa, edge0 + 0.20 + aa, streak) * smoothstep(0.02, 0.34, fT) * (0.46 + 0.34 * streak);
-        col = mix(col, vec3(0.90, 0.95, 0.99), clamp(shoreFoam + crestFoam + streamRippleFoam + flowFoam, 0.0, 0.90));
+        float foamMask = clamp(shoreFoam + crestFoam + streamRippleFoam + flowFoam, 0.0, 0.90);
+        col = mix(col, vec3(0.90, 0.95, 0.99), foamMask);
         if (u_sweDebug > 0.5) {
           if (u_sweDebug < 1.5) {
             // speed of the velocity field (red, 0..3 m/s) everywhere; solver surface above/below the mean level.
@@ -7553,7 +7893,17 @@ float htTrDetailH(vec2 wp, float slope, float biome, float wMed, float wFine, fl
         }
         float distFog = 1.0 - exp(-pow(dist * 0.000085, 2.0));
         col = mix(col, u_skyReflect * 0.82, clamp(distFog, 0.0, 0.80));
-        gl_FragColor = vec4(col, 1.0);
+        // Real depth-varying alpha channel: crystal-clear translucent water at the shoreline (alpha 0.14 -> 0.55 across 0..3 m)
+        // darkening smoothly to deep ocean opacity (0.98) offshore, with foam & distant horizon remaining opaque!
+        float rawDepth = max(0.0, waveH - landH);
+        float waterAlpha = clamp(
+          0.14 + 0.50 * smoothstep(0.0, 2.6, rawDepth) + 0.34 * smoothstep(2.0, 14.0, smoothDepth)
+          + foamMask * 0.55 + fresnel * 0.22 * shallowClear + distFog * 0.85,
+          0.14,
+          0.985
+        );
+        if (boxR > 1640.0 || u_sweDebug > 0.5) waterAlpha = 1.0;
+        gl_FragColor = vec4(col, waterAlpha);
       }
     `,
   });
@@ -8561,6 +8911,85 @@ function ensureHairTriggerPowerGroup() {
   return htPowerGroup;
 }
 
+let htLastMeltdownSig = "";
+const htMeltdownFxList = [];
+function triggerNuclearReactorMeltdownExplosion(x, y, z) {
+  if (!hmRoomGroup) return;
+  const gy = Number.isFinite(y) ? y : htDrawnGroundY(x, z);
+  const root = new THREE.Group();
+  root.position.set(x, gy, z);
+
+  // 1. Blinding Cherenkov blue-cyan core criticality flash sphere
+  const cherenkov = new THREE.Mesh(
+    new THREE.SphereGeometry(7.5, 24, 18),
+    new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 1.0, blending: THREE.AdditiveBlending, depthWrite: false })
+  );
+  cherenkov.position.y = 5.0;
+
+  // 2. Supersonic Mach-stem ground & Wilson condensation shockwave rings
+  const ringMat1 = new THREE.MeshBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.92, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false });
+  const shockRing = new THREE.Mesh(new THREE.RingGeometry(4.0, 9.5, 48), ringMat1);
+  shockRing.rotation.x = -Math.PI / 2;
+  shockRing.position.y = 1.4;
+
+  const wilsonMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.65, side: THREE.DoubleSide, depthWrite: false });
+  const wilsonRing = new THREE.Mesh(new THREE.TorusGeometry(14.0, 2.4, 12, 40), wilsonMat);
+  wilsonRing.rotation.x = Math.PI / 2;
+  wilsonRing.position.y = 32.0;
+
+  // 3. Towering Mushroom Cloud: glowing stem column + toroidal rolling fireball cap + dark radioactive ash crown
+  const stemMat = new THREE.MeshStandardMaterial({
+    color: 0x27272a, emissive: 0xea580c, emissiveIntensity: 2.2, roughness: 0.88, transparent: true, opacity: 0.94,
+  });
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(7.5, 14.5, 48.0, 18, 1, false), stemMat);
+  stem.position.y = 22.0;
+
+  const capCoreMat = new THREE.MeshStandardMaterial({
+    color: 0xfef08a, emissive: 0xf97316, emissiveIntensity: 3.1, roughness: 0.55, transparent: true, opacity: 0.96,
+  });
+  const capCore = new THREE.Mesh(new THREE.SphereGeometry(18.0, 24, 18), capCoreMat);
+  capCore.scale.set(1.35, 0.78, 1.35);
+  capCore.position.y = 46.0;
+
+  const torusMat = new THREE.MeshStandardMaterial({
+    color: 0x18181b, emissive: 0xdc2626, emissiveIntensity: 1.65, roughness: 0.92, transparent: true, opacity: 0.92,
+  });
+  const capTorus = new THREE.Mesh(new THREE.TorusGeometry(17.5, 8.2, 16, 32), torusMat);
+  capTorus.rotation.x = Math.PI / 2;
+  capTorus.position.y = 45.0;
+
+  // 4. Point light casting eerie Cherenkov-to-amber fallout illumination across the island valley
+  const light = new THREE.PointLight(0x38bdf8, 18.0, 620.0, 1.35);
+  light.position.y = 36.0;
+
+  // 5. 18 ballistic glowing corium / graphite embers hurled outward from the breached containment dome
+  const embers = [];
+  const embGeo = new THREE.DodecahedronGeometry(1.15, 0);
+  const embMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending });
+  for (let i = 0; i < 18; i++) {
+    const ang = (i / 18) * Math.PI * 2 + Math.random() * 0.3;
+    const spd = 22 + Math.random() * 38;
+    const vy = 32 + Math.random() * 44;
+    const m = new THREE.Mesh(embGeo, embMat);
+    m.position.set(0, 6, 0);
+    root.add(m);
+    embers.push({ mesh: m, vx: Math.cos(ang) * spd, vy, vz: Math.sin(ang) * spd });
+  }
+
+  root.add(cherenkov, shockRing, wilsonRing, stem, capCore, capTorus, light);
+  hmRoomGroup.add(root);
+  htMeltdownFxList.push({
+    root, cherenkov, shockRing, wilsonRing, stem, stemMat, capCore, capCoreMat, capTorus, torusMat, embMat, light, embers,
+    age: 0, duration: 9.5,
+  });
+
+  hmCamShake = Math.max(hmCamShake || 0, 5.2);
+  if (renderer) renderer.toneMappingExposure = 3.45;
+  htAudio.playNuclearMeltdownDetonation();
+  if (typeof window.htSweImpact === "function") window.htSweImpact(x, z, "meltdown");
+}
+window.triggerNuclearReactorMeltdownExplosion = triggerNuclearReactorMeltdownExplosion;
+
 function syncHairTriggerPowerStructures(board) {
   const grp = ensureHairTriggerPowerGroup();
   const sites = board && board.power_sites;
@@ -8653,6 +9082,21 @@ function syncHairTriggerPowerStructures(board) {
     tb.ruin.visible = tState === "ruin";
   }
   const melt = board.last_meltdown;
+  if (melt && Number.isFinite(Number(melt.x)) && Number.isFinite(Number(melt.z))) {
+    const mSig = `${melt.side}:${melt.slot}:${melt.round}:${melt.x}:${melt.z}`;
+    if (htLastMeltdownSig && mSig !== htLastMeltdownSig) {
+      triggerNuclearReactorMeltdownExplosion(Number(melt.x), Number(melt.y), Number(melt.z));
+    } else if (!htLastMeltdownSig && Number(board.round ?? 0) >= Number(melt.round ?? -1) && Number(board.round ?? 0) - Number(melt.round ?? 0) <= 1) {
+      // Trigger on the round the meltdown freshly happens!
+      htLastMeltdownSig = mSig;
+      if (String(board.last_action_kind || "") === "reactor_meltdown") {
+        triggerNuclearReactorMeltdownExplosion(Number(melt.x), Number(melt.y), Number(melt.z));
+      }
+    }
+    htLastMeltdownSig = mSig;
+  } else if (!melt && Number(board.round ?? 0) <= 1) {
+    htLastMeltdownSig = "";
+  }
   for (const rc of htPowerState.reactors) {
     const slots = board[rc.side === "west" ? "twin_reactor_slots" : "lily_reactor_slots"];
     const sl = Array.isArray(slots) ? slots[rc.idx] : null;
@@ -8706,6 +9150,75 @@ function animateHairTriggerPowerStructures(t, dt) {
       p.mesh.position.set(top.x + wx * a * 9.0, hy, top.z + wz * a * 9.0);
       p.mesh.scale.setScalar(0.9 + a * 2.4);
       p.mesh.material.opacity = 0.55 * (1 - a) * Math.min(1, a * 6.0);
+    }
+  }
+  // Animate active Nuclear Reactor Meltdown Mushroom Clouds (Cherenkov criticality flash -> rising 160m fireball column -> fallout ash)
+  for (let i = htMeltdownFxList.length - 1; i >= 0; i--) {
+    const fx = htMeltdownFxList[i];
+    fx.age += dt;
+    const u = fx.age / fx.duration;
+    if (u >= 1.0) {
+      if (fx.root.parent) fx.root.parent.remove(fx.root);
+      htMeltdownFxList.splice(i, 1);
+      continue;
+    }
+    // Phase 1 (0..0.14): blinding blue-white Cherenkov flash expanding rapidly then collapsing into thermal fireball
+    const flashU = clamp(fx.age / 1.15, 0, 1);
+    fx.cherenkov.visible = flashU < 1.0;
+    fx.cherenkov.scale.setScalar(1.0 + flashU * 7.8);
+    fx.cherenkov.material.opacity = Math.pow(1.0 - flashU, 1.8);
+
+    // Supersonic ground shockwave ring (expands out to ~240 m radius) + elevated Wilson condensation ring
+    const ringU = clamp(fx.age / 2.6, 0, 1);
+    fx.shockRing.visible = ringU < 1.0;
+    fx.shockRing.scale.setScalar(1.0 + ringU * 26.0);
+    fx.shockRing.material.opacity = 0.92 * Math.pow(1.0 - ringU, 1.5);
+
+    const wilU = clamp((fx.age - 0.12) / 2.2, 0, 1);
+    fx.wilsonRing.visible = fx.age >= 0.12 && wilU < 1.0;
+    fx.wilsonRing.scale.setScalar(0.5 + wilU * 6.2);
+    fx.wilsonRing.position.y = 28.0 + wilU * 48.0;
+    fx.wilsonRing.material.opacity = 0.68 * (1.0 - wilU);
+
+    // Rising mushroom stem + buoyant vortex cap climbing to ~145 m and drifting slightly with the live SEL wind!
+    const rise = 1.0 - Math.pow(1.0 - u, 2.4);
+    const capY = 18.0 + rise * 128.0;
+    const driftX = w0 * fx.age * 1.15, driftZ = wz0 * fx.age * 1.15;
+    fx.stem.position.set(driftX * 0.45, capY * 0.48, driftZ * 0.45);
+    fx.stem.scale.set(0.75 + rise * 1.35, Math.max(0.25, capY / 48.0), 0.75 + rise * 1.35);
+    const fadeTail = 1.0 - smoothstep(0.62, 1.0, u);
+    fx.stemMat.opacity = 0.92 * fadeTail;
+    fx.stemMat.emissiveIntensity = 2.4 * Math.pow(1.0 - u, 1.5);
+
+    const capGrow = 0.55 + rise * 2.15;
+    fx.capCore.position.set(driftX, capY, driftZ);
+    fx.capCore.scale.set(capGrow * 1.35, capGrow * 0.82, capGrow * 1.35);
+    fx.capCoreMat.emissive.setHex(fx.age < 0.55 ? 0x38bdf8 : 0xf97316);
+    fx.capCoreMat.emissiveIntensity = (fx.age < 0.55 ? 4.2 : 3.1) * Math.pow(1.0 - u, 1.25);
+    fx.capCoreMat.opacity = 0.95 * fadeTail;
+
+    fx.capTorus.position.set(driftX, capY - 3.5, driftZ);
+    fx.capTorus.scale.setScalar(capGrow * 1.18);
+    fx.capTorus.rotation.z = fx.age * 0.45;
+    fx.torusMat.emissiveIntensity = 1.8 * Math.pow(1.0 - u, 1.4);
+    fx.torusMat.opacity = 0.92 * fadeTail;
+
+    // Light shifts from Cherenkov cyan (0x38bdf8) to deep nuclear orange (0xf97316) and decays smoothly
+    fx.light.color.setHex(fx.age < 0.65 ? 0x38bdf8 : 0xf97316);
+    fx.light.position.set(driftX, capY, driftZ);
+    fx.light.intensity = (fx.age < 0.65 ? 24.0 : 14.0) * Math.pow(1.0 - u, 1.6);
+
+    // Ballistic glowing corium fragments arcing under gravity
+    fx.embMat.color.setHex(fx.age < 0.8 ? 0x7dd3fc : 0xfb923c);
+    fx.embMat.opacity = clamp(1.0 - fx.age / 3.8, 0, 0.95);
+    for (const em of fx.embers) {
+      if (fx.age > 3.8) { em.mesh.visible = false; continue; }
+      em.vy -= 9.81 * dt;
+      em.mesh.position.x += em.vx * dt;
+      em.mesh.position.y = Math.max(0.4, em.mesh.position.y + em.vy * dt);
+      em.mesh.position.z += em.vz * dt;
+      em.mesh.rotation.x += dt * 3.5;
+      em.mesh.rotation.y += dt * 2.7;
     }
   }
 }
@@ -12019,7 +12532,10 @@ function claimBrowserVoice() {
 }
 function unlockVoice() {
   if (ytOverlay) ytOverlay.classList.add("hidden");
-  if (voiceUnlocked) return;
+  if (voiceUnlocked) {
+    if (htAudio.ctx && htAudio.ctx.state === "suspended") htAudio.ctx.resume().catch(() => {});
+    return;
+  }
   voiceUnlocked = true;
   localStorage.setItem("kaldera-voice", "on");
   try {
@@ -12030,6 +12546,7 @@ function unlockVoice() {
     }
   } catch {}
   ensureAudioCtx();   // gesture context — WebAudio unlocked alongside
+  try { const hc = htAudio.ensure(); if (hc && hc.state === "suspended") hc.resume().catch(() => {}); } catch {}
   claimBrowserVoice();
   if (!localTtsAvailable) initKokoro();
 }
@@ -13610,6 +14127,35 @@ function setWorkspaceView(view) {
     nurbsTerrainChk.checked = htUseNurbsTerrain;
     nurbsTerrainChk.addEventListener("change", () => { window.htSetNurbsTerrain(nurbsTerrainChk.checked); });
   }
+  const realtimeRtsChk = document.getElementById("ht-realtime-rts-chk");
+  const realtimePillBtn = document.getElementById("ht-realtime-pill-btn");
+  let htRealtimeRts = (() => { try { return localStorage.getItem("ht_realtime_rts") === "1"; } catch { return false; } })();
+  const syncRealtimeUi = (on) => {
+    htRealtimeRts = Boolean(on);
+    if (realtimeRtsChk) realtimeRtsChk.checked = htRealtimeRts;
+    if (realtimePillBtn) {
+      realtimePillBtn.textContent = htRealtimeRts ? "⚡ RTS" : "♟️ Turn";
+      realtimePillBtn.style.background = htRealtimeRts ? "rgba(255,255,255,.16)" : "";
+      realtimePillBtn.style.borderColor = htRealtimeRts ? "rgba(255,255,255,.45)" : "";
+      realtimePillBtn.style.color = htRealtimeRts ? "#ffffff" : "#d4d4d8";
+    }
+  };
+  syncRealtimeUi(htRealtimeRts);
+  window.htSetRealtimeRts = async (on) => {
+    syncRealtimeUi(on);
+    try { localStorage.setItem("ht_realtime_rts", htRealtimeRts ? "1" : "0"); } catch {}
+    try {
+      const r = await fetch("/game/action", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "set_realtime", game: currentMode, realtime: htRealtimeRts }),
+      });
+      if (r.ok) renderGame(await r.json());
+    } catch {}
+    return htRealtimeRts;
+  };
+  realtimeRtsChk?.addEventListener("change", () => { void window.htSetRealtimeRts(realtimeRtsChk.checked); });
+  realtimePillBtn?.addEventListener("click", (ev) => { ev.stopPropagation(); void window.htSetRealtimeRts(!htRealtimeRts); });
   const buildingTexChk = document.getElementById("ht-building-tex-chk");
   if (buildingTexChk) {
     buildingTexChk.checked = htUseBuildingTextures;
@@ -13763,6 +14309,20 @@ function setWorkspaceView(view) {
 
   let htHumanDueSide = null;
   let htHumanSubmitting = false;
+  let htRealtimeCooldownTimer = null;
+  let htRealtimeCooldownUntilMs = 0;
+  humanSideLbl?.addEventListener("click", async () => {
+    if (!htRealtimeRts || !htSideLabels?.hotSeat) return;
+    const nextSide = htHumanDueSide === "east" ? "west" : "east";
+    try {
+      const r = await fetch("/game/action", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "set_realtime", game: currentMode, realtime: true, activeHumanSide: nextSide }),
+      });
+      if (r.ok) renderGame(await r.json());
+    } catch {}
+  });
   const submitHumanOrder = async (orderText) => {
     const txt = String(orderText || "").trim();
     const side = htHumanDueSide;
@@ -13823,11 +14383,12 @@ function setWorkspaceView(view) {
     if (!b) return { x: base.x, y: evalHairTriggerMeters(base.x, base.z) + 0.8, z: base.z, idx: 0 };
     const silos = Array.isArray(b[`${me}_silos`]) ? b[`${me}_silos`] : [{ state: "online", fired: -99 }];
     const curRound = Number(b.round ?? 0);
+    const rtMode = Boolean(b.realtime_enabled);
     let bestIdx = -1, bestFired = 1e9;
     for (let i = 0; i < silos.length; i++) {
       const sl = silos[i];
-      if (sl && sl.state === "online" && Number(sl.fired ?? -99) !== curRound) {
-        const f = Number(sl.fired ?? -99);
+      if (sl && sl.state === "online" && (rtMode || Number(sl.fired ?? -99) !== curRound)) {
+        const f = rtMode ? Number(sl.fired_at_ms ?? -1e12) : Number(sl.fired ?? -99);
         if (f < bestFired) { bestFired = f; bestIdx = i; }
       }
     }
@@ -14024,21 +14585,38 @@ function setWorkspaceView(view) {
     }
     const L = htSideLabels;
     const anyHuman = Boolean(L.west.isHuman || L.east.isHuman);
+    if (typeof b.realtime_enabled === "boolean") syncRealtimeUi(b.realtime_enabled);
     const due = b.awaiting_human_side === "east" || b.awaiting_human_side === "west"
       ? b.awaiting_human_side
       : (b.awaiting_human_partner ? "west" : null);
     htHumanDueSide = due;
+    const rtCdMs = htRealtimeRts && due
+      ? Number(due === "east" ? (b.realtime_east_cd_ms ?? 0) : (b.realtime_west_cd_ms ?? 0))
+      : 0;
+    const onRtCooldown = htRealtimeRts && rtCdMs > 80;
+    if (htRealtimeCooldownTimer) { clearTimeout(htRealtimeCooldownTimer); htRealtimeCooldownTimer = null; }
+    if (onRtCooldown) {
+      htRealtimeCooldownUntilMs = performance.now() + rtCdMs;
+      htRealtimeCooldownTimer = setTimeout(() => {
+        fetch("/game/state").then((r) => r.ok ? r.json() : null).then((s) => { if (s) renderGame(s); }).catch(() => {});
+      }, rtCdMs + 60);
+    }
     if (humanBar) {
       humanBar.style.display = anyHuman ? "flex" : "none";
-      humanBar.style.borderColor = due ? "rgba(255,255,255,.32)" : "rgba(255,255,255,.14)";
+      humanBar.style.borderColor = (due && !onRtCooldown) ? "rgba(255,255,255,.32)" : "rgba(255,255,255,.14)";
     }
     if (humanSideLbl) {
       const sideWord = due === "east" ? "EAST" : "WEST";
       if (due) {
-        humanSideLbl.textContent = L.hotSeat
-          ? `🔁 ${sideWord} TURN:`
-          : `👤 ${sideWord} ORDER:`;
-        humanSideLbl.style.color = "#ffffff";
+        if (onRtCooldown) {
+          humanSideLbl.textContent = `⏳ ${sideWord} ${(rtCdMs / 1000).toFixed(1)}s:`;
+          humanSideLbl.style.color = "#a1a1aa";
+        } else {
+          humanSideLbl.textContent = htRealtimeRts
+            ? (L.hotSeat ? `⚡ ${sideWord} [⇄]:` : `⚡ ${sideWord} LIVE:`)
+            : (L.hotSeat ? `🔁 ${sideWord} TURN:` : `👤 ${sideWord} ORDER:`);
+          humanSideLbl.style.color = "#ffffff";
+        }
       } else {
         const pending = st.currentSide === "east" || st.currentSide === "west" ? st.currentSide : null;
         humanSideLbl.textContent = st.done && !pending
@@ -14047,12 +14625,15 @@ function setWorkspaceView(view) {
         humanSideLbl.style.color = "#a1a1aa";
       }
     }
+    const canActNow = Boolean(due && !onRtCooldown && !st.done);
     for (const el of [humanInp, humanSend, aimFireBtn, aimSalvoBtn, ...document.querySelectorAll(".ht-hcmd-btn")]) {
-      if (el) el.disabled = !due;
+      if (el) el.disabled = !canActNow;
     }
     if (!due && htManualAim.active) stopManualAim();
     if (humanInp) {
-      humanInp.placeholder = due ? `Type Red Hotline message or ${due === "east" ? "East" : "West"} order…` : "Waiting…";
+      humanInp.placeholder = canActNow
+        ? `Type Red Hotline message or ${due === "east" ? "East" : "West"} order…`
+        : (onRtCooldown ? `Command link cooling down (${(rtCdMs / 1000).toFixed(1)}s)…` : "Waiting…");
     }
     const cmp = b.twin_comparison;
     if (diffPill && cmp) {
@@ -16665,6 +17246,7 @@ addEventListener("keydown", (e) => {
   if (tag === "input" || tag === "textarea" || tag === "select") return;
   const k = htWalkKeyFromEvent(e);
   if (hmRoomVisible) {
+    unlockVoice();
     if (k === "c" && htDroneFpvEnabled) htDroneLookRecenter();
     if (["w", "a", "s", "d", "q", "e", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(k)) {
       if (k.startsWith("arrow")) e.preventDefault();
@@ -17493,12 +18075,16 @@ function htCmdrApplyBoard(b) {
     // Read the rules' alive flag and end state; never offer walking once the commander is dead or the match is over.
     let status = "";
     const blkWhy = htCmdr.lastBlocked;
-    const blkTag = blkWhy === "walk budget used up this round"
-      ? " · ⏸ 150 m round limit reached (issue an order to advance round)"
-      : (blkWhy === "water" ? " · 🌊 shoreline" : (blkWhy === "too steep" ? " · ⛰ steep cliff" : ""));
+    const swimNow = Boolean(mine && mine.swimming);
+    const blkTag = swimNow
+      ? " · 🏊 SWIMMING IN CURRENT (1.5 m/s · sitting duck!)"
+      : (blkWhy === "walk budget used up this round"
+        ? " · ⏸ 150 m round limit reached (issue an order to advance round)"
+        : (blkWhy === "water" ? " · 🌊 shoreline" : (blkWhy === "too steep" ? " · ⛰ steep cliff" : "")));
+    const rtOn = Boolean(htCmdr.board.realtime_enabled);
     if (mine && !mine.alive) status = `💀 ${U} commander killed (decapitated: ${mine.cause || "unknown cause"}, round ${mine.round ?? htCmdr.board.round ?? "?"})`;
     else if (mine && over) status = `🏁 match over (${htCmdr.board.end_reason || "ended"}) · ${U} commander alive`;
-    else if (mine) status = `👣 ${U} · walk ${Math.round(left ?? 0)} m left${blkTag}`;
+    else if (mine) status = `👣 ${U} · ${rtOn ? "⚡ RTS free walk" : `walk ${Math.round(left ?? 0)} m left`}${blkTag}`;
     // recon drone, from the rules: integrity, or shot down and when the replacement launches
     const rc = htCmdr.mySide ? htCmdr.board[`${htCmdr.mySide}_recon`] : null;
     if (rc && rc.alive === false && rc.lost) status += ` · 🛩️ drone shot down (${rc.lost.cause}, r${rc.lost.round}; back r${rc.relaunch_round})`;
@@ -17553,7 +18139,38 @@ async function htCmdrSend(body) {
     if (r.ok) {
       const out = await r.json();
       if (out && out.ok) {
-        htCmdr.lastBlocked = (out.walk && out.walk.moved <= 0.01 && out.walk.blocked) ? out.walk.blocked : null;
+        const mv = Number(out.walk?.moved || 0);
+        const blk = out.walk?.blocked || null;
+        const swimNow = Boolean(out.walk?.swimming);
+        htCmdr.lastBlocked = (out.walk && mv <= 0.01 && blk) ? blk : null;
+        if (htCmdr.walkEnabled) {
+          const sSide = body.side || htCmdr.mySide || "west";
+          const bKey = sSide === "west" ? "twin" : "lily";
+          const bx = Number(htCmdr.board?.[`${bKey}_x`] ?? 0), bz = Number(htCmdr.board?.[`${bKey}_z`] ?? 0);
+          const wx = Number(out.walk?.x ?? htCmdr.board?.[`${sSide}_cmdr`]?.x ?? 0);
+          const wz = Number(out.walk?.z ?? htCmdr.board?.[`${sSide}_cmdr`]?.z ?? 0);
+          const seaLive = -8.5 + htWaterOffsetTotal();
+          const groundHere = htDrawnGroundY(wx, wz);
+          const nearSurf = swimNow || blk === "water" || (groundHere - seaLive < 1.35);
+          if (swimNow && !htCmdr.wasSwimmingLast) {
+            // Immediate big plunge splash the moment you enter the water!
+            htAudio.playWaterSplashFootstep(1.25);
+            htCmdr.stepDistAcc = 0;
+          }
+          htCmdr.wasSwimmingLast = swimNow;
+          if (mv > 0.005) {
+            htCmdr.stepDistAcc = (htCmdr.stepDistAcc || 0) + mv;
+            // Swimming strokes happen every ~0.95 m (~1.6 strokes/sec at 1.55 m/s); land strides every 2.35 m
+            const strideM = swimNow ? 0.95 : 2.35;
+            if (htCmdr.stepDistAcc >= strideM) {
+              htCmdr.stepDistAcc = Math.min(strideM * 0.4, htCmdr.stepDistAcc - strideM);
+              const onPad = Math.hypot(wx - bx, wz - bz) < 9.5;
+              const stepVol = clamp(mv / (swimNow ? 0.12 : 0.28), 0.68, 1.22);
+              if (nearSurf && !onPad) htAudio.playWaterSplashFootstep(stepVol);
+              else htAudio.playGrassFootstep(stepVol, onPad);
+            }
+          }
+        }
         htCmdrApplyBoard(out);
       }
       if (out && out.done && out.end_reason === "decapitated") fetch("/game/state").then((s) => s.json()).then((st) => renderGameState(st)).catch(() => {});
@@ -17564,6 +18181,46 @@ async function htCmdrSend(body) {
     htCmdr.inflight = false;
   }
 }
+function htEvalOceanCurrentAndWaveAt(x, z, timeSec) {
+  const [w0, wz0] = hmWindParams;
+  const a = (HT_OCEAN_TIDE_DIR_DEG * Math.PI) / 180;
+  const dirX = Math.cos(a), dirZ = Math.sin(a);
+  const wFreq = (2 * Math.PI) / HT_OCEAN_TIDE_PERIOD_S;
+  const kWave = wFreq / Math.sqrt(9.81 * HT_OCEAN_TIDE_DEPTH);
+  const c = Math.cos(kWave * (x * dirX + z * dirZ) - wFreq * timeSec);
+  const [wx10, wz10] = htOceanWind10(w0, wz0);
+  let vx = HT_OCEAN_TIDE_U * c * dirX + HT_OCEAN_STREAM_U * dirX + HT_OCEAN_WIND_DRIFT * wx10;
+  let vz = HT_OCEAN_TIDE_U * c * dirZ + HT_OCEAN_STREAM_U * dirZ + HT_OCEAN_WIND_DRIFT * wz10;
+  let etaRel = htOceanTideEtaAmp() * c;
+
+  // Deflect ocean current tangentially around shallow island bathymetry (potential-flow island stream deflection)
+  const seaNow = -8.5 + htWaterOffsetTotal();
+  const bedY = evalHairTriggerMeters(x, z);
+  const depth = Math.max(0.0, seaNow - bedY);
+  if (depth < 14.0) {
+    const gr = evalHairTriggerGradient(x, z);
+    const gm = Math.hypot(gr.gx, gr.gz);
+    if (gm > 1e-3) {
+      // Unit normal pointing upslope toward shore: remove shore-normal inflow and speed up along-shore channel shear!
+      const nx = gr.gx / gm, nz = gr.gz / gm;
+      const intoShore = vx * nx + vz * nz;
+      const deflect = clamp(1.0 - depth / 14.0, 0.0, 0.92);
+      if (intoShore > 0) {
+        vx -= intoShore * nx * deflect;
+        vz -= intoShore * nz * deflect;
+      }
+      // Venturi headland acceleration around island tips
+      const speedUp = 1.0 + 0.38 * deflect;
+      vx *= speedUp;
+      vz *= speedUp;
+    }
+  }
+  const swellAtten = 1.0 / (1.0 + 0.00045 * Math.hypot(x, z));
+  const rawSwell = (typeof sel_water_js === "function" ? sel_water_js(x, z, timeSec, w0, wz0) : 0) + htWaterOffsetTotal();
+  const waveY = lerp(seaNow, rawSwell, swellAtten) + etaRel;
+  return { vx, vz, waveY };
+}
+
 /** Per frame: collect walk input, send it (and the recon drone target) to the rules ~8x/s, place camera and markers. */
 function htCmdrFrame(dt) {
   if (!htCmdrEnsureObjects()) return;
@@ -17571,6 +18228,7 @@ function htCmdrFrame(dt) {
   const ht = isHairTriggerMode(currentMode) && hmRoomVisible && b;
   const side = htCmdr.mySide;
   const me = ht && side ? b[`${side}_cmdr`] : null;
+  const isSwimming = Boolean(me && me.alive && !b.done && me.swimming);
   // Walk input (W/S forward/back, A/D strafe) relative to where the commander looks.
   if (htCmdr.walkEnabled && me && me.alive && !b.done) {
     // Blur any lingering clicked button/input when pressing walk keys so focus never eats WASD!
@@ -17592,22 +18250,32 @@ function htCmdrFrame(dt) {
       htCmdr.pendVecX = (htCmdr.pendVecX || 0) + (mx / mLen) * dt;
       htCmdr.pendVecZ = (htCmdr.pendVecZ || 0) + (mz / mLen) * dt;
       htCmdr.pendDt += dt;
+    } else if (isSwimming) {
+      // Even when you stop pressing keys in the water, the ocean current vector field keeps carrying you downstream!
+      htCmdr.driftDt = (htCmdr.driftDt || 0) + dt;
     }
   }
   if (ht && side && htDroneFpvEnabled && b[`${side}_recon`] && b[`${side}_recon`].alive !== false) htCmdr.reconDt += dt;
   const now = performance.now();
-  if (ht && side && !htCmdr.inflight && now - htCmdr.lastSendMs > 40 && (htCmdr.pendDt > 0 || htCmdr.reconDt > 0)) {
+  const wantSwimTick = htCmdr.pendDt > 0 || (isSwimming && (htCmdr.driftDt || 0) > 0.08);
+  if (ht && side && !htCmdr.inflight && now - htCmdr.lastSendMs > 40 && (wantSwimTick || htCmdr.reconDt > 0)) {
     const body = { side };
-    if (htCmdr.pendDt > 0) {
-      const vx = htCmdr.pendVecX || 0, vz = htCmdr.pendVecZ || 0;
-      const vLen = Math.hypot(vx, vz) || 1;
-      body.walk = { dx: vx / vLen, dz: vz / vLen, dt: Math.min(0.5, htCmdr.pendDt) };
+    if (wantSwimTick) {
+      const cur = htEvalOceanCurrentAndWaveAt(me?.x || 0, me?.z || 0, clock.getElapsedTime());
+      if (htCmdr.pendDt > 0) {
+        const vx = htCmdr.pendVecX || 0, vz = htCmdr.pendVecZ || 0;
+        const vLen = Math.hypot(vx, vz) || 1;
+        body.walk = { dx: vx / vLen, dz: vz / vLen, dt: Math.min(0.5, htCmdr.pendDt), swim: true, cvx: cur.vx, cvz: cur.vz };
+      } else {
+        body.walk = { dx: 0, dz: 0, dt: Math.min(0.5, htCmdr.driftDt || 0.08), swim: true, cvx: cur.vx, cvz: cur.vz };
+      }
     }
     if (htCmdr.reconDt > 0) {
       const dp = htPlayerDrone.root.position;
       body.recon = { x: dp.x, z: dp.z, dt: Math.min(0.5, htCmdr.reconDt) };
     }
     htCmdr.pendDt = 0;
+    htCmdr.driftDt = 0;
     htCmdr.pendVecX = 0;
     htCmdr.pendVecZ = 0;
     htCmdr.reconDt = 0;
@@ -17680,18 +18348,30 @@ function htCmdrFrame(dt) {
     const tubePush = Math.max(0, 1 - distBase / 5.8) * 5.8;
     const goalX = me.x + (side === "west" ? tubePush : -tubePush);
     const goalZ = me.z;
+    const computeEyeTargetY = (cx, cz) => {
+      const groundY = htDrawnGroundY(cx, cz);
+      if (!me.alive) return groundY + 0.3;
+      if (me.swimming) {
+        const tNow = clock.getElapsedTime();
+        const curW = htEvalOceanCurrentAndWaveAt(cx, cz, tNow);
+        // Bob with the live waves & treading-water rhythm (~0.52 m chin-above-water height, never dipping below water surface!)
+        const treadBob = 0.09 * Math.sin(tNow * 2.65) + 0.05 * Math.cos(tNow * 1.7 + cx * 0.12);
+        return Math.max(groundY + 0.35, curW.waveY + 0.52 + treadBob);
+      }
+      return groundY + eyeH;
+    };
     // Teleport immediately on camera switch / hot-seat turn swap (or any jump > 12 m) so the camera NEVER glides across the island!
     if (htCmdr.snapNext || Math.hypot(goalX - camera.position.x, goalZ - camera.position.z) > 12.0) {
       htCmdr.snapNext = false;
       camera.position.x = goalX;
       camera.position.z = goalZ;
-      camera.position.y = htDrawnGroundY(goalX, goalZ) + (me.alive ? eyeH : 0.3);
+      camera.position.y = computeEyeTargetY(goalX, goalZ);
     } else {
       const kF = 1 - Math.exp(-dt * 24.0);
       camera.position.x += (goalX - camera.position.x) * kF;
       camera.position.z += (goalZ - camera.position.z) * kF;
-      const eyeY = htDrawnGroundY(camera.position.x, camera.position.z) + (me.alive ? eyeH : 0.3);
-      camera.position.y = eyeY;
+      const targetY = computeEyeTargetY(camera.position.x, camera.position.z);
+      camera.position.y = me.swimming ? lerp(camera.position.y, targetY, 1 - Math.exp(-dt * 10.0)) : targetY;
     }
     const ld = htDroneLookDir(0, 0, htDroneLook);
     orbitControls.target.set(camera.position.x + ld[0] * 30, camera.position.y + ld[1] * 30, camera.position.z + ld[2] * 30);
@@ -19195,6 +19875,7 @@ function frame() {
     const seaLvl = getActiveBiomeSeaLevel();
     if (hmOceanUniforms) {
       hmOceanUniforms.u_time.value = t;
+      if (hmTerrainMesh?.material?.userData?.htSeaTime) hmTerrainMesh.material.userData.htSeaTime.value = t;
       hmOceanUniforms.u_wind.value.set(w0, wz0);
       // Far-field flow (visual forcing) for every ocean mode; the shallow-water solver overrides the clock below.
       hmOceanUniforms.u_flowTime.value = t;
