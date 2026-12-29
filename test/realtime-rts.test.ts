@@ -101,6 +101,8 @@ describe("Hair Trigger — Opt-In Continuous Real-Time RTS ('Go Ham') Mode", asy
       assert.match(src, /htResnapFloraToDrawnGround\(/);
       assert.match(src, /gl_FragColor = vec4\(col, waterAlpha\)/);
       assert.match(src, /htEvalOceanCurrentAndWaveAt\(/);
+      assert.match(src, /triggerNuclearReactorMeltdownExplosion\(/);
+      assert.match(src, /playNuclearMeltdownDetonation\(/);
     }
 
     // Swimming opt-in (`allowSwim: true`) slows pace to `swimSpeed`, drifts with the ocean current vector field, and widens spotting radius

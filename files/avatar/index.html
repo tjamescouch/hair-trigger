@@ -6197,9 +6197,96 @@ const htAudio = {
       drop.stop(now + tOff + 0.05);
     }
   },
+  playNuclearMeltdownDetonation() {
+    if (masterAudioVolume <= 0.005) return;
+    const ctx = this.ensure();
+    if (!ctx) return;
+    if (ctx.state === "suspended") ctx.resume().catch(() => {});
+    const now = ctx.currentTime;
+    const sr = ctx.sampleRate;
+
+    // 1. Blinding Cherenkov criticality crack + sub-seismic 118 Hz -> 16 Hz tectonic shockwave over 4.4 s
+    const sub = ctx.createOscillator();
+    const sg = ctx.createGain();
+    sub.type = "sine";
+    sub.frequency.setValueAtTime(118, now);
+    sub.frequency.exponentialRampToValueAtTime(28, now + 0.85);
+    sub.frequency.exponentialRampToValueAtTime(16, now + 4.2);
+    sg.gain.setValueAtTime(0.42, now);
+    sg.gain.exponentialRampToValueAtTime(0.18, now + 1.1);
+    sg.gain.exponentialRampToValueAtTime(0.0001, now + 4.4);
+    sub.connect(sg);
+    sg.connect(this.outNode());
+    sub.start(now);
+    sub.stop(now + 4.45);
+
+    // 2. Massive rolling fireball roar (4.2 s shaped brown/pink noise through sweeping lowpass)
+    const rLen = Math.floor(sr * 4.2);
+    const rBuf = ctx.createBuffer(1, rLen, sr);
+    const rd = rBuf.getChannelData(0);
+    let st = 0;
+    for (let i = 0; i < rLen; i++) {
+      const w = Math.random() * 2 - 1;
+      st = st * 0.86 + w * 0.14;
+      const env = Math.min(1, i / (sr * 0.04)) * Math.exp(-i / (sr * 1.45));
+      rd[i] = clamp((st * 2.1 + w * 0.35) * env, -1, 1);
+    }
+    const roar = ctx.createBufferSource();
+    roar.buffer = rBuf;
+    const rlp = ctx.createBiquadFilter();
+    rlp.type = "lowpass";
+    rlp.frequency.setValueAtTime(1650, now);
+    rlp.frequency.exponentialRampToValueAtTime(240, now + 1.6);
+    rlp.frequency.exponentialRampToValueAtTime(75, now + 4.1);
+    const rg = ctx.createGain();
+    rg.gain.setValueAtTime(0.32, now);
+    rg.gain.exponentialRampToValueAtTime(0.0001, now + 4.15);
+    roar.connect(rlp);
+    rlp.connect(rg);
+    rg.connect(this.outNode());
+    roar.start(now);
+
+    // 3. Eerie reactor containment klaxon wail + frantic Geiger-Müller counter clicks trailing the fallout cloud
+    const siren = ctx.createOscillator();
+    const sirG = ctx.createGain();
+    siren.type = "sawtooth";
+    siren.frequency.setValueAtTime(620, now + 0.25);
+    siren.frequency.linearRampToValueAtTime(940, now + 1.05);
+    siren.frequency.linearRampToValueAtTime(540, now + 1.95);
+    siren.frequency.linearRampToValueAtTime(880, now + 2.75);
+    siren.frequency.linearRampToValueAtTime(420, now + 3.6);
+    const sirLp = ctx.createBiquadFilter();
+    sirLp.type = "bandpass";
+    sirLp.frequency.value = 780;
+    sirLp.Q.value = 2.6;
+    sirG.gain.setValueAtTime(0.0001, now);
+    sirG.gain.linearRampToValueAtTime(0.055, now + 0.45);
+    sirG.gain.exponentialRampToValueAtTime(0.0001, now + 3.7);
+    siren.connect(sirLp);
+    sirLp.connect(sirG);
+    sirG.connect(this.outNode());
+    siren.start(now + 0.22);
+    siren.stop(now + 3.75);
+
+    // 26 Poisson-spaced crisp Geiger counter clicks across 0.35s..4.0s
+    for (let c = 0; c < 26; c++) {
+      const ct = now + 0.35 + (c / 26) * 3.4 + (Math.random() - 0.5) * 0.11;
+      const ck = ctx.createOscillator();
+      const cg = ctx.createGain();
+      ck.type = "square";
+      ck.frequency.setValueAtTime(2400 + Math.random() * 1800, ct);
+      cg.gain.setValueAtTime(0.048 * (1 - c / 34), ct);
+      cg.gain.exponentialRampToValueAtTime(0.0001, ct + 0.009);
+      ck.connect(cg);
+      cg.connect(this.outNode());
+      ck.start(ct);
+      ck.stop(ct + 0.011);
+    }
+  },
 };
 window._htPlayGrassFootstep = (intensity = 1.0, onConcrete = false) => htAudio.playGrassFootstep(intensity, onConcrete);
 window._htPlayWaterSplashFootstep = (intensity = 1.0) => htAudio.playWaterSplashFootstep(intensity);
+window._htPlayNuclearMeltdownDetonation = () => htAudio.playNuclearMeltdownDetonation();
 
 function uploadCurrentHeightsToSelWebGL() {
   if (!selGpuEngine || !hmProgressiveMesher) return;
@@ -8824,6 +8911,85 @@ function ensureHairTriggerPowerGroup() {
   return htPowerGroup;
 }
 
+let htLastMeltdownSig = "";
+const htMeltdownFxList = [];
+function triggerNuclearReactorMeltdownExplosion(x, y, z) {
+  if (!hmRoomGroup) return;
+  const gy = Number.isFinite(y) ? y : htDrawnGroundY(x, z);
+  const root = new THREE.Group();
+  root.position.set(x, gy, z);
+
+  // 1. Blinding Cherenkov blue-cyan core criticality flash sphere
+  const cherenkov = new THREE.Mesh(
+    new THREE.SphereGeometry(7.5, 24, 18),
+    new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 1.0, blending: THREE.AdditiveBlending, depthWrite: false })
+  );
+  cherenkov.position.y = 5.0;
+
+  // 2. Supersonic Mach-stem ground & Wilson condensation shockwave rings
+  const ringMat1 = new THREE.MeshBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.92, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false });
+  const shockRing = new THREE.Mesh(new THREE.RingGeometry(4.0, 9.5, 48), ringMat1);
+  shockRing.rotation.x = -Math.PI / 2;
+  shockRing.position.y = 1.4;
+
+  const wilsonMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.65, side: THREE.DoubleSide, depthWrite: false });
+  const wilsonRing = new THREE.Mesh(new THREE.TorusGeometry(14.0, 2.4, 12, 40), wilsonMat);
+  wilsonRing.rotation.x = Math.PI / 2;
+  wilsonRing.position.y = 32.0;
+
+  // 3. Towering Mushroom Cloud: glowing stem column + toroidal rolling fireball cap + dark radioactive ash crown
+  const stemMat = new THREE.MeshStandardMaterial({
+    color: 0x27272a, emissive: 0xea580c, emissiveIntensity: 2.2, roughness: 0.88, transparent: true, opacity: 0.94,
+  });
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(7.5, 14.5, 48.0, 18, 1, false), stemMat);
+  stem.position.y = 22.0;
+
+  const capCoreMat = new THREE.MeshStandardMaterial({
+    color: 0xfef08a, emissive: 0xf97316, emissiveIntensity: 3.1, roughness: 0.55, transparent: true, opacity: 0.96,
+  });
+  const capCore = new THREE.Mesh(new THREE.SphereGeometry(18.0, 24, 18), capCoreMat);
+  capCore.scale.set(1.35, 0.78, 1.35);
+  capCore.position.y = 46.0;
+
+  const torusMat = new THREE.MeshStandardMaterial({
+    color: 0x18181b, emissive: 0xdc2626, emissiveIntensity: 1.65, roughness: 0.92, transparent: true, opacity: 0.92,
+  });
+  const capTorus = new THREE.Mesh(new THREE.TorusGeometry(17.5, 8.2, 16, 32), torusMat);
+  capTorus.rotation.x = Math.PI / 2;
+  capTorus.position.y = 45.0;
+
+  // 4. Point light casting eerie Cherenkov-to-amber fallout illumination across the island valley
+  const light = new THREE.PointLight(0x38bdf8, 18.0, 620.0, 1.35);
+  light.position.y = 36.0;
+
+  // 5. 18 ballistic glowing corium / graphite embers hurled outward from the breached containment dome
+  const embers = [];
+  const embGeo = new THREE.DodecahedronGeometry(1.15, 0);
+  const embMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending });
+  for (let i = 0; i < 18; i++) {
+    const ang = (i / 18) * Math.PI * 2 + Math.random() * 0.3;
+    const spd = 22 + Math.random() * 38;
+    const vy = 32 + Math.random() * 44;
+    const m = new THREE.Mesh(embGeo, embMat);
+    m.position.set(0, 6, 0);
+    root.add(m);
+    embers.push({ mesh: m, vx: Math.cos(ang) * spd, vy, vz: Math.sin(ang) * spd });
+  }
+
+  root.add(cherenkov, shockRing, wilsonRing, stem, capCore, capTorus, light);
+  hmRoomGroup.add(root);
+  htMeltdownFxList.push({
+    root, cherenkov, shockRing, wilsonRing, stem, stemMat, capCore, capCoreMat, capTorus, torusMat, embMat, light, embers,
+    age: 0, duration: 9.5,
+  });
+
+  hmCamShake = Math.max(hmCamShake || 0, 5.2);
+  if (renderer) renderer.toneMappingExposure = 3.45;
+  htAudio.playNuclearMeltdownDetonation();
+  if (typeof window.htSweImpact === "function") window.htSweImpact(x, z, "main");
+}
+window.triggerNuclearReactorMeltdownExplosion = triggerNuclearReactorMeltdownExplosion;
+
 function syncHairTriggerPowerStructures(board) {
   const grp = ensureHairTriggerPowerGroup();
   const sites = board && board.power_sites;
@@ -8916,6 +9082,21 @@ function syncHairTriggerPowerStructures(board) {
     tb.ruin.visible = tState === "ruin";
   }
   const melt = board.last_meltdown;
+  if (melt && Number.isFinite(Number(melt.x)) && Number.isFinite(Number(melt.z))) {
+    const mSig = `${melt.side}:${melt.slot}:${melt.round}:${melt.x}:${melt.z}`;
+    if (htLastMeltdownSig && mSig !== htLastMeltdownSig) {
+      triggerNuclearReactorMeltdownExplosion(Number(melt.x), Number(melt.y), Number(melt.z));
+    } else if (!htLastMeltdownSig && Number(board.round ?? 0) >= Number(melt.round ?? -1) && Number(board.round ?? 0) - Number(melt.round ?? 0) <= 1) {
+      // Trigger on the round the meltdown freshly happens!
+      htLastMeltdownSig = mSig;
+      if (String(board.last_action_kind || "") === "reactor_meltdown") {
+        triggerNuclearReactorMeltdownExplosion(Number(melt.x), Number(melt.y), Number(melt.z));
+      }
+    }
+    htLastMeltdownSig = mSig;
+  } else if (!melt && Number(board.round ?? 0) <= 1) {
+    htLastMeltdownSig = "";
+  }
   for (const rc of htPowerState.reactors) {
     const slots = board[rc.side === "west" ? "twin_reactor_slots" : "lily_reactor_slots"];
     const sl = Array.isArray(slots) ? slots[rc.idx] : null;
@@ -8969,6 +9150,75 @@ function animateHairTriggerPowerStructures(t, dt) {
       p.mesh.position.set(top.x + wx * a * 9.0, hy, top.z + wz * a * 9.0);
       p.mesh.scale.setScalar(0.9 + a * 2.4);
       p.mesh.material.opacity = 0.55 * (1 - a) * Math.min(1, a * 6.0);
+    }
+  }
+  // Animate active Nuclear Reactor Meltdown Mushroom Clouds (Cherenkov criticality flash -> rising 160m fireball column -> fallout ash)
+  for (let i = htMeltdownFxList.length - 1; i >= 0; i--) {
+    const fx = htMeltdownFxList[i];
+    fx.age += dt;
+    const u = fx.age / fx.duration;
+    if (u >= 1.0) {
+      if (fx.root.parent) fx.root.parent.remove(fx.root);
+      htMeltdownFxList.splice(i, 1);
+      continue;
+    }
+    // Phase 1 (0..0.14): blinding blue-white Cherenkov flash expanding rapidly then collapsing into thermal fireball
+    const flashU = clamp(fx.age / 1.15, 0, 1);
+    fx.cherenkov.visible = flashU < 1.0;
+    fx.cherenkov.scale.setScalar(1.0 + flashU * 7.8);
+    fx.cherenkov.material.opacity = Math.pow(1.0 - flashU, 1.8);
+
+    // Supersonic ground shockwave ring (expands out to ~240 m radius) + elevated Wilson condensation ring
+    const ringU = clamp(fx.age / 2.6, 0, 1);
+    fx.shockRing.visible = ringU < 1.0;
+    fx.shockRing.scale.setScalar(1.0 + ringU * 26.0);
+    fx.shockRing.material.opacity = 0.92 * Math.pow(1.0 - ringU, 1.5);
+
+    const wilU = clamp((fx.age - 0.12) / 2.2, 0, 1);
+    fx.wilsonRing.visible = fx.age >= 0.12 && wilU < 1.0;
+    fx.wilsonRing.scale.setScalar(0.5 + wilU * 6.2);
+    fx.wilsonRing.position.y = 28.0 + wilU * 48.0;
+    fx.wilsonRing.material.opacity = 0.68 * (1.0 - wilU);
+
+    // Rising mushroom stem + buoyant vortex cap climbing to ~145 m and drifting slightly with the live SEL wind!
+    const rise = 1.0 - Math.pow(1.0 - u, 2.4);
+    const capY = 18.0 + rise * 128.0;
+    const driftX = w0 * fx.age * 1.15, driftZ = wz0 * fx.age * 1.15;
+    fx.stem.position.set(driftX * 0.45, capY * 0.48, driftZ * 0.45);
+    fx.stem.scale.set(0.75 + rise * 1.35, Math.max(0.25, capY / 48.0), 0.75 + rise * 1.35);
+    const fadeTail = 1.0 - smoothstep(0.62, 1.0, u);
+    fx.stemMat.opacity = 0.92 * fadeTail;
+    fx.stemMat.emissiveIntensity = 2.4 * Math.pow(1.0 - u, 1.5);
+
+    const capGrow = 0.55 + rise * 2.15;
+    fx.capCore.position.set(driftX, capY, driftZ);
+    fx.capCore.scale.set(capGrow * 1.35, capGrow * 0.82, capGrow * 1.35);
+    fx.capCoreMat.emissive.setHex(fx.age < 0.55 ? 0x38bdf8 : 0xf97316);
+    fx.capCoreMat.emissiveIntensity = (fx.age < 0.55 ? 4.2 : 3.1) * Math.pow(1.0 - u, 1.25);
+    fx.capCoreMat.opacity = 0.95 * fadeTail;
+
+    fx.capTorus.position.set(driftX, capY - 3.5, driftZ);
+    fx.capTorus.scale.setScalar(capGrow * 1.18);
+    fx.capTorus.rotation.z = fx.age * 0.45;
+    fx.torusMat.emissiveIntensity = 1.8 * Math.pow(1.0 - u, 1.4);
+    fx.torusMat.opacity = 0.92 * fadeTail;
+
+    // Light shifts from Cherenkov cyan (0x38bdf8) to deep nuclear orange (0xf97316) and decays smoothly
+    fx.light.color.setHex(fx.age < 0.65 ? 0x38bdf8 : 0xf97316);
+    fx.light.position.set(driftX, capY, driftZ);
+    fx.light.intensity = (fx.age < 0.65 ? 24.0 : 14.0) * Math.pow(1.0 - u, 1.6);
+
+    // Ballistic glowing corium fragments arcing under gravity
+    fx.embMat.color.setHex(fx.age < 0.8 ? 0x7dd3fc : 0xfb923c);
+    fx.embMat.opacity = clamp(1.0 - fx.age / 3.8, 0, 0.95);
+    for (const em of fx.embers) {
+      if (fx.age > 3.8) { em.mesh.visible = false; continue; }
+      em.vy -= 9.81 * dt;
+      em.mesh.position.x += em.vx * dt;
+      em.mesh.position.y = Math.max(0.4, em.mesh.position.y + em.vy * dt);
+      em.mesh.position.z += em.vz * dt;
+      em.mesh.rotation.x += dt * 3.5;
+      em.mesh.rotation.y += dt * 2.7;
     }
   }
 }
