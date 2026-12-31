@@ -9,8 +9,14 @@ DRY = 0.001
 THETA = 1.3
 WET2 = 0.01
 
+KP = 0.01
+
 def swe_vel(h, q):
-    return 0.0 if h < DRY else q / max(h, DRY)
+    if h < DRY:
+        return 0.0
+    if h >= KP:
+        return q / max(h, KP)
+    return 2.0 * h * q / (h * h + KP * KP)
 
 def hs_l(hL, bL, hR, bR):
     return max(0.0, hL + bL - max(bL, bR))

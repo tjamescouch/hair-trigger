@@ -1,0 +1,36 @@
+▶ Shallow-water near-dry velocity desingularization
+  ✖ keeps the audited near-dry cell well below the old 1022 m/s q/h speed (1.997265ms)
+  ✔ leaves a wet-cell velocity equal to q/h (0.254222ms)
+✖ Shallow-water near-dry velocity desingularization (3.637864ms)
+ℹ tests 2
+ℹ suites 1
+ℹ pass 1
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 293.247876
+
+✖ failing tests:
+
+test at ../test/swe-near-dry-velocity.test.ts:17:3
+✖ keeps the audited near-dry cell well below the old 1022 m/s q/h speed (1.997265ms)
+  AssertionError [ERR_ASSERTION]: desingularized wave speed 1022.9922842496178 m/s (old 1022.9922842496178)
+      at TestContext.<anonymous> (/agent/repos/hair-trigger/test/swe-near-dry-velocity.test.ts:21:12)
+      at Test.runInAsyncScope (node:internal/test_runner/test:882:14)
+      at Test.run (node:internal/test_runner/test:1432:25)
+      at Test.start (node:internal/test_runner/test:1292:17)
+      at node:internal/test_runner/test:1933:71
+      at node:internal/per_context/primordials:504:82
+      at new Promise (<anonymous>)
+      at new SafePromise (node:internal/per_context/primordials:478:3)
+      at node:internal/per_context/primordials:504:9
+      at Array.map (<anonymous>) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+EXIT:1

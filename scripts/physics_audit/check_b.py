@@ -25,10 +25,15 @@ G = 9.81
 DRY = 0.001
 
 
+KP = 0.01
+
+
 def swe_vel(h, q, dry=DRY):
     if h < dry:
         return 0.0
-    return q / max(h, dry)
+    if h >= KP:
+        return q / max(h, KP)
+    return 2.0 * h * q / (h * h + KP * KP)
 
 
 def hs_l(hL, bL, hR, bR):

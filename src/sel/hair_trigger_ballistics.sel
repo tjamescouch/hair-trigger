@@ -44,7 +44,14 @@ pde_wave_step(u_c, u_prev, u_n, u_s, u_e, u_w, c2_c, c2_n, c2_s, c2_e, c2_w, inv
 -- In M0: inviscid, frictionless, no wind, no Coriolis. A face flux takes the cell on the low side (L) and the high side (R)
 -- of the face; qn is the momentum normal to the face, qt the tangential one (x faces: qn = qx; z faces: qn = qz).
 swe_dry = 0.001
-swe_vel(h, q) = select(h < swe_dry, 0.0, q / max(h, swe_dry))
+-- Near-dry velocity desingularization, the rational form of Kurganov-Petrova
+-- (Commun. Math. Sci. 5, 2007): u = 2 h q / (h^2 + swe_kp^2) when swe_dry <= h < swe_kp.
+-- For h >= swe_kp this equals q/h; as h -> 0, u -> 0. swe_kp = 0.01 m matches swe_wet2.
+-- The irrational KP factor sqrt(2) is omitted because this sel2metal build prints it as 1.41421,
+-- which would make generated kernels disagree with `sel2metal run` of the same source.
+-- Dry cells (h < swe_dry) still report u = 0. Lake at rest (q = 0) stays at rest.
+swe_kp = 0.01
+swe_vel(h, q) = select(h < swe_dry, 0.0, select(h < swe_kp, 2.0 * h * q / (h * h + swe_kp * swe_kp), q / max(h, swe_kp)))
 swe_hs_l(hL, bL, hR, bR) = max(0.0, hL + bL - max(bL, bR))
 swe_hs_r(hL, bL, hR, bR) = max(0.0, hR + bR - max(bL, bR))
 swe_face_a(hL, qnL, bL, hR, qnR, bR) = max(abs(swe_vel(hL, qnL)) + sqrt(g * swe_hs_l(hL, bL, hR, bR)), abs(swe_vel(hR, qnR)) + sqrt(g * swe_hs_r(hL, bL, hR, bR)))

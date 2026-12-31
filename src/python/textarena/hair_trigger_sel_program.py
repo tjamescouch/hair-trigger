@@ -2036,8 +2036,13 @@ def program(*, x0, y0, z0, tx, ty, tz, w0, wz0, swirl, seed=0, samples=64, base_
         cx = CX
         return 0.001
     
+    @cached
+    def swe_kp():
+        cx = CX
+        return 0.01
+    
     def swe_vel(h, q):
-        return jnp.where(h < swe_dry(), 0.0, q / vmax(h, swe_dry()))
+        return jnp.where(h < swe_dry(), 0.0, jnp.where(h < swe_kp(), ((2.0 * h) * q) / ((h * h) + (swe_kp() * swe_kp())), q / vmax(h, swe_kp())))
     
     def swe_hs_l(hL, bL, hR, bR):
         return vmax(0.0, (hL + bL) - vmax(bL, bR))
@@ -2240,7 +2245,7 @@ def program(*, x0, y0, z0, tx, ty, tz, w0, wz0, swirl, seed=0, samples=64, base_
         return vmin(vmax(x, lo), hi)
 
     from types import SimpleNamespace
-    ns = SimpleNamespace(H=H, dt=dt, g=g, drag=drag, max_grad_tank=max_grad_tank, max_grad_harvester=max_grad_harvester, max_grad_troop=max_grad_troop, terrain_seeded=terrain_seeded, terrain=terrain, terrain_grad_x=terrain_grad_x, terrain_grad_z=terrain_grad_z, water=water, water_grad_x=water_grad_x, water_grad_z=water_grad_z, pde_c2=pde_c2, pde_wave_step=pde_wave_step, swe_dry=swe_dry, swe_vel=swe_vel, swe_hs_l=swe_hs_l, swe_hs_r=swe_hs_r, swe_face_a=swe_face_a, swe_flux_h=swe_flux_h, swe_flux_qn=swe_flux_qn, swe_flux_qn_l=swe_flux_qn_l, swe_flux_qn_r=swe_flux_qn_r, swe_flux_qt=swe_flux_qt, swe_step_h=swe_step_h, swe_step_qx=swe_step_qx, swe_step_qz=swe_step_qz, swe_wave_speed=swe_wave_speed, swe_theta=swe_theta, swe_wet2=swe_wet2, swe_on=swe_on, swe_lim=swe_lim, swe_rec_h=swe_rec_h, swe_rec_b=swe_rec_b, swe_rec_q=swe_rec_q, swe2_face_h=swe2_face_h, swe2_face_qn_l=swe2_face_qn_l, swe2_face_qn_r=swe2_face_qn_r, swe2_face_qt=swe2_face_qt, swe2_src=swe2_src, swe2_stage_h=swe2_stage_h, swe2_stage_q=swe2_stage_q, swe_cd=swe_cd, swe2_drag_q=swe2_drag_q, wx=wx, wy=wy, wz=wz, aim=aim, aim_objective=aim_objective, aim_init=aim_init, aim_solve=aim_solve, dx=dx, dy=dy, lap=lap, lap3=lap3, div=div, div3=div3, curl=curl, transpose=transpose, eye=eye, diag=diag, trace=trace, outer=outer, cumsum=cumsum, roll=roll, tan=tan, cosh=cosh, sinh=sinh, acos=acos, asin=asin, clamp=clamp)
+    ns = SimpleNamespace(H=H, dt=dt, g=g, drag=drag, max_grad_tank=max_grad_tank, max_grad_harvester=max_grad_harvester, max_grad_troop=max_grad_troop, terrain_seeded=terrain_seeded, terrain=terrain, terrain_grad_x=terrain_grad_x, terrain_grad_z=terrain_grad_z, water=water, water_grad_x=water_grad_x, water_grad_z=water_grad_z, pde_c2=pde_c2, pde_wave_step=pde_wave_step, swe_dry=swe_dry, swe_kp=swe_kp, swe_vel=swe_vel, swe_hs_l=swe_hs_l, swe_hs_r=swe_hs_r, swe_face_a=swe_face_a, swe_flux_h=swe_flux_h, swe_flux_qn=swe_flux_qn, swe_flux_qn_l=swe_flux_qn_l, swe_flux_qn_r=swe_flux_qn_r, swe_flux_qt=swe_flux_qt, swe_step_h=swe_step_h, swe_step_qx=swe_step_qx, swe_step_qz=swe_step_qz, swe_wave_speed=swe_wave_speed, swe_theta=swe_theta, swe_wet2=swe_wet2, swe_on=swe_on, swe_lim=swe_lim, swe_rec_h=swe_rec_h, swe_rec_b=swe_rec_b, swe_rec_q=swe_rec_q, swe2_face_h=swe2_face_h, swe2_face_qn_l=swe2_face_qn_l, swe2_face_qn_r=swe2_face_qn_r, swe2_face_qt=swe2_face_qt, swe2_src=swe2_src, swe2_stage_h=swe2_stage_h, swe2_stage_q=swe2_stage_q, swe_cd=swe_cd, swe2_drag_q=swe2_drag_q, wx=wx, wy=wy, wz=wz, aim=aim, aim_objective=aim_objective, aim_init=aim_init, aim_solve=aim_solve, dx=dx, dy=dy, lap=lap, lap3=lap3, div=div, div3=div3, curl=curl, transpose=transpose, eye=eye, diag=diag, trace=trace, outer=outer, cumsum=cumsum, roll=roll, tan=tan, cosh=cosh, sinh=sinh, acos=acos, asin=asin, clamp=clamp)
     return ns
 
 

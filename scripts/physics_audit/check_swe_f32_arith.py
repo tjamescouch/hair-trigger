@@ -7,11 +7,15 @@ import sys
 G = np.float32(9.81)
 DRY = np.float32(0.001)
 
+KP = np.float32(0.01)
+
 def swe_vel(h, q):
     h = np.float32(h); q = np.float32(q)
     if h < DRY:
         return np.float32(0.0)
-    return q / max(h, DRY)
+    if h >= KP:
+        return q / max(h, KP)
+    return np.float32(2.0) * h * q / (h * h + KP * KP)
 
 def hs_l(hL, bL, hR, bR):
     return np.maximum(np.float32(0.0), np.float32(hL) + np.float32(bL) - np.maximum(np.float32(bL), np.float32(bR)))
@@ -75,8 +79,11 @@ row = [
         0.012593351461924612
 ]
 f32 = step(*row)
-gpu = [63.3760986328125, 15.8660888671875, -26.41417694091797]
-js = [63.3761026937977, 15.866831007652728, -26.419313968817104]
+# After the near-dry desingularization these GPU/JS values are remeasured; the
+# pre-fix audit constants were [63.3760986328125, 15.8660888671875, -26.41417694091797]
+# and [63.3761026937977, 15.866831007652728, -26.419313968817104].
+gpu = [4.615555286407471, 1.8074570894241333, 3.6685590744018555]
+js = [4.615556494756531, 1.8074607032732306, 3.668531942972569]
 print(json.dumps({
     "f32": f32,
     "gpu": gpu,
