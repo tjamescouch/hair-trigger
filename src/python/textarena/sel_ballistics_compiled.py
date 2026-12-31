@@ -3,12 +3,6 @@ FROM `src/sel/hair_trigger_ballistics.sel` (paired with `hair_trigger_sel_progra
 """
 from __future__ import annotations
 import math
-import os
-from pathlib import Path
-import re
-import shutil
-import subprocess
-import tempfile
 from typing import Callable, List, Tuple
 
 HAIR_TRIGGER_SEL_SOURCE = "H = 440\ndt = 0.058\ng = 9.81\ndrag = 0.036\nmax_grad_tank = 0.44\nmax_grad_harvester = 0.60\nmax_grad_troop = 1.15\nterrain_seeded(x, z, seed, c0, c1, c2) = (23.0 + 4.2 * sin(seed * 1.13)) * exp(-(((x + 580.0 + 22.0 * cos(seed * 0.71)) / 92.0)^2 + ((z + 24.0 * sin(seed * 0.53) - 0.5 * c2) / 195.0)^2)) + (23.5 + 4.2 * cos(seed * 1.37)) * exp(-(((x - 580.0 + 22.0 * sin(seed * 0.83)) / 92.0)^2 + ((z - 24.0 * cos(seed * 0.61) + 0.5 * c2) / 195.0)^2)) + c0 * (30.0 + 42.0 * sin(seed * 2.71)) * exp(-(((x + 135.0 * sin(seed * 1.73)) / (95.0 + 38.0 * cos(seed * 1.19)))^2 + ((z + 110.0 * cos(seed * 1.91) + c2) / (130.0 + 46.0 * sin(seed * 1.43)))^2)) + c0 * (26.0 + 28.0 * cos(seed * 3.17)) * exp(-(((x - 165.0 * cos(seed * 2.09)) / 108.0)^2 + ((z - 118.0 * sin(seed * 2.31) - c2) / 145.0)^2)) - (42.0 + 6.5 * cos(seed * 1.57)) * exp(-(((x + 315.0 + 32.0 * sin(seed * 1.29)) / 108.0)^2 + ((z - 165.0 - 24.0 * cos(seed * 0.97)) / 145.0)^2)) - (42.0 + 6.5 * sin(seed * 1.83)) * exp(-(((x - 315.0 - 32.0 * cos(seed * 1.47)) / 108.0)^2 + ((z + 165.0 + 24.0 * sin(seed * 1.07)) / 145.0)^2)) - (64.0 + 8.5 * sin(seed * 2.05)) * exp(-(((x - 85.0 * sin(seed * 1.11)) / 360.0)^2 + ((z - 540.0 - 35.0 * cos(seed * 1.39)) / 185.0)^2)) - (56.0 + 7.5 * cos(seed * 2.43)) * exp(-(((x + 85.0 * cos(seed * 1.23)) / 320.0)^2 + ((z + 235.0 + 28.0 * sin(seed * 1.63)) / 120.0)^2)) + c0 * (74.0 + 168.0 * (0.5 + 0.5 * sin(seed * 2.23))) * exp(-(((x + 560.0 + 240.0 * sin(seed * 1.61)) / (135.0 + 58.0 * cos(seed * 2.41)))^2 + ((z + 495.0 + 155.0 * cos(seed * 1.41)) / (128.0 + 48.0 * sin(seed * 1.89)))^2)) + c0 * (68.0 + 186.0 * (0.5 + 0.5 * cos(seed * 2.57))) * exp(-(((x + 275.0 * cos(seed * 1.97)) / (148.0 + 64.0 * sin(seed * 2.13)))^2 + ((z + 530.0 + 150.0 * sin(seed * 1.67)) / (138.0 + 54.0 * cos(seed * 2.29)))^2)) + c0 * (72.0 + 172.0 * (0.5 + 0.5 * sin(seed * 2.89 + 1.1))) * exp(-(((x - 560.0 + 240.0 * cos(seed * 2.81)) / (135.0 + 58.0 * sin(seed * 1.79)))^2 + ((z + 485.0 + 155.0 * sin(seed * 2.03)) / (128.0 + 48.0 * cos(seed * 1.53)))^2)) + c0 * (56.0 + 128.0 * (0.5 + 0.5 * cos(seed * 3.41))) * exp(-(((x + 785.0 + 95.0 * sin(seed * 2.63)) / 142.0)^2 + ((z + 145.0 * cos(seed * 1.33) + c2) / 195.0)^2)) + c0 * (56.0 + 132.0 * (0.5 + 0.5 * sin(seed * 3.67))) * exp(-(((x - 785.0 + 95.0 * cos(seed * 2.47)) / 142.0)^2 + ((z - 145.0 * sin(seed * 1.51) - c2) / 195.0)^2)) + c0 * (44.0 + 124.0 * (0.5 + 0.5 * sin(seed * 3.11))) * exp(-(((x + 280.0 + 185.0 * sin(seed * 2.37)) / 122.0)^2 + ((z + 345.0 + 125.0 * cos(seed * 2.73)) / 116.0)^2)) + c0 * (44.0 + 128.0 * (0.5 + 0.5 * cos(seed * 3.37))) * exp(-(((x - 280.0 + 185.0 * cos(seed * 2.53)) / 122.0)^2 + ((z + 335.0 + 125.0 * sin(seed * 2.91)) / 116.0)^2)) + c0 * (46.0 + 120.0 * (0.5 + 0.5 * cos(seed * 1.93))) * exp(-(((x + 375.0 + 205.0 * cos(seed * 1.69)) / 138.0)^2 + ((z - 445.0 + 125.0 * sin(seed * 2.17)) / 128.0)^2)) + c0 * (46.0 + 122.0 * (0.5 + 0.5 * sin(seed * 2.11))) * exp(-(((x - 375.0 + 205.0 * sin(seed * 1.87)) / 138.0)^2 + ((z - 435.0 + 125.0 * cos(seed * 2.33)) / 128.0)^2)) + c1 * 11.2 * sin(0.011 * c1 * (x * cos(seed * 0.77) - z * sin(seed * 0.77)) + seed * 1.7) * cos(0.014 * c1 * (x * sin(seed * 0.77) + z * cos(seed * 0.77)) - seed * 1.3) + c1 * 5.8 * sin(0.031 * c1 * x - 0.027 * c1 * z + seed * 2.3) + 2.4 * cos(0.078 * x + 0.072 * z - seed * 0.9) + 1.15 * sin(0.16 * x - 0.14 * z + seed * 1.4) + 9.5 - 42.0 * (1.0 - exp(-(((x + 115.0 * sin(0.0045 * z + seed * 1.31) + 64.0 * cos(0.009 * z - seed * 0.73)) / 1120.0)^2 + ((z + 105.0 * cos(0.0045 * x - seed * 1.17) + 58.0 * sin(0.0095 * x + seed * 0.89)) / 940.0)^2)^3)) - 123.0 * (1.0 - exp(-((((x + 150.0 * sin(0.0019 * z + seed * 0.61) + 67.5 * sin(0.0061 * z - seed * 1.37)) / (1250.0 * (1.0 + 0.06 * sin(seed * 0.47))))^2)^10 + (((z + 150.0 * cos(0.0021 * x - seed * 0.79) + 67.5 * cos(0.0057 * x + seed * 1.21)) / (1050.0 * (1.0 + 0.06 * cos(seed * 0.53))))^2)^10)))\nterrain(x, z) = terrain_seeded(x, z, 0.0, 1.0, 1.0, 0.0)\nterrain_grad_x(x, z, seed, c0, c1, c2) = '[x] terrain_seeded(x, z, seed, c0, c1, c2)\nterrain_grad_z(x, z, seed, c0, c1, c2) = '[z] terrain_seeded(x, z, seed, c0, c1, c2)\nwater(x, z, time, w0, wz0) = -8.5 + 0.62 * sin(0.0205 * (x + 14.0 * sin(0.0041 * z)) + 0.0071 * (z - 14.0 * cos(0.0037 * x)) - time * (0.462 + 0.055 * w0 + 0.019 * wz0)) - 0.11 * cos(2.0 * (0.0205 * (x + 14.0 * sin(0.0041 * z)) + 0.0071 * (z - 14.0 * cos(0.0037 * x)) - time * (0.462 + 0.055 * w0 + 0.019 * wz0))) + 0.46 * sin(-0.0312 * (x + 11.0 * cos(0.0049 * z)) + 0.0136 * (z + 11.0 * sin(0.0043 * x)) - time * (0.578 - 0.062 * w0 + 0.027 * wz0)) - 0.08 * cos(2.0 * (-0.0312 * (x + 11.0 * cos(0.0049 * z)) + 0.0136 * (z + 11.0 * sin(0.0043 * x)) - time * (0.578 - 0.062 * w0 + 0.027 * wz0))) + 0.33 * sin(0.0222 * x - 0.0498 * z + 0.35 * sin(0.0073 * x + 0.0061 * z) - time * (0.731 + 0.038 * w0 - 0.084 * wz0)) + 0.23 * sin(0.0291 * x + 0.0872 * z - 0.32 * cos(0.0089 * z - 0.0053 * x) - time * (0.949 + 0.041 * w0 + 0.118 * wz0)) + 0.15 * sin(-0.1338 * x - 0.0742 * z + 0.28 * sin(0.013 * z) - time * (1.225 - 0.115 * w0 - 0.064 * wz0)) + 0.095 * sin(0.2415 * x - 0.0580 * z - time * (1.561 + 0.135 * w0 - 0.032 * wz0)) + 0.058 * sin(-0.2180 * x + 0.3235 * z - time * (1.956 - 0.095 * w0 + 0.142 * wz0))\nwater_grad_x(x, z, time, w0, wz0) = '[x] water(x, z, time, w0, wz0)\nwater_grad_z(x, z, time, w0, wz0) = '[z] water(x, z, time, w0, wz0)\npde_c2(depth) = g * 0.5 * (depth + sqrt(depth * depth + 0.01))\npde_wave_step(u_c, u_prev, u_n, u_s, u_e, u_w, c2_c, c2_n, c2_s, c2_e, c2_w, inv_dx2, dt_pde, damp, force) = 2.0 * u_c - u_prev - damp * (u_c - u_prev) + dt_pde * dt_pde * inv_dx2 * (0.5 * (c2_c + c2_e) * (u_e - u_c) - 0.5 * (c2_c + c2_w) * (u_c - u_w) + 0.5 * (c2_c + c2_n) * (u_n - u_c) - 0.5 * (c2_c + c2_s) * (u_c - u_s)) + dt_pde * dt_pde * force\nswe_dry = 0.001\nswe_vel(h, q) = select(h < swe_dry, 0.0, q / max(h, swe_dry))\nswe_hs_l(hL, bL, hR, bR) = max(0.0, hL + bL - max(bL, bR))\nswe_hs_r(hL, bL, hR, bR) = max(0.0, hR + bR - max(bL, bR))\nswe_face_a(hL, qnL, bL, hR, qnR, bR) = max(abs(swe_vel(hL, qnL)) + sqrt(g * swe_hs_l(hL, bL, hR, bR)), abs(swe_vel(hR, qnR)) + sqrt(g * swe_hs_r(hL, bL, hR, bR)))\nswe_flux_h(hL, qnL, bL, hR, qnR, bR) = 0.5 * (swe_hs_l(hL, bL, hR, bR) * swe_vel(hL, qnL) + swe_hs_r(hL, bL, hR, bR) * swe_vel(hR, qnR)) - 0.5 * swe_face_a(hL, qnL, bL, hR, qnR, bR) * (swe_hs_r(hL, bL, hR, bR) - swe_hs_l(hL, bL, hR, bR))\nswe_flux_qn(hL, qnL, bL, hR, qnR, bR) = 0.5 * (swe_hs_l(hL, bL, hR, bR) * swe_vel(hL, qnL) * swe_vel(hL, qnL) + 0.5 * g * swe_hs_l(hL, bL, hR, bR) * swe_hs_l(hL, bL, hR, bR) + swe_hs_r(hL, bL, hR, bR) * swe_vel(hR, qnR) * swe_vel(hR, qnR) + 0.5 * g * swe_hs_r(hL, bL, hR, bR) * swe_hs_r(hL, bL, hR, bR)) - 0.5 * swe_face_a(hL, qnL, bL, hR, qnR, bR) * (swe_hs_r(hL, bL, hR, bR) * swe_vel(hR, qnR) - swe_hs_l(hL, bL, hR, bR) * swe_vel(hL, qnL))\nswe_flux_qn_l(hL, qnL, bL, hR, qnR, bR) = swe_flux_qn(hL, qnL, bL, hR, qnR, bR) + 0.5 * g * (hL * hL - swe_hs_l(hL, bL, hR, bR) * swe_hs_l(hL, bL, hR, bR))\nswe_flux_qn_r(hL, qnL, bL, hR, qnR, bR) = swe_flux_qn(hL, qnL, bL, hR, qnR, bR) + 0.5 * g * (hR * hR - swe_hs_r(hL, bL, hR, bR) * swe_hs_r(hL, bL, hR, bR))\nswe_flux_qt(hL, qnL, qtL, bL, hR, qnR, qtR, bR) = 0.5 * (swe_hs_l(hL, bL, hR, bR) * swe_vel(hL, qnL) * swe_vel(hL, qtL) + swe_hs_r(hL, bL, hR, bR) * swe_vel(hR, qnR) * swe_vel(hR, qtR)) - 0.5 * swe_face_a(hL, qnL, bL, hR, qnR, bR) * (swe_hs_r(hL, bL, hR, bR) * swe_vel(hR, qtR) - swe_hs_l(hL, bL, hR, bR) * swe_vel(hL, qtL))\nswe_step_h(hc, qxc, qzc, bc, hw, qxw, qzw, bw, he, qxe, qze, be, hs, qxs, qzs, bs, hn, qxn, qzn, bn, dt_dx) = hc - dt_dx * (swe_flux_h(hc, qxc, bc, he, qxe, be) - swe_flux_h(hw, qxw, bw, hc, qxc, bc) + swe_flux_h(hc, qzc, bc, hn, qzn, bn) - swe_flux_h(hs, qzs, bs, hc, qzc, bc))\nswe_step_qx(hc, qxc, qzc, bc, hw, qxw, qzw, bw, he, qxe, qze, be, hs, qxs, qzs, bs, hn, qxn, qzn, bn, dt_dx) = qxc - dt_dx * (swe_flux_qn_l(hc, qxc, bc, he, qxe, be) - swe_flux_qn_r(hw, qxw, bw, hc, qxc, bc) + swe_flux_qt(hc, qzc, qxc, bc, hn, qzn, qxn, bn) - swe_flux_qt(hs, qzs, qxs, bs, hc, qzc, qxc, bc))\nswe_step_qz(hc, qxc, qzc, bc, hw, qxw, qzw, bw, he, qxe, qze, be, hs, qxs, qzs, bs, hn, qxn, qzn, bn, dt_dx) = qzc - dt_dx * (swe_flux_qt(hc, qxc, qzc, bc, he, qxe, qze, be) - swe_flux_qt(hw, qxw, qzw, bw, hc, qxc, qzc, bc) + swe_flux_qn_l(hc, qzc, bc, hn, qzn, bn) - swe_flux_qn_r(hs, qzs, bs, hc, qzc, bc))\nswe_wave_speed(h, qx, qz) = max(abs(swe_vel(h, qx)), abs(swe_vel(h, qz))) + sqrt(g * max(h, 0.0))\nswe_theta = 1.3\nswe_wet2 = 0.01\nswe_on(hm, hc, hp) = select(hm < swe_wet2, 0.0, select(hc < swe_wet2, 0.0, select(hp < swe_wet2, 0.0, 1.0)))\nswe_lim(dm, dp) = select(dm * dp < 0.0, 0.0, select(dm + dp < 0.0, -1.0, 1.0) * (0.0 - max(max(0.0 - swe_theta * abs(dm), 0.0 - swe_theta * abs(dp)), 0.0 - 0.5 * abs(dm + dp))))\nswe_rec_h(hm, hc, hp, s) = hc + s * 0.5 * swe_on(hm, hc, hp) * swe_lim(hc - hm, hp - hc)\nswe_rec_b(hm, bm, hc, bc, hp, bp, s) = hc + bc + s * 0.5 * swe_on(hm, hc, hp) * swe_lim(hc + bc - hm - bm, hp + bp - hc - bc) - swe_rec_h(hm, hc, hp, s)\nswe_rec_q(hm, qm, hc, qc, hp, qp, s) = swe_rec_h(hm, hc, hp, s) * (swe_vel(hc, qc) + s * 0.5 * swe_on(hm, hc, hp) * swe_lim(swe_vel(hc, qc) - swe_vel(hm, qm), swe_vel(hp, qp) - swe_vel(hc, qc)))\nswe2_face_h(hLL, qnLL, qtLL, bLL, hL, qnL, qtL, bL, hR, qnR, qtR, bR, hRR, qnRR, qtRR, bRR) = swe_flux_h(swe_rec_h(hLL, hL, hR, 1.0), swe_rec_q(hLL, qnLL, hL, qnL, hR, qnR, 1.0), swe_rec_b(hLL, bLL, hL, bL, hR, bR, 1.0), swe_rec_h(hL, hR, hRR, -1.0), swe_rec_q(hL, qnL, hR, qnR, hRR, qnRR, -1.0), swe_rec_b(hL, bL, hR, bR, hRR, bRR, -1.0))\nswe2_face_qn_l(hLL, qnLL, qtLL, bLL, hL, qnL, qtL, bL, hR, qnR, qtR, bR, hRR, qnRR, qtRR, bRR) = swe_flux_qn_l(swe_rec_h(hLL, hL, hR, 1.0), swe_rec_q(hLL, qnLL, hL, qnL, hR, qnR, 1.0), swe_rec_b(hLL, bLL, hL, bL, hR, bR, 1.0), swe_rec_h(hL, hR, hRR, -1.0), swe_rec_q(hL, qnL, hR, qnR, hRR, qnRR, -1.0), swe_rec_b(hL, bL, hR, bR, hRR, bRR, -1.0))\nswe2_face_qn_r(hLL, qnLL, qtLL, bLL, hL, qnL, qtL, bL, hR, qnR, qtR, bR, hRR, qnRR, qtRR, bRR) = swe_flux_qn_r(swe_rec_h(hLL, hL, hR, 1.0), swe_rec_q(hLL, qnLL, hL, qnL, hR, qnR, 1.0), swe_rec_b(hLL, bLL, hL, bL, hR, bR, 1.0), swe_rec_h(hL, hR, hRR, -1.0), swe_rec_q(hL, qnL, hR, qnR, hRR, qnRR, -1.0), swe_rec_b(hL, bL, hR, bR, hRR, bRR, -1.0))\nswe2_face_qt(hLL, qnLL, qtLL, bLL, hL, qnL, qtL, bL, hR, qnR, qtR, bR, hRR, qnRR, qtRR, bRR) = swe_flux_qt(swe_rec_h(hLL, hL, hR, 1.0), swe_rec_q(hLL, qnLL, hL, qnL, hR, qnR, 1.0), swe_rec_q(hLL, qtLL, hL, qtL, hR, qtR, 1.0), swe_rec_b(hLL, bLL, hL, bL, hR, bR, 1.0), swe_rec_h(hL, hR, hRR, -1.0), swe_rec_q(hL, qnL, hR, qnR, hRR, qnRR, -1.0), swe_rec_q(hL, qtL, hR, qtR, hRR, qtRR, -1.0), swe_rec_b(hL, bL, hR, bR, hRR, bRR, -1.0))\nswe2_src(hm, bm, hc, bc, hp, bp) = g * hc * swe_on(hm, hc, hp) * (swe_lim(hc + bc - hm - bm, hp + bp - hc - bc) - swe_lim(hc - hm, hp - hc))\nswe2_stage_h(h0, hc, fe, fw, fn, fs, dt_dx, w) = w * h0 + (1.0 - w) * (hc - dt_dx * (fe - fw + fn - fs))\nswe2_stage_q(q0, qc, fe, fw, fn, fs, src, dt_dx, w) = w * q0 + (1.0 - w) * (qc - dt_dx * (fe - fw + fn - fs + src))\nswe_cd = 0.0025\nswe2_drag_q(q, h, speed, tau, dt) = select(h < swe_dry, 0.0, (q + dt * tau) / (1.0 + dt * swe_cd * speed / max(h, swe_dry)))\nwx(x, y, z, w0, wz0, swirl) = w0 * (0.52 + 0.018 * y) + swirl * sin(0.016 * z + 0.022 * y) * cos(0.012 * x) + 0.45 * swirl * cos(0.009 * z - 0.034 * y)\nwy(x, y, z, w0, wz0, swirl) = 0.36 * swirl * cos(0.018 * x) * sin(0.017 * z) + 0.24 * sin(0.024 * x - 0.015 * z)\nwz(x, y, z, w0, wz0, swirl) = wz0 * (0.58 + 0.017 * y) + swirl * cos(0.015 * x - 0.019 * y) * sin(0.017 * z) - 0.40 * swirl * sin(0.011 * x + 0.028 * y)\naim = @[u: [3]] (px[H] - tx)^2 + (py[H] - ty)^2 + (pz[H] - tz)^2 + 0.00045 * u[2]^2\n    where px[t: 0..H] = px[t - 1] + dt * vx[t - 1]\n          px[0] = x0\n          py[t: 0..H] = py[t - 1] + dt * vy[t - 1]\n          py[0] = y0\n          pz[t: 0..H] = pz[t - 1] + dt * vz[t - 1]\n          pz[0] = z0\n          vx[t: 0..H] = vx[t - 1] + dt * drag * (wx(px[t - 1], py[t - 1], pz[t - 1], w0, wz0, swirl) - vx[t - 1])\n          vx[0] = u[2] * cos(u[0]) * cos(u[1])\n          vy[t: 0..H] = vy[t - 1] + dt * (drag * (wy(px[t - 1], py[t - 1], pz[t - 1], w0, wz0, swirl) - vy[t - 1]) - g)\n          vy[0] = u[2] * sin(u[0])\n          vz[t: 0..H] = vz[t - 1] + dt * drag * (wz(px[t - 1], py[t - 1], pz[t - 1], w0, wz0, swirl) - vz[t - 1])\n          vz[0] = u[2] * cos(u[0]) * sin(u[1])\naim via lbfgs(80)\n"
@@ -8743,19 +8737,55 @@ def sel_integrate_3d(
     return arc, hit
 
 
-def _find_native_sel2metal() -> Path | None:
-    here = Path(__file__).resolve()
-    repo_root = here.parent.parent.parent.parent
-    cands = [
-        Path(os.environ["SEL2METAL_BIN"]) if os.environ.get("SEL2METAL_BIN") else None,
-        Path(shutil.which("sel2metal")) if shutil.which("sel2metal") else None,
-        repo_root.parent / "sel2metal-native" / "build" / "sel2metal",
-        Path.home() / "dev" / "sel2metal" / "build" / "sel2metal",
-    ]
-    for c in cands:
-        if c and c.exists() and os.access(c, os.X_OK):
-            return c
-    return None
+def _r2(v: float) -> float:
+    """JS Number(v.toFixed(2)): half away from zero, as in hair_trigger_aim.sel."""
+    return math.copysign(math.floor(abs(v) * 100.0 + 0.5) / 100.0, v if v != 0.0 else 1.0)
+
+
+def _hypot2(a: float, c: float) -> float:
+    """V8 Math.hypot(a, c): scale by the larger absolute value."""
+    m = max(abs(a), abs(c))
+    if m == 0.0:
+        return 0.0
+    return math.sqrt((abs(a) / m) ** 2 + (abs(c) / m) ** 2) * m
+
+
+def _aim_hit(
+    x0: float,
+    y0: float,
+    z0: float,
+    elev_deg: float,
+    azim_deg: float,
+    power: float,
+    w0: float,
+    wz0: float,
+    swirl: float,
+    height_fn: Callable[[float, float], float],
+) -> Tuple[float, float, float]:
+    """Hit point of integratePureSel3dArc: stop at the first step t > 6 below ground."""
+    el_rad = math.radians(elev_deg)
+    az_rad = math.radians(azim_deg)
+    px, py, pz = float(x0), float(y0), float(z0)
+    vx = power * math.cos(el_rad) * math.cos(az_rad)
+    vy = power * math.sin(el_rad)
+    vz = power * math.cos(el_rad) * math.sin(az_rad)
+    last = (_r2(px), _r2(py), _r2(pz))
+    for t in range(1, SEL_H + 1):
+        wx_v = sel_wx(px, py, pz, w0, wz0, swirl)
+        wy_v = sel_wy(px, py, pz, w0, wz0, swirl)
+        wz_v = sel_wz(px, py, pz, w0, wz0, swirl)
+        px = px + vx * SEL_DT
+        py = py + vy * SEL_DT
+        pz = pz + vz * SEL_DT
+        vx = vx + SEL_DRAG * (wx_v - vx) * SEL_DT
+        vy = vy + (-SEL_G + SEL_DRAG * (wy_v - vy)) * SEL_DT
+        vz = vz + SEL_DRAG * (wz_v - vz) * SEL_DT
+        gh = height_fn(px, pz)
+        if t % 4 == 0 or py <= gh:
+            last = (_r2(px), _r2(max(gh, py)), _r2(pz))
+        if t > 6 and py <= gh:
+            return (_r2(px), _r2(gh), _r2(pz))
+    return last
 
 
 def sel_solve_argmin_aim(
@@ -8769,59 +8799,53 @@ def sel_solve_argmin_aim(
     wz0: float,
     swirl: float,
     height_fn: Callable[[float, float], float],
-) -> Tuple[int, int, int]:
-    """Solve `aim = @[u: [3]] ... via lbfgs(80)` using native `sel2metal run` (with terrain-collision verification)."""
-    s2m = _find_native_sel2metal()
-    sel_file = Path(__file__).resolve().parent.parent.parent / "sel" / "hair_trigger_ballistics.sel"
-    if s2m and sel_file.exists():
-        try:
-            import numpy as _np
-            with tempfile.TemporaryDirectory() as td:
-                npz_p = Path(td) / "aim_in.npz"
-                _np.savez(npz_p, x0=float(x0), y0=float(y0), z0=float(z0), tx=float(tx), ty=float(ty), tz=float(tz), w0=float(w0), wz0=float(wz0), swirl=float(swirl))
-                out = subprocess.check_output(
-                    [str(s2m), "run", str(sel_file), "aim", "--data", str(npz_p), "--backend", "cpu"],
-                    text=True,
-                    timeout=3.5,
-                )
-                m = re.search(r"u\s*=\s*\[3\]\s*\[([^,]+),\s*([^,]+),\s*([^\]]+)\]", out)
-                if m:
-                    el_d = math.degrees(float(m.group(1)))
-                    az_d = math.degrees(float(m.group(2)))
-                    pw_v = float(m.group(3))
-                    _, (hx, _, hz) = sel_integrate_3d(x0, y0, z0, el_d, az_d, pw_v, w0, wz0, swirl, height_fn)
-                    if math.hypot(hx - tx, hz - tz) < 18.0 and 12.0 <= el_d <= 72.0:
-                        return (int(round(el_d)), int(round(az_d)), int(round(pw_v)))
-        except Exception:
-            pass
+) -> Tuple[float, float, float]:
+    """Same search as solvePureSelArgminAim / hair_trigger_aim.sel aimsolve.
 
-    base_az_deg = math.degrees(math.atan2(tz - z0, tx - x0))
-    best_cost = 1e18
-    best_sol = (34, int(round(base_az_deg)), 126)
-    for elev_deg in (22, 28, 34, 40, 46):
-        for az_off in (-14, -6, 0, 6, 14):
-            azim_deg = base_az_deg + az_off
-            for power in (82, 98, 114, 130, 146, 162):
-                _, (hit_x, hit_y, hit_z) = sel_integrate_3d(
-                    x0, y0, z0, elev_deg, azim_deg, power, w0, wz0, swirl, height_fn
-                )
-                d_horiz = math.hypot(hit_x - tx, hit_z - tz)
-                ridge_pen = 160.0 if d_horiz > 12.0 and hit_y > ty + 2.5 else 0.0
-                cost = (hit_x - tx) ** 2 + (hit_y - ty) ** 2 + (hit_z - tz) ** 2 + 0.00045 * (power ** 2) + ridge_pen
-                if cost < best_cost:
-                    best_cost = cost
-                    best_sol = (int(elev_deg), int(round(azim_deg)), int(power))
-    c_el, c_az, c_pw = best_sol
-    for elev_deg in (c_el - 3, c_el, c_el + 3):
-        for azim_deg in (c_az - 2, c_az, c_az + 2):
-            for power in (c_pw - 6, c_pw, c_pw + 6):
-                _, (hit_x, hit_y, hit_z) = sel_integrate_3d(
-                    x0, y0, z0, elev_deg, azim_deg, power, w0, wz0, swirl, height_fn
-                )
-                d_horiz = math.hypot(hit_x - tx, hit_z - tz)
-                ridge_pen = 160.0 if d_horiz > 12.0 and hit_y > ty + 2.5 else 0.0
-                cost = (hit_x - tx) ** 2 + (hit_y - ty) ** 2 + (hit_z - tz) ** 2 + 0.00045 * (power ** 2) + ridge_pen
-                if cost < best_cost:
-                    best_cost = cost
-                    best_sol = (int(elev_deg), int(round(azim_deg)), int(power))
-    return best_sol
+    Start (34, baseAz, vGuess), then a 5 x 5 x 4 grid (first strict improvement wins),
+    then up to 16 x 6 pattern-search trials. Loss uses y-weight 0.35 and no ridge penalty.
+    """
+    base_az = (math.atan2(tz - z0, tx - x0) * 180.0) / math.pi
+    dist2d = _hypot2(tx - x0, tz - z0)
+    v_guess = max(45.0, min(210.0, math.sqrt(max(200.0, dist2d * 9.81 * 1.38))))
+
+    def loss_of(el: float, az: float, spd: float) -> float:
+        hx, hy, hz = _aim_hit(x0, y0, z0, el, az, spd, w0, wz0, swirl, height_fn)
+        dx, dy, dz = hx - tx, hy - ty, hz - tz
+        return dx * dx + 0.35 * dy * dy + dz * dz + 0.00045 * spd * spd
+
+    best_el, best_az, best_spd = 34.0, base_az, v_guess
+    best_loss = loss_of(best_el, best_az, best_spd)
+    for d_el in (-12.0, -5.0, 0.0, 6.0, 13.0):
+        for d_az in (-10.0, -4.0, 0.0, 4.0, 10.0):
+            for s_mul in (0.82, 0.96, 1.10, 1.26):
+                el = max(12.0, min(68.0, 34.0 + d_el))
+                az = base_az + d_az
+                spd = max(35.0, min(230.0, v_guess * s_mul))
+                loss = loss_of(el, az, spd)
+                if loss < best_loss:
+                    best_loss, best_el, best_az, best_spd = loss, el, az, spd
+
+    step_el, step_az, step_spd = 4.0, 3.2, 8.0
+    for _ in range(16):
+        improved = False
+        for sgn in (-1.0, 1.0):
+            c_el = max(10.0, min(72.0, best_el + sgn * step_el))
+            l_el = loss_of(c_el, best_az, best_spd)
+            if l_el < best_loss:
+                best_loss, best_el, improved = l_el, c_el, True
+            c_az = best_az + sgn * step_az
+            l_az = loss_of(best_el, c_az, best_spd)
+            if l_az < best_loss:
+                best_loss, best_az, improved = l_az, c_az, True
+            c_spd = max(30.0, min(240.0, best_spd + sgn * step_spd))
+            l_spd = loss_of(best_el, best_az, c_spd)
+            if l_spd < best_loss:
+                best_loss, best_spd, improved = l_spd, c_spd, True
+        if not improved:
+            step_el *= 0.52
+            step_az *= 0.52
+            step_spd *= 0.52
+            if step_spd < 0.08:
+                break
+    return (_r2(best_el), _r2(best_az), _r2(best_spd))

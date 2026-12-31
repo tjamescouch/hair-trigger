@@ -1,0 +1,12 @@
+▶ Python daemon aim solver matches the browser solver
+  ✔ returns the same elevation, azimuth, speed and miss as solvePureSelArgminAim on the audited shot (653.900963ms)
+✔ Python daemon aim solver matches the browser solver (655.007121ms)
+ℹ tests 1
+ℹ suites 1
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 797.516525
+EXIT:0

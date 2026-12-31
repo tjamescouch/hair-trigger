@@ -788,12 +788,6 @@ FROM `src/sel/hair_trigger_ballistics.sel` (paired with `hair_trigger_sel_progra
 """
 from __future__ import annotations
 import math
-import os
-from pathlib import Path
-import re
-import shutil
-import subprocess
-import tempfile
 from typing import Callable, List, Tuple
 
 HAIR_TRIGGER_SEL_SOURCE = {canonical_sel!r}
@@ -864,19 +858,55 @@ def sel_integrate_3d(
     return arc, hit
 
 
-def _find_native_sel2metal() -> Path | None:
-    here = Path(__file__).resolve()
-    repo_root = here.parent.parent.parent.parent
-    cands = [
-        Path(os.environ["SEL2METAL_BIN"]) if os.environ.get("SEL2METAL_BIN") else None,
-        Path(shutil.which("sel2metal")) if shutil.which("sel2metal") else None,
-        repo_root.parent / "sel2metal-native" / "build" / "sel2metal",
-        Path.home() / "dev" / "sel2metal" / "build" / "sel2metal",
-    ]
-    for c in cands:
-        if c and c.exists() and os.access(c, os.X_OK):
-            return c
-    return None
+def _r2(v: float) -> float:
+    """JS Number(v.toFixed(2)): half away from zero, as in hair_trigger_aim.sel."""
+    return math.copysign(math.floor(abs(v) * 100.0 + 0.5) / 100.0, v if v != 0.0 else 1.0)
+
+
+def _hypot2(a: float, c: float) -> float:
+    """V8 Math.hypot(a, c): scale by the larger absolute value."""
+    m = max(abs(a), abs(c))
+    if m == 0.0:
+        return 0.0
+    return math.sqrt((abs(a) / m) ** 2 + (abs(c) / m) ** 2) * m
+
+
+def _aim_hit(
+    x0: float,
+    y0: float,
+    z0: float,
+    elev_deg: float,
+    azim_deg: float,
+    power: float,
+    w0: float,
+    wz0: float,
+    swirl: float,
+    height_fn: Callable[[float, float], float],
+) -> Tuple[float, float, float]:
+    """Hit point of integratePureSel3dArc: stop at the first step t > 6 below ground."""
+    el_rad = math.radians(elev_deg)
+    az_rad = math.radians(azim_deg)
+    px, py, pz = float(x0), float(y0), float(z0)
+    vx = power * math.cos(el_rad) * math.cos(az_rad)
+    vy = power * math.sin(el_rad)
+    vz = power * math.cos(el_rad) * math.sin(az_rad)
+    last = (_r2(px), _r2(py), _r2(pz))
+    for t in range(1, SEL_H + 1):
+        wx_v = sel_wx(px, py, pz, w0, wz0, swirl)
+        wy_v = sel_wy(px, py, pz, w0, wz0, swirl)
+        wz_v = sel_wz(px, py, pz, w0, wz0, swirl)
+        px = px + vx * SEL_DT
+        py = py + vy * SEL_DT
+        pz = pz + vz * SEL_DT
+        vx = vx + SEL_DRAG * (wx_v - vx) * SEL_DT
+        vy = vy + (-SEL_G + SEL_DRAG * (wy_v - vy)) * SEL_DT
+        vz = vz + SEL_DRAG * (wz_v - vz) * SEL_DT
+        gh = height_fn(px, pz)
+        if t % 4 == 0 or py <= gh:
+            last = (_r2(px), _r2(max(gh, py)), _r2(pz))
+        if t > 6 and py <= gh:
+            return (_r2(px), _r2(gh), _r2(pz))
+    return last
 
 
 def sel_solve_argmin_aim(
@@ -890,62 +920,56 @@ def sel_solve_argmin_aim(
     wz0: float,
     swirl: float,
     height_fn: Callable[[float, float], float],
-) -> Tuple[int, int, int]:
-    """Solve `aim = @[u: [3]] ... via lbfgs(80)` using native `sel2metal run` (with terrain-collision verification)."""
-    s2m = _find_native_sel2metal()
-    sel_file = Path(__file__).resolve().parent.parent.parent / "sel" / "hair_trigger_ballistics.sel"
-    if s2m and sel_file.exists():
-        try:
-            import numpy as _np
-            with tempfile.TemporaryDirectory() as td:
-                npz_p = Path(td) / "aim_in.npz"
-                _np.savez(npz_p, x0=float(x0), y0=float(y0), z0=float(z0), tx=float(tx), ty=float(ty), tz=float(tz), w0=float(w0), wz0=float(wz0), swirl=float(swirl))
-                out = subprocess.check_output(
-                    [str(s2m), "run", str(sel_file), "aim", "--data", str(npz_p), "--backend", "cpu"],
-                    text=True,
-                    timeout=3.5,
-                )
-                m = re.search(r"u\s*=\s*\\[3\\]\\s*\\[([^,]+),\\s*([^,]+),\\s*([^\\]]+)\\]", out)
-                if m:
-                    el_d = math.degrees(float(m.group(1)))
-                    az_d = math.degrees(float(m.group(2)))
-                    pw_v = float(m.group(3))
-                    _, (hx, _, hz) = sel_integrate_3d(x0, y0, z0, el_d, az_d, pw_v, w0, wz0, swirl, height_fn)
-                    if math.hypot(hx - tx, hz - tz) < 18.0 and 12.0 <= el_d <= 72.0:
-                        return (int(round(el_d)), int(round(az_d)), int(round(pw_v)))
-        except Exception:
-            pass
+) -> Tuple[float, float, float]:
+    """Same search as solvePureSelArgminAim / hair_trigger_aim.sel aimsolve.
 
-    base_az_deg = math.degrees(math.atan2(tz - z0, tx - x0))
-    best_cost = 1e18
-    best_sol = (34, int(round(base_az_deg)), 126)
-    for elev_deg in (22, 28, 34, 40, 46):
-        for az_off in (-14, -6, 0, 6, 14):
-            azim_deg = base_az_deg + az_off
-            for power in (82, 98, 114, 130, 146, 162):
-                _, (hit_x, hit_y, hit_z) = sel_integrate_3d(
-                    x0, y0, z0, elev_deg, azim_deg, power, w0, wz0, swirl, height_fn
-                )
-                d_horiz = math.hypot(hit_x - tx, hit_z - tz)
-                ridge_pen = 160.0 if d_horiz > 12.0 and hit_y > ty + 2.5 else 0.0
-                cost = (hit_x - tx) ** 2 + (hit_y - ty) ** 2 + (hit_z - tz) ** 2 + 0.00045 * (power ** 2) + ridge_pen
-                if cost < best_cost:
-                    best_cost = cost
-                    best_sol = (int(elev_deg), int(round(azim_deg)), int(power))
-    c_el, c_az, c_pw = best_sol
-    for elev_deg in (c_el - 3, c_el, c_el + 3):
-        for azim_deg in (c_az - 2, c_az, c_az + 2):
-            for power in (c_pw - 6, c_pw, c_pw + 6):
-                _, (hit_x, hit_y, hit_z) = sel_integrate_3d(
-                    x0, y0, z0, elev_deg, azim_deg, power, w0, wz0, swirl, height_fn
-                )
-                d_horiz = math.hypot(hit_x - tx, hit_z - tz)
-                ridge_pen = 160.0 if d_horiz > 12.0 and hit_y > ty + 2.5 else 0.0
-                cost = (hit_x - tx) ** 2 + (hit_y - ty) ** 2 + (hit_z - tz) ** 2 + 0.00045 * (power ** 2) + ridge_pen
-                if cost < best_cost:
-                    best_cost = cost
-                    best_sol = (int(elev_deg), int(round(azim_deg)), int(power))
-    return best_sol
+    Start (34, baseAz, vGuess), then a 5 x 5 x 4 grid (first strict improvement wins),
+    then up to 16 x 6 pattern-search trials. Loss uses y-weight 0.35 and no ridge penalty.
+    """
+    base_az = (math.atan2(tz - z0, tx - x0) * 180.0) / math.pi
+    dist2d = _hypot2(tx - x0, tz - z0)
+    v_guess = max(45.0, min(210.0, math.sqrt(max(200.0, dist2d * 9.81 * 1.38))))
+
+    def loss_of(el: float, az: float, spd: float) -> float:
+        hx, hy, hz = _aim_hit(x0, y0, z0, el, az, spd, w0, wz0, swirl, height_fn)
+        dx, dy, dz = hx - tx, hy - ty, hz - tz
+        return dx * dx + 0.35 * dy * dy + dz * dz + 0.00045 * spd * spd
+
+    best_el, best_az, best_spd = 34.0, base_az, v_guess
+    best_loss = loss_of(best_el, best_az, best_spd)
+    for d_el in (-12.0, -5.0, 0.0, 6.0, 13.0):
+        for d_az in (-10.0, -4.0, 0.0, 4.0, 10.0):
+            for s_mul in (0.82, 0.96, 1.10, 1.26):
+                el = max(12.0, min(68.0, 34.0 + d_el))
+                az = base_az + d_az
+                spd = max(35.0, min(230.0, v_guess * s_mul))
+                loss = loss_of(el, az, spd)
+                if loss < best_loss:
+                    best_loss, best_el, best_az, best_spd = loss, el, az, spd
+
+    step_el, step_az, step_spd = 4.0, 3.2, 8.0
+    for _ in range(16):
+        improved = False
+        for sgn in (-1.0, 1.0):
+            c_el = max(10.0, min(72.0, best_el + sgn * step_el))
+            l_el = loss_of(c_el, best_az, best_spd)
+            if l_el < best_loss:
+                best_loss, best_el, improved = l_el, c_el, True
+            c_az = best_az + sgn * step_az
+            l_az = loss_of(best_el, c_az, best_spd)
+            if l_az < best_loss:
+                best_loss, best_az, improved = l_az, c_az, True
+            c_spd = max(30.0, min(240.0, best_spd + sgn * step_spd))
+            l_spd = loss_of(best_el, best_az, c_spd)
+            if l_spd < best_loss:
+                best_loss, best_spd, improved = l_spd, c_spd, True
+        if not improved:
+            step_el *= 0.52
+            step_az *= 0.52
+            step_spd *= 0.52
+            if step_spd < 0.08:
+                break
+    return (_r2(best_el), _r2(best_az), _r2(best_spd))
 '''
     return js_out, py_out, wgsl_mjs, compiled_sel_py
 
