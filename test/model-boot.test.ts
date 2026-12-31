@@ -90,6 +90,23 @@ describe("boot model: SmolVLM 256M Instruct is the default, and placeholder play
     assert.equal(coord._arenaSnapshot().modelLoading, null);
   });
 
+  it("a quick game starts at once while the model is still loading, and says that no model plays", async () => {
+    const A = await import(webUrl("browser-arena.mjs"));
+    const coord = new A.BrowserGameCoordinator(await bootstrapEngine());
+    coord.refereeMuted = true;
+    coord.startArenaMatch("hair_trigger", false);
+    let release: () => void = () => {};
+    coord.setModelLoading(new Promise<void>((r) => { release = r; }), "SmolVLM 256M Instruct");
+    const step = coord.stepArenaMatch();
+    coord.skipModelLoading();
+    release();
+    await step;
+    const tr = coord.currentMatch.transcript;
+    assert.ok(tr.some((t: any) => /Quick game, no AI model/.test(t.text)), JSON.stringify(tr.map((t: any) => t.text)));
+    assert.ok(!tr.some((t: any) => /did not load/.test(t.text)), "a choice is not reported as a failure");
+    assert.ok(tr.some((t: any) => t.scripted || t.placeholder), "a turn was played, labelled as not the model's");
+  });
+
   it("with no model (bootstrap), East's canned-line pick is labelled as placeholder, like West's scripted player", async () => {
     const A = await import(webUrl("browser-arena.mjs"));
     const engine = await bootstrapEngine();

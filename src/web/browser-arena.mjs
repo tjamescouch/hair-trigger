@@ -5379,6 +5379,11 @@ export class BrowserGameCoordinator {
     this._modelLoad = entry;
   }
 
+  /** The player chose to start without the model that is loading: say so instead of reporting a failed load. */
+  skipModelLoading() {
+    if (this._modelLoad) this._modelLoad.skipped = true;
+  }
+
   async _waitForModelLoad() {
     const load = this._modelLoad;
     if (!load || !this.engine?.isBootstrap) return;
@@ -5396,7 +5401,9 @@ export class BrowserGameCoordinator {
       tr.push({
         speaker: "narrator",
         name: "Referee",
-        text: this.engine?.isBootstrap
+        text: this.engine?.isBootstrap && load.skipped
+          ? "▶ Quick game, no AI model: the scripted reference player (West) against the bootstrap Mini-Lily ranking canned lines (East)."
+          : this.engine?.isBootstrap
           ? `⚠️ ${load.label} did not load. Play continues with placeholders: the scripted reference player (West) and the bootstrap Mini-Lily ranking canned lines (East).`
           : `✓ ${load.label} loaded. Play starts.`,
         delta: 0,
