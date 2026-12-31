@@ -1,0 +1,35 @@
+▶ Python daemon aim solver matches the browser solver
+  ✖ returns the same elevation, azimuth, speed and miss as solvePureSelArgminAim on the audited shot (509.027026ms)
+✖ Python daemon aim solver matches the browser solver (510.18665ms)
+ℹ tests 1
+ℹ suites 1
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 673.603513
+
+✖ failing tests:
+
+test at ../test/aim-solver-parity.test.ts:13:3
+✖ returns the same elevation, azimuth, speed and miss as solvePureSelArgminAim on the audited shot (509.027026ms)
+  AssertionError [ERR_ASSERTION]: el Python 34 vs JS 27.36
+      at TestContext.<anonymous> (/agent/repos/hair-trigger/test/aim-solver-parity.test.ts:34:12)
+      at Test.runInAsyncScope (node:internal/test_runner/test:882:14)
+      at Test.run (node:internal/test_runner/test:1432:25)
+      at Test.start (node:internal/test_runner/test:1292:17)
+      at node:internal/test_runner/test:1933:71
+      at node:internal/per_context/primordials:504:82
+      at new Promise (<anonymous>)
+      at new SafePromise (node:internal/per_context/primordials:478:3)
+      at node:internal/per_context/primordials:504:9
+      at Array.map (<anonymous>) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+EXIT:1

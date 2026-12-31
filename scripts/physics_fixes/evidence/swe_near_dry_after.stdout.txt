@@ -1,0 +1,13 @@
+▶ Shallow-water near-dry velocity desingularization
+  ✔ keeps the audited near-dry cell well below the old 1022 m/s q/h speed (1.143123ms)
+  ✔ leaves a wet-cell velocity equal to q/h (0.307569ms)
+✔ Shallow-water near-dry velocity desingularization (2.970553ms)
+ℹ tests 2
+ℹ suites 1
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 188.72613
+TEST:0

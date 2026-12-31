@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html><body><pre id="out">running</pre>
+<script type="module">
+import { SEL_GLSL_COMMON, sel_wx_js, sel_wy_js, sel_wz_js } from "/files/avatar/sel_ballistics_webgl.js";
+
+const result = { errors: [] };
+function compile(gl, type, src) {
+  const sh = gl.createShader(type);
+  gl.shaderSource(sh, src); gl.compileShader(sh);
+  if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh));
+  return sh;
+}
+try {
+  const canvas = document.createElement("canvas");
+  const gl = canvas.getContext("webgl2");
+  gl.getExtension("EXT_color_buffer_float");
+  const vs = `#version 300 es
+  precision highp float;
+  const vec2 QUAD[6] = vec2[6](vec2(-1,-1), vec2(1,-1), vec2(-1,1), vec2(-1,1), vec2(1,-1), vec2(1,1));
+  void main(){ gl_Position = vec4(QUAD[gl_VertexID], 0.0, 1.0); }`;
+  // Use the generated common block, which already contains sel_wx/wy/wz, plus the same step as SEL_GLSL_COMMON's sel_step_state.
+  const fs = SEL_GLSL_COMMON.replace("#version 300 es", "#version 300 es") + `
+  uniform vec3 u_origin;
+  uniform vec3 u_launch;
+  uniform vec3 u_wind;
+  uniform int u_steps;
+  out vec4 o;
+  void main(){
+    vec3 p; vec3 v;
+    sel_init_state(u_origin, u_launch, p, v);
+    for (int t = 1; t <= 440; t++) {
+      if (t > u_steps) break;
+      sel_step_state(p, v, u_wind.x, u_wind.y, u_wind.z);
+    }
+    o = vec4(p, v.x);
+  }`;
+  const prog = gl.createProgram();
+  gl.attachShader(prog, compile(gl, gl.VERTEX_SHADER, vs));
+  gl.attachShader(prog, compile(gl, gl.FRAGMENT_SHADER, fs));
+  gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error("link " + gl.getProgramInfoLog(prog));
+  const tex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 1, 1, 0, gl.RGBA, gl.FLOAT, null);
+  const fb = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+  gl.useProgram(prog);
+  gl.viewport(0,0,1,1);
+  const el = 34 * Math.PI / 180, az = 0, speed = 126;
+  gl.uniform3f(gl.getUniformLocation(prog, "u_origin"), -580, 40, 0);
+  gl.uniform3f(gl.getUniformLocation(prog, "u_launch"), el, az, speed);
+  gl.uniform3f(gl.getUniformLocation(prog, "u_wind"), 3.5, -2.5, 2.2);
+  gl.uniform1i(gl.getUniformLocation(prog, "u_steps"), 440);
+  gl.drawArrays(gl.TRIANGLES, 0, 6);
+  const pix = new Float32Array(4);
+  gl.readPixels(0,0,1,1, gl.RGBA, gl.FLOAT, pix);
+
+  let px=-580, py=40, pz=0;
+  let vx = speed * Math.cos(el) * Math.cos(az);
+  let vy = speed * Math.sin(el);
+  let vz = speed * Math.cos(el) * Math.sin(az);
+  const dt=0.058, drag=0.036, g=9.81;
+  for (let t=1;t<=440;t++){
+    const wx=sel_wx_js(px,py,pz,3.5,-2.5,2.2);
+    const wy=sel_wy_js(px,py,pz,3.5,-2.5,2.2);
+    const wz=sel_wz_js(px,py,pz,3.5,-2.5,2.2);
+    px += vx*dt; py += vy*dt; pz += vz*dt;
+    vx += drag*(wx-vx)*dt;
+    vy += (-g + drag*(wy-vy))*dt;
+    vz += drag*(wz-vz)*dt;
+  }
+  result.gpu = Array.from(pix);
+  result.js = [px,py,pz,vx];
+  result.posErrM = Math.hypot(pix[0]-px, pix[1]-py, pix[2]-pz);
+  result.glError = gl.getError();
+} catch (e) { result.errors.push(String(e && e.stack || e)); }
+document.getElementById("out").textContent = JSON.stringify(result, null, 2);
+</script></body></html>
