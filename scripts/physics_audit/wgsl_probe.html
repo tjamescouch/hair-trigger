@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html><body><pre id="out">running</pre>
+<script type="module">
+const result = { webgpu: !!navigator.gpu, errors: [] };
+try {
+  if (!navigator.gpu) throw new Error("navigator.gpu missing");
+  const adapter = await navigator.gpu.requestAdapter();
+  result.adapter = adapter ? { name: adapter.name || null } : null;
+  if (!adapter) throw new Error("no adapter");
+  const device = await adapter.requestDevice();
+  const { SEL2METAL_AIM_WGSL } = await import("/src/web/shaders/sel2metal-ballistics-wgsl.mjs");
+  result.wgslBytes = SEL2METAL_AIM_WGSL.length;
+  result.hasSwe = SEL2METAL_AIM_WGSL.includes("swe_");
+  result.computeCount = (SEL2METAL_AIM_WGSL.match(/@compute/g) || []).length;
+  try {
+    const mod = device.createShaderModule({ code: SEL2METAL_AIM_WGSL });
+    const info = await mod.getCompilationInfo();
+    result.compileMessages = info.messages.map(m => ({ type: m.type, message: m.message, line: m.lineNum }));
+    result.compiled = !info.messages.some(m => m.type === "error");
+  } catch (e) {
+    result.compiled = false;
+    result.errors.push(String(e));
+  }
+} catch (e) {
+  result.errors.push(String(e && e.stack || e));
+}
+document.getElementById("out").textContent = JSON.stringify(result, null, 2);
+</script></body></html>

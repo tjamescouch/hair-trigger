@@ -1,0 +1,187 @@
+{
+  "constants": {
+    "H": 440,
+    "dt": 0.058,
+    "drag": 0.036,
+    "g": 9.81,
+    "dt_times_drag": 0.002088,
+    "flight_s": 25.52
+  },
+  "frozen_wind": {
+    "lambda_velocity": 0.997912,
+    "abs_lambda_velocity": 0.997912,
+    "explicit_euler_stable_if_dt_k_lt_2": true,
+    "position_eigenvalue": 1.0
+  },
+  "trajectories": [
+    {
+      "case": "flat_shot",
+      "max_pos_err_vs_small_dt_same_scheme_m": 4.658277004869431,
+      "end_pos_err_vs_small_dt_m": 4.658277004869431,
+      "max_pos_err_vs_rk4_m": 4.753462667038765,
+      "end_pos_err_vs_rk4_m": 4.753462667038765,
+      "max_pos_err_vs_implicit_small_dt_m": 4.274010843409124,
+      "end_pos_err_vs_implicit_m": 4.274010843409124,
+      "max_pos_err_f32_vs_f64_m": 0.0019816190869185535,
+      "end_pos_err_f32_vs_f64_m": 0.0019816190869185535,
+      "end_vel_err_vs_small_dt": 0.21041014836842434,
+      "end_speed": 140.00107477674686,
+      "min_speed": 83.32905734163496,
+      "finite": true
+    },
+    {
+      "case": "high_arc",
+      "max_pos_err_vs_small_dt_same_scheme_m": 4.498030369356507,
+      "end_pos_err_vs_small_dt_m": 4.498030369356507,
+      "max_pos_err_vs_rk4_m": 4.589805063535792,
+      "end_pos_err_vs_rk4_m": 4.589805063535792,
+      "max_pos_err_vs_implicit_small_dt_m": 4.0787692527688595,
+      "end_pos_err_vs_implicit_m": 4.0787692527688595,
+      "max_pos_err_f32_vs_f64_m": 0.003371168534306732,
+      "end_pos_err_f32_vs_f64_m": 0.003371168534306732,
+      "end_vel_err_vs_small_dt": 0.2191665572308161,
+      "end_speed": 123.76663812530468,
+      "min_speed": 72.33143478963468,
+      "finite": true
+    },
+    {
+      "case": "slow",
+      "max_pos_err_vs_small_dt_same_scheme_m": 3.3189890014876737,
+      "end_pos_err_vs_small_dt_m": 3.3189890014876737,
+      "max_pos_err_vs_rk4_m": 3.386680360624275,
+      "end_pos_err_vs_rk4_m": 3.386680360624275,
+      "max_pos_err_vs_implicit_small_dt_m": 3.013020685575505,
+      "end_pos_err_vs_implicit_m": 3.013020685575505,
+      "max_pos_err_f32_vs_f64_m": 0.0022071427710770863,
+      "end_pos_err_f32_vs_f64_m": 0.001953750026634478,
+      "end_vel_err_vs_small_dt": 0.12020975262874357,
+      "end_speed": 152.57209405115253,
+      "min_speed": 31.167197874414722,
+      "finite": true
+    },
+    {
+      "case": "fast",
+      "max_pos_err_vs_small_dt_same_scheme_m": 7.168355297324741,
+      "end_pos_err_vs_small_dt_m": 7.168355297324741,
+      "max_pos_err_vs_rk4_m": 7.314997612559855,
+      "end_pos_err_vs_rk4_m": 7.314997612559855,
+      "max_pos_err_vs_implicit_small_dt_m": 6.651463041604014,
+      "end_pos_err_vs_implicit_m": 6.651463041604014,
+      "max_pos_err_f32_vs_f64_m": 0.005289466151999757,
+      "end_pos_err_f32_vs_f64_m": 0.005289466151999757,
+      "end_vel_err_vs_small_dt": 0.6197009989798665,
+      "end_speed": 158.45790168163185,
+      "min_speed": 158.45790168163185,
+      "finite": true
+    },
+    {
+      "case": "zero_wind",
+      "max_pos_err_vs_small_dt_same_scheme_m": 3.6537088433002674,
+      "end_pos_err_vs_small_dt_m": 3.6537088433002674,
+      "max_pos_err_vs_rk4_m": 3.7282076210035866,
+      "end_pos_err_vs_rk4_m": 3.7282076210035866,
+      "max_pos_err_vs_implicit_small_dt_m": 3.304229366121385,
+      "end_pos_err_vs_implicit_m": 3.3037877502913444,
+      "max_pos_err_f32_vs_f64_m": 0.0025602083532603945,
+      "end_pos_err_f32_vs_f64_m": 0.0024914019115801368,
+      "end_vel_err_vs_small_dt": 0.13155343875639725,
+      "end_speed": 138.56336882589875,
+      "min_speed": 54.9872053714821,
+      "finite": true
+    },
+    {
+      "case": "near_zero_speed",
+      "max_pos_err_vs_small_dt_same_scheme_m": 4.4882569781172075,
+      "end_pos_err_vs_small_dt_m": 4.4882569781172075,
+      "max_pos_err_vs_rk4_m": 4.579949376992947,
+      "end_pos_err_vs_rk4_m": 4.579949376992947,
+      "max_pos_err_vs_implicit_small_dt_m": 4.194111004063326,
+      "end_pos_err_vs_implicit_m": 4.194111004063326,
+      "max_pos_err_f32_vs_f64_m": 0.0025560680672356752,
+      "end_pos_err_f32_vs_f64_m": 0.0014508185474225587,
+      "end_vel_err_vs_small_dt": 0.22635265283079004,
+      "end_speed": 169.35968970714507,
+      "min_speed": 0.05,
+      "finite": true
+    },
+    {
+      "case": "strong_wind",
+      "max_pos_err_vs_small_dt_same_scheme_m": 10.71438510363099,
+      "end_pos_err_vs_small_dt_m": 10.71438510363099,
+      "max_pos_err_vs_rk4_m": 10.934690772521597,
+      "end_pos_err_vs_rk4_m": 10.934690772521597,
+      "max_pos_err_vs_implicit_small_dt_m": 10.114626128893974,
+      "end_pos_err_vs_implicit_m": 10.114626128893974,
+      "max_pos_err_f32_vs_f64_m": 0.00255283496724338,
+      "end_pos_err_f32_vs_f64_m": 0.00255283496724338,
+      "end_vel_err_vs_small_dt": 1.1806614661638921,
+      "end_speed": 137.3159503524914,
+      "min_speed": 104.6045037068637,
+      "finite": true
+    }
+  ],
+  "eigen": [
+    {
+      "case": "flat_shot",
+      "max_abs_eig_J": 1.0015956520365128,
+      "max_abs_vel_block_eig": 0.9979120108027928,
+      "min_abs_vel_block_eig": 0.9979119965919381,
+      "max_dt_drag_wind_jac_norm": 0.0002784482611808444,
+      "samples_with_abs_eig_gt_1": 22
+    },
+    {
+      "case": "high_arc",
+      "max_abs_eig_J": 1.0015344125117691,
+      "max_abs_vel_block_eig": 0.9979120108027928,
+      "min_abs_vel_block_eig": 0.9979119965919381,
+      "max_dt_drag_wind_jac_norm": 0.0002845124446054431,
+      "samples_with_abs_eig_gt_1": 21
+    },
+    {
+      "case": "slow",
+      "max_abs_eig_J": 1.0005156546818095,
+      "max_abs_vel_block_eig": 0.9979120108027928,
+      "min_abs_vel_block_eig": 0.9979119965919381,
+      "max_dt_drag_wind_jac_norm": 6.182972413504538e-05,
+      "samples_with_abs_eig_gt_1": 19
+    },
+    {
+      "case": "fast",
+      "max_abs_eig_J": 1.0021961806647122,
+      "max_abs_vel_block_eig": 0.9979120036973654,
+      "min_abs_vel_block_eig": 0.9979119965919381,
+      "max_dt_drag_wind_jac_norm": 0.0006601104700732076,
+      "samples_with_abs_eig_gt_1": 22
+    },
+    {
+      "case": "zero_wind",
+      "max_abs_eig_J": 1.0000001111620804,
+      "max_abs_vel_block_eig": 0.9979120036973654,
+      "min_abs_vel_block_eig": 0.9979119965919381,
+      "max_dt_drag_wind_jac_norm": 1.4182669874688501e-05,
+      "samples_with_abs_eig_gt_1": 4
+    },
+    {
+      "case": "near_zero_speed",
+      "max_abs_eig_J": 1.0012645053080573,
+      "max_abs_vel_block_eig": 0.9979120036973654,
+      "min_abs_vel_block_eig": 0.9979119965919381,
+      "max_dt_drag_wind_jac_norm": 0.00029922330017308956,
+      "samples_with_abs_eig_gt_1": 20
+    },
+    {
+      "case": "strong_wind",
+      "max_abs_eig_J": 1.0029032620913882,
+      "max_abs_vel_block_eig": 0.9979120108027928,
+      "min_abs_vel_block_eig": 0.9979119965919381,
+      "max_dt_drag_wind_jac_norm": 0.001385652851195173,
+      "samples_with_abs_eig_gt_1": 22
+    }
+  ],
+  "stiffness": {
+    "drag_time_constant_s": 27.77777777777778,
+    "dt_over_tau": 0.002088,
+    "classification": "nonstiff; dt*k << 1"
+  },
+  "model": "linear relaxation toward wind: dv/dt = drag*(W-v) - g_hat; no |v| or v/|v|"
+}

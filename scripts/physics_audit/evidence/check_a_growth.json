@@ -1,0 +1,41 @@
+{
+  "growth": {
+    "flat_shot": {
+      "max_amplification": 16.813356259011403,
+      "end_amplification": 16.813356259011403,
+      "step_of_max": 439
+    },
+    "strong_wind": {
+      "max_amplification": 15.95259806796354,
+      "end_amplification": 15.95259806796354,
+      "step_of_max": 439
+    },
+    "zero_wind": {
+      "max_amplification": 16.709023676306934,
+      "end_amplification": 16.709023676306934,
+      "step_of_max": 439
+    }
+  },
+  "python_vs_numpy_free": {
+    "python_hit": [
+      1217.4972363592283,
+      -1185.3561002307629,
+      -36.649579482826994
+    ],
+    "numpy_end_pos": [
+      1217.4972363592276,
+      -1185.356100230763,
+      -36.64957948282676
+    ],
+    "pos_err_m": 7.562858801378787e-13,
+    "python_pts": 147
+  },
+  "python_terrain_hit": {
+    "hit": [
+      543.1646069465529,
+      60.56567351237815,
+      -25.250068926149055
+    ],
+    "pts": 76
+  }
+}
