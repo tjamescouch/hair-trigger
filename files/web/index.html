@@ -43537,6 +43537,240 @@ async function voxDeiSend({ text, role = "user", targetIds = [], targets = [], h
   return results;
 }
 
+// engine/sim-net/constants.mjs
+var SIMNET_WS_PORT = 41772;
+var SIMNET_DEFAULT_URL = `ws://127.0.0.1:${SIMNET_WS_PORT}`;
+var MSG = Object.freeze({
+  HELLO: 1,
+  HELLO_ACK: 2,
+  PEERS: 3,
+  AIM: 4,
+  AIM_OK: 5,
+  AIM_BATCH: 6,
+  AIM_BATCH_OK: 7,
+  SWE_STEP: 8,
+  SWE_OK: 9,
+  SWE_TILE: 10,
+  SWE_TILE_OK: 11,
+  CLOUD_STEP: 12,
+  CLOUD_OK: 13,
+  CLOUD_TILE: 14,
+  CLOUD_TILE_OK: 15,
+  PING: 16,
+  PONG: 17,
+  ERR: 18
+});
+
+// engine/sim-net/protocol.mjs
+var MAGIC_U32 = 1213485902;
+var te = new TextEncoder();
+var td = new TextDecoder();
+function encodeFrame(type, reqId, json = {}, blob = null) {
+  const jsonBytes = te.encode(JSON.stringify(json ?? {}));
+  const blobBytes = blob ? blob instanceof Uint8Array ? blob : new Uint8Array(blob.buffer, blob.byteOffset, blob.byteLength) : new Uint8Array(0);
+  const out = new Uint8Array(4 + 1 + 4 + 4 + jsonBytes.length + 4 + blobBytes.length);
+  const dv = new DataView(out.buffer);
+  dv.setUint32(0, MAGIC_U32);
+  dv.setUint8(4, type);
+  dv.setUint32(5, reqId >>> 0);
+  dv.setUint32(9, jsonBytes.length);
+  out.set(jsonBytes, 13);
+  dv.setUint32(13 + jsonBytes.length, blobBytes.length);
+  out.set(blobBytes, 17 + jsonBytes.length);
+  return out;
+}
+function decodeFrame(buf) {
+  const u8 = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+  if (u8.byteLength < 17) throw new Error("sim-net frame too short");
+  const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+  if (dv.getUint32(0) !== MAGIC_U32) throw new Error("sim-net bad magic");
+  const type = dv.getUint8(4);
+  const reqId = dv.getUint32(5);
+  const jsonLen = dv.getUint32(9);
+  if (13 + jsonLen + 4 > u8.byteLength) throw new Error("sim-net truncated json");
+  const json = JSON.parse(td.decode(u8.subarray(13, 13 + jsonLen)));
+  const blobLen = dv.getUint32(13 + jsonLen);
+  const blobOff = 17 + jsonLen;
+  if (blobOff + blobLen > u8.byteLength) throw new Error("sim-net truncated blob");
+  const blob = u8.subarray(blobOff, blobOff + blobLen);
+  return { type, reqId, json, blob };
+}
+function concatF64(arrays) {
+  let n = 0;
+  for (const a of arrays) n += a.length;
+  const out = new Float64Array(n);
+  let o = 0;
+  for (const a of arrays) {
+    out.set(a, o);
+    o += a.length;
+  }
+  return new Uint8Array(out.buffer);
+}
+function splitF64(blob, lengths) {
+  const f = new Float64Array(blob.buffer, blob.byteOffset, blob.byteLength / 8);
+  const out = [];
+  let o = 0;
+  for (const n of lengths) {
+    out.push(f.slice(o, o + n));
+    o += n;
+  }
+  return out;
+}
+function concatF32(arrays) {
+  let n = 0;
+  for (const a of arrays) n += a.length;
+  const out = new Float32Array(n);
+  let o = 0;
+  for (const a of arrays) {
+    out.set(a, o);
+    o += a.length;
+  }
+  return new Uint8Array(out.buffer);
+}
+function splitF32(blob, lengths) {
+  const f = new Float32Array(blob.buffer, blob.byteOffset, blob.byteLength / 4);
+  const out = [];
+  let o = 0;
+  for (const n of lengths) {
+    out.push(f.slice(o, o + n));
+    o += n;
+  }
+  return out;
+}
+
+// web/sim-net-browser.mjs
+function wsUrlFromPage() {
+  if (typeof location === "undefined") return SIMNET_DEFAULT_URL;
+  const q = new URLSearchParams(location.search);
+  const fromQuery = q.get("simnet");
+  if (fromQuery) return fromQuery;
+  try {
+    const stored = localStorage.getItem("ht_simnet_url");
+    if (stored) return stored;
+  } catch {
+  }
+  return SIMNET_DEFAULT_URL;
+}
+function sendAndWait(ws, type, reqId, json, blob, expectType, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => {
+      cleanup();
+      reject(new Error("sim-net timeout"));
+    }, timeoutMs);
+    const onMsg = (ev) => {
+      try {
+        const raw = ev.data instanceof ArrayBuffer ? new Uint8Array(ev.data) : ev.data;
+        const frame = decodeFrame(raw);
+        if (frame.reqId !== reqId) return;
+        cleanup();
+        if (frame.type === MSG.ERR) reject(new Error(frame.json.error || "peer error"));
+        else if (frame.type !== expectType) reject(new Error("unexpected reply"));
+        else resolve(frame);
+      } catch (err) {
+        cleanup();
+        reject(err);
+      }
+    };
+    const onClose = () => {
+      cleanup();
+      reject(new Error("peer closed"));
+    };
+    const cleanup = () => {
+      clearTimeout(t);
+      ws.removeEventListener("message", onMsg);
+      ws.removeEventListener("close", onClose);
+    };
+    ws.addEventListener("message", onMsg);
+    ws.addEventListener("close", onClose);
+    ws.send(encodeFrame(type, reqId, json, blob));
+  });
+}
+async function connectBrowserSimNet({ url = null, timeoutMs = 600 } = {}) {
+  const target = url || wsUrlFromPage();
+  let ws;
+  try {
+    ws = await new Promise((resolve, reject) => {
+      const sock = new WebSocket(target);
+      sock.binaryType = "arraybuffer";
+      const t = setTimeout(() => {
+        try {
+          sock.close();
+        } catch {
+        }
+        reject(new Error("timeout"));
+      }, timeoutMs);
+      sock.addEventListener("open", () => {
+        clearTimeout(t);
+        resolve(sock);
+      });
+      sock.addEventListener("error", () => {
+        clearTimeout(t);
+        reject(new Error("connect failed"));
+      });
+    });
+  } catch {
+    return null;
+  }
+  let req = 1;
+  try {
+    await sendAndWait(ws, MSG.HELLO, req++, { v: 1 }, null, MSG.HELLO_ACK, timeoutMs);
+  } catch {
+    try {
+      ws.close();
+    } catch {
+    }
+    return null;
+  }
+  const session = {
+    url: target,
+    ready: true,
+    ws,
+    async solveAim(args) {
+      const id = req++;
+      const frame = await sendAndWait(ws, MSG.AIM, id, { args }, null, MSG.AIM_OK, 8e3);
+      return frame.json.aim;
+    },
+    async solveAimBatch(batch) {
+      const id = req++;
+      const frame = await sendAndWait(ws, MSG.AIM_BATCH, id, { batch }, null, MSG.AIM_BATCH_OK, 2e4);
+      return frame.json.aims;
+    },
+    async stepSwe(s, b, dtDx) {
+      const id = req++;
+      const n = s.NX * s.NZ;
+      const frame = await sendAndWait(
+        ws,
+        MSG.SWE_STEP,
+        id,
+        { NX: s.NX, NZ: s.NZ, dtDx },
+        concatF64([s.h, s.qx, s.qz, b]),
+        MSG.SWE_OK,
+        8e3
+      );
+      const [h, qx, qz] = splitF64(frame.blob, [n, n, n]);
+      return { NX: s.NX, NZ: s.NZ, h, qx, qz };
+    },
+    async stepCloud(prev, opts) {
+      const id = req++;
+      const N = opts.N ?? 128;
+      const frame = await sendAndWait(ws, MSG.CLOUD_STEP, id, { ...opts, N }, concatF32([prev]), MSG.CLOUD_OK, 8e3);
+      const [next] = splitF32(frame.blob, [N * N * 4]);
+      return next;
+    },
+    close() {
+      session.ready = false;
+      try {
+        ws.close();
+      } catch {
+      }
+    }
+  };
+  ws.addEventListener("close", () => {
+    session.ready = false;
+  });
+  return session;
+}
+
 // web/inbrowser-host.mjs
 var nativeFetch = typeof window !== "undefined" && window.fetch ? window.fetch.bind(window) : typeof globalThis.fetch === "function" ? globalThis.fetch.bind(globalThis) : null;
 var InBrowserEventSource = class _InBrowserEventSource extends EventTarget {
@@ -43885,11 +44119,27 @@ async function _bootKinderaInBrowserImpl() {
       aimPending.clear();
       setHairTriggerAimSolver(null);
     };
-    setHairTriggerAimSolver((args) => new Promise((resolve, reject) => {
+    const localAim = (args) => new Promise((resolve, reject) => {
       const reqId = ++aimReqSeq;
       aimPending.set(reqId, { resolve, reject });
       aimWorker.postMessage({ reqId, args });
-    }));
+    });
+    setHairTriggerAimSolver(localAim);
+    connectBrowserSimNet().then((sim) => {
+      if (!sim) return;
+      window.__HT_SIMNET__ = sim;
+      setHairTriggerAimSolver(async (args) => {
+        if (sim.ready) {
+          try {
+            return await sim.solveAim(args);
+          } catch {
+            sim.ready = false;
+          }
+        }
+        return localAim(args);
+      });
+    }).catch(() => {
+    });
   } catch {
     setHairTriggerAimSolver(null);
   }
@@ -47509,6 +47759,15 @@ await window.__KINDERA_BOOT_PROMISE__;
       </select>
     </div>
     <div style="font-size:9.5px;color:#94a3b8;margin:0 2px 6px">Shallow-water sim: water height, currents and foam drift come from the solver; swell, a tidal wave and wind drift (visual forcing) enter at the edges; rule-resolved strikes in or near water make waves.</div>
+    <label title="When a sim-net peer is connected, step the CPU SEL shallow-water and cloud kernels on the LAN mesh and upload the result for display. The default GPU ocean stays in use when this is off or no peer answers. CPU step2 is closed-wall MUSCL without the GPU sponge/tide forcing, so the look can differ from the GPU ocean." style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 8px;margin-bottom:5px;border-radius:7px;background:rgba(14,34,52,.48);border:1px solid rgba(148,163,184,.28);cursor:pointer;user-select:none">
+      <span style="font-size:10.5px;font-weight:600;color:#e2e8f0">🖧 Offload fluid steps to sim-net</span>
+      <input id="ht-simnet-fluid-chk" type="checkbox" aria-label="Offload fluid steps to sim-net" style="accent-color:#38bdf8;cursor:pointer;margin:0;width:15px;height:15px" />
+    </label>
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px">
+      <label for="ht-simnet-url" style="font-size:10px;color:#cbd5e1;font-weight:600">Sim-net peer URL:</label>
+      <input id="ht-simnet-url" type="text" placeholder="ws://127.0.0.1:41772" aria-label="Sim-net peer WebSocket URL" style="flex:1;min-width:0;background:rgba(15,23,36,.95);color:#e2e8f0;border:1px solid rgba(56,189,248,.42);border-radius:5px;padding:2px 6px;font:600 10px ui-monospace,Menlo,monospace" />
+    </div>
+    <div id="ht-simnet-status" style="font-size:9.5px;color:#94a3b8;margin:0 2px 6px">Sim-net: local only (start a peer to share solver/fluid work)</div>
     <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px">
       <label for="ht-prog-mesh-select" style="font-size:10px;color:#cbd5e1;font-weight:600">🏔️ Progressive Heightmap:</label>
       <select id="ht-prog-mesh-select" aria-label="Select Progressive Heightmap Refinement Target" style="background:rgba(15,23,36,.95);color:#e2e8f0;border:1px solid rgba(94,234,212,.36);border-radius:5px;padding:2px 6px;font:600 10px ui-monospace,Menlo,monospace;cursor:pointer">
@@ -54284,6 +54543,34 @@ float htTrDetailH(vec2 wp, float slope, float biome, float wMed, float wFine, fl
       st.foamReset = true;
     }
   };
+  let htSimNetFluid = (() => {
+    try { return localStorage.getItem("ht_simnet_fluid") === "1"; } catch { return false; }
+  })();
+  const htSimNetCpuSwe = { state: null, bed: null, pending: null, latest: null, N: 0 };
+  const htSweUploadCpuState = (st, cpu) => {
+    const rgba = new Float32Array(st.N * st.N * 4);
+    for (let k = 0; k < st.N * st.N; k++) {
+      rgba[4 * k] = cpu.h[k];
+      rgba[4 * k + 1] = cpu.qx[k];
+      rgba[4 * k + 2] = cpu.qz[k];
+      rgba[4 * k + 3] = 0;
+    }
+    if (window.__htSwe?.write) window.__htSwe.write(rgba);
+  };
+  const htSweSeedCpuMirror = (st) => {
+    const N = st.N;
+    const b = Float64Array.from(st.bedHost);
+    const h = new Float64Array(N * N);
+    const qx = new Float64Array(N * N);
+    const qz = new Float64Array(N * N);
+    const eta0 = htSweEta0();
+    for (let k = 0; k < N * N; k++) h[k] = Math.max(0, eta0 - b[k]);
+    htSimNetCpuSwe.state = { NX: N, NZ: N, h, qx, qz };
+    htSimNetCpuSwe.bed = b;
+    htSimNetCpuSwe.N = N;
+    htSimNetCpuSwe.latest = htSimNetCpuSwe.state;
+    htSimNetCpuSwe.pending = null;
+  };
   const htSweStepFrame = (timeSec, w0, wz0) => {
     if (!htUseOceanSwe || !hmOceanUniforms || renderer?.xr?.isPresenting) {
       if (hmOceanUniforms?.u_useSwe) hmOceanUniforms.u_useSwe.value = 0.0;
@@ -54329,11 +54616,34 @@ float htTrDetailH(vec2 wp, float slope, float biome, float wMed, float wFine, fl
         st.simAccum -= n * st.dt;
       }
       if (n === 0 && st.impulses.length) n = 1;
-      for (let k = 0; k < n; k++) {
-        htSweSetForcing(st, w0, wz0);
-        htSweStepOnce(st);
+      const sim = window.__HT_SIMNET__;
+      const useMesh = Boolean(htSimNetFluid && sim?.ready && st.bedReady);
+      if (useMesh) {
+        if (!htSimNetCpuSwe.state || htSimNetCpuSwe.N !== st.N || st.needsSeed) htSweSeedCpuMirror(st);
+        if (htSimNetCpuSwe.latest) {
+          htSweUploadCpuState(st, htSimNetCpuSwe.latest);
+          htSimNetCpuSwe.latest = null;
+        }
+        if (!htSimNetCpuSwe.pending && n > 0) {
+          const dtDx = st.dt / st.dx;
+          let cur = htSimNetCpuSwe.state;
+          const bed = htSimNetCpuSwe.bed;
+          htSimNetCpuSwe.pending = (async () => {
+            for (let k = 0; k < n; k++) cur = await sim.stepSwe(cur, bed, dtDx);
+            htSimNetCpuSwe.state = cur;
+            htSimNetCpuSwe.latest = cur;
+          })().catch(() => { sim.ready = false; }).finally(() => { htSimNetCpuSwe.pending = null; });
+        }
+        st.stats.lastStepCount = n;
+        st.stats.simNetFluid = true;
+      } else {
+        st.stats.simNetFluid = false;
+        for (let k = 0; k < n; k++) {
+          htSweSetForcing(st, w0, wz0);
+          htSweStepOnce(st);
+        }
+        st.stats.lastStepCount = n;
       }
-      st.stats.lastStepCount = n;
     }
     htSweWriteSurface(st);
     if (!st.paused) {
@@ -61355,6 +61665,33 @@ function setWorkspaceView(view) {
     });
   }
   applyHairTriggerPerfProfile();
+  const simnetFluidChk = document.getElementById("ht-simnet-fluid-chk");
+  const simnetUrlInp = document.getElementById("ht-simnet-url");
+  const simnetStatus = document.getElementById("ht-simnet-status");
+  if (simnetFluidChk) {
+    simnetFluidChk.checked = Boolean(htSimNetFluid);
+    simnetFluidChk.addEventListener("change", () => {
+      htSimNetFluid = Boolean(simnetFluidChk.checked);
+      try { localStorage.setItem("ht_simnet_fluid", htSimNetFluid ? "1" : "0"); } catch {}
+    });
+  }
+  if (simnetUrlInp) {
+    try { simnetUrlInp.value = localStorage.getItem("ht_simnet_url") || ""; } catch {}
+    simnetUrlInp.addEventListener("change", () => {
+      const v = String(simnetUrlInp.value || "").trim();
+      try {
+        if (v) localStorage.setItem("ht_simnet_url", v);
+        else localStorage.removeItem("ht_simnet_url");
+      } catch {}
+    });
+  }
+  setInterval(() => {
+    if (!simnetStatus) return;
+    const sim = window.__HT_SIMNET__;
+    simnetStatus.textContent = sim?.ready
+      ? `Sim-net: connected ${sim.url}${htSimNetFluid ? " · fluid offload on (CPU SEL step2)" : " · aim offload on"}`
+      : "Sim-net: local only (start a peer to share solver/fluid work)";
+  }, 1000);
   const dayNightChk = document.getElementById("ht-daynight-chk");
   const dayNightSel = document.getElementById("ht-daynight-speed");
   if (dayNightChk) {

@@ -24,6 +24,7 @@ import { KinderaBrowserEngine, makeBootstrapMiniBrain } from "./webgpu-bpe-engin
 import { BrowserGameCoordinator, HT_COMMANDER_SYSTEM_PROMPT, HT_SYSTEM_PROMPT_PRESETS, selectStateAwareHairTriggerAction, setHairTriggerAimSolver } from "./browser-arena.mjs";
 import { BrowserDiLoCoSwarmClient } from "./diloco-swarm.mjs";
 import { voxDeiTargets, voxDeiSend, VOXDEI_ROLES } from "./voxdei.mjs";
+import { connectBrowserSimNet } from "./sim-net-browser.mjs";
 
 const nativeFetch = (typeof window !== "undefined" && window.fetch)
   ? window.fetch.bind(window)
@@ -497,11 +498,24 @@ async function _bootKinderaInBrowserImpl() {
       aimPending.clear();
       setHairTriggerAimSolver(null);
     };
-    setHairTriggerAimSolver((args) => new Promise((resolve, reject) => {
+    const localAim = (args) => new Promise((resolve, reject) => {
       const reqId = ++aimReqSeq;
       aimPending.set(reqId, { resolve, reject });
       aimWorker.postMessage({ reqId, args });
-    }));
+    });
+    setHairTriggerAimSolver(localAim);
+    // Sim-net: if a local peer answers, offload aim (and expose fluid stepping). Zero setup: a missed
+    // connect leaves the local worker in place. Eval / self-play never load this host path.
+    connectBrowserSimNet().then((sim) => {
+      if (!sim) return;
+      window.__HT_SIMNET__ = sim;
+      setHairTriggerAimSolver(async (args) => {
+        if (sim.ready) {
+          try { return await sim.solveAim(args); } catch { sim.ready = false; }
+        }
+        return localAim(args);
+      });
+    }).catch(() => {});
   } catch {
     setHairTriggerAimSolver(null); // falls back to the in-thread solver
   }
