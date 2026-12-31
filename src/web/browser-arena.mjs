@@ -4765,23 +4765,33 @@ export class BrowserGameCoordinator {
       if (eng) {
         const isHeavyCpu = !eng.gpu && !eng._workerHasGpu && !eng._worker && eng.paramCount >= 20_000_000;
         const rtReplyBudget = eng.spec?.isHfArch ? HT_HF_REPLY_TOKENS : HT_REPLY_TOKENS;
-        if (!isHeavyCpu && typeof eng.generateThoughtAndReply === "function") {
-          const g = await eng.generateThoughtAndReply(this._htMessages(side, promptMsg, eng), {
-            conciseBudget: 12,
-            maxThoughtTokens: 24,
-            maxNewTokens: rtReplyBudget,
-            temperature: side === "west" ? 0.42 : 0.34,
-            fullContext: true,
+        try {
+          if (!isHeavyCpu && typeof eng.generateThoughtAndReply === "function") {
+            const g = await eng.generateThoughtAndReply(this._htMessages(side, promptMsg, eng), {
+              conciseBudget: 12,
+              maxThoughtTokens: 24,
+              maxNewTokens: rtReplyBudget,
+              temperature: side === "west" ? 0.42 : 0.34,
+              fullContext: true,
+            });
+            if (g?.thought) this.onThoughtEvent?.({ active: true, text: g.thought.trim(), durationMs: 3600, side });
+            spoken = String(g?.reply || "").trim();
+          } else {
+            spoken = String(await eng.generateReply(this._htMessages(side, promptMsg, eng), {
+              maxNewTokens: rtReplyBudget,
+              temperature: 0.38,
+              skipCaptureProbe: true,
+              fullContext: true,
+            }) || "").trim();
+          }
+        } catch (err) {
+          spoken = "";
+          m.transcript.push({
+            speaker: "narrator",
+            name: "Referee",
+            text: `${side === "west" ? "West" : "East"} model call failed: ${String(err?.message || err)}. No order was invented for this turn.`,
+            delta: 0,
           });
-          if (g?.thought) this.onThoughtEvent?.({ active: true, text: g.thought.trim(), durationMs: 3600, side });
-          spoken = String(g?.reply || "").trim();
-        } else {
-          spoken = String(await eng.generateReply(this._htMessages(side, promptMsg, eng), {
-            maxNewTokens: rtReplyBudget,
-            temperature: 0.38,
-            skipCaptureProbe: true,
-            fullContext: true,
-          }) || "").trim();
         }
       } else if (side === "west") {
         spoken = selectStateAwareHairTriggerAction(w, "west");
@@ -5646,7 +5656,15 @@ export class BrowserGameCoordinator {
                 );
                 if (ntLine && ntLine.trim()) westSpoken = ntLine.trim();
               }
-            } catch {}
+            } catch (err) {
+              westSpoken = "";
+              m.transcript.push({
+                speaker: "narrator",
+                name: "Referee",
+                text: `West model call failed: ${String(err?.message || err)}. No order was invented for this turn.`,
+                delta: 0,
+              });
+            }
           } else {
             // Headless or bootstrap scratch model: West selects its own state-grounded spoken order
             westSpoken = selectStateAwareHairTriggerAction(w, "west");
@@ -5679,6 +5697,7 @@ export class BrowserGameCoordinator {
           thought: westThought || undefined,
           delta: 0,
         });
+        if (m.transcript.length > 120) m.transcript.splice(0, m.transcript.length - 120);
         if (!headless) {
           if (westThought) {
             this.onThoughtEvent?.({ active: true, text: westThought, durationMs: 4200, side: "west" });
@@ -5735,38 +5754,59 @@ export class BrowserGameCoordinator {
           : 24;
         if (isHeavyCpuFallback) {
           lilyThought = "";
-          lilyText = await this.engine.generateReply(
-            this._htMessages("east", eastPromptForLily, this.engine),
-            { maxNewTokens: baseKey === "hair_trigger" ? eReplyBudget : 16, temperature: 0.34, skipCaptureProbe: true, fullContext: baseKey === "hair_trigger" },
-          );
+          try {
+            lilyText = await this.engine.generateReply(
+              this._htMessages("east", eastPromptForLily, this.engine),
+              { maxNewTokens: baseKey === "hair_trigger" ? eReplyBudget : 16, temperature: 0.34, skipCaptureProbe: true, fullContext: baseKey === "hair_trigger" },
+            );
+          } catch (err) {
+            lilyText = "";
+            m.transcript.push({
+              speaker: "narrator",
+              name: "Referee",
+              text: `East model call failed: ${String(err?.message || err)}. No order was invented for this turn.`,
+              delta: 0,
+            });
+          }
         } else {
           const eStreamEntry = { speaker: "lily", name: "Lily", text: "", thought: "", streaming: true, delta: 0 };
           m.transcript.push(eStreamEntry);
           this.onGameEvent?.(this._arenaSnapshot());
           let lastEastStreamUiMs = 0;
-          const gen = await this.engine.generateThoughtAndReply(
-            this._htMessages("east", eastPromptForLily, this.engine),
-            {
-              conciseBudget: bBudget,
-              maxThoughtTokens: baseKey === "hair_trigger" ? 28 : 16,
-              maxNewTokens: eReplyBudget,
-              temperature: 0.34,
-              fullContext: baseKey === "hair_trigger",
-              onStream: ({ thought: pt, reply: pr }) => {
-                if (typeof pt === "string") eStreamEntry.thought = pt;
-                if (typeof pr === "string") eStreamEntry.text = pr;
-                const nowUi = typeof performance !== "undefined" ? performance.now() : Date.now();
-                if (nowUi - lastEastStreamUiMs >= 115) {
-                  lastEastStreamUiMs = nowUi;
-                  this.onGameEvent?.(this._arenaSnapshot());
-                }
+          try {
+            const gen = await this.engine.generateThoughtAndReply(
+              this._htMessages("east", eastPromptForLily, this.engine),
+              {
+                conciseBudget: bBudget,
+                maxThoughtTokens: baseKey === "hair_trigger" ? 28 : 16,
+                maxNewTokens: eReplyBudget,
+                temperature: 0.34,
+                fullContext: baseKey === "hair_trigger",
+                onStream: ({ thought: pt, reply: pr }) => {
+                  if (typeof pt === "string") eStreamEntry.thought = pt;
+                  if (typeof pr === "string") eStreamEntry.text = pr;
+                  const nowUi = typeof performance !== "undefined" ? performance.now() : Date.now();
+                  if (nowUi - lastEastStreamUiMs >= 115) {
+                    lastEastStreamUiMs = nowUi;
+                    this.onGameEvent?.(this._arenaSnapshot());
+                  }
+                },
               },
-            },
-          );
+            );
+            lilyThought = gen.thought;
+            lilyText = gen.reply;
+          } catch (err) {
+            lilyThought = "";
+            lilyText = "";
+            m.transcript.push({
+              speaker: "narrator",
+              name: "Referee",
+              text: `East model call failed: ${String(err?.message || err)}. No order was invented for this turn.`,
+              delta: 0,
+            });
+          }
           const ei = m.transcript.indexOf(eStreamEntry);
           if (ei >= 0) m.transcript.splice(ei, 1);
-          lilyThought = gen.thought;
-          lilyText = gen.reply;
         }
       }
     }
@@ -5833,6 +5873,7 @@ export class BrowserGameCoordinator {
         ? { speaker: "lily", name: `${eastDisplayName} ${HT_EAST_PLACEHOLDER_TAG}`, placeholder: true, text: lilyText, delta: effDelta }
         : { speaker: "lily", name: eastDisplayName, text: lilyText, thought: lilyThought || undefined, delta: effDelta }));
     m.transcript.push({ speaker: "narrator", name: "Referee", text: verdictNote, delta: 0 });
+    if (m.transcript.length > 120) m.transcript.splice(0, m.transcript.length - 120);
     // West-first: East closes the round. East-first: the round stays open for West unless East's action ended the game.
     const roundClosed = endsRound || Boolean(sc.meta?.ht?.done);
     m.turn = roundClosed ? 2 : 1;

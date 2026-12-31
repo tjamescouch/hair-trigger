@@ -53,7 +53,13 @@ class InBrowserEventSource extends EventTarget {
 
   _emitNamed(eventName, payload) {
     if (this.readyState === 2) return;
-    const ev = new MessageEvent(eventName, { data: JSON.stringify(payload) });
+    let data;
+    try {
+      data = JSON.stringify(payload);
+    } catch (err) {
+      data = JSON.stringify({ ok: false, error: `game event was not serializable: ${String(err?.message || err)}` });
+    }
+    const ev = new MessageEvent(eventName, { data });
     this.dispatchEvent(ev);
   }
 
@@ -499,7 +505,15 @@ async function _bootKinderaInBrowserImpl() {
     };
     setHairTriggerAimSolver((args) => new Promise((resolve, reject) => {
       const reqId = ++aimReqSeq;
-      aimPending.set(reqId, { resolve, reject });
+      const timer = setTimeout(() => {
+        if (!aimPending.has(reqId)) return;
+        aimPending.delete(reqId);
+        reject(new Error("aim worker stalled"));
+      }, 15_000);
+      aimPending.set(reqId, {
+        resolve: (v) => { clearTimeout(timer); resolve(v); },
+        reject: (e) => { clearTimeout(timer); reject(e); },
+      });
       aimWorker.postMessage({ reqId, args });
     }));
   } catch {
