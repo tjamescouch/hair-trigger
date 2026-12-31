@@ -1359,6 +1359,7 @@ async function _bootKinderaInBrowserImpl() {
   }
 
   let activeHfAbort = null;
+  let hfLoadSeq = 0; // a quick game (playWithoutModel) raises this: a load begun before it gives up instead of swapping weights
   const HF_NPZ_CACHE_NAME = "kindera-hf-npz-cache-v1";
   const HF_NPZ_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
   const HF_SHARD_BYTES = 24 * 1024 * 1024;
@@ -1468,6 +1469,8 @@ async function _bootKinderaInBrowserImpl() {
   }
 
   async function streamBlobChunked(url, fallbackBytes, onPct, { label = "Checkpoint", forceRedownload = false, hfToken = "" } = {}) {
+    const seq = hfLoadSeq;
+    const stopIfSuperseded = () => { if (seq !== hfLoadSeq) throw new Error("stopped: a quick game was chosen"); };
     if (!forceRedownload) {
       const minCacheCheck = fallbackBytes > 0 ? Math.min(fallbackBytes, 50_000_000) : 1024;
       const cachedBlob = await readCachedHfBlob(url, minCacheCheck);
@@ -1509,6 +1512,7 @@ async function _bootKinderaInBrowserImpl() {
       }
     }
 
+    stopIfSuperseded(); // chosen while the cache was being read, before there was a request to abort
     const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
     activeHfAbort = ctrl;
     showTopLoadProgress({
@@ -1804,6 +1808,8 @@ async function _bootKinderaInBrowserImpl() {
   async function streamHuggingFaceSafetensorsEntry(entry, repoId, revision, tierKey, { hfToken = "", displayLabel = "" } = {}) {
     if (hfDownloading && hfDownloadPromise) return hfDownloadPromise;
     hfDownloading = true;
+    const seq = hfLoadSeq;
+    const superseded = () => seq !== hfLoadSeq;
     hfDownloadPromise = (async () => {
       try {
         const headers = hfToken ? { Authorization: `Bearer ${hfToken.trim()}` } : undefined;
@@ -1840,6 +1846,7 @@ async function _bootKinderaInBrowserImpl() {
 
         const shardBuffers = [];
         for (let i = 0; i < shardsToFetch.length; i++) {
+          if (superseded()) return null;
           const sh = shardsToFetch[i];
           const shardLabel = shardsToFetch.length > 1 ? `${sh.filename} (${i + 1}/${shardsToFetch.length})` : sh.filename;
           const blob = await streamBlobChunked(sh.url, sh.sizeBytes || 0, (pct, rec, tot) => {
@@ -1856,6 +1863,7 @@ async function _bootKinderaInBrowserImpl() {
           const ab = await blob.arrayBuffer();
           shardBuffers.push({ label: shardLabel, buffer: ab });
         }
+        if (superseded()) return null;
 
         const onSwapProgress = (msg) => {
           updateHudPill(msg);
@@ -1924,14 +1932,17 @@ async function _bootKinderaInBrowserImpl() {
         });
         return info;
       } catch (err) {
+        if (superseded()) return null;
         const msg = String(err?.message || err);
         updateHudPill(`hf2sel load failed: ${msg}`);
         showTopLoadProgress({ title: "⚠️ hf2sel Load Failed", pct: 100, sub: msg, error: true });
         syncMenuTriggerBadge();
         return null;
       } finally {
-        hfDownloading = false;
-        hfDownloadPromise = null;
+        if (!superseded()) {
+          hfDownloading = false;
+          hfDownloadPromise = null;
+        }
       }
     })();
     return hfDownloadPromise;
@@ -2669,6 +2680,41 @@ async function _bootKinderaInBrowserImpl() {
   runtime.selectHuggingFaceModelByKey = selectHuggingFaceModelByKey;
 
   // 4. Mount top-bar Pure-Browser Checkpoint Pill + Procedural Memory-Aware Start Card (top-level page only)!
+  // The default boot downloads ~513 MB and no turn is played until it is in, so a first visitor saw a still board.
+  // This button plays at once with what is already on the page: the scripted reference player and the bootstrap
+  // Mini-Lily, each labelled as such in the game. The model can still be loaded later from Settings.
+  let releaseBootGate = null;
+  let quickGameChosen = false;
+  const quickGameBtns = [];
+  const makeQuickGameBtn = (id, css) => {
+    const b = document.createElement("button");
+    b.id = id;
+    b.type = "button";
+    b.innerHTML = `▶ Quick game, no download<span style="display:block;margin-top:3px;font-size:11px;font-weight:500;opacity:0.88">Simple scripted players, no AI model</span>`;
+    b.style.cssText = [
+      "cursor:pointer", "padding:12px 20px", "border-radius:10px", "border:1px solid #5eead4",
+      "background:#0f766e", "color:#f0fdfa", "font:800 14px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace", css,
+    ].join(";");
+    quickGameBtns.push(b);
+    return b;
+  };
+  const removeQuickGameBtns = () => { for (const b of quickGameBtns.splice(0)) b.remove(); };
+  const playWithoutModel = () => {
+    quickGameChosen = true;
+    hfLoadSeq++;
+    coordinator.skipModelLoading?.();
+    try { activeHfAbort?.abort(); } catch {}
+    hfDownloading = false;
+    hfDownloadPromise = null;
+    releaseBootGate?.();
+    removeQuickGameBtns();
+    const ban = document.getElementById("kw-top-progress-banner");
+    if (ban) ban.style.display = "none";
+    syncLiveHfSelectUi("tiny");
+    updateHudPill();
+    syncMenuTriggerBadge();
+  };
+
   const mountCheckpointToolbar = () => {
     if (isScannerIframe || document.getElementById("kw-ckpt-bar") || !document.body) return;
 
@@ -2846,6 +2892,24 @@ async function _bootKinderaInBrowserImpl() {
       }
 
       playOverlay.appendChild(card);
+      if (bootPlan.kind !== "tiny" && !memStatus.lowMemory) {
+        // Two copies: first on the start card, and on the board once the card is gone (the game boot hides the card by itself).
+        const onCard = makeQuickGameBtn("kw-quick-game", "width:100%");
+        const onBoard = makeQuickGameBtn("kw-quick-game-board", "position:fixed;top:140px;left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100vw - 24px);z-index:2147483000;box-shadow:0 14px 36px rgba(0,0,0,0.7)");
+        const firstChoice = card.querySelector("details") || card.querySelector("button");
+        card.insertBefore(onCard, firstChoice);
+        document.body.appendChild(onBoard);
+        const showOne = () => { onBoard.style.display = playOverlay.classList.contains("hidden") ? "block" : "none"; };
+        showOne();
+        new MutationObserver(showOne).observe(playOverlay, { attributes: true, attributeFilter: ["class"] });
+        for (const b of [onCard, onBoard]) {
+          b.addEventListener("click", (ev) => {
+            ev.stopPropagation();
+            playWithoutModel();
+            dismissStartOverlay();
+          });
+        }
+      }
       // CRITICAL: Never let clicks, pointerdowns, or keystrokes on `<select id="kw-model-tier-select">` or inside `#kw-compute-card`
       // bubble up to `#yt-play-overlay` (`handleYoutubePlayStart`), which would prematurely hide the card and steal focus to `#zork-hint`!
       for (const evtName of ["click", "mousedown", "mouseup", "pointerdown", "pointerup", "touchstart", "keydown"]) {
@@ -3251,9 +3315,9 @@ async function _bootKinderaInBrowserImpl() {
   // 5. Load the boot model (see planDefaultModelBoot). While it loads, Hair Trigger turns wait (coordinator.setModelLoading),
   // so nothing is played by the scripted reference player / bootstrap Mini-Lily in the meantime. The start card does not
   // gate this: the default game boot hides it on its own, so waiting for an Enter click left the page on the bootstrap.
-  let releaseBootGate = null;
   if (bootPlan.kind !== "tiny" && typeof coordinator.setModelLoading === "function") {
     coordinator.setModelLoading(new Promise((resolve) => { releaseBootGate = resolve; }), bootPlan.label || "the model");
+    if (quickGameChosen) playWithoutModel();
   }
   void (async () => {
     try {
@@ -3315,6 +3379,7 @@ async function _bootKinderaInBrowserImpl() {
       if (want84mDeepLink) {
         // Yield 800ms so the 3D terrain, ocean, skybox and start card get their first frames before the download starts.
         await new Promise((r) => setTimeout(r, 800));
+        if (quickGameChosen) return;
         const bootMem = assessBrowserMemory({ gpuMaxBufferSize: engine.gpu?.device?.limits?.maxBufferSize || 0 });
         if (!bootMem.lowMemory) {
           const selTier = document.getElementById("kw-model-tier-select")?.value;
@@ -3339,6 +3404,7 @@ async function _bootKinderaInBrowserImpl() {
       }
     } catch { /* stay on the bootstrap Mini-Lily until the user loads a model; its play is labelled as placeholder */ } finally {
       releaseBootGate?.();
+      removeQuickGameBtns();
     }
     updateHudPill();
     const westModelParam = (searchParams.get("west_model") || "").trim();

@@ -42353,6 +42353,10 @@ ${clean}` : clean) : null;
     });
     this._modelLoad = entry;
   }
+  /** The player chose to start without the model that is loading: say so instead of reporting a failed load. */
+  skipModelLoading() {
+    if (this._modelLoad) this._modelLoad.skipped = true;
+  }
   async _waitForModelLoad() {
     const load = this._modelLoad;
     if (!load || !this.engine?.isBootstrap) return;
@@ -42369,7 +42373,7 @@ ${clean}` : clean) : null;
       tr.push({
         speaker: "narrator",
         name: "Referee",
-        text: this.engine?.isBootstrap ? `\u26A0\uFE0F ${load.label} did not load. Play continues with placeholders: the scripted reference player (West) and the bootstrap Mini-Lily ranking canned lines (East).` : `\u2713 ${load.label} loaded. Play starts.`,
+        text: this.engine?.isBootstrap && load.skipped ? "\u25B6 Quick game, no AI model: the scripted reference player (West) against the bootstrap Mini-Lily ranking canned lines (East)." : this.engine?.isBootstrap ? `\u26A0\uFE0F ${load.label} did not load. Play continues with placeholders: the scripted reference player (West) and the bootstrap Mini-Lily ranking canned lines (East).` : `\u2713 ${load.label} loaded. Play starts.`,
         delta: 0
       });
     }
@@ -44741,6 +44745,7 @@ Proceed anyway?`
     trigLbl.textContent = `File \xB7 ${fmt}`;
   }
   let activeHfAbort = null;
+  let hfLoadSeq = 0;
   const HF_NPZ_CACHE_NAME = "kindera-hf-npz-cache-v1";
   const HF_NPZ_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1e3;
   const HF_SHARD_BYTES = 24 * 1024 * 1024;
@@ -44863,6 +44868,10 @@ Proceed anyway?`
     await writeHfManifest(url, { url, totalBytes: blob.size, shardCount, savedShards: shardCount, complete: true, cachedAt: Date.now() });
   }
   async function streamBlobChunked(url, fallbackBytes, onPct, { label = "Checkpoint", forceRedownload = false, hfToken = "" } = {}) {
+    const seq = hfLoadSeq;
+    const stopIfSuperseded = () => {
+      if (seq !== hfLoadSeq) throw new Error("stopped: a quick game was chosen");
+    };
     if (!forceRedownload) {
       const minCacheCheck = fallbackBytes > 0 ? Math.min(fallbackBytes, 5e7) : 1024;
       const cachedBlob = await readCachedHfBlob(url, minCacheCheck);
@@ -44905,6 +44914,7 @@ Proceed anyway?`
         }
       }
     }
+    stopIfSuperseded();
     const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
     activeHfAbort = ctrl;
     showTopLoadProgress({
@@ -45196,6 +45206,8 @@ Start 3.22 GB stream now?`
   async function streamHuggingFaceSafetensorsEntry(entry, repoId, revision, tierKey, { hfToken = "", displayLabel = "" } = {}) {
     if (hfDownloading && hfDownloadPromise) return hfDownloadPromise;
     hfDownloading = true;
+    const seq = hfLoadSeq;
+    const superseded = () => seq !== hfLoadSeq;
     hfDownloadPromise = (async () => {
       try {
         const headers = hfToken ? { Authorization: `Bearer ${hfToken.trim()}` } : void 0;
@@ -45231,6 +45243,7 @@ Start 3.22 GB stream now?`
         }
         const shardBuffers = [];
         for (let i = 0; i < shardsToFetch.length; i++) {
+          if (superseded()) return null;
           const sh = shardsToFetch[i];
           const shardLabel = shardsToFetch.length > 1 ? `${sh.filename} (${i + 1}/${shardsToFetch.length})` : sh.filename;
           const blob = await streamBlobChunked(sh.url, sh.sizeBytes || 0, (pct, rec, tot) => {
@@ -45247,6 +45260,7 @@ Start 3.22 GB stream now?`
           const ab = await blob.arrayBuffer();
           shardBuffers.push({ label: shardLabel, buffer: ab });
         }
+        if (superseded()) return null;
         const onSwapProgress = (msg) => {
           updateHudPill(msg);
           showTopLoadProgress({
@@ -45314,14 +45328,17 @@ Start 3.22 GB stream now?`
         });
         return info;
       } catch (err) {
+        if (superseded()) return null;
         const msg = String(err?.message || err);
         updateHudPill(`hf2sel load failed: ${msg}`);
         showTopLoadProgress({ title: "\u26A0\uFE0F hf2sel Load Failed", pct: 100, sub: msg, error: true });
         syncMenuTriggerBadge();
         return null;
       } finally {
-        hfDownloading = false;
-        hfDownloadPromise = null;
+        if (!superseded()) {
+          hfDownloading = false;
+          hfDownloadPromise = null;
+        }
       }
     })();
     return hfDownloadPromise;
@@ -46030,6 +46047,48 @@ Download 337 MB anyway?`
   runtime.streamHuggingFaceGen1 = streamHuggingFaceGen1;
   runtime.streamHuggingFace16B = streamHuggingFace16B;
   runtime.selectHuggingFaceModelByKey = selectHuggingFaceModelByKey;
+  let releaseBootGate = null;
+  let quickGameChosen = false;
+  const quickGameBtns = [];
+  const makeQuickGameBtn = (id, css) => {
+    const b = document.createElement("button");
+    b.id = id;
+    b.type = "button";
+    b.innerHTML = `\u25B6 Quick game, no download<span style="display:block;margin-top:3px;font-size:11px;font-weight:500;opacity:0.88">Simple scripted players, no AI model</span>`;
+    b.style.cssText = [
+      "cursor:pointer",
+      "padding:12px 20px",
+      "border-radius:10px",
+      "border:1px solid #5eead4",
+      "background:#0f766e",
+      "color:#f0fdfa",
+      "font:800 14px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace",
+      css
+    ].join(";");
+    quickGameBtns.push(b);
+    return b;
+  };
+  const removeQuickGameBtns = () => {
+    for (const b of quickGameBtns.splice(0)) b.remove();
+  };
+  const playWithoutModel = () => {
+    quickGameChosen = true;
+    hfLoadSeq++;
+    coordinator.skipModelLoading?.();
+    try {
+      activeHfAbort?.abort();
+    } catch {
+    }
+    hfDownloading = false;
+    hfDownloadPromise = null;
+    releaseBootGate?.();
+    removeQuickGameBtns();
+    const ban = document.getElementById("kw-top-progress-banner");
+    if (ban) ban.style.display = "none";
+    syncLiveHfSelectUi("tiny");
+    updateHudPill();
+    syncMenuTriggerBadge();
+  };
   const mountCheckpointToolbar = () => {
     if (isScannerIframe || document.getElementById("kw-ckpt-bar") || !document.body) return;
     const memStatus = assessBrowserMemory({
@@ -46199,6 +46258,25 @@ Download 337 MB anyway?`
         `;
       }
       playOverlay.appendChild(card);
+      if (bootPlan.kind !== "tiny" && !memStatus.lowMemory) {
+        const onCard = makeQuickGameBtn("kw-quick-game", "width:100%");
+        const onBoard = makeQuickGameBtn("kw-quick-game-board", "position:fixed;top:140px;left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100vw - 24px);z-index:2147483000;box-shadow:0 14px 36px rgba(0,0,0,0.7)");
+        const firstChoice = card.querySelector("details") || card.querySelector("button");
+        card.insertBefore(onCard, firstChoice);
+        document.body.appendChild(onBoard);
+        const showOne = () => {
+          onBoard.style.display = playOverlay.classList.contains("hidden") ? "block" : "none";
+        };
+        showOne();
+        new MutationObserver(showOne).observe(playOverlay, { attributes: true, attributeFilter: ["class"] });
+        for (const b of [onCard, onBoard]) {
+          b.addEventListener("click", (ev) => {
+            ev.stopPropagation();
+            playWithoutModel();
+            dismissStartOverlay();
+          });
+        }
+      }
       for (const evtName of ["click", "mousedown", "mouseup", "pointerdown", "pointerup", "touchstart", "keydown"]) {
         card.addEventListener(evtName, (ev) => ev.stopPropagation());
       }
@@ -46599,11 +46677,11 @@ Disconnect from swarm?`)) {
   } else {
     mountCheckpointToolbar();
   }
-  let releaseBootGate = null;
   if (bootPlan.kind !== "tiny" && typeof coordinator.setModelLoading === "function") {
     coordinator.setModelLoading(new Promise((resolve) => {
       releaseBootGate = resolve;
     }), bootPlan.label || "the model");
+    if (quickGameChosen) playWithoutModel();
   }
   void (async () => {
     try {
@@ -46664,6 +46742,7 @@ Disconnect from swarm?`)) {
       }
       if (want84mDeepLink) {
         await new Promise((r) => setTimeout(r, 800));
+        if (quickGameChosen) return;
         const bootMem = assessBrowserMemory({ gpuMaxBufferSize: engine.gpu?.device?.limits?.maxBufferSize || 0 });
         if (!bootMem.lowMemory) {
           const selTier = document.getElementById("kw-model-tier-select")?.value;
@@ -46688,6 +46767,7 @@ Disconnect from swarm?`)) {
     } catch {
     } finally {
       releaseBootGate?.();
+      removeQuickGameBtns();
     }
     updateHudPill();
     const westModelParam = (searchParams.get("west_model") || "").trim();
