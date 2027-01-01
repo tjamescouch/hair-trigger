@@ -14,8 +14,13 @@ import { KinderaBrowserEngine } from "./webgpu-bpe-engine.mjs";
 
 export function createLlmWorkerDispatcher(postFn) {
   let workerEngine = null;
+  // One engine, one GPUDevice, one mapped readback buffer. The browser delivers the next
+  // worker message while an async handler is still awaiting mapAsync / generate. Overlapping
+  // generate or ingest on that shared GPU state can lose the device; Safari then leaves
+  // mapAsync pending forever and the page freezes. Queue every message.
+  let queue = Promise.resolve();
 
-  return async function onWorkerMessage(evOrData) {
+  const handleWorkerMessage = async function onWorkerMessage(evOrData) {
     const msg = evOrData && typeof evOrData === "object" && "data" in evOrData ? evOrData.data : evOrData;
     if (!msg || typeof msg !== "object") return;
     const { type, reqId } = msg;
@@ -227,6 +232,12 @@ export function createLlmWorkerDispatcher(postFn) {
     } catch (err) {
       postFn({ type: "error", reqId, error: String(err?.message || err) });
     }
+  };
+
+  return function onWorkerMessage(evOrData) {
+    const run = queue.then(() => handleWorkerMessage(evOrData));
+    queue = run.then(() => {}, () => {});
+    return run;
   };
 }
 
