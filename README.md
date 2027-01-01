@@ -80,7 +80,7 @@ xcodebuild \
   build
 ```
 
-GitHub Actions runs the same unsigned simulator build on `macos-15`.
+GitHub Actions runs the same unsigned simulator build on `macos-26` with Xcode 26.
 
 ### Sign and install on the iPhone
 

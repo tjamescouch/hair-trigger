@@ -26,6 +26,7 @@ describe("native iOS shell", () => {
     const workflow = readFileSync(join(repoRoot, ".github", "workflows", "ios.yml"), "utf8");
     assert.ok(workflow.includes("iphonesimulator"));
     assert.ok(workflow.includes("CODE_SIGNING_ALLOWED=NO"));
+    assert.ok(workflow.includes("macos-26"), "iOS 26 SDK needs the macos-26 runner, not macos-15 / Xcode 16.4");
   });
 
   it("treats a native 8 GB iPhone as enough RAM, and still flags an iPhone with no native memory report", async () => {

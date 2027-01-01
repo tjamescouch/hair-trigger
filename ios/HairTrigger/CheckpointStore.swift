@@ -38,9 +38,13 @@ final class CheckpointStore: NSObject, URLSessionDataDelegate {
     var partialURL: URL { supportDir.appendingPathComponent(Self.filename + ".partial") }
 
     var isComplete: Bool {
-        guard let attrs = try? FileManager.default.attributesOfItem(atPath: finalURL.path),
-              let size = attrs[.size] as? NSNumber else { return false }
-        return size.int64Value == Self.expectedBytes
+        fileSize(finalURL) == Self.expectedBytes
+    }
+
+    private func fileSize(_ url: URL) -> Int64 {
+        guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
+              let size = attrs[.size] as? NSNumber else { return 0 }
+        return size.int64Value
     }
 
     func ensureDownloaded(completion: @escaping (Result<URL, Error>) -> Void) {
@@ -56,7 +60,7 @@ final class CheckpointStore: NSObject, URLSessionDataDelegate {
     }
 
     private func startDownloadLocked() {
-        let existing = (try? FileManager.default.attributesOfItem(atPath: partialURL.path)?[.size] as? NSNumber)?.int64Value ?? 0
+        let existing = fileSize(partialURL)
         received = existing
         resumed = existing > 0
         if !FileManager.default.fileExists(atPath: partialURL.path) {
@@ -131,7 +135,7 @@ final class CheckpointStore: NSObject, URLSessionDataDelegate {
                 self.finishLocked(.failure(error))
                 return
             }
-            let size = (try? FileManager.default.attributesOfItem(atPath: self.partialURL.path)[.size] as? NSNumber)?.int64Value ?? 0
+            let size = self.fileSize(self.partialURL)
             if size != Self.expectedBytes {
                 self.finishLocked(.failure(NSError(domain: "HairTrigger", code: 2, userInfo: [NSLocalizedDescriptionKey: "checkpoint is \(size) bytes, expected \(Self.expectedBytes)"])))
                 return

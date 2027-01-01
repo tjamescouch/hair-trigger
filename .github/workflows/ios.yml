@@ -8,7 +8,7 @@ on:
 jobs:
   simulator:
     name: Unsigned iOS Simulator build
-    runs-on: macos-15
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -21,6 +21,8 @@ jobs:
           npm run build:web
       - name: Build unsigned simulator app
         run: |
+          xcodebuild -version
+          xcrun --sdk iphonesimulator --show-sdk-version
           chmod +x ios/scripts/copy-web.sh
           xcodebuild \
             -project ios/HairTrigger.xcodeproj \
