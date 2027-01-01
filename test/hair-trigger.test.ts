@@ -36,6 +36,7 @@ describe("Hair Trigger v1.1.0 — 1.4km SEL Continent, C&C Autonomous Harvesters
     assert.ok(indexHtml.includes('createCnCWarFactoryMesh'));
     assert.ok(indexHtml.includes('id="ht-hud-troop-btn"'));
     assert.ok(indexHtml.includes('id="ht-hud-tank-btn"'));
+    assert.ok(indexHtml.includes('id="ht-hud-knight-btn"'));
     assert.ok(indexHtml.includes('createCnCRefineryMesh'));
     assert.ok(indexHtml.includes('id="eye-viewfinder"'));
     assert.ok(!indexHtml.includes('<div id="eye"'));

@@ -27,6 +27,15 @@ for (const asset of ["favicon.svg", "favicon.ico", "logo.png", "social-preview.p
   if (existsSync(src)) copyFileSync(src, join(webDir, asset));
 }
 
+const texSrcDir = join(avatarDir, "textures");
+if (existsSync(texSrcDir)) {
+  const texDstDir = join(webDir, "textures");
+  mkdirSync(texDstDir, { recursive: true });
+  for (const f of readdirSync(texSrcDir)) {
+    if (/\.(png|jpe?g|webp)$/i.test(f)) copyFileSync(join(texSrcDir, f), join(texDstDir, f));
+  }
+}
+
 const musicSrcDir = join(avatarDir, "music");
 if (existsSync(musicSrcDir)) {
   const musicDstDir = join(webDir, "music");
