@@ -44246,7 +44246,7 @@ function assessBrowserMemory(env = {}) {
   const perf = env.perf || (typeof performance !== "undefined" ? performance : {});
   const gpuMaxBuf = Number(env.gpuMaxBufferSize || 0);
   const nativeBytes = Number(
-    env.nativePhysicalMemoryBytes ?? (typeof window !== "undefined" ? window.__HT_IOS_APP__?.physicalMemoryBytes : 0) ?? 0
+    env.nativePhysicalMemoryBytes ?? (typeof window !== "undefined" ? window.__HT_ANDROID_APP__?.physicalMemoryBytes || window.__HT_IOS_APP__?.physicalMemoryBytes : 0) ?? 0
   );
   const nativeRamGb = nativeBytes > 0 ? nativeBytes / 1024 ** 3 : null;
   const deviceRamGb = nativeRamGb !== null ? nativeRamGb : typeof nav.deviceMemory === "number" && Number.isFinite(nav.deviceMemory) ? nav.deviceMemory : null;
@@ -44624,14 +44624,14 @@ Proceed anyway?`
       window.dispatchEvent(new CustomEvent("kindera-checkpoint-swapped", { detail: info }));
     } catch {
     }
-    const iosApp = typeof window !== "undefined" ? window.__HT_IOS_APP__ : null;
-    if (persistIdb && !iosApp && info.parameters <= 18e7) {
+    const nativeApp = typeof window !== "undefined" && (window.__HT_ANDROID_APP__ || window.__HT_IOS_APP__) || null;
+    if (persistIdb && !nativeApp && info.parameters <= 18e7) {
       void saveCheckpointToIdb({ checkpointName: filename, parameters: info.parameters }, tensors, shapes).catch(() => {
       });
     }
-    if (iosApp && typeof engine.releaseMainThreadWeightCopies === "function") {
+    if (nativeApp && typeof engine.releaseMainThreadWeightCopies === "function") {
       engine._reloadCheckpointForWorker = async () => {
-        const url = iosApp.checkpointUrl || "./checkpoints/hair_trigger_lily_85m.npz";
+        const url = nativeApp.checkpointUrl || "./checkpoints/hair_trigger_lily_85m.npz";
         const resp = await nativeFetch(url);
         if (!resp.ok) throw new Error(`checkpoint reload failed: HTTP ${resp.status}`);
         const blob = await resp.blob();
@@ -46225,13 +46225,21 @@ Start 3.22 GB stream now?`
     });
   }
   runtime.streamHairTriggerLily = streamHairTriggerLily;
-  function iosNativeApp() {
-    return typeof window !== "undefined" && window.__HT_IOS_APP__ ? window.__HT_IOS_APP__ : null;
+  function nativeShellApp() {
+    if (typeof window === "undefined") return null;
+    return window.__HT_ANDROID_APP__ || window.__HT_IOS_APP__ || null;
   }
-  async function ensureIosCheckpointDownloaded() {
-    const ios = iosNativeApp();
-    if (!ios) throw new Error("native iOS bridge is missing");
-    if (ios.checkpointReady && ios.checkpointUrl) return ios.checkpointUrl;
+  function iosNativeApp() {
+    return nativeShellApp();
+  }
+  function nativeEventName(app) {
+    return app?.platform === "android" ? "ht-android-native" : "ht-ios-native";
+  }
+  async function ensureNativeCheckpointDownloaded() {
+    const app = nativeShellApp();
+    if (!app) throw new Error("native app bridge is missing");
+    if (app.checkpointReady && app.checkpointUrl) return app.checkpointUrl;
+    const eventName = nativeEventName(app);
     return await new Promise((resolve, reject) => {
       const onNative = (ev) => {
         const d = ev?.detail || {};
@@ -46246,25 +46254,32 @@ Start 3.22 GB stream now?`
           });
           updateHudPill(`\u23F3 HT checkpoint ${pct}%`);
         } else if (d.type === "checkpointReady") {
-          window.removeEventListener("ht-ios-native", onNative);
-          resolve(d.checkpointUrl || ios.checkpointUrl);
+          window.removeEventListener(eventName, onNative);
+          resolve(d.checkpointUrl || app.checkpointUrl);
         } else if (d.type === "checkpointError") {
-          window.removeEventListener("ht-ios-native", onNative);
+          window.removeEventListener(eventName, onNative);
           reject(new Error(d.error || "checkpoint download failed"));
         }
       };
-      window.addEventListener("ht-ios-native", onNative);
+      window.addEventListener(eventName, onNative);
       try {
-        window.webkit.messageHandlers.hairTriggerNative.postMessage({ type: "ensureCheckpoint" });
+        if (app.platform === "android") {
+          if (!window.HairTriggerNative || typeof window.HairTriggerNative.ensureCheckpoint !== "function") {
+            throw new Error("Android checkpoint bridge is missing");
+          }
+          window.HairTriggerNative.ensureCheckpoint();
+        } else {
+          window.webkit.messageHandlers.hairTriggerNative.postMessage({ type: "ensureCheckpoint" });
+        }
       } catch (err) {
-        window.removeEventListener("ht-ios-native", onNative);
+        window.removeEventListener(eventName, onNative);
         reject(err);
       }
     });
   }
-  async function loadHairTriggerLilyFromIosApp() {
+  async function loadHairTriggerLilyFromNativeApp() {
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-    const url = await ensureIosCheckpointDownloaded();
+    const url = await ensureNativeCheckpointDownloaded();
     showTopLoadProgress({
       title: "Loading Hair Trigger Lily 85M from app storage\u2026",
       pct: 99,
@@ -46280,8 +46295,9 @@ Start 3.22 GB stream now?`
     if (!loaded) throw new Error("checkpoint unpack/load returned no model");
     return loaded;
   }
+  const loadHairTriggerLilyFromIosApp = loadHairTriggerLilyFromNativeApp;
   if (typeof window !== "undefined") {
-    window.addEventListener("ht-ios-memory-warning", () => {
+    const onNativeMemoryWarning = () => {
       try {
         engine.releaseMainThreadWeightCopies?.();
       } catch {
@@ -46293,7 +46309,9 @@ Start 3.22 GB stream now?`
       } catch {
       }
       updateHudPill("Memory warning: freed the duplicate unpack copy. Live worker weights stay loaded.");
-    });
+    };
+    window.addEventListener("ht-ios-memory-warning", onNativeMemoryWarning);
+    window.addEventListener("ht-android-memory-warning", onNativeMemoryWarning);
   }
   let westModelLoading = false;
   const notifyWestModelUpdated = (statusOverride = "") => {
@@ -47286,9 +47304,9 @@ Disconnect from swarm?`)) {
   }
   void (async () => {
     try {
-      if (iosNativeApp()) {
+      if (nativeShellApp()) {
         coordinator.setAutoPlay(false);
-        await loadHairTriggerLilyFromIosApp();
+        await loadHairTriggerLilyFromNativeApp();
         if (!engine.isBootstrap) coordinator.setAutoPlay(true);
         return;
       }
@@ -47372,7 +47390,7 @@ Disconnect from swarm?`)) {
         return;
       }
     } catch (err) {
-      if (iosNativeApp()) {
+      if (nativeShellApp()) {
         const msg = String(err?.message || err);
         updateHudPill(`Hair Trigger Lily 85M did not load: ${msg}. No turns are played.`);
         showTopLoadProgress({
@@ -47383,7 +47401,7 @@ Disconnect from swarm?`)) {
         });
       }
     } finally {
-      if (!(iosNativeApp() && engine.isBootstrap && !quickGameChosen)) releaseBootGate?.();
+      if (!(nativeShellApp() && engine.isBootstrap && !quickGameChosen)) releaseBootGate?.();
       removeQuickGameBtns();
     }
     updateHudPill();

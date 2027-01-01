@@ -97,7 +97,34 @@ You need a Mac with Xcode, an Apple ID, and the phone connected (or on the same 
 
 The simulator can install the unsigned CI build, but the iPhone itself will not run an unsigned app. This repo does not contain signing certificates or provisioning profiles.
 
+## Native Android app
+
+The Android shell is a small Kotlin + WebView app in [`android/`](android/). It bundles the built web game, not the model. On first launch it downloads the Hair Trigger Lily 85M checkpoint (338,357,786 bytes) into app storage, with progress and resume. Turns stay blocked until that checkpoint is loaded. If the download or unpack fails, the app shows the error and does not play scripted or bootstrap orders.
+
+WebGPU in Android WebView needs **Android System WebView 121 or later**, Android 12 or later, and a Qualcomm or ARM GPU. The shell reports the phone's RAM so an 8 GB device is not treated as a low-memory browser and skipped.
+
+### Build a debug APK
+
+```bash
+cd src && npm install && npm run build:web && cd ..
+cd android
+./gradlew assembleDebug
+```
+
+The APK is `android/app/build/outputs/apk/debug/app-debug.apk`. GitHub Actions builds the same debug APK on Ubuntu and uploads it as the `hair-trigger-debug-apk` artifact. The debug build is signed with the Android debug key so a phone can install it. It is not a Play Store release.
+
+### Sideload the debug APK
+
+1. On the phone, open **Settings → Apps → Special app access → Install unknown apps** and allow the browser or Files app you will use. On older Android the switch is **Install unknown apps** or **Unknown sources**.
+2. Update **Android System WebView** and Chrome from the Play Store. Confirm the WebView version is 121 or later under **Settings → Apps → Android System WebView**.
+3. Download the CI artifact `hair-trigger-debug-apk`, or copy `app-debug.apk` to the phone.
+4. Open the APK and install it. Or, with USB debugging on: `adb install -r app-debug.apk`.
+5. Open Hair Trigger. On first launch the app downloads the checkpoint from Hugging Face. Keep the phone on Wi-Fi. If the download is interrupted, the next launch resumes from the partial file.
+
+If WebView is older than 121, the app shows that version and the page cannot run the model. It does not invent orders.
+
 ## Documentation & Examples
+
 
 
 | Guide | Contents |
