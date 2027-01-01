@@ -338,7 +338,9 @@ export function assessBrowserMemory(env = {}) {
   const gpuMaxBuf = Number(env.gpuMaxBufferSize || 0);
   const nativeBytes = Number(
     env.nativePhysicalMemoryBytes
-    ?? (typeof window !== "undefined" ? window.__HT_IOS_APP__?.physicalMemoryBytes : 0)
+    ?? (typeof window !== "undefined"
+      ? (window.__HT_ANDROID_APP__?.physicalMemoryBytes || window.__HT_IOS_APP__?.physicalMemoryBytes)
+      : 0)
     ?? 0,
   );
   const nativeRamGb = nativeBytes > 0 ? nativeBytes / (1024 ** 3) : null;
@@ -748,15 +750,15 @@ async function _bootKinderaInBrowserImpl() {
       ctIframe?.contentWindow?.postMessage({ type: "kindera-checkpoint-swapped", checkpointName: filename, parameters: info.parameters }, "*");
       window.dispatchEvent(new CustomEvent("kindera-checkpoint-swapped", { detail: info }));
     } catch {}
-    const iosApp = typeof window !== "undefined" ? window.__HT_IOS_APP__ : null;
+    const nativeApp = (typeof window !== "undefined" && (window.__HT_ANDROID_APP__ || window.__HT_IOS_APP__)) || null;
     // Persist asynchronously in background (only auto-cache <= 180M checkpoints to avoid 1.5 GB IndexedDB IPC thrashing)
-    // The iOS shell already keeps the .npz in app storage, so a second IndexedDB copy is wasted RAM and disk.
-    if (persistIdb && !iosApp && info.parameters <= 180_000_000) {
+    // The native shells already keep the .npz in app storage, so a second IndexedDB copy is wasted RAM and disk.
+    if (persistIdb && !nativeApp && info.parameters <= 180_000_000) {
       void saveCheckpointToIdb({ checkpointName: filename, parameters: info.parameters }, tensors, shapes).catch(() => {});
     }
-    if (iosApp && typeof engine.releaseMainThreadWeightCopies === "function") {
+    if (nativeApp && typeof engine.releaseMainThreadWeightCopies === "function") {
       engine._reloadCheckpointForWorker = async () => {
-        const url = iosApp.checkpointUrl || "./checkpoints/hair_trigger_lily_85m.npz";
+        const url = nativeApp.checkpointUrl || "./checkpoints/hair_trigger_lily_85m.npz";
         const resp = await nativeFetch(url);
         if (!resp.ok) throw new Error(`checkpoint reload failed: HTTP ${resp.status}`);
         const blob = await resp.blob();
@@ -2367,14 +2369,24 @@ async function _bootKinderaInBrowserImpl() {
   }
   runtime.streamHairTriggerLily = streamHairTriggerLily;
 
-  function iosNativeApp() {
-    return (typeof window !== "undefined" && window.__HT_IOS_APP__) ? window.__HT_IOS_APP__ : null;
+  function nativeShellApp() {
+    if (typeof window === "undefined") return null;
+    return window.__HT_ANDROID_APP__ || window.__HT_IOS_APP__ || null;
   }
 
-  async function ensureIosCheckpointDownloaded() {
-    const ios = iosNativeApp();
-    if (!ios) throw new Error("native iOS bridge is missing");
-    if (ios.checkpointReady && ios.checkpointUrl) return ios.checkpointUrl;
+  function iosNativeApp() {
+    return nativeShellApp();
+  }
+
+  function nativeEventName(app) {
+    return app?.platform === "android" ? "ht-android-native" : "ht-ios-native";
+  }
+
+  async function ensureNativeCheckpointDownloaded() {
+    const app = nativeShellApp();
+    if (!app) throw new Error("native app bridge is missing");
+    if (app.checkpointReady && app.checkpointUrl) return app.checkpointUrl;
+    const eventName = nativeEventName(app);
     return await new Promise((resolve, reject) => {
       const onNative = (ev) => {
         const d = ev?.detail || {};
@@ -2389,27 +2401,34 @@ async function _bootKinderaInBrowserImpl() {
           });
           updateHudPill(`⏳ HT checkpoint ${pct}%`);
         } else if (d.type === "checkpointReady") {
-          window.removeEventListener("ht-ios-native", onNative);
-          resolve(d.checkpointUrl || ios.checkpointUrl);
+          window.removeEventListener(eventName, onNative);
+          resolve(d.checkpointUrl || app.checkpointUrl);
         } else if (d.type === "checkpointError") {
-          window.removeEventListener("ht-ios-native", onNative);
+          window.removeEventListener(eventName, onNative);
           reject(new Error(d.error || "checkpoint download failed"));
         }
       };
-      window.addEventListener("ht-ios-native", onNative);
+      window.addEventListener(eventName, onNative);
       try {
-        window.webkit.messageHandlers.hairTriggerNative.postMessage({ type: "ensureCheckpoint" });
+        if (app.platform === "android") {
+          if (!window.HairTriggerNative || typeof window.HairTriggerNative.ensureCheckpoint !== "function") {
+            throw new Error("Android checkpoint bridge is missing");
+          }
+          window.HairTriggerNative.ensureCheckpoint();
+        } else {
+          window.webkit.messageHandlers.hairTriggerNative.postMessage({ type: "ensureCheckpoint" });
+        }
       } catch (err) {
-        window.removeEventListener("ht-ios-native", onNative);
+        window.removeEventListener(eventName, onNative);
         reject(err);
       }
     });
   }
 
-  async function loadHairTriggerLilyFromIosApp() {
+  async function loadHairTriggerLilyFromNativeApp() {
     // Let the 3D view paint before the 338 MB read and unpack.
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-    const url = await ensureIosCheckpointDownloaded();
+    const url = await ensureNativeCheckpointDownloaded();
     showTopLoadProgress({
       title: "Loading Hair Trigger Lily 85M from app storage…",
       pct: 99,
@@ -2426,8 +2445,10 @@ async function _bootKinderaInBrowserImpl() {
     return loaded;
   }
 
+  const loadHairTriggerLilyFromIosApp = loadHairTriggerLilyFromNativeApp;
+
   if (typeof window !== "undefined") {
-    window.addEventListener("ht-ios-memory-warning", () => {
+    const onNativeMemoryWarning = () => {
       try { engine.releaseMainThreadWeightCopies?.(); } catch {}
       try {
         if (Array.isArray(engine.contextHistory) && engine.contextHistory.length > 4) {
@@ -2435,7 +2456,9 @@ async function _bootKinderaInBrowserImpl() {
         }
       } catch {}
       updateHudPill("Memory warning: freed the duplicate unpack copy. Live worker weights stay loaded.");
-    });
+    };
+    window.addEventListener("ht-ios-memory-warning", onNativeMemoryWarning);
+    window.addEventListener("ht-android-memory-warning", onNativeMemoryWarning);
   }
 
   // Independent West Commander LLM loader (`nonTwinEngine` in its own Web Worker -> concurrent LLM-vs-LLM battles!)
@@ -3448,9 +3471,9 @@ async function _bootKinderaInBrowserImpl() {
   }
   void (async () => {
     try {
-      if (iosNativeApp()) {
+      if (nativeShellApp()) {
         coordinator.setAutoPlay(false);
-        await loadHairTriggerLilyFromIosApp();
+        await loadHairTriggerLilyFromNativeApp();
         if (!engine.isBootstrap) coordinator.setAutoPlay(true);
         return;
       }
@@ -3536,7 +3559,7 @@ async function _bootKinderaInBrowserImpl() {
         return;
       }
     } catch (err) {
-      if (iosNativeApp()) {
+      if (nativeShellApp()) {
         const msg = String(err?.message || err);
         updateHudPill(`Hair Trigger Lily 85M did not load: ${msg}. No turns are played.`);
         showTopLoadProgress({
@@ -3548,8 +3571,8 @@ async function _bootKinderaInBrowserImpl() {
       }
       /* browser: stay on the bootstrap Mini-Lily until the user loads a model; its play is labelled as placeholder */
     } finally {
-      // iOS: if the real checkpoint is not loaded, keep the turn gate closed. Do not start scripted or bootstrap play.
-      if (!(iosNativeApp() && engine.isBootstrap && !quickGameChosen)) releaseBootGate?.();
+      // Native shells: if the real checkpoint is not loaded, keep the turn gate closed. Do not start scripted or bootstrap play.
+      if (!(nativeShellApp() && engine.isBootstrap && !quickGameChosen)) releaseBootGate?.();
       removeQuickGameBtns();
     }
     updateHudPill();

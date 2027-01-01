@@ -49,7 +49,7 @@ describe("native iOS shell", () => {
     assert.ok(host.includes("loadHairTriggerLilyFromIosApp"));
     assert.ok(host.includes("No placeholder orders are played"));
     assert.ok(host.includes("releaseMainThreadWeightCopies"));
-    assert.ok(host.includes("if (!(iosNativeApp() && engine.isBootstrap && !quickGameChosen)) releaseBootGate"));
+    assert.ok(host.includes("if (!(nativeShellApp() && engine.isBootstrap && !quickGameChosen)) releaseBootGate"));
     const html = readFileSync(join(repoRoot, "files", "web", "index.html"), "utf8");
     assert.ok(html.includes("loadHairTriggerLilyFromIosApp"), "files/web rebuilt with the iOS boot path");
   });
