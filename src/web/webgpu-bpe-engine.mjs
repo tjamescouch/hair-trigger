@@ -1693,7 +1693,9 @@ export class KinderaBrowserEngine {
       try {
         const ok = await this.enableOffThreadWorker({ bpeSpec: this._workerBpeSpec || null, workerCode: this._workerCode || "" });
         if (!ok) return { ok: false, reason: "worker restart failed" };
-        if (!wasBootstrap && tensors && shapes) {
+        if (!wasBootstrap && this._mainThreadWeightsReleased && typeof this._reloadCheckpointForWorker === "function") {
+          await this._reloadCheckpointForWorker();
+        } else if (!wasBootstrap && tensors && shapes) {
           await this.hotSwapTensors(tensors, shapes, checkpointName, {
             isBootstrap: false,
             hfSpec,
@@ -1711,6 +1713,25 @@ export class KinderaBrowserEngine {
     } finally {
       this._recoveringWorker = null;
     }
+  }
+
+  /**
+   * After the LLM worker holds the live weights, drop the main-thread copy of the large matrices.
+   * Embeddings stay for the cheap motor readout. A stalled worker reloads from the on-disk checkpoint.
+   */
+  releaseMainThreadWeightCopies() {
+    if (!this._worker || this._isInsideWorker || this.isBootstrap || !this.tensors) {
+      return { released: false };
+    }
+    const keep = new Set(["embed0.Em", "motor0.Wm", "vision0.Wv", "vision0.Wf", "posenc0.P"]);
+    const next = {};
+    for (const k of keep) {
+      if (this.tensors[k]) next[k] = this.tensors[k];
+    }
+    this.tensors = next;
+    this.woFlatByLayer = null;
+    this._mainThreadWeightsReleased = true;
+    return { released: true, kept: Object.keys(next) };
   }
 
   async _withInferLock(fn) {

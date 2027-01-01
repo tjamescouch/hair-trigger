@@ -59,7 +59,46 @@ Eval and self-play still call the sync local solver. They do not open a session.
 
 On this machine, networking did **not** beat local for a single aim shot, for SWE `step2`, or for the CPU cloud step. The salvo of 8 did beat local once the shots were spread across peer processes (the local salvo median was slower than 8× one shot on this run; treat the 3.24x as one measurement, not a LAN claim). One-node 256² SWE is slower because the full grid is copied to the peer and back. The default GPU ocean in the browser is a different path (about 0.25 ms per substep on an M3 Ultra in earlier GPU checks) and is not what this table times.
 
+## Native iOS app (iPhone 16 Pro Max)
+
+The iOS shell is a small SwiftUI + WKWebView app in [`ios/`](ios/). It bundles the built web game, not the model. On first launch it downloads the Hair Trigger Lily 85M checkpoint (338,357,786 bytes) into app storage, with progress and resume. Turns stay blocked until that checkpoint is loaded. If the download or unpack fails, the app shows the error and does not play scripted or bootstrap orders.
+
+WebGPU in WKWebView needs **iOS 26 or later**. iPhone 16 Pro Max is the baseline device (8 GB RAM). The native shell reports that RAM figure so the page does not treat the phone as a low-memory browser and skip the download.
+
+### Build an unsigned simulator app (Mac)
+
+```bash
+cd src && npm install && npm run build:web && cd ..
+chmod +x ios/scripts/copy-web.sh
+xcodebuild \
+  -project ios/HairTrigger.xcodeproj \
+  -scheme HairTrigger \
+  -configuration Debug \
+  -sdk iphonesimulator \
+  -destination "generic/platform=iOS Simulator" \
+  CODE_SIGNING_ALLOWED=NO \
+  build
+```
+
+GitHub Actions runs the same unsigned simulator build on `macos-26` with Xcode 26.
+
+### Sign and install on the iPhone
+
+You need a Mac with Xcode, an Apple ID, and the phone connected (or on the same network with Developer Mode on).
+
+1. Build the web game: `cd src && npm install && npm run build:web`
+2. Open `ios/HairTrigger.xcodeproj` in Xcode.
+3. Select the **HairTrigger** target → **Signing & Capabilities**.
+4. Check **Automatically manage signing** and pick your Team. A free Apple ID works for a personal device; a paid Apple Developer Program membership is required for TestFlight or the App Store.
+5. Change `PRODUCT_BUNDLE_IDENTIFIER` if `com.tjamescouch.hairtrigger` is already taken on your team.
+6. Plug in the iPhone 16 Pro Max, unlock it, and trust the computer. On the phone: **Settings → Privacy & Security → Developer Mode**.
+7. Choose the phone as the run destination and press Run.
+8. On first launch the app downloads the checkpoint from Hugging Face. Keep the phone on Wi-Fi. If the download is interrupted, the next launch resumes from the partial file.
+
+The simulator can install the unsigned CI build, but the iPhone itself will not run an unsigned app. This repo does not contain signing certificates or provisioning profiles.
+
 ## Documentation & Examples
+
 
 | Guide | Contents |
 | :--- | :--- |
