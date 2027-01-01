@@ -3660,6 +3660,10 @@ let htUseOceanPde = localStorage.getItem("ht_use_pde_ocean") === "1";
 // Opt-in from Settings (or ?swe=1 / ?swe=0 for one page load). Exclusive with the older linear Wave PDE.
 let hmOceanSweState = null;
 let htSweBathy = null; // latest bathymetry (node grid, metres) from the progressive mesher, for the solver's bed
+// Top level: both the water solver and the settings panel read it.
+let htSimNetFluid = (() => {
+  try { return localStorage.getItem("ht_simnet_fluid") === "1"; } catch { return false; }
+})();
 let htUseOceanSwe = (() => {
   const q = new URLSearchParams(location.search).get("swe");
   if (q === "1" || q === "0") return q === "1";
@@ -8634,9 +8638,6 @@ float htTrDetailH(vec2 wp, float slope, float biome, float wMed, float wFine, fl
       st.foamReset = true;
     }
   };
-  let htSimNetFluid = (() => {
-    try { return localStorage.getItem("ht_simnet_fluid") === "1"; } catch { return false; }
-  })();
   const htSimNetCpuSwe = { state: null, bed: null, pending: null, latest: null, N: 0 };
   const htSweUploadCpuState = (st, cpu) => {
     const rgba = new Float32Array(st.N * st.N * 4);
