@@ -386,6 +386,10 @@ export function startBodyServer(port: number): void {
         json: "application/json; charset=utf-8",
         svg: "image/svg+xml",
         ico: "image/x-icon",
+        png: "image/png",
+        jpg: "image/jpeg",
+        jpeg: "image/jpeg",
+        webp: "image/webp",
         vrm: "model/gltf-binary",
         glb: "model/gltf-binary",
         wgsl: "text/plain; charset=utf-8",
@@ -687,6 +691,26 @@ export function startBodyServer(port: number): void {
       const ctype = url === "/favicon.svg" ? "image/svg+xml" : ((url === "/logo.png" || url === "/social-preview.png") ? "image/png" : "image/x-icon");
       res.writeHead(200, { "Content-Type": ctype, "Cache-Control": "public, max-age=3600" });
       res.end(data);
+      return;
+    }
+
+    if (url.startsWith("/textures/")) {
+      const filename = url.slice("/textures/".length);
+      if (!/^[A-Za-z0-9._-]+\.(png|jpe?g|webp)$/.test(filename)) {
+        res.writeHead(400, { "Content-Type": "text/plain" });
+        res.end("bad texture filename");
+        return;
+      }
+      const data = avatarBinaryAsset(join("textures", filename));
+      if (!data) {
+        res.writeHead(404, { "Content-Type": "text/plain" });
+        res.end("texture not found");
+        return;
+      }
+      const ext = filename.split(".").pop()?.toLowerCase() || "";
+      const ctype = ext === "png" ? "image/png" : (ext === "webp" ? "image/webp" : "image/jpeg");
+      res.writeHead(200, { "Content-Type": ctype, "Cache-Control": "public, max-age=3600" });
+      res.end(req.method === "HEAD" ? undefined : data);
       return;
     }
 

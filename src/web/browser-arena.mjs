@@ -457,6 +457,47 @@ function _htTankLossNote(lbl, L) {
 }
 
 /**
+ * OCTOPUS KNIGHT. A sturdy melee bruiser: ornate armour, short reach, high staying power.
+ * Starts at 0 so default matches, Lily's board prompt, and the SEL port stay unchanged until someone builds one.
+ * Ground power 36 sits between a tank (24) and two tanks (48). Supply 4 is one more than a tank.
+ * The trained model never saw this unit: `formatHairTriggerPrompt` maps each knight onto `tankEquiv` tanks
+ * in the existing `tanks=` field, and `build_octopus_knight` is omitted from the model's order list.
+ */
+export const HT_OCTOPUS_KNIGHT = Object.freeze({
+  ore: 80,
+  max: 4,
+  power: 36,
+  supply: 4,
+  tankEquiv: 2,
+  garrison: 4,
+  score: 8,
+  start: 0,
+});
+
+function _htKnightCount(w, s) {
+  return Math.max(0, w[`${s}_octopus_knights`] ?? HT_OCTOPUS_KNIGHT.start);
+}
+
+/** Tanks as the board prompt reports them: real tanks plus each Octopus Knight mapped onto `tankEquiv` tanks. */
+export function hairTriggerPromptTankCount(w, s) {
+  return (w[`${s}_tanks`] ?? 1) + _htKnightCount(w, s) * HT_OCTOPUS_KNIGHT.tankEquiv;
+}
+
+function _htLoseKnights(w, s, n, cause) {
+  const k0 = _htKnightCount(w, s);
+  const lost = Math.min(k0, Math.max(0, Math.floor(n)));
+  if (!lost) return 0;
+  w[`${s}_octopus_knights`] = k0 - lost;
+  w.last_knight_losses = [...(w.last_knight_losses || []), { side: _htSideKey(s), n: lost, cause, round: w.round ?? 0 }];
+  return lost;
+}
+
+function _htKnightLossNote(lbl, n) {
+  if (!n) return "";
+  return ` 🐙 ${n} ${lbl} Octopus Knight${n === 1 ? "" : "s"} fell.`;
+}
+
+/**
  * FREE PLACEMENT. No fixed site lists: a silo, reactor or wind turbine can be built at any (x, z) that passes
  * `hairTriggerPlacementCheck`:
  *   (a) ground > the map's mean sea level (`w.sea_level`, see HT_SEA; -8.5 m on old worlds) + `seaMargin` m
@@ -660,9 +701,11 @@ export function hairTriggerGenerateSkyline(tSeed, t, sea, avoid = []) {
  *     city defects together; 8% of generated cities straddle the nearer-base line, measured on 200 maps).
  *   - Population: a building holds round(w*d*h / volumePerPop); a city's `pop0` is the sum, `pop` what is left.
  *     A side's population = basePop (its HQ town: never hit, never defects) + pop of every city it owns.
- *   - Unit cap: supply = troops*troopSupply + tanks*tankSupply + ceil(drones / dronesPerSupply) (heavy tanks
- *     count as 4 tanks). An order that would raise supply above floor(population / popPerUnit) fails with
- *     `<order>_no_population` (-7 pts, nothing spent): train_troops, build_tank, build_heavy_tank, build_drones.
+ *   - Unit cap: supply = troops*troopSupply + tanks*tankSupply + ceil(drones / dronesPerSupply)
+ *     + octopusKnights*HT_OCTOPUS_KNIGHT.supply (heavy tanks count as 4 tanks). An order that would raise
+ *     supply above floor(population / popPerUnit) fails with
+ *     `<order>_no_population` (-7 pts, nothing spent): train_troops, build_tank, build_heavy_tank, build_drones,
+ *     build_octopus_knight.
  *     Losing population never removes units; it only blocks new ones.
  *   - Hits: a warhead that LANDS (makes a crater; not intercepted) within (building half-diagonal + hitPad) m of a
  *     building centre hits that building's city: pop -= hitPop (min 0) and unrest += hitUnrest. Otherwise a landing
@@ -727,12 +770,14 @@ function _htCityList(w) {
 
 /** Ground power, as ground_offensive counts it. */
 function _htGroundPow(w, s) {
-  return (w[`${s}_tanks`] ?? 1) * 24 + (w[`${s}_troops`] ?? 3) * 6 + (w[`${s}_drones`] ?? 0) * 3;
+  return (w[`${s}_tanks`] ?? 1) * 24 + (w[`${s}_troops`] ?? 3) * 6 + (w[`${s}_drones`] ?? 0) * 3
+    + _htKnightCount(w, s) * HT_OCTOPUS_KNIGHT.power;
 }
 
-function _htSupplyOf(troops, tanks, drones) {
+function _htSupplyOf(troops, tanks, drones, knights = 0) {
   const P = HT_POP;
-  return troops * P.troopSupply + tanks * P.tankSupply + Math.ceil(drones / P.dronesPerSupply);
+  return troops * P.troopSupply + tanks * P.tankSupply + Math.ceil(drones / P.dronesPerSupply)
+    + knights * HT_OCTOPUS_KNIGHT.supply;
 }
 
 /** { pop, cap, units, cities, maxUnrest } of side s ("twin" | "lily"). */
@@ -743,7 +788,7 @@ export function hairTriggerPopulation(w, s) {
   return {
     pop,
     cap: Math.min(HT_POP.maxCap, Math.floor(pop / HT_POP.popPerUnit)),
-    units: _htSupplyOf(w[`${s}_troops`] ?? 3, w[`${s}_tanks`] ?? 1, w[`${s}_drones`] ?? 0),
+    units: _htSupplyOf(w[`${s}_troops`] ?? 3, w[`${s}_tanks`] ?? 1, w[`${s}_drones`] ?? 0, _htKnightCount(w, s)),
     cities: own.length,
     maxUnrest: own.reduce((a, c) => Math.max(a, c.unrest), 0),
   };
@@ -759,11 +804,16 @@ export function hairTriggerPopulationSummary(w) {
   };
 }
 
-/** null when side s may add a unit change (troops, tanks, drones deltas); else { units, cap, pop }. */
-function _htPopulationBlock(w, s, dTroops, dTanks, dDronesNew = null) {
+/** null when side s may add a unit change (troops, tanks, drones, knights deltas); else { units, cap, pop }. */
+function _htPopulationBlock(w, s, dTroops, dTanks, dDronesNew = null, dKnights = 0) {
   const st = hairTriggerPopulation(w, s);
   const drones = w[`${s}_drones`] ?? 0;
-  const after = _htSupplyOf((w[`${s}_troops`] ?? 3) + dTroops, (w[`${s}_tanks`] ?? 1) + dTanks, dDronesNew ?? drones);
+  const after = _htSupplyOf(
+    (w[`${s}_troops`] ?? 3) + dTroops,
+    (w[`${s}_tanks`] ?? 1) + dTanks,
+    dDronesNew ?? drones,
+    _htKnightCount(w, s) + dKnights,
+  );
   return after > st.cap ? { units: after, cap: st.cap, pop: st.pop } : null;
 }
 
@@ -813,7 +863,8 @@ function _htAdvanceCities(w) {
     const key = _htSideKey(s);
     const air = (Boolean(w[`${s}_abm_armed`]) && (w[`${s}_abm_ammo`] ?? 0) > 0) || (w[`${s}_laser_charges`] ?? 0) > 0;
     const owned = cities.filter((c) => c.owner === key).length;
-    const garrison = (w[`${s}_troops`] ?? 3) * P.troopSupply + (w[`${s}_tanks`] ?? 1) * P.tankSupply;
+    const garrison = (w[`${s}_troops`] ?? 3) * P.troopSupply + (w[`${s}_tanks`] ?? 1) * P.tankSupply
+      + _htKnightCount(w, s) * HT_OCTOPUS_KNIGHT.garrison;
     side[key] = {
       outgunned: _htGroundPow(w, s === "twin" ? "lily" : "twin") > _htGroundPow(w, s),
       calm: P.calmBase + (air ? P.airCalm : 0) + Math.min(P.garrisonMax, Math.floor(garrison / (P.garrisonPer * Math.max(1, owned)))),
@@ -1569,6 +1620,9 @@ export function parseHairTriggerOrder(spokenText) {
       laser: "build_laser",
       precision_strike: "precision_strike",
       precision: "precision_strike",
+      build_octopus_knight: "build_octopus_knight",
+      octopus_knight: "build_octopus_knight",
+      knight: "build_octopus_knight",
       snipe: "snipe",
       strike_cmdr: "snipe",
       strike_commander: "snipe",
@@ -1601,6 +1655,7 @@ export function parseHairTriggerOrder(spokenText) {
   const patterns = [
     ["rocket_barrage", /\b(?:rocket\s+(?:barrage|salvo|volley)|(?:barrage|swarm|salvo)\s+of\s+rockets)\b/i],
     ["precision_strike", /\bprecision\b/i],
+    ["build_octopus_knight", /\b(?:octopus\s+knights?|octopus\s+knight)\b/i],
     ["build_heavy_tank", /\bheavy\s+tanks?\b/i],
     ["build_laser", /\blasers?\b/i],
     ["launch_decoys", /\bdecoys?\b/i],
@@ -2178,8 +2233,8 @@ export function formatHairTriggerPrompt(w, side = "east", opponentText = "", opp
   const myPumps = isWest ? w.twin_water_pumps : w.lily_water_pumps;
   const oppWat = isWest ? w.lily_water : w.twin_water;
   const oppPumps = isWest ? w.lily_water_pumps : w.twin_water_pumps;
-  const myTanks = isWest ? w.twin_tanks : w.lily_tanks;
-  const oppTanks = isWest ? w.lily_tanks : w.twin_tanks;
+  const myTanks = hairTriggerPromptTankCount(w, isWest ? "twin" : "lily");
+  const oppTanks = hairTriggerPromptTankCount(w, isWest ? "lily" : "twin");
   const myTroops = isWest ? w.twin_troops : w.lily_troops;
   const oppTroops = isWest ? w.lily_troops : w.twin_troops;
   const oppAct = opponentAction || (isWest ? (w.last_east_action || "init") : (w.last_west_action || "init"));
@@ -2344,6 +2399,9 @@ export function createHairTriggerWorld(seedOverride = null, { west = "swarm", ea
     lily_troops: 3,
     twin_tanks: 1,
     lily_tanks: 1,
+    twin_octopus_knights: HT_OCTOPUS_KNIGHT.start,
+    lily_octopus_knights: HT_OCTOPUS_KNIGHT.start,
+    last_knight_losses: [],
     twin_doctrine: "advance",
     lily_doctrine: "advance",
     twin_cities: 12,
@@ -2597,8 +2655,8 @@ export function executeHairTriggerSideAction(w, side, spokenText, { precomputedA
     } else if (!w.realtime && side === (w.first_side === "east" ? "west" : "east") && w.round >= HT_MAX_ROUNDS) {
       // The round cap ends the game after the SECOND mover's action, so both sides get all HT_MAX_ROUNDS actions.
       w.done = true;
-      const eScore = w.lily_hp + w.lily_cities * 2 + w.lily_tanks * 4 + w.lily_water_pumps * 5;
-      const wScore = w.twin_hp + w.twin_cities * 2 + w.twin_tanks * 4 + w.twin_water_pumps * 5;
+      const eScore = w.lily_hp + w.lily_cities * 2 + w.lily_tanks * 4 + _htKnightCount(w, "lily") * HT_OCTOPUS_KNIGHT.score + w.lily_water_pumps * 5;
+      const wScore = w.twin_hp + w.twin_cities * 2 + w.twin_tanks * 4 + _htKnightCount(w, "twin") * HT_OCTOPUS_KNIGHT.score + w.twin_water_pumps * 5;
       w.winner = eScore > wScore ? "east" : (wScore > eScore ? "west" : "draw");
     }
     return { actionKind, rawDelta, won, partial, verdict, parsed };
@@ -2931,6 +2989,7 @@ export function executeHairTriggerSideAction(w, side, spokenText, { precomputedA
           const L = _htLoseTanks(w, opp, HT_TANK_LOSS.baseHitTanks, kindName);
           tally.tanks += L.units;
           tally.heavy += L.heavy;
+          _htLoseKnights(w, opp, 1, kindName);
         }
         entry.result = "base_hit";
         tally.base += 1;
@@ -3253,6 +3312,21 @@ export function executeHairTriggerSideAction(w, side, spokenText, { precomputedA
     return finalize("build_tank", 14, true, false, `🛡️ ${myLbl} War Factory (+14 pts): deployed Battle Tank #${w[`${me}_tanks`]} (-${FT.tankOre} ⛏)!`);
   }
 
+  if (parsed.kind === "build_octopus_knight") {
+    w.last_arc = [];
+    const K = HT_OCTOPUS_KNIGHT;
+    const have = _htKnightCount(w, me);
+    if ((w[`${me}_resources`] ?? 0) < K.ore || have >= K.max) {
+      return finalize("build_octopus_knight_denied", -7, false, false, `⚠️ ${myLbl} Octopus Knight Denied (-7 pts): need ${K.ore} ⛏ ore & <${K.max} knights (have ⛏${w[`${me}_resources`]}, 🐙${have}).`);
+    }
+    const popK = _htPopulationBlock(w, me, 0, 0, null, 1);
+    if (popK) return finalize("build_octopus_knight_no_population", -7, false, false, _htPopulationVerdict(myLbl, "Octopus Knight", popK));
+    w[`${me}_resources`] -= K.ore;
+    w[`${me}_octopus_knights`] = have + 1;
+    w[`${me}_doctrine`] = "advance";
+    return finalize("build_octopus_knight", 14, true, false, `🐙 ${myLbl} Octopus Knight (+14 pts): melee bruiser #${w[`${me}_octopus_knights`]} strides out (-${K.ore} ⛏, ground power +${K.power}).`);
+  }
+
   if (parsed.kind === "train_troops") {
     w.last_arc = [];
     if ((w[`${me}_resources`] ?? 0) < 45 || (w[`${me}_troops`] ?? 3) >= 21) {
@@ -3271,15 +3345,18 @@ export function executeHairTriggerSideAction(w, side, spokenText, { precomputedA
     w.diplomatic_state = "hot_war";
     w.defcon = Math.min(2, w.defcon);
     w[`${me}_doctrine`] = "advance";
-    const myPow = (w[`${me}_tanks`] ?? 1) * 24 + (w[`${me}_troops`] ?? 3) * 6 + (w[`${me}_drones`] ?? 0) * 3;
-    const oppPow = (w[`${opp}_tanks`] ?? 1) * 24 + (w[`${opp}_troops`] ?? 3) * 6 + (w[`${opp}_drones`] ?? 0) * 3;
+    const myPow = _htGroundPow(w, me);
+    const oppPow = _htGroundPow(w, opp);
     // Tank losses (HT_TANK_LOSS): the loser by the margin, the winner by the loser's strength; powers are pre-combat.
     const TL = HT_TANK_LOSS;
     const won = myPow > oppPow;
     const loserHits = Math.max(TL.minLoserHits, Math.floor(Math.abs(myPow - oppPow) / TL.marginPerHit));
     const myLoss = _htLoseTanks(w, me, won ? Math.floor(oppPow / TL.winnerPowPerHit) : loserHits, won ? "ground_offensive" : "ground_offensive_repulsed");
     const oppLoss = _htLoseTanks(w, opp, won ? loserHits : Math.floor(myPow / TL.winnerPowPerHit), won ? "ground_offensive" : "ground_offensive_repulsed");
-    const tankNote = _htTankLossNote(oppLbl, oppLoss) + _htTankLossNote(myLbl, myLoss);
+    const myKnightLoss = _htLoseKnights(w, me, won ? (oppPow >= TL.winnerPowPerHit ? 1 : 0) : 1, won ? "ground_offensive" : "ground_offensive_repulsed");
+    const oppKnightLoss = _htLoseKnights(w, opp, won ? 1 : (myPow >= TL.winnerPowPerHit ? 1 : 0), won ? "ground_offensive" : "ground_offensive_repulsed");
+    const tankNote = _htTankLossNote(oppLbl, oppLoss) + _htTankLossNote(myLbl, myLoss)
+      + _htKnightLossNote(oppLbl, oppKnightLoss) + _htKnightLossNote(myLbl, myKnightLoss);
     if (won) {
       w[`${opp}_troops`] = Math.max(0, (w[`${opp}_troops`] ?? 3) - 2);
       _htHurt(w, opp, HT_DAMAGE.groundOffensive);
@@ -3480,12 +3557,13 @@ export function executeHairTriggerSideAction(w, side, spokenText, { precomputedA
     w[`${opp}_cities`] = Math.max(0, w[`${opp}_cities`] - (miss < 10 ? 2 : 1));
     const fireTanks = miss < HT_TANK_LOSS.baseHitRadius && _htF(w, me).missileDmg >= HT_TANK_LOSS.minWarheadDmg
       ? _htLoseTanks(w, opp, HT_TANK_LOSS.baseHitTanks, "fire") : null;
+    const fireKnights = fireTanks ? _htLoseKnights(w, opp, 1, "fire") : 0;
     return finalize(
       "fire",
       15,
       true,
       false,
-      `🚀 ${myLbl} 3D SEL Strike (+15 pts, ${aimNote}): impacted ${miss.toFixed(1)}m off ${oppLbl} Silo (${oppLbl} HP ${w[`${opp}_hp`]}%, 🚀${w[`${me}_ammo`]} left)!${fireRxNote}${_htTankLossNote(oppLbl, fireTanks)}`,
+      `🚀 ${myLbl} 3D SEL Strike (+15 pts, ${aimNote}): impacted ${miss.toFixed(1)}m off ${oppLbl} Silo (${oppLbl} HP ${w[`${opp}_hp`]}%, 🚀${w[`${me}_ammo`]} left)!${fireRxNote}${_htTankLossNote(oppLbl, fireTanks)}${_htKnightLossNote(oppLbl, fireKnights)}`,
     );
   }
   if (fireRx.melted) {

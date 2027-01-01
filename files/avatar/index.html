@@ -1180,6 +1180,7 @@
     <button type="button" class="ht-hcmd-btn ht-tbtn" data-hcmd="Build harvester at West Refinery to mine crystal ore" data-hcmd-east="Build harvester at East Refinery to mine crystal ore">🚜 +Harv</button>
     <button type="button" class="ht-hcmd-btn ht-tbtn" data-hcmd="Train ground infantry troops and advance across valley" data-hcmd-east="Train ground infantry troops and advance across valley">🪖 +Troops</button>
     <button type="button" class="ht-hcmd-btn ht-tbtn" data-hcmd="Deploy heavy battle tank from West War Factory" data-hcmd-east="Deploy heavy battle tank from East War Factory">🛡️ +Tank</button>
+    <button type="button" class="ht-hcmd-btn ht-tbtn" data-hcmd="[ACTION: build_octopus_knight] Muster an Octopus Knight melee bruiser" data-hcmd-east="[ACTION: build_octopus_knight] Muster an Octopus Knight melee bruiser">🐙 +Knight</button>
     <button type="button" class="ht-hcmd-btn ht-tbtn" data-hcmd="Forge reserve warheads and ABM interceptor at Foundry!" data-hcmd-east="Forge reserve warheads and ABM interceptor at Foundry!">🏭 +Ammo</button>
     <button type="button" class="ht-hcmd-btn ht-tbtn" data-hcmd="Propose mutual ceasefire treaty over Red Hotline!" data-hcmd-east="Propose mutual ceasefire treaty over Red Hotline!">🕊️ Treaty</button>
     <input id="ht-human-cmd-input" type="text" placeholder="Hotline message or tactical order…" aria-label="Order for the human side whose turn it is" style="width:190px;background:rgba(0,0,0,.92);border:1px solid rgba(255,255,255,.18);border-radius:5px;color:#f4f4f5;padding:4px 8px;font:10.5px ui-monospace,Menlo,monospace;outline:none" />
@@ -1929,6 +1930,7 @@
         <button id="ht-hud-mine-btn" type="button" title="Build new tracked C&amp;C Ore Harvester at East Refinery (-75 ore)" style="background:rgba(6,95,70,.5);border:1px solid rgba(52,211,153,.65);color:#d1fae5;border-radius:5px;padding:3px 6px;font:700 9.5px ui-monospace,Menlo,monospace;cursor:pointer">🚜+Harv</button>
         <button id="ht-hud-troop-btn" type="button" title="Train +3 Ground Infantry Troopers at East Barracks (-45 ore)" style="background:rgba(30,64,175,.52);border:1px solid rgba(96,165,250,.68);color:#dbeafe;border-radius:5px;padding:3px 6px;font:700 9.5px ui-monospace,Menlo,monospace;cursor:pointer">🪖+Troop</button>
         <button id="ht-hud-tank-btn" type="button" title="Deploy Heavy Battle Tank from East War Factory (-90 ore)" style="background:rgba(113,63,18,.55);border:1px solid rgba(250,204,21,.68);color:#fef9c3;border-radius:5px;padding:3px 6px;font:700 9.5px ui-monospace,Menlo,monospace;cursor:pointer">🛡️+Tank</button>
+        <button id="ht-hud-knight-btn" type="button" title="Muster an Octopus Knight melee bruiser (-80 ore, max 4). Drawn with the concept-art billboard." style="background:rgba(76,29,149,.55);border:1px solid rgba(167,139,250,.7);color:#ede9fe;border-radius:5px;padding:3px 6px;font:700 9.5px ui-monospace,Menlo,monospace;cursor:pointer">🐙+Knight</button>
         <button id="ht-hud-ammo-btn" type="button" title="Forge +2 ballistic warheads &amp; +1 ABM (-60 ore)" style="background:rgba(153,27,27,.5);border:1px solid rgba(248,113,113,.68);color:#fee2e2;border-radius:5px;padding:3px 6px;font:700 9.5px ui-monospace,Menlo,monospace;cursor:pointer">🏭 Ammo</button>
         <button id="ht-hud-abm-btn" type="button" title="Launch Mid-Air ABM Missile Defense Interceptor" style="background:rgba(8,145,178,.42);border:1px solid rgba(34,211,238,.68);color:#cffafe;border-radius:5px;padding:3px 6px;font:700 9.5px ui-monospace,Menlo,monospace;cursor:pointer">🛡 ABM</button>
         <button id="ht-hud-build-btn" type="button" title="Build civilian city district (-50 ore -> +2 ore/turn)" style="background:rgba(180,83,9,.42);border:1px solid rgba(251,191,36,.58);color:#fef3c7;border-radius:5px;padding:3px 6px;font:700 9.5px ui-monospace,Menlo,monospace;cursor:pointer">🏗 City</button>
@@ -5624,12 +5626,20 @@ function syncHairTriggerEconomyHud() {
   const eTanks = Array.isArray(window._htCombatUnits)
     ? window._htCombatUnits.filter((u) => u.side === "east" && u.alive && u.kind === "tank").length
     : (hmWorldAgentTarget.lilyTanks ?? 1);
+  const wKnights = Array.isArray(window._htCombatUnits)
+    ? window._htCombatUnits.filter((u) => u.side === "west" && u.alive && u.kind === "octopus_knight").length
+    : (hmWorldAgentTarget.twinKnights ?? 0);
+  const eKnights = Array.isArray(window._htCombatUnits)
+    ? window._htCombatUnits.filter((u) => u.side === "east" && u.alive && u.kind === "octopus_knight").length
+    : (hmWorldAgentTarget.lilyKnights ?? 0);
   hmWorldAgentTarget.twinHarvesters = wHarv;
   hmWorldAgentTarget.lilyHarvesters = eHarv;
   hmWorldAgentTarget.twinTroops = wTroops;
   hmWorldAgentTarget.lilyTroops = eTroops;
   hmWorldAgentTarget.twinTanks = wTanks;
   hmWorldAgentTarget.lilyTanks = eTanks;
+  hmWorldAgentTarget.twinKnights = wKnights;
+  hmWorldAgentTarget.lilyKnights = eKnights;
   const wWood = Math.round(hmWorldAgentTarget.twinWood ?? 180);
   const eWood = Math.round(hmWorldAgentTarget.lilyWood ?? 180);
   const wWater = Math.max(0, Math.round(hmWorldAgentTarget.twinWater ?? 160));
@@ -5652,8 +5662,8 @@ function syncHairTriggerEconomyHud() {
   const wSil = (hmWorldAgentTarget.twinSilos !== undefined ? ` · 🚀silos ${hmWorldAgentTarget.twinSilos}` : "") + facHud("west") + popHud("west");
   const eSil = (hmWorldAgentTarget.lilySilos !== undefined ? ` · 🚀silos ${hmWorldAgentTarget.lilySilos}` : "") + facHud("east") + popHud("east");
   econHud.textContent =
-    `WEST ${wWatTag}${wPow}${wSil} · 🪵${wWood} · ⛏${Math.round(hmWorldAgentTarget.twinResources ?? 180)} · 🚜${wHarv} · 🛡️${wTanks} · 🚀${hmWorldAgentTarget.twinAmmo ?? 3}  |  ` +
-    `EAST ${eWatTag}${ePow}${eSil} · 🪵${eWood} · ⛏${Math.round(hmWorldAgentTarget.lilyResources ?? 180)} · 🚜${eHarv} · 🛡️${eTanks} · 🚀${hmWorldAgentTarget.lilyAmmo ?? 3}` +
+    `WEST ${wWatTag}${wPow}${wSil} · 🪵${wWood} · ⛏${Math.round(hmWorldAgentTarget.twinResources ?? 180)} · 🚜${wHarv} · 🛡️${wTanks} · 🐙${wKnights} · 🚀${hmWorldAgentTarget.twinAmmo ?? 3}  |  ` +
+    `EAST ${eWatTag}${ePow}${eSil} · 🪵${eWood} · ⛏${Math.round(hmWorldAgentTarget.lilyResources ?? 180)} · 🚜${eHarv} · 🛡️${eTanks} · 🐙${eKnights} · 🚀${hmWorldAgentTarget.lilyAmmo ?? 3}` +
     (hmWorldAgentTarget.firstSide ? `  |  ▶ ${String(hmWorldAgentTarget.firstSide).toUpperCase()} moves first` : "");
   econHud.style.borderColor = (wWater <= 25 || eWater <= 25 || wPumps <= 0 || ePumps <= 0)
     ? "rgba(56,189,248,.72)"
@@ -5877,7 +5887,7 @@ window.syncHairTriggerCityRings = syncHairTriggerCityRings;
 
 // Irregular spawn: random point in a disc around the rally point (radius HT_UNIT_SPAWN.radius, grows on retries),
 // on dry land (mean sea + HT_UNIT_SPAWN.dryClear, above the tide), not too steep, and >= minGap from live units.
-const HT_UNIT_SPAWN = Object.freeze({ radius: 45.0, maxRadius: 110.0, dryClear: 0.75, minGap: { troop: 2.6, tank: 9.0 }, tries: 60 });
+const HT_UNIT_SPAWN = Object.freeze({ radius: 45.0, maxRadius: 110.0, dryClear: 0.75, minGap: { troop: 2.6, tank: 9.0, octopus_knight: 3.4 }, tries: 60 });
 function htPickUnitSpawn(side, kind, cx, cz) {
   const S = HT_UNIT_SPAWN;
   const live = Array.isArray(window._htCombatUnits) ? window._htCombatUnits.filter((u) => u && u.alive && u.group) : [];
@@ -5911,6 +5921,78 @@ window.htPickUnitSpawn = htPickUnitSpawn;
 // heavy-tank proportions). The wreck remnants read HT_TANK_DIMS; casualty remnants use HT_TROOP_SCALE.
 const HT_TROOP_SCALE = 1.8 / 2.88; // the trooper is modelled 2.88 m tall and drawn at this scale
 const HT_HEAVY_TANK_SCALE = 1.15;
+const HT_OCTOPUS_KNIGHT_HEIGHT = 2.45; // drawn taller than a 1.8 m trooper: ornate plate, pauldrons, cape
+const HT_OCTOPUS_KNIGHT_TEX = { billboard: null, armor: null, started: false };
+
+function htOctopusKnightTextureUrls(file) {
+  return [
+    `./textures/${file}`,
+    `/textures/${file}`,
+    `/web/textures/${file}`,
+    `../avatar/textures/${file}`,
+    `../../files/avatar/textures/${file}`,
+  ];
+}
+
+function htLoadOctopusKnightTextures() {
+  if (HT_OCTOPUS_KNIGHT_TEX.started) return;
+  HT_OCTOPUS_KNIGHT_TEX.started = true;
+  const loader = new THREE.TextureLoader();
+  const loadFirst = (file, onOk) => {
+    const urls = htOctopusKnightTextureUrls(file);
+    const next = (i) => {
+      if (i >= urls.length) {
+        console.warn("[octopus-knight] texture not found:", file);
+        return;
+      }
+      loader.load(urls[i], (tex) => {
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.anisotropy = 4;
+        onOk(tex);
+      }, undefined, () => next(i + 1));
+    };
+    next(0);
+  };
+  loadFirst("octopus_knight_billboard.png", (tex) => {
+    HT_OCTOPUS_KNIGHT_TEX.billboard = tex;
+    if (!Array.isArray(window._htCombatUnits)) return;
+    for (const u of window._htCombatUnits) {
+      if (u && u.kind === "octopus_knight") htApplyOctopusKnightBillboard(u);
+    }
+  });
+  loadFirst("octopus_knight_armor.jpg", (tex) => {
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    HT_OCTOPUS_KNIGHT_TEX.armor = tex;
+  });
+}
+
+function htApplyOctopusKnightBillboard(unit) {
+  const tex = HT_OCTOPUS_KNIGHT_TEX.billboard;
+  if (!unit || !unit.group || !tex) return;
+  if (unit.billboard) {
+    unit.billboard.material.map = tex;
+    unit.billboard.material.needsUpdate = true;
+    unit.billboard.visible = true;
+    if (unit.bodyFallback) unit.bodyFallback.visible = false;
+    return;
+  }
+  const aspect = (tex.image && tex.image.width && tex.image.height) ? (tex.image.width / tex.image.height) : 0.64;
+  const h = HT_OCTOPUS_KNIGHT_HEIGHT;
+  const mat = new THREE.SpriteMaterial({
+    map: tex,
+    transparent: true,
+    alphaTest: 0.14,
+    depthWrite: true,
+    fog: true,
+  });
+  const spr = new THREE.Sprite(mat);
+  spr.scale.set(h * aspect, h, 1);
+  spr.position.y = h * 0.5;
+  spr.userData.combatUnit = unit;
+  unit.group.add(spr);
+  unit.billboard = spr;
+  if (unit.bodyFallback) unit.bodyFallback.visible = false;
+}
 const HT_TANK_DIMS = Object.freeze({
   tread: [6.8, 1.1, 0.8], treadZ: 1.4,          // length, height, width; centre offset (outer width 3.6 m)
   hull: [6.2, 1.15, 2.0], hullY: 1.15,
@@ -5925,7 +6007,39 @@ function createCnCCombatUnit(side, kind, idx) {
   const grp = new THREE.Group();
   let turretGrp = null;
 
-  if (kind === "tank") {
+  if (kind === "octopus_knight") {
+    htLoadOctopusKnightTextures();
+    const body = new THREE.Group();
+    const steel = new THREE.MeshStandardMaterial({
+      color: 0x1e2430, roughness: 0.42, metalness: 0.72,
+      map: HT_OCTOPUS_KNIGHT_TEX.armor || null,
+      emissive: 0x2e1065, emissiveIntensity: 0.18,
+    });
+    const glowTeal = new THREE.MeshStandardMaterial({ color: 0x115e59, emissive: 0x2dd4bf, emissiveIntensity: 0.85, roughness: 0.35, metalness: 0.4 });
+    const glowViolet = new THREE.MeshStandardMaterial({ color: 0x4c1d95, emissive: 0xa78bfa, emissiveIntensity: 0.8, roughness: 0.35, metalness: 0.4 });
+    const legs = new THREE.Mesh(new THREE.BoxGeometry(0.72, 1.05, 0.55), steel);
+    legs.position.y = 0.52;
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.05, 0.62), steel);
+    torso.position.y = 1.52;
+    const helm = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 8), steel);
+    helm.position.y = 2.22;
+    const cape = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.15, 1.55),
+      new THREE.MeshStandardMaterial({ color: 0x0b1220, roughness: 0.9, metalness: 0.1, side: THREE.DoubleSide })
+    );
+    cape.position.set(0, 1.35, -0.38);
+    const pauldronL = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.09, 8, 14, Math.PI * 1.35), glowViolet);
+    pauldronL.position.set(-0.52, 1.92, 0.05);
+    pauldronL.rotation.set(0.4, 0.2, 1.1);
+    const pauldronR = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.09, 8, 14, Math.PI * 1.35), glowTeal);
+    pauldronR.position.set(0.52, 1.92, 0.05);
+    pauldronR.rotation.set(0.4, -0.2, -1.1);
+    const chest = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), glowTeal);
+    chest.position.set(0, 1.62, 0.32);
+    body.add(legs, torso, helm, cape, pauldronL, pauldronR, chest);
+    grp.add(body);
+    grp.userData.knightBody = body;
+  } else if (kind === "tank") {
     const D = HT_TANK_DIMS;
     const treadGeo = new THREE.BoxGeometry(...D.tread);
     const treadMat = new THREE.MeshStandardMaterial({ color: 0x15171c, roughness: 0.9, metalness: 0.4 });
@@ -5983,7 +6097,7 @@ function createCnCCombatUnit(side, kind, idx) {
     grp.add(body);
   }
 
-  const ringR = kind === "tank" ? 4.8 : 0.95; // selection ring around the drawn footprint
+  const ringR = kind === "tank" ? 4.8 : (kind === "octopus_knight" ? 1.35 : 0.95); // selection ring around the drawn footprint
   const selGeo = new THREE.RingGeometry(ringR * 0.84, ringR, 24);
   selGeo.rotateX(-Math.PI * 0.5);
   const selRing = new THREE.Mesh(
@@ -6004,25 +6118,28 @@ function createCnCCombatUnit(side, kind, idx) {
   const unit = {
     id: `${side}_${kind}_${idx}_${Math.floor(Math.random() * 99999)}`,
     side,
-    kind, // "troop" | "tank"
+    kind, // "troop" | "tank" | "octopus_knight"
     group: grp,
     turretGrp,
     selRing,
     alive: true,
-    hp: kind === "tank" ? 180 : 55,
-    maxHp: kind === "tank" ? 180 : 55,
-    speed: kind === "tank" ? 19.5 : 23.0,
+    hp: kind === "tank" ? 180 : (kind === "octopus_knight" ? 220 : 55),
+    maxHp: kind === "tank" ? 180 : (kind === "octopus_knight" ? 220 : 55),
+    speed: kind === "tank" ? 19.5 : (kind === "octopus_knight" ? 16.5 : 23.0),
     maxGradient: kind === "tank" ? SEL_MAX_GRAD_TANK : SEL_MAX_GRAD_TROOP,
     currentGradient: 0,
     contourSign: idx % 2 === 0 ? 1 : -1,
-    range: kind === "tank" ? 84.0 : 48.0,
-    damage: kind === "tank" ? 28.0 : 8.5,
-    fireInterval: kind === "tank" ? 1.45 : 0.55,
+    range: kind === "tank" ? 84.0 : (kind === "octopus_knight" ? 16.0 : 48.0),
+    damage: kind === "tank" ? 28.0 : (kind === "octopus_knight" ? 24.0 : 8.5),
+    fireInterval: kind === "tank" ? 1.45 : (kind === "octopus_knight" ? 1.05 : 0.55),
+    bodyFallback: kind === "octopus_knight" ? grp.userData.knightBody : null,
+    billboard: null,
     cooldown: Math.random() * 0.6,
     waypoint: null,
     spreadZ: ((idx * 17) % 9 - 4) * 11.5,
   };
   grp.traverse((ch) => { ch.userData.combatUnit = unit; });
+  if (kind === "octopus_knight") htApplyOctopusKnightBillboard(unit);
   return unit;
 }
 
@@ -6194,6 +6311,7 @@ const UNIT_MAX_GRADIENT = Object.freeze({
   tank: SEL_MAX_GRAD_TANK,
   harvester: SEL_MAX_GRAD_HARVESTER,
   troop: SEL_MAX_GRAD_TROOP,
+  octopus_knight: SEL_MAX_GRAD_TROOP, // on foot, same climb as infantry
 });
 window.UNIT_MAX_GRADIENT = UNIT_MAX_GRADIENT;
 
@@ -12015,6 +12133,23 @@ function applyHairTriggerBoard(board, curPlayer = "sam") {
         hmRoomGroup.add(nk.group);
         window._htCombatUnits.push(nk);
       }
+      const knKey = side === "west" ? "twin_octopus_knights" : "lily_octopus_knights";
+      const wantKn = Number(board[knKey] ?? 0);
+      let curKn = window._htCombatUnits.filter((u) => u.side === side && u.alive && u.kind === "octopus_knight").length;
+      while (curKn < wantKn && curKn < 4) {
+        const nk = createCnCCombatUnit(side, "octopus_knight", curKn++);
+        hmRoomGroup.add(nk.group);
+        window._htCombatUnits.push(nk);
+      }
+      if (curKn > wantKn) {
+        const extras = window._htCombatUnits.filter((u) => u.side === side && u.alive && u.kind === "octopus_knight");
+        while (extras.length > wantKn) {
+          const lost = extras.pop();
+          lost.alive = false;
+          if (lost.selRing) lost.selRing.visible = false;
+          if (lost.group) lost.group.visible = false;
+        }
+      }
     }
   }
   syncHairTriggerEconomyHud();
@@ -12614,6 +12749,15 @@ setTimeout(() => {
         if (tickerEl) tickerEl.textContent = `🛡️ EAST WAR FACTORY ROLLED OUT HEAVY BATTLE TANK #${curTk + 1}!`;
       }
       void sendGameAction("step", "Deploy a heavy battle tank from the East War Factory and advance across the valley!");
+    });
+  }
+  const hudKnightBtn = document.getElementById("ht-hud-knight-btn");
+  if (hudKnightBtn) {
+    hudKnightBtn.addEventListener("click", () => {
+      unlockVoice();
+      const tickerEl = document.getElementById("ht-hotline-ticker");
+      if (tickerEl) tickerEl.textContent = "🐙 MUSTERING AN OCTOPUS KNIGHT (−80 ore, max 4). Melee bruiser: short reach, heavy armour.";
+      void sendGameAction("step", "[ACTION: build_octopus_knight] Muster an Octopus Knight melee bruiser!");
     });
   }
 
@@ -21582,11 +21726,11 @@ function frame(_xrTime, xrFrame) {
             }
             if (u.cooldown <= 0) {
               u.cooldown = u.fireInterval;
-              const muzzleY = posU.y + (u.kind === "tank" ? 2.05 : 1.62 * HT_TROOP_SCALE);
+              const muzzleY = posU.y + (u.kind === "tank" ? 2.05 : (u.kind === "octopus_knight" ? 1.85 : 1.62 * HT_TROOP_SCALE));
               spawnTracer(
                 posU.x, muzzleY, posU.z,
                 tp.x + (Math.random() - 0.5) * 1.4, tp.y + 1.2, tp.z + (Math.random() - 0.5) * 1.4,
-                isWest ? (u.kind === "tank" ? 0xfb923c : 0xf87171) : (u.kind === "tank" ? 0x38bdf8 : 0x5eead4)
+                isWest ? (u.kind === "tank" ? 0xfb923c : (u.kind === "octopus_knight" ? 0xc084fc : 0xf87171)) : (u.kind === "tank" ? 0x38bdf8 : (u.kind === "octopus_knight" ? 0x2dd4bf : 0x5eead4))
               );
               if (targetKind === "unit") {
                 bestTarget.hp -= u.damage;
@@ -21635,7 +21779,7 @@ function frame(_xrTime, xrFrame) {
           const distG = Math.hypot(dx, dz);
           if (distG > stopDist) {
             const rawStepM = Math.min(distG - stopDist, u.speed * dt);
-            const uMaxGrad = u.maxGradient ?? (u.kind === "tank" ? UNIT_MAX_GRADIENT.tank : UNIT_MAX_GRADIENT.troop);
+            const uMaxGrad = u.maxGradient ?? (UNIT_MAX_GRADIENT[u.kind] ?? UNIT_MAX_GRADIENT.troop);
             const mvU = stepUnitWithTerrainGradient(u, posU, dx, dz, rawStepM, uMaxGrad);
             u.group.rotation.y = mvU.yaw;
           }
@@ -21651,23 +21795,25 @@ function frame(_xrTime, xrFrame) {
               u.group.rotation.x = clamp(-Math.atan(latSlopeT), -0.34, 0.34);
             }
           } else if (distG > stopDist) {
-            posU.y = gyU + Math.abs(Math.sin(t * 9.5 + u.spreadZ)) * 0.22 * HT_TROOP_SCALE;
+            const bob = u.kind === "octopus_knight" ? 0.16 : 0.22 * HT_TROOP_SCALE;
+            posU.y = gyU + Math.abs(Math.sin(t * 9.5 + u.spreadZ)) * bob;
           }
 
           // Siege damage when ground troops or battle tanks breach enemy Fortress (< 46m)!
           const enemyLeader = enemySide === "east" ? hmWorldAgentTarget.lily : hmWorldAgentTarget.twin;
           if (doc !== "regroup" && Math.hypot(posU.x - enemyLeader.x, posU.z - enemyLeader.z) < 46.0 && u.cooldown <= 0.05) {
-            if (enemySide === "east") hmWorldAgentTarget.lilyHp = Math.max(0, hmWorldAgentTarget.lilyHp - (u.kind === "tank" ? 1.2 : 0.35));
-            else hmWorldAgentTarget.twinHp = Math.max(0, hmWorldAgentTarget.twinHp - (u.kind === "tank" ? 1.2 : 0.35));
+            const siege = u.kind === "tank" ? 1.2 : (u.kind === "octopus_knight" ? 0.85 : 0.35);
+            if (enemySide === "east") hmWorldAgentTarget.lilyHp = Math.max(0, hmWorldAgentTarget.lilyHp - siege);
+            else hmWorldAgentTarget.twinHp = Math.max(0, hmWorldAgentTarget.twinHp - siege);
           }
         }
       }
 
       const duckWarn = hmWorldAgentTarget.sittingDuck >= 1 ? " · ⚠ DUCK" : "";
       projLabel("ht-west-reticle", hmWorldAgentTarget.twin.x, hmWorldAgentTarget.twin.y, hmWorldAgentTarget.twin.z,
-        `${fmtHtSidePrefix("WEST", htSideLabels.west.tag)} ${Math.round(hmWorldAgentTarget.twinHp)}% · ⛏${Math.round(hmWorldAgentTarget.twinResources ?? 180)} · 🚜${hmWorldAgentTarget.twinHarvesters ?? 3} · 🪖${hmWorldAgentTarget.twinTroops ?? 3} · 🛡️${hmWorldAgentTarget.twinTanks ?? 1}`);
+        `${fmtHtSidePrefix("WEST", htSideLabels.west.tag)} ${Math.round(hmWorldAgentTarget.twinHp)}% · ⛏${Math.round(hmWorldAgentTarget.twinResources ?? 180)} · 🚜${hmWorldAgentTarget.twinHarvesters ?? 3} · 🪖${hmWorldAgentTarget.twinTroops ?? 3} · 🛡️${hmWorldAgentTarget.twinTanks ?? 1} · 🐙${hmWorldAgentTarget.twinKnights ?? 0}`);
       projLabel("ht-east-reticle", hmWorldAgentTarget.lily.x, hmWorldAgentTarget.lily.y, hmWorldAgentTarget.lily.z,
-        `${fmtHtSidePrefix("EAST", htSideLabels.east.tag)} ${Math.round(hmWorldAgentTarget.lilyHp)}% · ⛏${Math.round(hmWorldAgentTarget.lilyResources ?? 180)} · 🚜${hmWorldAgentTarget.lilyHarvesters ?? 3} · 🪖${hmWorldAgentTarget.lilyTroops ?? 3} · 🛡️${hmWorldAgentTarget.lilyTanks ?? 1}${duckWarn}`);
+        `${fmtHtSidePrefix("EAST", htSideLabels.east.tag)} ${Math.round(hmWorldAgentTarget.lilyHp)}% · ⛏${Math.round(hmWorldAgentTarget.lilyResources ?? 180)} · 🚜${hmWorldAgentTarget.lilyHarvesters ?? 3} · 🪖${hmWorldAgentTarget.lilyTroops ?? 3} · 🛡️${hmWorldAgentTarget.lilyTanks ?? 1} · 🐙${hmWorldAgentTarget.lilyKnights ?? 0}${duckWarn}`);
       // (Bubble-to-commander dotted tether lines removed: they lagged the camera and read as aiming lines.)
 
       // FPV Recon & Strike Drone Update (Autonomous Orbit in 3rd-Person, Keyboard FPV Pilot in `🚁 Drone` Mode!)

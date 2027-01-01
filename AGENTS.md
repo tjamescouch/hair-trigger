@@ -82,6 +82,10 @@ or tell the owner what is true.
 * **Avatar motion has three sources:** a learned 14-gesture readout from the model's layers (`motor0.Wm`, partly hand-initialised and
   read from the finished order text), keyword matching on text for some gestures, and procedural blinks, breathing, gaze and lip sync.
   Do not describe it as only one of these.
+* **Octopus Knight** (checked when added): starts at 0. `[ACTION: build_octopus_knight]` is a real order for humans, but it is
+  not in `HAIR_TRIGGER_ACTIONS` or the model's order list. The board prompt maps each knight onto 2 tanks in the existing
+  `tanks=` field (`hairTriggerPromptTankCount`), so Lily's input shape is unchanged and the shipped checkpoint is not retrained.
+  The reference player does not build knights. SEL encodeState is unchanged; default games keep knight count 0.
 * **Seat and move order both matter.** The second mover answers inside the round. Under the rules at `64d6ce9`, between
   two reference players West (Swarm) wins 88/100 distinct games and the first mover 44/100. Fair comparisons put each
   player in both seats and alternate who moves first.

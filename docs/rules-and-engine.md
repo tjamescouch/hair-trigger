@@ -13,6 +13,7 @@ measured as stated in each section.
 - [Free placement (silos, reactors, wind turbines)](#free-placement-silos-reactors-wind-turbines)
 - [Cities: population, unit cap, unrest and defection](#cities-population-unit-cap-unrest-and-defection)
 - [Tank losses](#tank-losses)
+- [Octopus Knight](#octopus-knight)
 - [Human commander: avatar, decapitation and recon drone](#human-commander-avatar-decapitation-and-recon-drone)
 - [SEL rules port (in progress: economy, basic orders, missiles and salvos)](#sel-rules-port-in-progress-economy-basic-orders-missiles-and-salvos)
 - [Win rates](#win-rates)
@@ -193,6 +194,14 @@ income and the round-cap score), which is unchanged.
 - **Limitations:** units have no positions, so protection is abstract (garrison by count, air defence by an armed
   ABM or laser charges anywhere). Ownership at generation goes by distance to the base, so 6% of maps start one side
   with no city (its cap is then floor(40 / 4) = 10). The shipped model was trained before these rules (see the README).
+
+## Octopus Knight
+
+A sturdy melee bruiser. Numbers live in `HT_OCTOPUS_KNIGHT` in [`src/web/browser-arena.mjs`](../src/web/browser-arena.mjs). Each side starts with **0**. `[ACTION: build_octopus_knight]` (aliases `octopus_knight`, `knight`; spoken "octopus knight") costs **80 ore**, max **4** per side, and uses **4** supply. Ground power is **+36** (tank = 24, trooper = 6). Garrison calm counts **4**. Round-cap score counts **8**.
+
+- **Losses:** a lost `ground_offensive` costs the loser 1 knight; the winner loses 1 knight only if the loser's pre-combat power was at least 96. A close missile base hit (the same 10 m / 0.5x rule that costs a tank) also costs 1 knight.
+- **What the model sees:** the trained prompt has no knight field. Each knight is mapped onto **2 tanks** in the existing `tanks=` count (`hairTriggerPromptTankCount`). `build_octopus_knight` is not added to `HAIR_TRIGGER_ACTIONS` or the model's order list, so Lily's input shape stays the same and no retrain is required. The reference player does not order the knight. Humans can, from the sandbox **🐙+Knight** button or by typing the order.
+- **3D view:** drawn from the rules count. The unit is a camera-facing billboard of the concept art (`files/avatar/textures/octopus_knight_concept.jpg`, cut out to `octopus_knight_billboard.png`) with a dark-steel fallback mesh (tentacle pauldrons, teal/violet glow) until the texture loads. View combat stats: 220 HP, speed 16.5, melee range 16 m, damage 24.
 
 ## Tank losses
 
