@@ -27,7 +27,9 @@
     "build:web": "node scripts/build-web.mjs",
     "test": "npx tsx --test ../test/*.test.ts",
     "eval:winrate": "FULLCTX=1 node --max-old-space-size=4096 --expose-gc training/eval_winrate.mjs",
-    "test:bun": "bun test ../test --timeout 20000"
+    "test:bun": "bun test ../test --timeout 20000",
+    "sim-peer": "node engine/sim-net/peer.mjs",
+    "sim-bench": "node scripts/sim-net-bench.mjs"
   },
   "devDependencies": {
     "@types/node": "^25.3.2",
