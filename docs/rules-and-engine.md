@@ -485,6 +485,6 @@ The items below are **documented honestly** and remain under active work:
 ## Repository Layout
 
 - [`.github/`](../.github/) — CI and GitHub Pages static WebGPU deployment workflows.
-- [`src/`](../src/) — Pure-SEL terrain/ocean/ballistics equations ([`src/sel/hair_trigger_ballistics.sel`](../src/sel/hair_trigger_ballistics.sel)), `.sel -> WebGL2` compiler, WebGPU BPE engine ([`src/web/`](../src/web/)), and local Blue-Green hot-reload server ([`src/scripts/blue-green-serve.mjs`](../src/scripts/blue-green-serve.mjs)).
+- [`src/`](../src/) — Pure-SEL terrain/ocean/ballistics equations ([`src/sel/hair_trigger_ballistics.sel`](../src/sel/hair_trigger_ballistics.sel)), `.sel -> WebGL2` compiler, WebGPU BPE engine ([`src/web/`](../src/web/)), simulation network ([`src/engine/sim-net/`](../src/engine/sim-net/)), and local Blue-Green hot-reload server ([`src/scripts/blue-green-serve.mjs`](../src/scripts/blue-green-serve.mjs)).
 - [`files/`](../files/) — 3D WebGL2/VRM viewport template (`files/avatar/`), built static WebGPU bundle (`files/web/`), procedural biome assets, and screenshots.
 - [`test/`](../test/) — Automated test suites (`npm test` inside `src/`).

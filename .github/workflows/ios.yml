@@ -1,0 +1,48 @@
+name: iOS
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  simulator:
+    name: Unsigned iOS Simulator build
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Build the web game
+        working-directory: src
+        run: |
+          npm install
+          npm run build:web
+      - name: Build unsigned simulator app
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphonesimulator --show-sdk-version
+          chmod +x ios/scripts/copy-web.sh
+          xcodebuild \
+            -project ios/HairTrigger.xcodeproj \
+            -scheme HairTrigger \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -destination "generic/platform=iOS Simulator" \
+            -derivedDataPath ios/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            build
+      - name: Confirm the IPA payload has no checkpoint weights
+        run: |
+          APP=$(find ios/DerivedData/Build/Products -name "HairTrigger.app" -type d | head -1)
+          test -n "$APP"
+          test -f "$APP/www/index.html"
+          if find "$APP" -name "*.npz" | grep -q .; then
+            echo "checkpoint weights were bundled into the app" >&2
+            find "$APP" -name "*.npz" >&2
+            exit 1
+          fi
+          echo "simulator app: $APP"
+          du -sh "$APP" "$APP/www"

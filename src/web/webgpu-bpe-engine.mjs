@@ -142,6 +142,45 @@ export function yieldToBrowserUi(delayMs = 0) {
   return Promise.resolve();
 }
 
+/** No token/progress from the LLM worker for this long is treated as a stall, not slow decode. */
+export const HT_INFER_STALL_MS = 120_000;
+
+/**
+ * Safari can leave `mapAsync` / `onSubmittedWorkDone` pending forever after the GPU device is
+ * lost (GPU-process crash, 3 s command-buffer watchdog, overlapping maps). Race the wait
+ * against `device.lost` so inference rejects instead of hanging the worker.
+ */
+export function waitForGpuOrLost(device, promise, label = "WebGPU wait") {
+  if (!device || !device.lost || typeof device.lost.then !== "function") return promise;
+  let settled = false;
+  return new Promise((resolve, reject) => {
+    const finish = (fn, arg) => {
+      if (settled) return;
+      settled = true;
+      fn(arg);
+    };
+    Promise.resolve(promise).then(
+      (v) => finish(resolve, v),
+      (e) => finish(reject, e),
+    );
+    device.lost.then((info) => {
+      const reason = info?.reason || "unknown";
+      const msg = info?.message ? ` (${info.message})` : "";
+      finish(reject, new Error(`${label}: WebGPU device lost: ${reason}${msg}`));
+    }).catch((e) => finish(reject, e));
+  });
+}
+
+async function mapReadbackFloats(device, buffer, floatCount) {
+  const bytes = floatCount * 4;
+  try {
+    await waitForGpuOrLost(device, buffer.mapAsync(GPUMapMode.READ, 0, bytes), "mapAsync");
+    return new Float32Array(buffer.getMappedRange(0, bytes)).slice();
+  } finally {
+    try { buffer.unmap(); } catch {}
+  }
+}
+
 export class Sel2MetalWebGpuAccelerator {
   constructor(device, adapterName, spec) {
     this.device = device;
@@ -194,6 +233,19 @@ export class Sel2MetalWebGpuAccelerator {
       const info = adapter.info || {};
       const adapterName = [info.vendor, info.architecture, info.device || info.description].filter(Boolean).join(" ") || "WebGPU";
       const acc = new Sel2MetalWebGpuAccelerator(device, adapterName, spec);
+      acc._deviceLostInfo = null;
+      if (device.lost && typeof device.lost.then === "function") {
+        device.lost.then((lost) => {
+          acc._deviceLostInfo = lost || { reason: "unknown" };
+        }).catch(() => {});
+      }
+      if (typeof device.addEventListener === "function") {
+        device.addEventListener("uncapturederror", (ev) => {
+          const msg = ev?.error?.message || String(ev?.error || "uncaptured WebGPU error");
+          acc._lastUncapturedError = msg;
+          try { console.warn("[hair-trigger] WebGPU uncapturederror:", msg); } catch {}
+        });
+      }
       await acc._initPipelinesAndBuffers(tensors, woFlatByLayer, onProgress);
       return acc;
     } catch {
@@ -1001,11 +1053,16 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid
         }
         const t0 = nowMs();
         this.device.queue.submit([enc.finish()]);
-        if (!(isFinalWithLogits && lastSliceOfToken) && typeof this.device.queue.onSubmittedWorkDone === "function") {
-          await this.device.queue.onSubmittedWorkDone();
-          const ms = (nowMs() - t0) / Math.max(1, b1 - b0);
-          this.msPerLayerEma = this.msPerLayerEma ? 0.8 * this.msPerLayerEma + 0.2 * ms : ms;
-          await yieldToBrowserUi(0);
+        // Always wait: Safari's GPU-process watchdog times a command buffer from commit,
+        // including time spent queued behind earlier work. Unbounded in-flight slices can
+        // trip that watchdog, lose the device, and leave the following mapAsync pending.
+        if (typeof this.device.queue.onSubmittedWorkDone === "function") {
+          await waitForGpuOrLost(this.device, this.device.queue.onSubmittedWorkDone(), "onSubmittedWorkDone");
+          if (!(isFinalWithLogits && lastSliceOfToken)) {
+            const ms = (nowMs() - t0) / Math.max(1, b1 - b0);
+            this.msPerLayerEma = this.msPerLayerEma ? 0.8 * this.msPerLayerEma + 0.2 * ms : ms;
+            await yieldToBrowserUi(0);
+          }
         }
         b0 = b1;
       }
@@ -1013,12 +1070,10 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid
     this.kvValidLen = startPos + count;
     if (!readLogits) return null;
 
-    await this.readbackBuf.mapAsync(GPUMapMode.READ, 0, totalFloats * 4);
-    const mapped = new Float32Array(this.readbackBuf.getMappedRange(0, totalFloats * 4));
+    const mapped = await mapReadbackFloats(this.device, this.readbackBuf, totalFloats);
     const logits = mapped.slice(0, V);
     const lastNf = mapped.slice(V, V + DM);
     const topFfnAct = mapped.slice(V + DM, totalFloats);
-    this.readbackBuf.unmap();
     return { logits, lastNf, topFfnAct };
   }
 
@@ -1053,10 +1108,10 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid
     pass.end();
     enc.copyBufferToBuffer(this.universalOutBuf, 0, this.readbackBuf, 0, rows * 4);
     this.device.queue.submit([enc.finish()]);
-    await this.readbackBuf.mapAsync(GPUMapMode.READ, 0, rows * 4);
-    const out = new Float32Array(this.readbackBuf.getMappedRange(0, rows * 4)).slice();
-    this.readbackBuf.unmap();
-    return out;
+    if (typeof this.device.queue.onSubmittedWorkDone === "function") {
+      await waitForGpuOrLost(this.device, this.device.queue.onSubmittedWorkDone(), "onSubmittedWorkDone");
+    }
+    return await mapReadbackFloats(this.device, this.readbackBuf, rows);
   }
 
   syncPlasticWeights(tensors, nl) {
@@ -1161,10 +1216,10 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid
     const finalBuf = nodeBuffers.get(plan.outputNode);
     enc.copyBufferToBuffer(finalBuf, 0, this.readbackBuf, 0, outLen * 4);
     this.device.queue.submit([enc.finish()]);
-    await this.readbackBuf.mapAsync(GPUMapMode.READ, 0, outLen * 4);
-    const out = new Float32Array(this.readbackBuf.getMappedRange(0, outLen * 4)).slice();
-    this.readbackBuf.unmap();
-    return out;
+    if (typeof this.device.queue.onSubmittedWorkDone === "function") {
+      await waitForGpuOrLost(this.device, this.device.queue.onSubmittedWorkDone(), "onSubmittedWorkDone");
+    }
+    return await mapReadbackFloats(this.device, this.readbackBuf, outLen);
   }
 }
 
@@ -1499,6 +1554,8 @@ export class KinderaBrowserEngine {
   async enableOffThreadWorker({ bpeSpec = null, workerCode = "" } = {}) {
     if (this._isInsideWorker || typeof Worker === "undefined") return false;
     if (this._worker) return true;
+    this._workerBpeSpec = bpeSpec;
+    this._workerCode = workerCode;
     try {
       let w = null;
       const inlineSrc = workerCode || (typeof globalThis !== "undefined" ? globalThis.__HT_LLM_WORKER_CODE__ : "");
@@ -1516,6 +1573,7 @@ export class KinderaBrowserEngine {
         if (!d || typeof d !== "object") return;
         const entry = this._workerPending.get(d.reqId);
         if (!entry) return;
+        if (typeof entry.bumpStall === "function") entry.bumpStall();
         if (d.type === "progress") {
           if (typeof entry.onProgress === "function") {
             try { entry.onProgress(d.text); } catch {}
@@ -1529,12 +1587,21 @@ export class KinderaBrowserEngine {
           return;
         }
         this._workerPending.delete(d.reqId);
+        if (typeof entry.clearStall === "function") entry.clearStall();
         if (d.type === "error") entry.reject(new Error(d.error || "LLM Worker error"));
         else entry.resolve(d.result);
       };
       w.onerror = (err) => {
         for (const [, entry] of this._workerPending) {
+          if (typeof entry.clearStall === "function") entry.clearStall();
           entry.reject(new Error(err?.message || "LLM Worker crashed"));
+        }
+        this._workerPending.clear();
+      };
+      w.onmessageerror = () => {
+        for (const [, entry] of this._workerPending) {
+          if (typeof entry.clearStall === "function") entry.clearStall();
+          entry.reject(new Error("LLM Worker message error"));
         }
         this._workerPending.clear();
       };
@@ -1555,16 +1622,131 @@ export class KinderaBrowserEngine {
   }
 
   _callWorker(type, payload = {}, { onProgress = null, onStreamMsg = null, transfer = null } = {}) {
+    if (this._recoveringWorker && !this._inRecoverCalls) {
+      return this._recoveringWorker.then(() => this._callWorker(type, payload, { onProgress, onStreamMsg, transfer }));
+    }
     if (!this._worker) return Promise.reject(new Error("No LLM Worker active"));
     const reqId = ++this._workerReqSeq;
+    const watchStall = type === "generateReply" || type === "generateThoughtAndReply" || type === "learnFromExperiences" || type === "hotSwapTensors" || type === "hotSwapSafetensors";
+    const stallMs = (type === "hotSwapTensors" || type === "hotSwapSafetensors")
+      ? Math.max(Number(this.inferStallMs ?? HT_INFER_STALL_MS), 300_000)
+      : Number(this.inferStallMs ?? HT_INFER_STALL_MS);
     return new Promise((resolve, reject) => {
-      this._workerPending.set(reqId, { resolve, reject, onProgress, onStreamMsg });
+      let stallTimer = null;
+      const clearStall = () => {
+        if (stallTimer) {
+          clearTimeout(stallTimer);
+          stallTimer = null;
+        }
+      };
+      const bumpStall = () => {
+        if (!watchStall || !(stallMs > 0)) return;
+        clearStall();
+        stallTimer = setTimeout(() => {
+          this._workerPending.delete(reqId);
+          const err = new Error(`LLM worker stalled: no progress for ${stallMs} ms during ${type}`);
+          reject(err);
+          void this.recoverLlmWorker(err.message);
+        }, stallMs);
+      };
+      this._workerPending.set(reqId, {
+        resolve: (v) => { clearStall(); resolve(v); },
+        reject: (e) => { clearStall(); reject(e); },
+        onProgress,
+        onStreamMsg,
+        bumpStall,
+        clearStall,
+      });
+      bumpStall();
       if (Array.isArray(transfer) && transfer.length > 0) {
         this._worker.postMessage({ ...payload, type, reqId }, transfer);
       } else {
         this._worker.postMessage({ ...payload, type, reqId });
       }
     });
+  }
+
+  /**
+   * Terminate a wedged LLM worker, spawn a new one, and reload the tensors the main thread still holds.
+   * Does not invent a reply: the stalled call rejects, and the next turn talks to the new worker.
+   */
+  async recoverLlmWorker(reason = "stall") {
+    if (this._isInsideWorker) return { ok: false, reason: "inside worker" };
+    if (this._recoveringWorker) return this._recoveringWorker;
+    this._recoveringWorker = (async () => {
+      this._inRecoverCalls = true;
+      const tensors = this.tensors;
+      const shapes = this.shapes;
+      const checkpointName = this.checkpointName;
+      const wasBootstrap = Boolean(this.isBootstrap);
+      const hfSpec = this.hfSpec || null;
+      const selSource = this.selSource || this.activeSelSource || "";
+      try { this._worker?.terminate(); } catch {}
+      if (this._workerPending) {
+        for (const [, entry] of this._workerPending) {
+          try { entry.clearStall?.(); } catch {}
+          try { entry.reject(new Error(`LLM worker restarted: ${reason}`)); } catch {}
+        }
+        this._workerPending.clear();
+      }
+      this._worker = null;
+      try {
+        const ok = await this.enableOffThreadWorker({ bpeSpec: this._workerBpeSpec || null, workerCode: this._workerCode || "" });
+        if (!ok) return { ok: false, reason: "worker restart failed" };
+        if (!wasBootstrap && this._mainThreadWeightsReleased && typeof this._reloadCheckpointForWorker === "function") {
+          await this._reloadCheckpointForWorker();
+        } else if (!wasBootstrap && tensors && shapes) {
+          await this.hotSwapTensors(tensors, shapes, checkpointName, {
+            isBootstrap: false,
+            hfSpec,
+            customTokenizer: this.tokenizer,
+            selSource,
+          });
+        }
+        return { ok: true, reason };
+      } finally {
+        this._inRecoverCalls = false;
+      }
+    })();
+    try {
+      return await this._recoveringWorker;
+    } finally {
+      this._recoveringWorker = null;
+    }
+  }
+
+  /**
+   * After the LLM worker holds the live weights, drop the main-thread copy of the large matrices.
+   * Embeddings stay for the cheap motor readout. A stalled worker reloads from the on-disk checkpoint.
+   */
+  releaseMainThreadWeightCopies() {
+    if (!this._worker || this._isInsideWorker || this.isBootstrap || !this.tensors) {
+      return { released: false };
+    }
+    const keep = new Set(["embed0.Em", "motor0.Wm", "vision0.Wv", "vision0.Wf", "posenc0.P"]);
+    const next = {};
+    for (const k of keep) {
+      if (this.tensors[k]) next[k] = this.tensors[k];
+    }
+    this.tensors = next;
+    this.woFlatByLayer = null;
+    this._mainThreadWeightsReleased = true;
+    return { released: true, kept: Object.keys(next) };
+  }
+
+  async _withInferLock(fn) {
+    if (this._inferLockHeld) return await fn();
+    const prev = this._inferChain || Promise.resolve();
+    let release = () => {};
+    this._inferChain = new Promise((resolve) => { release = resolve; });
+    await prev.catch(() => {});
+    this._inferLockHeld = true;
+    try {
+      return await fn();
+    } finally {
+      this._inferLockHeld = false;
+      release();
+    }
   }
 
   async hotSwapSafetensorsOffThread({ cfg, shardBuffers, checkpointName = "model.sel.npz", hfTokenizerJson = null, customTokenizer = null, maxContextLen = 1024, onProgress = null } = {}) {
@@ -3075,6 +3257,9 @@ export class KinderaBrowserEngine {
    * Generate spoken reply tokens in-browser via incremental KV cache + WebGPU / TypedArray CPU!
    */
   async generateReply(messages, { maxNewTokens = 44, temperature = 0.42, topP = 0.90, repPenalty = 1.16, skipCaptureProbe = false, promptOpenPrefix = '"', rawBootstrapWeights = false, prefillOnly = false, fullContext = false, onToken = null } = {}) {
+    if (!this._inferLockHeld) {
+      return this._withInferLock(() => this.generateReply(messages, { maxNewTokens, temperature, topP, repPenalty, skipCaptureProbe, promptOpenPrefix, rawBootstrapWeights, prefillOnly, fullContext, onToken }));
+    }
     if (this._worker && !this._isInsideWorker && !this.isBootstrap) {
       const wOut = await this._callWorker(
         "generateReply",
@@ -3351,6 +3536,9 @@ export class KinderaBrowserEngine {
     messages,
     { maxThoughtTokens = 22, maxNewTokens = 36, conciseBudget = 0, temperature = 0.42, topP = 0.92, overrideThought = null, rawBootstrapWeights = false, fullContext = false, onStream = null } = {},
   ) {
+    if (!this._inferLockHeld) {
+      return this._withInferLock(() => this.generateThoughtAndReply(messages, { maxThoughtTokens, maxNewTokens, conciseBudget, temperature, topP, overrideThought, rawBootstrapWeights, fullContext, onStream }));
+    }
     if (this._worker && !this._isInsideWorker && !this.isBootstrap) {
       const wOut = await this._callWorker(
         "generateThoughtAndReply",
@@ -3452,6 +3640,9 @@ export class KinderaBrowserEngine {
    * chosen order's tokens, inside the trust ball around the loaded checkpoint. GPU weights are re-synced.
    */
   async learnFromExperiences(exps, { lr = 2.5e-4, reset = false, onProgress = null } = {}) {
+    if (!this._inferLockHeld) {
+      return this._withInferLock(() => this.learnFromExperiences(exps, { lr, reset, onProgress }));
+    }
     if (this._worker && !this._isInsideWorker && !this.isBootstrap) {
       const wOut = await this._callWorker(
         "learnFromExperiences",
